@@ -571,7 +571,10 @@ fi
 # refused; (d) a retention budget at or below the corpus it starts from (retain_runs = 10): refused as having
 # generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage.
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
-echo '{"verdict": "PASS", "stages": {}}' > "$D108/audit/verdict.json"
+# A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution).
+L108=$(sha256sum < "$LOCK" | cut -d' ' -f1)
+jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}' > "$D108/audit/verdict.json"
+(cd "$D108/proj" && find spec/solution -type f -name '*.lean' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$D108/audit/solution.manifest"
 mkdir -p "$D108/hooked"   # c1's clean record with a test hook added
 jq '.test_hooks = ["FV_TEST_HOOK_REPLAY_STATUS"]' "$OUT/c1_fuzz/run/fuzz.json" > "$D108/hooked/fuzz.json" 2>/dev/null
 V108="$OUT/c108_fuzzdir"; rm -rf "$V108"; mkdir -p "$V108"; cp -r "$CPP"/. "$V108"/; sed -i 's/^retain_runs = .*/retain_runs = 10/' "$V108/fv.toml"
@@ -580,7 +583,7 @@ FT=(python3 -I "$ROOT/scripts/formal_task.py"); T108="c108-init-$$"
 "${FT[@]}" init "$T108" --project "$D108/proj" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --fuzz-runs 1000 > "$D108/task.out" 2>&1
 mk108() { # mk108 NAME RUN_DIR: a task in CLOSE whose campaign record is RUN_DIR's
   local tk="c108-$1-$$"; mkdir -p "$FV_ROOT/tasks/$tk"
-  jq --arg a "$D108/audit" --arg c "$2" --arg t "$tk" '.task = $t | .state = "CLOSE" | .last_audit = $a | .last_couple = $c' \
+  jq --arg a "$D108/audit" --arg c "$2" --arg t "$tk" --arg d "$L108" '.task = $t | .state = "CLOSE" | .last_audit = $a | .last_couple = $c | .lock_digest = $d' \
     "$FV_ROOT/tasks/$T108/state.json" > "$FV_ROOT/tasks/$tk/state.json"; echo "$tk"; }
 st108() { echo "$1:$(jq -r .state "$FV_ROOT/tasks/$2/state.json" 2>/dev/null):$([ -e "$FV_ROOT/tasks/$2/closure.json" ] && echo closure || echo none)"; }
 ta=$(mk108 a "$OUT/c90b_no_classify/run"); "${FT[@]}" close "$ta" >> "$D108/task.out" 2>&1; ra1=$(st108 $? "$ta")

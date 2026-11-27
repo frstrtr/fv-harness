@@ -203,7 +203,9 @@ fi
 # writer in the run directory after verify_proof.sh's own checks; each refusal is BLOCKED at its step:
 # (a) a locked file edited before the audit; (b) a file planted before the audit; (c) .lake made before the first build;
 # (d) a file planted in the native tree before comparator_native; (e) the staged solution edited before the export;
-# (f) a locked file of the built trusted tree edited before comparator_export.
+# (f) a locked file of the built trusted tree edited before comparator_export; (g) a symbolic link and (h) an empty
+# directory planted before the audit (unlisted entries of any type); (i) the gate's lock copy edited before the audit;
+# (j) the lock copy edited after the last step, before the verdict.
 r118=""
 inner_case() { # inner_case KEY HOOK MESSAGE [STAGE-THAT-MUST-HAVE-RUN]
   local k="$1" h="$2" msg="$3" ran="${4:-}" p rk
@@ -216,15 +218,57 @@ inner_case() { # inner_case KEY HOOK MESSAGE [STAGE-THAT-MUST-HAVE-RUN]
     || r118+="($k) exit=$rk staged=$(cat "$OUT/c118$k/run/stages/staged.status" 2>/dev/null) [$(head -1 "$OUT/c118$k/run/stages/staged.log" 2>/dev/null | cut -c1-90)]; "
 }
 inner_case a audit:edit:trusted:spec/challenge/Challenge.lean "differs from the lock or its staging before audit"
-inner_case b audit:plant:full:spec/solution/Planted.lean "files the staging did not put there before audit"
+inner_case b audit:plant:full:spec/solution/Planted.lean "entries the staging did not put there before audit"
 inner_case c audit:lake:native "has a .lake before its first build (audit)"
-inner_case d comparator_native:plant:native:spec/solution/Planted.lean "files the staging did not put there before comparator_native"
+inner_case d comparator_native:plant:native:spec/solution/Planted.lean "entries the staging did not put there before comparator_native"
 inner_case e export:edit:full:spec/solution/Solution.lean "differs from the lock or its staging before export" comparator_native
 inner_case f comparator_export:edit:trusted:spec/challenge/Challenge.lean "differs from the lock or its staging before comparator_export" export
+inner_case g audit:link:full:spec/solution/Linked.lean "entries the staging did not put there before audit"
+inner_case h audit:dir:native:spec/solution/Empty "entries the staging did not put there before audit"
+inner_case i audit:edit:lock:conservation.sha256 "the gate's copy of the lock changed before audit"
+# (j) the lock copy edited after the last audit step: the verdict re-checks it (BLOCKED, stage lock_copy).
+p=$(new_project c118j); FV_TEST_HOOK_INNER=end:edit:lock:conservation.sha256 \
+  "$ROOT/scripts/verify_proof.sh" --project "$p" --lock "$LOCK" --out "$OUT/c118j/run" > "$OUT/c118j/gate.out" 2>&1; rj=$?
+{ [ $rj -eq 2 ] && [ "$(cat "$OUT/c118j/run/stages/lock_copy.status" 2>/dev/null)" = BLOCKED ] \
+  && jq -e '.verdict == "BLOCKED"' "$OUT/c118j/run/verdict.json" > /dev/null; } \
+  || r118+="(j) exit=$rj lock_copy=$(cat "$OUT/c118j/run/stages/lock_copy.status" 2>/dev/null); "
 if [ -z "$r118" ]; then
-  report c118_inner_rechecks OK "a writer in the run after the gate's checks is BLOCKED at the next step: (a) a locked file edited, (b) a file planted, (c) an early .lake, all before the audit; (d) a file planted before comparator_native; (e) the staged solution edited before the export; (f) the built trusted tree edited before comparator_export"
+  report c118_inner_rechecks OK "a writer in the run after the gate's checks is BLOCKED at the next step: (a) a locked file edited, (b) a file planted, (c) an early .lake, all before the audit; (d) a file planted before comparator_native; (e) the staged solution edited before the export; (f) the built trusted tree edited before comparator_export; (g) a link and (h) a directory planted, (i) the lock copy edited, before the audit; (j) the lock copy edited after the last step: BLOCKED at the verdict"
 else
   report c118_inner_rechecks WRONG "$r118"
+fi
+
+# Control 119: CLOSE closes what the gate audited. From c1's clean gate PASS (no hook) and a complete fuzz record:
+# (a) the task's lock digest differs from the one the gate audited: refused; (b) the project's solution edited after
+# the audit: refused, naming the file; (c) a gate run without a solution manifest: refused; (d) unchanged: CLOSE gets
+# past these checks (it then stops on the fixture's missing build directory).
+r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); P119="$OUT/c119/project"; rm -rf "$OUT/c119"; mkdir -p "$OUT/c119/couple"
+cp -r "$OUT/c1_clean/project" "$P119"
+echo '{"lang": "cpp", "verdict": "PASS", "classes": {"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}}' > "$OUT/c119/couple/fuzz.json"
+cp -r "$OUT/c1_clean/run" "$OUT/c119/nomanifest"; rm -f "$OUT/c119/nomanifest/solution.manifest"
+close119() { # close119 KEY AUDIT LOCK_DIGEST -> rc; output in $OUT/c119/KEY.out
+  local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
+  jq -n --arg t "$t" --arg a "$2" --arg c "$OUT/c119/couple" --arg p "$P119" --arg l "$LOCK" --arg d "$3" '{task: $t, state: "CLOSE",
+    project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp"}, last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' \
+    > "$FV_ROOT/tasks/$t/state.json"
+  python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$OUT/c119/$1.out" 2>&1; local r=$?
+  cp -r "$FV_ROOT/tasks/$t" "$OUT/c119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
+}
+close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; ra=$?
+grep -q 'CLOSE refused: the gate audited the lock with digest' "$OUT/c119/a.out" && [ $ra -eq 3 ] || r119+="(a) exit=$ra [$(tail -1 "$OUT/c119/a.out" | cut -c1-100)]; "
+close119 d "$OUT/c1_clean/run" "$L119"; rd=$?
+! grep -qE 'CLOSE refused: (the gate audited the lock|the solution differs|the audit .* has no solution manifest)' "$OUT/c119/d.out" \
+  || r119+="(d) exit=$rd [$(tail -1 "$OUT/c119/d.out" | cut -c1-100)]; "
+close119 c "$OUT/c119/nomanifest" "$L119"; rc3=$?
+grep -q 'has no solution manifest' "$OUT/c119/c.out" && [ $rc3 -eq 3 ] || r119+="(c) exit=$rc3 [$(tail -1 "$OUT/c119/c.out" | cut -c1-100)]; "
+printf '\n-- edited after the audit\n' >> "$P119/$FV_SOLUTION_REL/Solution.lean"
+close119 b "$OUT/c1_clean/run" "$L119"; rb=$?
+grep -q "CLOSE refused: the solution differs from the one the gate audited: $FV_SOLUTION_REL/Solution.lean" "$OUT/c119/b.out" && [ $rb -eq 3 ] \
+  || r119+="(b) exit=$rb [$(tail -1 "$OUT/c119/b.out" | cut -c1-100)]; "
+if [ -z "$r119" ]; then
+  report c119_close_audited OK "CLOSE refuses (a) a lock digest other than the audited one, (b) a solution edited after the audit, (c) a gate run without a solution manifest; (d) unchanged, it gets past these checks"
+else
+  report c119_close_audited WRONG "$r119"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a
