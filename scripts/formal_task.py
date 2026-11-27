@@ -525,6 +525,43 @@ def cmd_close(a):
     if go:  # fake guard probes or thresholds are for controls, never for a countable campaign
         t.move(st, "ERROR", f"CLOSE refused: the campaign ran with guard overrides {', '.join(go)}")
         return 3
+    if fz.get("lang") == "tron-tvm":  # the reference must be named and must have run
+        tt = fz.get("tron_tvm") or {}
+        miss = [k for k, ok in (("java_tron_commit", tt.get("java_tron_commit")),
+                                ("chain_profile.sha256", (tt.get("chain_profile") or {}).get("sha256")),
+                                ("driver_config", tt.get("driver_config")),
+                                ("classpath_manifest_sha256", tt.get("classpath_manifest_sha256")),
+                                ("jdk_tree_sha256", tt.get("jdk_tree_sha256")),
+                                ("processes.with_transactions >= 1",
+                                 ((tt.get("processes") or {}).get("with_transactions") or 0) >= 1)) if not ok]
+        if miss:
+            t.move(st, "ERROR", f"CLOSE refused: the TRON-TVM fuzz record lacks {', '.join(miss)}")
+            return 3
+    # The closure is about what the gate audited, checked before any human decision on coverage: the task's signed
+    # lock (the file itself, and the trusted files against it), the same lock digest in the gate's verdict and the
+    # fuzz record, and the same solution files, byte for byte, as the gate's solution manifest. The checked hashes
+    # are what the closure records.
+    lock_now = sha256(pathlib.Path(st["lock"])) if pathlib.Path(st["lock"]).is_file() else None
+    digests = {"task": st.get("lock_digest"), "lock file now": lock_now, "gate verdict": verdict.get("lock_digest"),
+               "fuzz record": fz.get("lock_digest")}
+    if not st.get("lock_digest") or len(set(digests.values())) != 1:
+        t.move(st, "ERROR", "CLOSE refused: the lock digests differ: " + ", ".join(f"{k} {v!r}" for k, v in digests.items()))
+        return 3
+    chk = subprocess.run([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]],
+                         capture_output=True, text=True)
+    if chk.returncode != 0:
+        why = next((l for l in reversed(chk.stdout.splitlines()) if l.startswith("BLOCKED")), f"exit {chk.returncode}")
+        t.move(st, "ERROR", f"CLOSE refused: the project's trusted files do not match the signed lock now ({why[:200]})")
+        return 3
+    aud = audited_solution(audit)
+    if aud is None:
+        t.move(st, "ERROR", f"CLOSE refused: the audit {audit} has no solution manifest (a gate run before v0.3.3?)")
+        return 3
+    cur = {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)}
+    if cur != aud:
+        diff = sorted(k for k in set(cur) | set(aud) if cur.get(k) != aud.get(k))
+        t.move(st, "ERROR", f"CLOSE refused: the solution differs from the one the gate audited: {', '.join(diff)[:300]}")
+        return 3
     # Reduced coverage, read from the record: no classification (FV_NO_CLASSIFY=1, a classification error) or
     # an incomplete class-guided retention pass (retain_runs = 0, its time guard, a stopped generation, a
     # classify build without retention) means the campaign compared fewer inputs than a full one. Never an
@@ -560,33 +597,6 @@ def cmd_close(a):
                   "only with --reduced-coverage REASON (formal_task.py close or run), which the closure records")
             return NEEDS_HUMAN
         reduced = {"reason": a.reduced_coverage, "fuzz_record": "; ".join(gaps)}
-    if fz.get("lang") == "tron-tvm":  # the reference must be named and must have run
-        tt = fz.get("tron_tvm") or {}
-        miss = [k for k, ok in (("java_tron_commit", tt.get("java_tron_commit")),
-                                ("chain_profile.sha256", (tt.get("chain_profile") or {}).get("sha256")),
-                                ("driver_config", tt.get("driver_config")),
-                                ("classpath_manifest_sha256", tt.get("classpath_manifest_sha256")),
-                                ("jdk_tree_sha256", tt.get("jdk_tree_sha256")),
-                                ("processes.with_transactions >= 1",
-                                 ((tt.get("processes") or {}).get("with_transactions") or 0) >= 1)) if not ok]
-        if miss:
-            t.move(st, "ERROR", f"CLOSE refused: the TRON-TVM fuzz record lacks {', '.join(miss)}")
-            return 3
-
-    # The closure is about what the gate audited: the same lock and the same solution files, byte for byte.
-    if not st.get("lock_digest") or verdict.get("lock_digest") != st.get("lock_digest"):
-        t.move(st, "ERROR", f"CLOSE refused: the gate audited the lock with digest {verdict.get('lock_digest')!r}, "
-                            f"the task's lock is {st.get('lock_digest')!r}")
-        return 3
-    aud = audited_solution(audit)
-    if aud is None:
-        t.move(st, "ERROR", f"CLOSE refused: the audit {audit} has no solution manifest (a gate run before v0.3.4?)")
-        return 3
-    cur = {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)}
-    if cur != aud:
-        diff = sorted(k for k in set(cur) | set(aud) if cur.get(k) != aud.get(k))
-        t.move(st, "ERROR", f"CLOSE refused: the solution differs from the one the gate audited: {', '.join(diff)[:300]}")
-        return 3
 
     def grab(stage, pat):
         p = audit / "stages" / f"{stage}.log"
@@ -602,7 +612,7 @@ def cmd_close(a):
         "task": st["task"], "closed": now(),
         "source_digests": {
             "lock_manifest": st.get("lock_digest"),
-            "solution": {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)},
+            "solution": cur,   # the hashes checked against the gate's solution manifest above, not read again
             "impl": {"lang": fuzz_lang(st), "dir": str(impl_dir_used(st, fz)),
                      "files": {str(f): sha256(f) for f in sorted(impl_dir_used(st, fz).rglob("*"))
                                if f.is_file() and "__pycache__" not in f.parts}},
@@ -626,6 +636,10 @@ def cmd_close(a):
                   "same_failure_wall": st.get("same_failure_wall"), "stats": st.get("tier2_stats")},
         "stubs": st["stubs"], "rounds": st["rounds"], "history": st["history"],
     }
+    # The tree record above was taken after the checks: the solution must still be the checked one.
+    if {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)} != cur:
+        t.move(st, "ERROR", "CLOSE refused: the solution changed while the closure was assembled")
+        return 3
     (t.dir / "closure.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
     md = [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "
           f"pinned {signer.get('pinned', '-')}, match={signer.get('match', '-')}). Compare with the fingerprint "

@@ -241,35 +241,45 @@ else
   report c118_inner_rechecks WRONG "$r118"
 fi
 
-# Control 119: CLOSE closes what the gate audited. From c1's clean gate PASS (no hook) and a complete fuzz record:
-# (a) the task's lock digest differs from the one the gate audited: refused; (b) the project's solution edited after
-# the audit: refused, naming the file; (c) a gate run without a solution manifest: refused; (d) unchanged: CLOSE gets
-# past these checks (it then stops on the fixture's missing build directory).
-r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); P119="$OUT/c119/project"; rm -rf "$OUT/c119"; mkdir -p "$OUT/c119/couple"
+# Control 119: CLOSE closes what the gate audited, and checks it before any decision on coverage. From c1's clean gate
+# PASS (no hook) and a complete fuzz record of the same lock: (a) the task's lock digest differs from the audited one;
+# (f) the fuzz record names another lock; (b) the project's solution edited after the audit, naming the file; (c) a gate
+# run without a solution manifest; (e) a trusted challenge file edited after COUPLE: each refused. (d) Unchanged: CLOSED,
+# the closure recording the audited solution hashes.
+r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); P119="$OUT/c119/project"; rm -rf "$OUT/c119"; mkdir -p "$OUT/c119"
 cp -r "$OUT/c1_clean/project" "$P119"
-echo '{"lang": "cpp", "verdict": "PASS", "classes": {"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}}' > "$OUT/c119/couple/fuzz.json"
+mk119couple() { # mk119couple DIR LOCK_DIGEST
+  mkdir -p "$1"; jq -n --arg d "$2" '{lang: "cpp", verdict: "PASS", lock_digest: $d,
+    classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}}' > "$1/fuzz.json"; }
+mk119couple "$OUT/c119/couple" "$L119"; mk119couple "$OUT/c119/couple-other" "$(printf 'f%.0s' $(seq 64))"
 cp -r "$OUT/c1_clean/run" "$OUT/c119/nomanifest"; rm -f "$OUT/c119/nomanifest/solution.manifest"
-close119() { # close119 KEY AUDIT LOCK_DIGEST -> rc; output in $OUT/c119/KEY.out
+close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $OUT/c119/KEY.out
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
-  jq -n --arg t "$t" --arg a "$2" --arg c "$OUT/c119/couple" --arg p "$P119" --arg l "$LOCK" --arg d "$3" '{task: $t, state: "CLOSE",
-    project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp"}, last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' \
-    > "$FV_ROOT/tasks/$t/state.json"
+  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$OUT/c119/couple}" --arg p "$P119" --arg l "$LOCK" --arg d "$3" \
+    --arg cm "$ROOT/fixtures/conservation_cpp/fuzz" --arg im "$ROOT/fixtures/conservation_cpp/impl" '{task: $t, state: "CLOSE",
+    project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
+    last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
   python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$OUT/c119/$1.out" 2>&1; local r=$?
   cp -r "$FV_ROOT/tasks/$t" "$OUT/c119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
 }
-close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; ra=$?
-grep -q 'CLOSE refused: the gate audited the lock with digest' "$OUT/c119/a.out" && [ $ra -eq 3 ] || r119+="(a) exit=$ra [$(tail -1 "$OUT/c119/a.out" | cut -c1-100)]; "
-close119 d "$OUT/c1_clean/run" "$L119"; rd=$?
-! grep -qE 'CLOSE refused: (the gate audited the lock|the solution differs|the audit .* has no solution manifest)' "$OUT/c119/d.out" \
-  || r119+="(d) exit=$rd [$(tail -1 "$OUT/c119/d.out" | cut -c1-100)]; "
-close119 c "$OUT/c119/nomanifest" "$L119"; rc3=$?
-grep -q 'has no solution manifest' "$OUT/c119/c.out" && [ $rc3 -eq 3 ] || r119+="(c) exit=$rc3 [$(tail -1 "$OUT/c119/c.out" | cut -c1-100)]; "
+refused119() { # refused119 KEY RC PATTERN
+  { [ "$2" -eq 3 ] && grep -q -- "$3" "$OUT/c119/$1.out"; } || r119+="($1) exit=$2 [$(tail -1 "$OUT/c119/$1.out" | cut -c1-100)]; "; }
+close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; refused119 a $? 'CLOSE refused: the lock digests differ'
+close119 f "$OUT/c1_clean/run" "$L119" "$OUT/c119/couple-other"; refused119 f $? 'CLOSE refused: the lock digests differ'
+close119 c "$OUT/c119/nomanifest" "$L119"; refused119 c $? 'has no solution manifest'
+close119 d "$OUT/c1_clean/run" "$L119"; rd=$?; T119d=$(ls -d "$OUT"/c119/c119d-* 2>/dev/null | head -1)
+{ [ $rd -eq 0 ] && [ "$(jq -r .state "$T119d/state.json" 2>/dev/null)" = CLOSED ] \
+  && [ "$(jq -c '.source_digests.solution' "$T119d/closure.json" 2>/dev/null)" = \
+       "$(cut -c67- "$OUT/c1_clean/run/solution.manifest" | paste -d' ' - <(cut -c1-64 "$OUT/c1_clean/run/solution.manifest") | jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add')" ]; } \
+  || r119+="(d) exit=$rd state=$(jq -r .state "$T119d/state.json" 2>/dev/null) [$(tail -1 "$OUT/c119/d.out" | cut -c1-100)]; "
+cp -r "$P119" "$OUT/c119/project-clean"
+printf '\n-- edited after COUPLE\n' >> "$P119/spec/challenge/Challenge.lean"
+close119 e "$OUT/c1_clean/run" "$L119"; refused119 e $? "CLOSE refused: the project's trusted files do not match the signed lock now"
+rm -rf "$P119"; cp -r "$OUT/c119/project-clean" "$P119"
 printf '\n-- edited after the audit\n' >> "$P119/$FV_SOLUTION_REL/Solution.lean"
-close119 b "$OUT/c1_clean/run" "$L119"; rb=$?
-grep -q "CLOSE refused: the solution differs from the one the gate audited: $FV_SOLUTION_REL/Solution.lean" "$OUT/c119/b.out" && [ $rb -eq 3 ] \
-  || r119+="(b) exit=$rb [$(tail -1 "$OUT/c119/b.out" | cut -c1-100)]; "
+close119 b "$OUT/c1_clean/run" "$L119"; refused119 b $? "CLOSE refused: the solution differs from the one the gate audited: $FV_SOLUTION_REL/Solution.lean"
 if [ -z "$r119" ]; then
-  report c119_close_audited OK "CLOSE refuses (a) a lock digest other than the audited one, (b) a solution edited after the audit, (c) a gate run without a solution manifest; (d) unchanged, it gets past these checks"
+  report c119_close_audited OK "CLOSE refuses (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (b) a solution edited after the audit, (c) a gate run without a solution manifest, (e) a challenge edited after COUPLE; (d) unchanged: CLOSED with the audited solution hashes"
 else
   report c119_close_audited WRONG "$r119"
 fi

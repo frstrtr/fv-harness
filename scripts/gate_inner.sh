@@ -18,18 +18,24 @@ if [ "$ifaces" = "lo " ]; then stage_set netns PASS; else stage_set netns ERROR;
 # ---- the staged trees, checked again right before every step that reads them ---------------------
 # Every locked file with its locked hash, every staged solution file with its staged hash, and nothing else: a
 # file the staging did not put there fails, and so does .lake in a tree that has not been built yet.
+# The lock manifest is read from the gate's own copy, named by verify_proof.sh in the environment (FV_LOCK_COPY),
+# never through the run's lock.manifest link; the copies' hash record must still have the hash verify_proof.sh kept
+# (FV_LOCK_SUMS_SHA). Without either, every check fails closed.
+LM="$RUN/lock/${FV_LOCK_COPY:-missing}"
 listed_entries() { # listed_entries TREE: every listed file of TREE and each directory above it, one per line
   # (the solution directory is listed too: the staging makes it even for an empty solution)
-  { cut -d' ' -f3- "$RUN/lock.manifest"; cut -d' ' -f3- "$RUN/staged-$1.manifest"; echo "$FV_SOLUTION_REL"; } | while IFS= read -r f; do
+  { cut -d' ' -f3- "$LM"; cut -d' ' -f3- "$RUN/staged-$1.manifest"; echo "$FV_SOLUTION_REL"; } | while IFS= read -r f; do
     [ -n "$f" ] || continue; echo "$f"; while [ "$f" != "${f%/*}" ]; do f="${f%/*}"; echo "$f"; done
   done | LC_ALL=C sort -u
 }
 check_tree() { # check_tree TREE BUILT(0|1) STEP
   local d="$RUN/$1" extra
-  # The gate's lock copies first: the manifest every check below reads is the one the lock stage checked.
-  (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1 \
+  # The gate's lock copies first: the copy every check below reads is the one the lock stage checked.
+  { [ -n "${FV_LOCK_COPY:-}" ] && [ -n "${FV_LOCK_SUMS_SHA:-}" ] \
+    && [ "$(sha256sum < "$RUN/lock.sha256sums" 2>/dev/null | cut -d' ' -f1)" = "$FV_LOCK_SUMS_SHA" ] \
+    && (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1; } \
     || { echo "BLOCKED: the gate's copy of the lock changed before $3"; return 1; }
-  (cd "$d" && sha256sum --check --quiet --strict "$RUN/lock.manifest" \
+  (cd "$d" && sha256sum --check --quiet --strict "$LM" \
      && { [ ! -s "$RUN/staged-$1.manifest" ] || sha256sum --check --quiet --strict "$RUN/staged-$1.manifest"; }) \
     > /dev/null 2>&1 || { echo "BLOCKED: staged tree $1 differs from the lock or its staging before $3"; return 1; }
   # Anything the staging did not put there, of any type (a file, a link, a directory, a fifo), outside .lake.
@@ -39,7 +45,8 @@ check_tree() { # check_tree TREE BUILT(0|1) STEP
   [ "$2" = 1 ] || [ ! -e "$d/.lake" ] || { echo "BLOCKED: staged tree $1 has a .lake before its first build ($3)"; return 1; }
 }
 inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verify_proof.sh records it): a writer in the run
-  # (ACTION edit, plant, lake, link, dir, or relock: REL edited in every tree and its hash in the lock copy;
+  # (ACTION edit, plant, lake, link, dir, relock: REL edited in every tree and its hash in the lock copy, or relink:
+  # the same edit with a forged manifest behind the lock.manifest link;
   # TREE a staged tree, or lock for the gate's lock copies)
   local step act tree rel
   [ -n "${FV_TEST_HOOK_INNER:-}" ] || return 0
@@ -51,9 +58,15 @@ inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verif
     lake) mkdir -p "$RUN/$tree/.lake/build" ;;
     link) ln -s ../../lakefile.toml "$RUN/$tree/$rel" ;;
     dir) mkdir -p "$RUN/$tree/$rel" ;;
+    relink)   # a forged manifest behind the run's lock.manifest link, the trees edited to match it
+      local t f h; f="$RUN/forged.manifest"; cp "$LM" "$f"
+      for t in trusted full native; do chmod u+w "$RUN/$t/$rel"; printf '\n-- FV_TEST_HOOK_INNER\n' >> "$RUN/$t/$rel"; done
+      h=$(sha256sum < "$RUN/trusted/$rel" | cut -d' ' -f1)
+      awk -v r="$rel" -v h="$h" '{ p = substr($0, 67); if (p == r) print h "  " p; else print }' "$LM" > "$f"
+      ln -sfn forged.manifest "$RUN/lock.manifest" ;;
     relock)   # a consistent double edit: the locked file REL in every staged tree, and its hash in the lock copy
       local t m h; for t in trusted full native; do chmod u+w "$RUN/$t/$rel"; printf '\n-- FV_TEST_HOOK_INNER\n' >> "$RUN/$t/$rel"; done
-      m=$(readlink -f "$RUN/lock.manifest"); h=$(sha256sum < "$RUN/trusted/$rel" | cut -d' ' -f1); chmod u+w "$m"
+      m="$LM"; h=$(sha256sum < "$RUN/trusted/$rel" | cut -d' ' -f1); chmod u+w "$m"
       awk -v r="$rel" -v h="$h" '{ p = substr($0, 67); if (p == r) print h "  " p; else print }' "$m" > "$m.new" && cat "$m.new" > "$m" && rm -f "$m.new" ;;
   esac
 }

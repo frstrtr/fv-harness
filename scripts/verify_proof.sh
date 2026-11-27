@@ -33,8 +33,9 @@
 # spec/solution (once) into RUNDIR and builds only there. Residual: a writer running as the gate's own user can edit
 # the run directory between a check and the read it guards (the gate and the prover share one uid on the reference
 # host). The staged trees are re-checked before each build and audit step and the solution copy before each staging,
-# which narrows the window but cannot close it. The lock copies are re-hashed only once, before the held-out step; the
-# staging, gate_inner.sh's checks and verdict.py's lock_digest read the lock copy after that without checking it again.
+# which narrows the window but cannot close it. The lock copies are re-hashed before the held-out step, before every
+# audit step (gate_inner.sh, which reads the copy named in its environment and checks the copies' hash record against
+# the hash this process kept) and before the verdict; the staging reads them right after the held-out check.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
@@ -63,7 +64,9 @@ RUN="$(cd "$RUN" && pwd)"; export RUN
 finish() { # finish EXITCODE VERDICT
   local code="$1" v="$2"
   # The lock copies once more: the verdict's lock_digest is read from them (a writer in the run after the last check).
-  if [ -s "$RUN/lock.sha256sums" ] && ! (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1; then
+  # Once their hashes are recorded, the record itself must be unchanged (its hash is kept in this process) and so
+  # must the copies; a missing or emptied record fails closed.
+  if [ -n "${LOCK_SUMS_SHA:-}" ] && ! lock_copies_ok; then
     echo "BLOCKED: the gate's copy of the lock changed before the verdict" > "$RUN/stages/lock_copy.log"
     stage_set lock_copy BLOCKED; cat "$RUN/stages/lock_copy.log"; code=2; v=BLOCKED
   fi
@@ -112,10 +115,18 @@ done
 # The copies' hashes, checked again before the held-out copy is used, before every audit step (gate_inner.sh) and
 # before the verdict (a writer in the run directory after the check). Named one by one: a glob skips a dotfile.
 (cd "$RUN/lock" && sha256sum -- "${copies[@]}" > "$RUN/lock.sha256sums")
+# The record's own hash stays in this process (and goes to gate_inner.sh by its environment), never only in the run.
+LOCK_SUMS_SHA=$(sha256sum < "$RUN/lock.sha256sums" | cut -d' ' -f1)
+lock_copies_ok() {
+  [ "$(sha256sum < "$RUN/lock.sha256sums" 2>/dev/null | cut -d' ' -f1)" = "$LOCK_SUMS_SHA" ] \
+    && (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1
+}
 if [ -n "${FV_TEST_HOOK_LOCK_SWAP:-}" ]; then cp -- "$FV_TEST_HOOK_LOCK_SWAP" "$lock"; fi   # a genuine lock put back for the check
+# lock.manifest is a link to the copy, for the record; nothing reads through it (every reader uses $LOCKC, and
+# gate_inner.sh the copy named in its environment).
 ln -s "lock/$(basename "$lock")" "$RUN/lock.manifest"
 verify_tree() { # verify_tree DIR: DIR holds every locked file with its locked sha256
-  (cd "$1" && sha256sum --check --quiet --strict "$RUN/lock.manifest") > /dev/null 2>&1
+  (cd "$1" && sha256sum --check --quiet --strict "$LOCKC") > /dev/null 2>&1
 }
 
 # ---- stage: lock (signature, pinned signer, content) -----------------------------------------
@@ -178,12 +189,12 @@ fi
 # manifest's digest, made read-only, and verified against the manifest; the gate stages only from there,
 # never again from the working tree (a writer between the check and the copy is caught here, BLOCKED).
 if [ -n "${FV_TEST_HOOK_GATE_EDIT:-}" ]; then printf '\n-- FV_TEST_HOOK_GATE_EDIT\n' >> "$proj/$FV_TEST_HOOK_GATE_EDIT"; fi
-if ! (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1; then
+if ! lock_copies_ok; then
   echo "BLOCKED: the gate's copy of the lock changed after the check" > "$RUN/stages/held_out.log"
   stage_set held_out BLOCKED; cat "$RUN/stages/held_out.log"; finish 2 BLOCKED
 fi
 STORE_DIR="${FV_LOCK_STORE:-$FV_ROOT/lock-store}"   # FV_LOCK_STORE: another store (controls)
-STORE="$STORE_DIR/$(sha256sum < "$RUN/lock.manifest" | cut -d' ' -f1)"
+STORE="$STORE_DIR/$(sha256sum < "$LOCKC" | cut -d' ' -f1)"
 {
   # An entry that no longer matches its manifest (corrupted, emptied, a half-written copy) is moved aside and rebuilt.
   if [ -e "$STORE" ] && ! { [ -d "$STORE" ] && verify_tree "$STORE"; }; then
@@ -191,12 +202,12 @@ STORE="$STORE_DIR/$(sha256sum < "$RUN/lock.manifest" | cut -d' ' -f1)"
   fi
   if [ ! -d "$STORE" ]; then
     mkdir -p "$STORE_DIR"; tmp=$(mktemp -d "$STORE_DIR/.new.XXXXXX")
-    (cd "$proj" && cut -d' ' -f3- "$RUN/lock.manifest" | tr '\n' '\0' | xargs -0 cp --parents -t "$tmp")
+    (cd "$proj" && cut -d' ' -f3- "$LOCKC" | tr '\n' '\0' | xargs -0 cp --parents -t "$tmp")
     # The files read-only (their content is verified at every use anyway); the directories stay as created.
     if verify_tree "$tmp"; then find "$tmp" -type f -exec chmod a-w {} +; mv -T "$tmp" "$STORE" 2>/dev/null || rm -rf "$tmp"
     else echo "the working tree's trusted files differ from the lock after the check (a writer raced the gate)"; rm -rf "$tmp"; fi
   fi
-  if [ -d "$STORE" ] && verify_tree "$STORE"; then echo "held-out copy $STORE: $(wc -l < "$RUN/lock.manifest") files match the lock"
+  if [ -d "$STORE" ] && verify_tree "$STORE"; then echo "held-out copy $STORE: $(wc -l < "$LOCKC") files match the lock"
   else echo "BLOCKED: no held-out copy matches the lock"; false; fi
 } > "$RUN/stages/held_out.log" 2>&1 && stage_set held_out PASS || { stage_set held_out BLOCKED; cat "$RUN/stages/held_out.log"; finish 2 BLOCKED; }
 
@@ -205,8 +216,8 @@ stage_tree() { # stage_tree DEST WITH_SOLUTION
   local dest="$1"
   mkdir -p "$dest"
   # Trusted files from the held-out copy (read-only), never from the working tree.
-  (cd "$STORE" && cut -d' ' -f3- "$RUN/lock.manifest" | tr '\n' '\0' | xargs -0 cp --parents --no-preserve=mode -t "$dest")
-  (cd "$dest" && cut -d' ' -f3- "$RUN/lock.manifest" | tr '\n' '\0' | xargs -0 chmod a-w)
+  (cd "$STORE" && cut -d' ' -f3- "$LOCKC" | tr '\n' '\0' | xargs -0 cp --parents --no-preserve=mode -t "$dest")
+  (cd "$dest" && cut -d' ' -f3- "$LOCKC" | tr '\n' '\0' | xargs -0 chmod a-w)
   if [ "$2" = yes ]; then
     # From the gate's own copy, the one the lint read, checked again first.
     verify_solution || { echo "BLOCKED: the gate's copy of the solution changed after the lint (before staging $(basename "$dest"))" \
@@ -248,6 +259,7 @@ if sudo -n true 2>/dev/null; then
   sudo -n unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
     env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" \
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
+    FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \
     bash "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
 else
   echo "cannot create a network namespace (sudo -n unavailable)" > "$RUN/inner.log"
