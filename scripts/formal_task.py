@@ -107,6 +107,15 @@ def solution_files(proj: pathlib.Path) -> list[pathlib.Path]:
     return sorted((proj / "spec/solution").rglob("*.lean"))
 
 
+def audited_solution(audit: pathlib.Path) -> dict | None:
+    """The solution files the gate built, as it hashed them (RUN/solution.manifest: "<sha256>  spec/solution/..."),
+    or None when the run has no such manifest."""
+    m = audit / "solution.manifest"
+    if not m.is_file():
+        return None
+    return {line[66:]: line[:64] for line in m.read_text().splitlines() if len(line) > 66}
+
+
 def scan_stubs(proj: pathlib.Path) -> tuple[dict, list]:
     """Theorems/lemmas whose proof contains `sorry` (DISCHARGE targets) and policy violations
     (`sorry` in a def/instance)."""
@@ -297,12 +306,19 @@ def cmd_discharge(a):
     return 0
 
 
-def gate_block_cause(verdict: dict) -> str:
+def gate_block_cause(verdict: dict, run: pathlib.Path | None = None) -> str:
     """Why verify_proof.sh exited 2, from the stage that blocked (no verdict.json: the run directory existed)."""
     if not verdict:
         return "no verdict (the run directory already existed, or the gate stopped before writing one)"
     stages = verdict.get("stages", {})
+    if stages.get("lock_copy") == "BLOCKED":
+        return "the gate's copy of the lock changed before the verdict"
     if stages.get("lock") == "BLOCKED":
+        log = (run / "stages" / "lock.log").read_text() if run and (run / "stages" / "lock.log").is_file() else ""
+        if "symbolic link" in log or "replaced by a link" in log:
+            return "a lock file is a symbolic link, or was replaced by one while the gate copied it"
+        if "git diff gate" in log:
+            return "the --git-base diff gate: files outside the solution changed since the base"
         return "the spec lock check failed (signature, signer pin or locked content)"
     if stages.get("held_out") == "BLOCKED":
         return "the trusted files or the gate's lock copy changed during the gate (no held-out copy matches the lock)"
@@ -326,8 +342,11 @@ def cmd_audit(a):
                verdict=str(run / "verdict.json"))
         return 0
     if rc == 2:
-        t.move(st, "BLOCKED", "gate BLOCKED: " + gate_block_cause(verdict), verdict=str(run / "verdict.json"))
+        t.move(st, "BLOCKED", "gate BLOCKED: " + gate_block_cause(verdict, run), verdict=str(run / "verdict.json"))
         return NEEDS_HUMAN
+    if rc == 1 and not verdict:   # a gate that stopped before its verdict: never a verdict about the solution
+        t.move(st, "ERROR", f"gate exited 1 without a verdict (see {t.dir / f'audit-{n}.log'})")
+        return 3
     if rc == 1:
         failed = [k for k, v in verdict.get("stages", {}).items() if v == "FAIL"]
         diags = {}
@@ -553,6 +572,21 @@ def cmd_close(a):
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the TRON-TVM fuzz record lacks {', '.join(miss)}")
             return 3
+
+    # The closure is about what the gate audited: the same lock and the same solution files, byte for byte.
+    if not st.get("lock_digest") or verdict.get("lock_digest") != st.get("lock_digest"):
+        t.move(st, "ERROR", f"CLOSE refused: the gate audited the lock with digest {verdict.get('lock_digest')!r}, "
+                            f"the task's lock is {st.get('lock_digest')!r}")
+        return 3
+    aud = audited_solution(audit)
+    if aud is None:
+        t.move(st, "ERROR", f"CLOSE refused: the audit {audit} has no solution manifest (a gate run before v0.3.4?)")
+        return 3
+    cur = {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)}
+    if cur != aud:
+        diff = sorted(k for k in set(cur) | set(aud) if cur.get(k) != aud.get(k))
+        t.move(st, "ERROR", f"CLOSE refused: the solution differs from the one the gate audited: {', '.join(diff)[:300]}")
+        return 3
 
     def grab(stage, pat):
         p = audit / "stages" / f"{stage}.log"

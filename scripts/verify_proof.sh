@@ -61,6 +61,13 @@ mkdir "$RUN/stages"
 RUN="$(cd "$RUN" && pwd)"; export RUN
 
 finish() { # finish EXITCODE VERDICT
+  local code="$1" v="$2"
+  # The lock copies once more: the verdict's lock_digest is read from them (a writer in the run after the last check).
+  if [ -s "$RUN/lock.sha256sums" ] && ! (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1; then
+    echo "BLOCKED: the gate's copy of the lock changed before the verdict" > "$RUN/stages/lock_copy.log"
+    stage_set lock_copy BLOCKED; cat "$RUN/stages/lock_copy.log"; code=2; v=BLOCKED
+  fi
+  set -- "$code" "$v"
   python3 -I "$HERE/verdict.py" "$RUN" "$2" "$1" "$proj" "$lock" "${LOCKC:-}" > "$RUN/verdict.json"
   note "verdict $2 (exit $1) — $RUN/verdict.json"
   [ -s "$RUN/signer.txt" ] && echo "SPEC-LOCK $(cat "$RUN/signer.txt")"
@@ -82,13 +89,14 @@ finish() { # finish EXITCODE VERDICT
 #                                      in the gate's copy (with :project, in the project only): a solution swapped after
 #                                      the lint
 #   FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL]  in gate_inner.sh, right before the check of STEP (audit,
-#                                      comparator_native, export, comparator_export): edit REL, plant REL, or make
-#                                      .lake in RUN/TREE (a writer in the run between the checks)
+#                                      comparator_native, export, comparator_export, or end: after the last step): edit REL, plant REL, make .lake,
+#                                      a link REL or a directory REL in RUN/TREE (TREE lock: the gate's lock copies)
+#                                      (a writer in the run between the checks)
 compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
 
 # The lock, its signature and its allowed signers are copied once into the fresh run directory, and everything after
 # (the signature check, the content check, staging, the verdict's digest) reads only these copies.
-mkdir "$RUN/lock"; LOCKC="$RUN/lock/$(basename "$lock")"
+mkdir "$RUN/lock"; LOCKC="$RUN/lock/$(basename "$lock")"; copies=()
 for f in "$lock" "$lock.sig" "${lock%.sha256}.allowed_signers"; do
   [ -e "$f" ] || [ -L "$f" ] || continue
   [ -L "$f" ] && { echo "BLOCKED: $f is a symbolic link" > "$RUN/stages/lock.log"; stage_set lock BLOCKED; finish 2 BLOCKED; }
@@ -99,9 +107,11 @@ for f in "$lock" "$lock.sig" "${lock%.sha256}.allowed_signers"; do
   c="$RUN/lock/$(basename "$f")"
   if [ -L "$c" ] || [ ! -f "$c" ]; then echo "BLOCKED: $f was replaced by a link or a non-file while it was copied" > "$RUN/stages/lock.log"
     stage_set lock BLOCKED; finish 2 BLOCKED; fi
+  copies+=("$(basename "$f")")
 done
-# The copies' hashes, checked again before the held-out copy is used (a writer in the run directory after the check).
-(cd "$RUN/lock" && sha256sum -- * > "$RUN/lock.sha256sums")
+# The copies' hashes, checked again before the held-out copy is used, before every audit step (gate_inner.sh) and
+# before the verdict (a writer in the run directory after the check). Named one by one: a glob skips a dotfile.
+(cd "$RUN/lock" && sha256sum -- "${copies[@]}" > "$RUN/lock.sha256sums")
 if [ -n "${FV_TEST_HOOK_LOCK_SWAP:-}" ]; then cp -- "$FV_TEST_HOOK_LOCK_SWAP" "$lock"; fi   # a genuine lock put back for the check
 ln -s "lock/$(basename "$lock")" "$RUN/lock.manifest"
 verify_tree() { # verify_tree DIR: DIR holds every locked file with its locked sha256

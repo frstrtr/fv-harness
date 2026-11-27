@@ -18,17 +18,28 @@ if [ "$ifaces" = "lo " ]; then stage_set netns PASS; else stage_set netns ERROR;
 # ---- the staged trees, checked again right before every step that reads them ---------------------
 # Every locked file with its locked hash, every staged solution file with its staged hash, and nothing else: a
 # file the staging did not put there fails, and so does .lake in a tree that has not been built yet.
+listed_entries() { # listed_entries TREE: every listed file of TREE and each directory above it, one per line
+  # (the solution directory is listed too: the staging makes it even for an empty solution)
+  { cut -d' ' -f3- "$RUN/lock.manifest"; cut -d' ' -f3- "$RUN/staged-$1.manifest"; echo "$FV_SOLUTION_REL"; } | while IFS= read -r f; do
+    [ -n "$f" ] || continue; echo "$f"; while [ "$f" != "${f%/*}" ]; do f="${f%/*}"; echo "$f"; done
+  done | LC_ALL=C sort -u
+}
 check_tree() { # check_tree TREE BUILT(0|1) STEP
   local d="$RUN/$1" extra
+  # The gate's lock copies first: the manifest every check below reads is the one the lock stage checked.
+  (cd "$RUN/lock" && sha256sum --check --quiet --strict "$RUN/lock.sha256sums") > /dev/null 2>&1 \
+    || { echo "BLOCKED: the gate's copy of the lock changed before $3"; return 1; }
   (cd "$d" && sha256sum --check --quiet --strict "$RUN/lock.manifest" \
      && { [ ! -s "$RUN/staged-$1.manifest" ] || sha256sum --check --quiet --strict "$RUN/staged-$1.manifest"; }) \
     > /dev/null 2>&1 || { echo "BLOCKED: staged tree $1 differs from the lock or its staging before $3"; return 1; }
-  extra=$(cd "$d" && find . -type f ! -path "./.lake/*" -printf '%P\n' | LC_ALL=C sort \
-          | comm -23 - <( { cut -d' ' -f3- "$RUN/lock.manifest"; cut -d' ' -f3- "$RUN/staged-$1.manifest"; } | LC_ALL=C sort))
-  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has files the staging did not put there before $3: $(echo $extra | cut -c1-200)"; return 1; }
+  # Anything the staging did not put there, of any type (a file, a link, a directory, a fifo), outside .lake.
+  extra=$(cd "$d" && find . -mindepth 1 ! -path ./.lake ! -path "./.lake/*" -printf '%P\n' | LC_ALL=C sort \
+          | comm -23 - <(listed_entries "$1"))
+  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has entries the staging did not put there before $3: $(echo $extra | cut -c1-200)"; return 1; }
   [ "$2" = 1 ] || [ ! -e "$d/.lake" ] || { echo "BLOCKED: staged tree $1 has a .lake before its first build ($3)"; return 1; }
 }
 inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verify_proof.sh records it): a writer in the run
+  # (ACTION edit, plant, lake, link or dir; TREE a staged tree, or lock for the gate's lock copies)
   local step act tree rel
   [ -n "${FV_TEST_HOOK_INNER:-}" ] || return 0
   IFS=: read -r step act tree rel <<< "$FV_TEST_HOOK_INNER"
@@ -37,6 +48,8 @@ inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verif
     edit) chmod u+w "$RUN/$tree/$rel"; printf '\n-- FV_TEST_HOOK_INNER\n' >> "$RUN/$tree/$rel" ;;
     plant) mkdir -p "$(dirname "$RUN/$tree/$rel")"; echo "-- FV_TEST_HOOK_INNER" > "$RUN/$tree/$rel" ;;
     lake) mkdir -p "$RUN/$tree/.lake/build" ;;
+    link) ln -s ../../lakefile.toml "$RUN/$tree/$rel" ;;
+    dir) mkdir -p "$RUN/$tree/$rel" ;;
   esac
 }
 check_trees() { # check_trees STEP TREE:BUILT ...
@@ -158,4 +171,5 @@ else
   echo "con-leche master binary missing: $CON_LECHE_MASTER_BIN" > "$RUN/stages/con_leche_compare.log"
   stage_set con_leche_compare ERROR
 fi
+inner_hook end   # controls only: a writer in the run after the last step, before verify_proof.sh's verdict
 exit 0
