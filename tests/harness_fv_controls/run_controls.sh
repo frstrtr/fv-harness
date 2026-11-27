@@ -204,7 +204,8 @@ fi
 # (a) a locked file edited before the audit; (b) a file planted before the audit; (c) .lake made before the first build;
 # (d) a file planted in the native tree before comparator_native; (e) the staged solution edited before the export;
 # (f) a locked file of the built trusted tree edited before comparator_export; (g) a symbolic link and (h) an empty
-# directory planted before the audit (unlisted entries of any type); (i) the gate's lock copy edited before the audit;
+# directory planted before the audit (unlisted entries of any type); (i) a locked file and its hash in the gate's lock
+# copy edited together, consistently, before the audit;
 # (j) the lock copy edited after the last step, before the verdict.
 r118=""
 inner_case() { # inner_case KEY HOOK MESSAGE [STAGE-THAT-MUST-HAVE-RUN]
@@ -225,7 +226,9 @@ inner_case e export:edit:full:spec/solution/Solution.lean "differs from the lock
 inner_case f comparator_export:edit:trusted:spec/challenge/Challenge.lean "differs from the lock or its staging before comparator_export" export
 inner_case g audit:link:full:spec/solution/Linked.lean "entries the staging did not put there before audit"
 inner_case h audit:dir:native:spec/solution/Empty "entries the staging did not put there before audit"
-inner_case i audit:edit:lock:conservation.sha256 "the gate's copy of the lock changed before audit"
+# (i) a consistent double edit before the audit: a locked file changed in every staged tree AND its hash in the gate's
+# lock copy, so the trees agree with the edited copy; only the re-check of the copy against its recorded hashes stops it.
+inner_case i audit:relock:all:spec/challenge/Challenge.lean "the gate's copy of the lock changed before audit"
 # (j) the lock copy edited after the last audit step: the verdict re-checks it (BLOCKED, stage lock_copy).
 p=$(new_project c118j); FV_TEST_HOOK_INNER=end:edit:lock:conservation.sha256 \
   "$ROOT/scripts/verify_proof.sh" --project "$p" --lock "$LOCK" --out "$OUT/c118j/run" > "$OUT/c118j/gate.out" 2>&1; rj=$?
@@ -233,7 +236,7 @@ p=$(new_project c118j); FV_TEST_HOOK_INNER=end:edit:lock:conservation.sha256 \
   && jq -e '.verdict == "BLOCKED"' "$OUT/c118j/run/verdict.json" > /dev/null; } \
   || r118+="(j) exit=$rj lock_copy=$(cat "$OUT/c118j/run/stages/lock_copy.status" 2>/dev/null); "
 if [ -z "$r118" ]; then
-  report c118_inner_rechecks OK "a writer in the run after the gate's checks is BLOCKED at the next step: (a) a locked file edited, (b) a file planted, (c) an early .lake, all before the audit; (d) a file planted before comparator_native; (e) the staged solution edited before the export; (f) the built trusted tree edited before comparator_export; (g) a link and (h) a directory planted, (i) the lock copy edited, before the audit; (j) the lock copy edited after the last step: BLOCKED at the verdict"
+  report c118_inner_rechecks OK "a writer in the run after the gate's checks is BLOCKED at the next step: (a) a locked file edited, (b) a file planted, (c) an early .lake, all before the audit; (d) a file planted before comparator_native; (e) the staged solution edited before the export; (f) the built trusted tree edited before comparator_export; (g) a link and (h) a directory planted, (i) a locked file and its hash in the lock copy edited consistently, before the audit; (j) the lock copy edited after the last step: BLOCKED at the verdict"
 else
   report c118_inner_rechecks WRONG "$r118"
 fi

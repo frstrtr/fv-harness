@@ -39,7 +39,8 @@ check_tree() { # check_tree TREE BUILT(0|1) STEP
   [ "$2" = 1 ] || [ ! -e "$d/.lake" ] || { echo "BLOCKED: staged tree $1 has a .lake before its first build ($3)"; return 1; }
 }
 inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verify_proof.sh records it): a writer in the run
-  # (ACTION edit, plant, lake, link or dir; TREE a staged tree, or lock for the gate's lock copies)
+  # (ACTION edit, plant, lake, link, dir, or relock: REL edited in every tree and its hash in the lock copy;
+  # TREE a staged tree, or lock for the gate's lock copies)
   local step act tree rel
   [ -n "${FV_TEST_HOOK_INNER:-}" ] || return 0
   IFS=: read -r step act tree rel <<< "$FV_TEST_HOOK_INNER"
@@ -50,6 +51,10 @@ inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verif
     lake) mkdir -p "$RUN/$tree/.lake/build" ;;
     link) ln -s ../../lakefile.toml "$RUN/$tree/$rel" ;;
     dir) mkdir -p "$RUN/$tree/$rel" ;;
+    relock)   # a consistent double edit: the locked file REL in every staged tree, and its hash in the lock copy
+      local t m h; for t in trusted full native; do chmod u+w "$RUN/$t/$rel"; printf '\n-- FV_TEST_HOOK_INNER\n' >> "$RUN/$t/$rel"; done
+      m=$(readlink -f "$RUN/lock.manifest"); h=$(sha256sum < "$RUN/trusted/$rel" | cut -d' ' -f1); chmod u+w "$m"
+      awk -v r="$rel" -v h="$h" '{ p = substr($0, 67); if (p == r) print h "  " p; else print }' "$m" > "$m.new" && cat "$m.new" > "$m" && rm -f "$m.new" ;;
   esac
 }
 check_trees() { # check_trees STEP TREE:BUILT ...
