@@ -1,0 +1,23 @@
+# v0.3.4 reds: each new control run against the code without its feature (gate host, cores 12-15), the test hooks
+# kept. WRONG is the expected result here.
+# RE (5ffb6f4): gate_inner.sh without the lock-copy re-check and comparing regular files only (as in v0.3.3),
+# verify_proof.sh without the re-check before the verdict, formal_task.py as at 6720a8e (CLOSE not comparing with the
+# audit): c118 (g)-(j), c119
+c118_inner_rechecks    WRONG  (g) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (h) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (i) exit=2 staged=BLOCKED [BLOCKED: staged tree trusted differs from the lock or its staging before audit]; (j) exit=0 lock_copy=; 
+c119_close_audited     WRONG  (a) exit=1 [KeyError: 'cmake_dir']; (c) exit=1 [KeyError: 'cmake_dir']; (b) exit=1 [KeyError: 'cmake_dir']; 
+# c118 (i) above is the earlier single edit of the lock copy: BLOCKED by the tree re-hash, a later layer. It is now a
+# consistent double edit (681a5d5); its red on 681a5d5, with the same RE patches:
+c118_inner_rechecks    WRONG  (g) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (h) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (i) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (j) exit=0 lock_copy=; 
+# c115 (d) isolated (681a5d5 with only the (d) red: the lock checked in place, lock.manifest still the link to the
+# gate's copy). The genuine lock passes the check, the forged copy names the edited challenge, and the edited
+# challenge is audited and passes:
+c115_gate_held_out     WRONG  (d) exit=0 lock=PASS trusted=staged; 
+#   lock=PASS
+#   held_out=PASS
+#   staged=PASS
+#   the hook line in the audited trusted challenge: 1
+# Why the earlier red of (d) (red-v033.txt, 286d4a6) was BLOCKED at the held-out step instead: that red tree also
+# carried the (e) red, which writes lock.manifest as a plain copy of the lock file after the LOCK_SWAP hook has put
+# the genuine G back. The gate's copy was the forged F (b18b7174…), lock.manifest was G (64e0f8f7…), and the held-out
+# step compared the edited project with G. The two reds interacted; nothing changed during the run. On the release
+# code lock.manifest is the link to the copy, so that path does not exist.

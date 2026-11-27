@@ -7,13 +7,14 @@ implementation language. They come from `tests/harness_fv_controls/run_controls.
 4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on this release's code (47b5dee); the later commits change only documentation and comments (the README,
-this directory, the release notes and comments in `scripts/verify_proof.sh`), no code.
+The run was on 5ffb6f4. One later commit, 681a5d5, changes control c118 (i) and its test hook only (a consistent double
+edit instead of a single one); c118 was run again alone on 681a5d5, on the release code and against its red
+(`c118-681a5d5.txt`). The other later commits change only documentation and this directory.
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
 record has a complete classification except the controls whose subject is a classification or retention error or a
-skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b)), and c115 (f)'s fuzz record, which the control writes
-by hand (no classes) to test CLOSE.
+skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b)), and the fuzz records c115 (f) and c119 write by
+hand (no classes) to test CLOSE.
 
 `clang18-and-red.txt`: c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
@@ -22,9 +23,19 @@ an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and 
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
 
-Result: 95 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+Result: 96 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
 The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
 naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
+
+## Controls added in v0.3.4
+
+Each was first run against the code without its feature, where it misbehaved (`red-v034.txt`):
+- c118 (g) a symbolic link and (h) an empty directory planted before the audit are BLOCKED;
+- c118 (i) a consistent double edit (a locked file in every staged tree and its hash in the gate's lock copy) is
+  BLOCKED by the lock-copy re-check; (j) the lock copy edited after the last step is BLOCKED at the verdict;
+- c119: CLOSE refuses a lock digest other than the audited one, a solution edited after the audit, and a gate run
+  without a solution manifest;
+- c108's synthetic audit carries the lock digest and the solution manifest.
 
 ## Controls added in v0.3.3
 
