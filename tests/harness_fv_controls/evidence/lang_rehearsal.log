@@ -1,4 +1,4 @@
-RUN 20261128T192127-2194273 harness {"commit":"c4bbbfe2586417f492633c97c41a897960242dcc","dirty":null}
+RUN 20261129T030335-3196460 harness {"commit":"66cbfd8dbde52a04e81f76c436365538079a0e0b","dirty":false}
 OK    cpp: CLOSED, closure fuzz.lang cpp, impl 1 file(s) from cpp/impl
 OK    cpp: drift (cpp/impl-buggy) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    rust: CLOSED, closure fuzz.lang rust, impl 1 file(s) from impl
