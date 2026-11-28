@@ -26,3 +26,6 @@ c115_gate_held_out     WRONG  (d) exit=0 lock=PASS trusted=staged;
 # c118 (k), c119 (e), (f). c119 (a)'s refusal there comes from the earlier check, worded differently.
 c118_inner_rechecks    WRONG  (k) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; 
 c119_close_audited     WRONG  (a) exit=3 [[c119a-565648] CLOSE -> ERROR: CLOSE refused: the gate audited the lock with digest '64e0f8f79ee7b9a]; (f) exit=0 [[c119f-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119f-565648/cl]; (e) exit=0 [[c119e-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119e-565648/cl]; 
+# RY (cfcec03): formal_task.py without the recorded-tree check, with the integrity checks after the coverage decision (as
+# before), and without the source comparison, the CLOSE test hook kept: c119 (g), (h), (i).
+c119_close_audited     WRONG  (g) exit=0 [[c119g-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119g-1052253/closure.js]; (h) exit=11 [[c119h-1052253] CLOSE refused: reduced coverage (no classification record); the task stays in CLOSE: close it ]; (i) exit=0 [[c119i-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119i-1052253/closure.js]; 
