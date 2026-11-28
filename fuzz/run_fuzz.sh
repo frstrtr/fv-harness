@@ -698,7 +698,15 @@ fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or not
 
 keep_reproducers() { # a failing input joins the persisted corpus, so replay fails until it is fixed
   [ "$merge" -eq 1 ] || return 0
-  for f in "$RUN"/artifacts/*; do [ -f "$f" ] && cp "$f" "$corpus/"; done
+  # The corpus holds content-named inputs (scripts/source_digests.py): an artifact whose name ends in another hash (the
+  # C++ and Rust oracles' mismatch-<fnv1a>) joins it as <prefix>-<sha1 of its content>.
+  local f b h n
+  for f in "$RUN"/artifacts/*; do
+    [ -f "$f" ] || continue
+    b=$(basename "$f"); h=$(sha1sum < "$f" | cut -c1-40)
+    case "$b" in "$h"|*-"$h") n="$b" ;; *-*) n="${b%-*}-$h" ;; *) n="$h" ;; esac
+    cp "$f" "$corpus/$n"
+  done
 }
 
 # Every process that runs the implementation under test runs offline: inside capped_off, except for a
