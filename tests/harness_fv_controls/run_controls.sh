@@ -341,10 +341,9 @@ on121 "$D121/s" 121g; rg=$?; T121g=$(ls -d "$D119"/c119121g-* | head -1)
 HOOK119I=ledger.hpp on121 "$D121/s" 121b; rb=$?
 refused121 121b $rb 3 'CLOSE refused: the recorded tree differs from the checked files (impl/ledger.hpp)' 
 git -C "$D121/s" checkout -q -- .
-# (h) a file no check covers: ignored by git, in the solution directory but not a .lean file
-echo lean/spec/solution/notes.txt > "$D121/s/.gitignore"; echo notes > "$D121/s/lean/spec/solution/notes.txt"
-git -C "$D121/s" add .gitignore && git -C "$D121/s" -c user.name=c121 -c user.email=c121@localhost commit -qm ignore
-HOOK119=spec/solution/notes.txt on121 "$D121/s" 121h; rh=$?
+# (h) a file no check covers: the project's own .lake (left out by exact path)
+mkdir -p "$D121/s/lean/.lake"; echo junk > "$D121/s/lean/.lake/c121"
+HOOK119=.lake/c121 on121 "$D121/s" 121h; rh=$?
 refused121 121h $rh 3 'CLOSE refused: test hooks FV_TEST_HOOK_CLOSE_EDIT ran'
 jq -e '.history[-1].test_hooks == ["FV_TEST_HOOK_CLOSE_EDIT"]' "$(ls -d "$D119"/c119121h-*/state.json | head -1)" > /dev/null 2>&1 \
   || r121+="(h) the hook is not in the history; "
@@ -370,6 +369,48 @@ if [ -z "$r121" ]; then
   report c121_close_sources OK "CLOSE: (a) a worktree project (.git a file): CLOSED; (g) impl and fuzz in the project's repository: CLOSED, no source directory outside the tree; (b) a writer to impl/ after the source check: refused at impl/ledger.hpp; (c) a project outside git with a writer after the checks: refused against the hashed manifest; (d) a hook path outside the project: ERROR, nothing written; (e) an empty implementation record (no implementation directory): refused; (f) a link planted in impl/: refused; (h) a hooked run is never CLOSED"
 else
   report c121_close_sources WRONG "$r121"
+fi
+
+# Control 122: nothing that can run is left out of the recorded tree. With the project, impl/ and fuzz/ in one
+# repository: (a) an extension module git ignores in impl/ (it would load before the tracked ledger source) and (b) a
+# .pyc under impl/__pycache__/ that git ignores: each refused; (f) a project file git ignores: refused. A corpus file
+# not named by its content (corpus/x.h a binding could include) is in the source record: (c) edited after COUPLE:
+# refused; (h) ignored by git: refused. (d) An input named by its content's SHA-1, added after the commit as libFuzzer
+# adds them: CLOSED. (e) A project outside git whose .source-commit is a symbolic link: refused.
+r122=""; D122="$OUT/c122"; rm -rf "$D122"; mkdir -p "$D122"
+refused122() { # refused122 KEY RC WANT_RC PATTERN
+  { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r122+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
+mk122() { # mk122 KEY GITIGNORE: the shipped layout as a repository with that .gitignore, committed
+  mk121 "$D122/$1"; printf '%s\n' "$2" > "$D122/$1/.gitignore"; git121 "$D122/$1"; }
+mk122 a '*.so'; echo 'ELF' > "$D122/a/impl/ledger.cpython-312-x86_64-linux-gnu.so"; couple121 "$D122/a" "$D122/a"
+P119X="$D122/a/lean" I119X="$D122/a/impl" F119X="$D122/a/fuzz" close119 122a "$OUT/c1_clean/run" "$L119" "$D122/a/couple"
+refused122 122a $? 3 'CLOSE refused: the recorded tree differs from the checked files (impl/ledger.cpython-312-x86_64-linux-gnu.so)'
+mk122 b '__pycache__/'; mkdir -p "$D122/b/impl/__pycache__"; echo 'pyc' > "$D122/b/impl/__pycache__/ledger.cpython-312.pyc"; couple121 "$D122/b" "$D122/b"
+P119X="$D122/b/lean" I119X="$D122/b/impl" F119X="$D122/b/fuzz" close119 122b "$OUT/c1_clean/run" "$L119" "$D122/b/couple"
+refused122 122b $? 3 'CLOSE refused: the recorded tree differs from the checked files (impl/__pycache__/ledger.cpython-312.pyc)'
+mk122 f 'lean/spec/solution/notes.txt'; echo notes > "$D122/f/lean/spec/solution/notes.txt"; couple121 "$D122/f" "$D122/f"
+P119X="$D122/f/lean" I119X="$D122/f/impl" F119X="$D122/f/fuzz" close119 122f "$OUT/c1_clean/run" "$L119" "$D122/f/couple"
+refused122 122f $? 3 'CLOSE refused: the recorded tree differs from the checked files (lean/spec/solution/notes.txt)'
+mk121 "$D122/c"; echo '#define FV_C122 1' > "$D122/c/fuzz/corpus/x.h"; git121 "$D122/c"; couple121 "$D122/c" "$D122/c"
+jq -e '.source_digests.binding | has("corpus/x.h")' "$D122/c/couple/fuzz.json" > /dev/null || r122+="(c) corpus/x.h not in the source record; "
+echo '#define FV_C122 2' > "$D122/c/fuzz/corpus/x.h"
+P119X="$D122/c/lean" I119X="$D122/c/impl" F119X="$D122/c/fuzz" close119 122c "$OUT/c1_clean/run" "$L119" "$D122/c/couple"
+refused122 122c $? 3 "CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: binding/corpus/x.h"
+mk122 h 'fuzz/corpus/x.h'; echo '#define FV_C122 1' > "$D122/h/fuzz/corpus/x.h"; couple121 "$D122/h" "$D122/h"
+P119X="$D122/h/lean" I119X="$D122/h/impl" F119X="$D122/h/fuzz" close119 122h "$OUT/c1_clean/run" "$L119" "$D122/h/couple"
+refused122 122h $? 3 'CLOSE refused: the recorded tree differs from the checked files (fuzz/corpus/x.h)'
+mk122 d ''; printf 'c122 input' > "$D122/d/fuzz/corpus/$(printf 'c122 input' | sha1sum | cut -c1-40)"
+couple121 "$D122/d" "$D122/d"
+P119X="$D122/d/lean" I119X="$D122/d/impl" F119X="$D122/d/fuzz" close119 122d "$OUT/c1_clean/run" "$L119" "$D122/d/couple"; rd122=$?
+{ [ $rd122 -eq 0 ] && [ "$(jq -r .state "$(ls -d "$D119"/c119122d-*/state.json | head -1)")" = CLOSED ]; } || r122+="(d) exit=$rd122 [$(tail -1 "$D119/122d.out" | cut -c1-110)]; "
+mk121 "$D122/e"; mkdir -p "$D122/elsewhere"; echo 0123abc > "$D122/elsewhere/.source-commit"   # a root that holds none of it
+ln -s "$D122/elsewhere/.source-commit" "$D122/e/.source-commit"; couple121 "$D122/e" "$D122/e"
+P119X="$D122/e/lean" I119X="$D122/e/impl" F119X="$D122/e/fuzz" close119 122e "$OUT/c1_clean/run" "$L119" "$D122/e/couple"
+refused122 122e $? 3 'CLOSE refused: .*\.source-commit is a symbolic link'
+if [ -z "$r122" ]; then
+  report c122_close_whole_tree OK "CLOSE refuses (a) an ignored extension module and (b) an ignored .pyc in impl/, (f) an ignored project file, a corpus header (c) edited after COUPLE or (h) ignored by git, (e) a linked .source-commit; (d) a content-named corpus input added after the commit: CLOSED"
+else
+  report c122_close_whole_tree WRONG "$r122"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a

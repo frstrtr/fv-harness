@@ -145,7 +145,10 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
     """The recorded tree against the checked files ("" if they agree). snap is the project snapshot; sources lists
     (directory, {rel: sha256}, [excluded absolute paths]) for the implementation and binding directories.
     - git tree: for the project and every source directory inside the repository, each blob of the tree object under
-      that directory must equal the checked file, and each checked file must be in the tree or ignored by git.
+      that directory must equal the checked file, and each checked file must be in the tree: a file git ignores or
+      does not track is refused too (an ignored extension module or .pyc can run instead of the tracked source).
+      Only the exact exclusions are left out: the project's own .lake and .git, and the content-named files of the
+      campaign's corpus (bound by their names; every other corpus file is in the source record and checked here).
     - sha256 manifest (no git): the same, against the manifest closed_tree hashed (its "manifest").
     A source directory outside the recorded tree is not covered by it; closure.json says so (sources_outside_tree)."""
     kind = ct.get("content_kind")
@@ -164,8 +167,8 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
         pre = "" if dp == root else str(dp.relative_to(root)) + "/"
         ex = [str(pathlib.Path(e).resolve().relative_to(dp)) for e in excl
               if pathlib.Path(e).resolve() == dp or dp in pathlib.Path(e).resolve().parents]
-        def excluded(rel: str) -> bool:
-            return any(rel == e or rel.startswith(e + "/") for e in ex)
+        def excluded(rel: str) -> bool:   # an excluded path, unless the record holds it (a corpus file that is not
+            return rel not in files and any(rel == e or rel.startswith(e + "/") for e in ex)   # content-named)
         seen = set()
         if kind == "git tree":
             ls = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or "."],
@@ -184,8 +187,7 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
                                       capture_output=True, check=True).stdout
                 if files.get(rel) != hashlib.sha256(blob).hexdigest():
                     bad.append(pre + rel)
-            bad += [pre + k for k in files if k not in seen and not excluded(k)
-                    and subprocess.run(["git", "-C", str(root), "check-ignore", "-q", pre + k]).returncode != 0]
+            bad += [pre + k for k in files if k not in seen and not excluded(k)]
         else:
             for path, h in (ct.get("manifest") or {}).items():
                 if pre and not path.startswith(pre):
@@ -550,6 +552,9 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
                 "tracked_changes": bool(dirty), "excluded": rel}
     for d in [proj, *proj.parents]:
         f = d / ".source-commit"
+        if f.is_symlink():   # a link could move the recorded root anywhere: never followed
+            return {"commit": None, "source": f"refused: {f} is a symbolic link", "content_tree": None, "content_kind": None,
+                    "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
         if f.is_file():
             d = d.resolve()
             rel = [str(g.relative_to(d)) for g in gen if d in g.parents]
@@ -798,6 +803,9 @@ def cmd_close(a):
     bad_tree = tree_mismatch(proj, {**ct, "manifest": man}, snap, srcs)
     if bad_tree:
         t.move(st, "ERROR", f"CLOSE refused: the recorded tree differs from the checked files ({bad_tree[:300]})")
+        return 3
+    if str(ct.get("source", "")).startswith("refused:"):
+        t.move(st, "ERROR", f"CLOSE refused: {ct['source'][len('refused: '):]}")
         return 3
     ct["sources_outside_tree"] = sources_outside(ct, proj, [sd["impl_dir"], sd["binding_dir"]])
     if close_hooks:

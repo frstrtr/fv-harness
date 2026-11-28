@@ -6,8 +6,10 @@ closes only when they are unchanged).
 Rules:
 - every regular file under the directory is recorded, whatever its name (a source in a subdirectory called build,
   target or __pycache__, a .pyc file, a file named like a generated directory);
-- only exact paths are left out: the ones given with --exclude (the campaign's persisted corpus, which the campaign
-  itself writes), and only when they lie inside the directory;
+- the corpus (--exclude: the campaign's persisted corpus, which the campaign itself writes) is left out only for its
+  content-named files: a file named by the SHA-1 of its content, alone or after an artifact prefix (libFuzzer's or the harness's,
+  e.g. `crash-`, `w2-crash-`, `mismatch-`, `retain-candidate-...`), is bound by its name (up to SHA-1 collisions). Any other
+  corpus file (a seed, or a header a binding could include) is recorded like a source;
 - anything that is neither a regular file nor a directory (a symbolic link, a FIFO, a socket, a device) is refused,
   and so is a directory that is itself a link, or a directory that cannot be read: the record would not say what was
   built.
@@ -22,12 +24,59 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 
 
 def physical(d: str) -> str:
     return os.path.realpath(d)
+
+
+def file_sha256(p: str) -> str | None:
+    """sha256 of the regular file p, or None. Opened without following a link and without blocking (a FIFO put in its
+    place after the lstat would otherwise hang the read), checked to be a regular file on the open descriptor, and
+    hashed in chunks."""
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        os.set_blocking(fd, True)
+        h = hashlib.sha256()
+        while chunk := os.read(fd, 1 << 20):
+            h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def content_named(name: str, sha1: str) -> bool:
+    """True iff name is the SHA-1 of the content, alone or after a lowercase artifact prefix ending in '-'."""
+    return name == sha1 or (name.endswith("-" + sha1) and re.fullmatch(r"[a-z0-9][a-z0-9-]*-", name[:-40]) is not None)
+
+
+def file_sha1(p: str) -> str | None:
+    try:
+        fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        os.set_blocking(fd, True)
+        h = hashlib.sha1()
+        while chunk := os.read(fd, 1 << 20):
+            h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
 
 
 def source_list(d: str, exclude: list[str] | tuple = ()) -> tuple[dict, list]:
@@ -44,11 +93,10 @@ def source_list(d: str, exclude: list[str] | tuple = ()) -> tuple[dict, list]:
         refused.append(f"{e.filename}: cannot be read ({e.strerror})")
 
     for cur, dirs, names in os.walk(root, onerror=err):
+        in_corpus = any(cur == e or cur.startswith(e + os.sep) for e in ex)
         keep = []
         for x in sorted(dirs):
             p = os.path.join(cur, x)
-            if p in ex:
-                continue
             if os.path.islink(p):
                 refused.append(f"{os.path.relpath(p, root)}: a symbolic link (to a directory)")
             else:
@@ -56,8 +104,6 @@ def source_list(d: str, exclude: list[str] | tuple = ()) -> tuple[dict, list]:
         dirs[:] = keep
         for x in sorted(names):
             p = os.path.join(cur, x)
-            if p in ex:
-                continue
             rel = os.path.relpath(p, root)
             try:
                 m = os.lstat(p).st_mode
@@ -69,11 +115,15 @@ def source_list(d: str, exclude: list[str] | tuple = ()) -> tuple[dict, list]:
             elif not stat.S_ISREG(m):
                 refused.append(f"{rel}: not a regular file")
             else:
-                try:
-                    with open(p, "rb", opener=lambda f, fl: os.open(f, fl | os.O_NOFOLLOW)) as fh:
-                        files[rel] = hashlib.sha256(fh.read()).hexdigest()
-                except OSError as e:
-                    refused.append(f"{rel}: cannot be read ({e.strerror})")
+                if in_corpus:
+                    h1 = file_sha1(p)
+                    if h1 is not None and content_named(x, h1):
+                        continue   # bound by its name
+                h = file_sha256(p)
+                if h is None:
+                    refused.append(f"{rel}: not a regular file when opened, or cannot be read")
+                else:
+                    files[rel] = h
     return files, refused
 
 

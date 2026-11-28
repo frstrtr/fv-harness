@@ -60,7 +60,8 @@
 #                      the compiler's: BLOCKED; (i) a driver that dies mid-run: ERROR, its input NOT kept as
 #                      a reproducer (merge path, corpus unchanged); (j) a binding that never calls the TRON-TVM
 #                      (its implementation answers from the oracle itself): ERROR, not PASS; (k)
-#                      JAVA_TOOL_OPTIONS set: ERROR; (l) a binding that sends one transaction in warm_up and
+#                      JAVA_TOOL_OPTIONS set by the caller: it never reaches the JVM (run_fuzz.sh's clean
+#                      environment; the JVM would print "Picked up JAVA_TOOL_OPTIONS"), the run PASSes; (l) a binding that sends one transaction in warm_up and
 #                      then answers every step from the oracle: ERROR (every implementation step must send a
 #                      transaction), not PASS; (m) a driver that leaves the energy-limit fork inactive: ERROR;
 #                      (n) an input over the per-input timeout (the executor's time): ERROR, corpus unchanged,
@@ -525,7 +526,8 @@ c36b=""
 [ $rf_h -eq 2 ] && [[ "$(dj h)" == "DEPLOYED CODE MISMATCH"* ]] || c36b+="(h) exit=$rf_h [$(dj h)] "
 [ $rf_i -eq 3 ] && [[ "$(dj i)" == "TRON-TVM reference executor: driver gone"* ]] && [ "$ni_a" -eq "$ni_b" ] || c36b+="(i) exit=$rf_i corpus $ni_a->$ni_b [$(dj i)] "
 [ $rf_j -eq 3 ] && [[ "$(dj j)" == "TRON-TVM reference executor: step 0: impl_step sent no transaction"* ]] || c36b+="(j) exit=$rf_j [$(dj j)] "
-[ $rf_k -eq 3 ] && [[ "$(dj k)" == "JAVA_TOOL_OPTIONS is set"* ]] || c36b+="(k) exit=$rf_k [$(dj k)] "
+[ $rf_k -eq 0 ] && [ -e "$R/k/run/tron-tvm/driver.log" ] && ! grep -q 'Picked up JAVA_TOOL_OPTIONS' "$R/k/run/tron-tvm/driver.log" \
+  || c36b+="(k) exit=$rf_k [$(dj k)] picked-up=$(grep -c 'Picked up JAVA_TOOL_OPTIONS' "$R/k/run/tron-tvm/driver.log" 2>/dev/null) "
 [ $rf_l -eq 3 ] && [[ "$(dj l)" == "TRON-TVM reference executor: step 0: impl_step sent no transaction"* ]] || c36b+="(l) exit=$rf_l [$(dj l)] "
 [ $rf_m -eq 3 ] && [[ "$(dj m)" == "the energy-limit fork was not active"* ]] || c36b+="(m) exit=$rf_m [$(dj m)] "
 [ $rf_n -eq 3 ] && [[ "$(dj n)" == "TRON-TVM reference executor: an input exceeded the per-input timeout"* ]] && [ "$nn_a" -eq "$nn_b" ] \
@@ -537,7 +539,7 @@ if [ -z "$c36b" ] && [ $ra -ne 0 ] && grep -q "cpu-time limit is not disabled" "
    && [[ "$rb" == "error "*"keys it cannot apply [getAllowSomethingNew]"* ]] && [[ "$rcx" == "error "*"leaves unset [saveAllowMultiSign]"* ]] \
    && [ $rd -eq 3 ] && jq -e '.detail | contains("not the recorded one")' "$R/prof/fuzz.json" > /dev/null \
    && [ $re -eq 3 ] && jq -e '.detail | contains("not the pinned build")' "$R/solcrun/fuzz.json" > /dev/null; then
-  echo "c36_tron_tvm_refusals OK no --debug: client aborts; unknown profile key: refused; unset parameter (allowMultiSign): refused; profile sha mismatch: ERROR; other TRON solc: ERROR; through run_fuzz.sh: refused profile ERROR, no --debug ERROR, deployed code differs BLOCKED, driver killed mid-run ERROR with the corpus unchanged ($ni_a files), a binding that never calls the TRON-TVM ERROR, JAVA_TOOL_OPTIONS ERROR, a binding calling the TRON-TVM only in warm_up ERROR (every step must send a transaction), the energy-limit fork off ERROR, an input over the per-input timeout ERROR with nothing kept, the VM trace off ERROR (coverage empty), a binding raising in make_op ERROR naming the phase with the input in artifacts/binding-error-*"
+  echo "c36_tron_tvm_refusals OK no --debug: client aborts; unknown profile key: refused; unset parameter (allowMultiSign): refused; profile sha mismatch: ERROR; other TRON solc: ERROR; through run_fuzz.sh: refused profile ERROR, no --debug ERROR, deployed code differs BLOCKED, driver killed mid-run ERROR with the corpus unchanged ($ni_a files), a binding that never calls the TRON-TVM ERROR, the caller's JAVA_TOOL_OPTIONS never reaching the JVM (PASS), a binding calling the TRON-TVM only in warm_up ERROR (every step must send a transaction), the energy-limit fork off ERROR, an input over the per-input timeout ERROR with nothing kept, the VM trace off ERROR (coverage empty), a binding raising in make_op ERROR naming the phase with the input in artifacts/binding-error-*"
 else
   echo "c36_tron_tvm_refusals WRONG nodebug=$ra [$(tail -1 "$R/a.err" | cut -c1-80)] unknown=[${rb:0:120}] unset=[${rcx:0:120}] prof=$rd solc=$re run_fuzz: ${c36b:-ok}"; fails=1
 fi

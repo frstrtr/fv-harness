@@ -29,7 +29,7 @@ chmod +x "$X/bin/jq"
 FIX="$ROOT/fixtures/conservation"; LOCK="$ROOT/locks/conservation.sha256"; CPP="$ROOT/fixtures/conservation_cpp/fuzz"
 run() { # run NAME IMPL ARGS...
   local n="$1" impl="$2"; shift 2; cp -r "$CPP/corpus" "$X/$n.corpus"
-  PATH="$X/bin:$PATH" "$RF" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --impl-dir "$impl" \
+  FV_TEST_HOOK_TOOL_DIR="$X/bin" "$RF" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --impl-dir "$impl" \
     --corpus "$X/$n.corpus" --no-merge --out "$X/$n" "$@" > "$X/$n.out" 2>&1
 }
 run pass "$ROOT/fixtures/conservation_cpp/impl" --runs 2000; rp=$?

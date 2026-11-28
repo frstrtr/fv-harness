@@ -89,10 +89,16 @@
 #                 (b) an AddressSanitizer report, (c) a LeakSanitizer report.
 #   c120_source_record  the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
 #                 subdirectory of the implementation, a .pyc file and a file named build, and a source in a target/
-#                 subdirectory of the binding, are all recorded; (b) a symbolic link in the implementation: ERROR
+#                 subdirectory of the binding, are all recorded, and of the corpus only the files not named by their
+#                 content (the seeds); (b) a symbolic link in the implementation: ERROR
 #                 before the build; (c) a missing implementation directory: ERROR; (d) a writer after the build (a
 #                 test hook): ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited from the
 #                 caller: still ERROR.
+#   c123_clean_env  the caller's environment reaches neither the build nor the verdict: (a) a leaking implementation
+#                 run with ASAN_OPTIONS=detect_leaks=0:halt_on_error=0, a clang++ shim first on PATH and an exported
+#                 shell function: FAIL as LEAK, the shim never ran, fuzz.json records the clean PATH and the tools;
+#                 (b) --impl-dir given through a symbolic link, and (c) no --impl-dir: the directory CMake built from
+#                 is the physical one the record names; (d) a binding directory with 3000 files: recorded, PASS.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -553,7 +559,8 @@ mk120 a; mkdir -p "$V120/a/impl/build" "$V120/a/fuzz/target"; echo '// c120' > "
 printf 'c120' > "$V120/a/impl/cached.pyc"; echo c120 > "$V120/a/impl/build/build"; echo '// c120' > "$V120/a/fuzz/target/mod.rs"
 FV_NO_CLASSIFY=1 rf120 a; ra=$?; j="$V120/a/run/fuzz.json"
 { [ $ra -eq 0 ] && jq -e '.source_digests | (.impl | has("build/x.cpp") and has("cached.pyc") and has("build/build"))
-     and (.binding | has("target/mod.rs")) and .refused == [] and (.binding | keys | map(startswith("corpus")) | any | not) and .excluded == [$c]' --arg c "$(realpath "$V120/a/fuzz/corpus")" "$j" > /dev/null; } \
+     and (.binding | has("target/mod.rs")) and .refused == [] and ([.binding | keys[] | select(startswith("corpus/"))] == ["corpus/seed-saturation-ff", "corpus/seed-zero"])
+     and .excluded == [$c]' --arg c "$(realpath "$V120/a/fuzz/corpus")" "$j" > /dev/null; } \
   || r120+="(a) exit=$ra $(jq -c '{verdict, detail, impl: (.source_digests.impl | keys?)}' "$j" 2>/dev/null | cut -c1-200); "
 mk120 b; ln -s ledger.hpp "$V120/b/impl/alias.hpp"; rf120 b; rb=$?
 { [ $rb -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("not regular files")) and (.detail | contains("alias.hpp: a symbolic link"))' "$V120/b/run/fuzz.json" > /dev/null \
@@ -571,6 +578,49 @@ if [ -z "$r120" ]; then
   echo "c120_source_record OK (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
 else
   echo "c120_source_record WRONG $r120"; fails=1
+fi
+
+# Control 123: the caller's environment reaches neither the build nor the verdict (run_fuzz.sh runs itself again with
+# an allowlisted environment), and every build uses the one physical implementation directory the record names.
+r123=""; V123="$OUT/c123"; rm -rf "$V123"; mkdir -p "$V123/bin"
+printf '#!/bin/sh\n: > %q\nexec %q "$@"\n' "$V123/shim-used" "$(command -v clang++)" > "$V123/bin/clang++"; chmod +x "$V123/bin/clang++"
+rf123() { # rf123 KEY CMAKE_DIR [--impl-dir DIR] [ENV...] -- RUN_FUZZ_ARGS...
+  local k="$1" cm="$2" ia=() envs=(); shift 2
+  [ "${1:-}" = --impl-dir ] && { ia=(--impl-dir "$2"); shift 2; }
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  mkdir -p "$V123/$k"; cp -r "$CPP/corpus" "$V123/$k/corpus"
+  env "${envs[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$cm" --target diff_transfer \
+    --corpus "$V123/$k/corpus" --no-merge --out "$V123/$k/run" "${ia[@]}" "$@" > "$V123/$k/out" 2>&1; }
+fv_c123_fn() { :; }; export -f fv_c123_fn
+rf123 a "$CPP" --impl-dir "$ROOT/tests/harness_fv_controls/variants/c7_leak" \
+  ASAN_OPTIONS=detect_leaks=0:halt_on_error=0 PATH="$V123/bin:$PATH" -- --time 10; ra=$?
+export -n -f fv_c123_fn
+ja="$V123/a/run/fuzz.json"
+la="$V123/a/run/campaign.log"; [ -s "$la" ] || la="$V123/a/run/replay.log"
+{ [ $ra -eq 1 ] && grep -q 'ERROR: LeakSanitizer: detected memory leaks' "$la" \
+  && jq -e '.env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" and (.env.tools.clang | length) > 0 and (.env.tools.lean | length) > 0' "$ja" > /dev/null \
+  && [ ! -e "$V123/shim-used" ]; } \
+  || r123+="(a) exit=$ra shim=$([ -e "$V123/shim-used" ] && echo ran || echo unused) $(jq -c '{verdict, detail: (.detail | .[0:80]), path: .env.path}' "$ja" 2>/dev/null); "
+ln -s "$ROOT/fixtures/conservation_cpp/impl" "$V123/impl-link"
+rf123 b "$CPP" --impl-dir "$V123/impl-link" FV_NO_CLASSIFY=1 -- --runs 1; rb=$?
+mkdir -p "$V123/c"; cp -r "$CPP" "$V123/c/fuzz"; cp -r "$ROOT/fixtures/conservation_cpp/impl" "$V123/c/impl"
+rf123 c "$V123/c/fuzz" FV_NO_CLASSIFY=1 -- --runs 1; rc123=$?
+for k in b c; do
+  j="$V123/$k/run/fuzz.json"; built=$(sed -n 's/^IMPL_DIR:[A-Z]*=//p' "$V123/$k/run/build/CMakeCache.txt" 2>/dev/null)
+  rec=$(jq -r .source_digests.impl_dir "$j" 2>/dev/null)
+  { [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ] && [ -n "$built" ] && [ "$built" = "$rec" ] && [ "$rec" = "$(realpath "$rec")" ] \
+    && [ "$(jq -r .impl_dir "$j")" = "$rec" ]; } || r123+="($k) verdict=$(jq -r .verdict "$j" 2>/dev/null) built=$built record=$rec; "
+done
+mkdir -p "$V123/d"; cp -r "$CPP" "$V123/d/fuzz"; mkdir -p "$V123/d/fuzz/extra"
+(cd "$V123/d/fuzz/extra" && for i in $(seq 1 3000); do echo "$i" > "f$i.txt"; done)
+rf123 d "$V123/d/fuzz" --impl-dir "$ROOT/fixtures/conservation_cpp/impl" FV_NO_CLASSIFY=1 -- --runs 1; rd=$?
+jd="$V123/d/run/fuzz.json"
+{ [ $rd -eq 0 ] && jq -e '(.source_digests.binding | length) > 3000' "$jd" > /dev/null; } \
+  || r123+="(d) exit=$rd $(jq -c '{verdict, detail: (.detail | .[0:100])}' "$jd" 2>/dev/null); "
+if [ -z "$r123" ]; then
+  echo "c123_clean_env OK (a) ASAN_OPTIONS=detect_leaks=0, a clang++ shim on PATH and an exported function: still FAIL as LEAK, the shim never ran, the clean PATH and the tools recorded; (b) --impl-dir through a link and (c) no --impl-dir: CMake built the physical directory the record names; (d) 3000 binding files recorded, PASS"
+else
+  echo "c123_clean_env WRONG $r123"; fails=1
 fi
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
@@ -682,11 +732,11 @@ else
   [ $re -eq 3 ] && jq -e '.detail | test("FV_WORKER_GLIBC_MAX_LOCAL=\"latest\" .* is not a version")' "$D65/e/run/fuzz.json" > /dev/null \
     && [ ! -e "$D65/e/run/remote-local" ] || r65+="(e) exit=$re [$(jq -r .detail "$D65/e/run/fuzz.json" 2>/dev/null | cut -c1-100)] "
   mkdir -p "$D65/f/shim"; printf '#!/bin/sh\necho "objdump: c65 shim: cannot read" >&2\nexit 1\n' > "$D65/f/shim/objdump"; chmod +x "$D65/f/shim/objdump"
-  t65 f "$ROOT/fixtures/conservation_cpp/impl" PATH="$D65/f/shim:$PATH" "${TGT[@]}"; rf=$?   # objdump fails: not "needs nothing"
+  t65 f "$ROOT/fixtures/conservation_cpp/impl" FV_TEST_HOOK_TOOL_DIR="$D65/f/shim" "${TGT[@]}"; rf=$?   # objdump fails: not "needs nothing"
   [ $rf -eq 3 ] && jq -e '.detail | test("objdump -T could not read")' "$D65/f/run/fuzz.json" > /dev/null \
     && [ ! -e "$D65/f/run/remote-local" ] || r65+="(f) exit=$rf [$(jq -r .detail "$D65/f/run/fuzz.json" 2>/dev/null | cut -c1-100)] "
   mkdir -p "$D65/g/shim"; printf '#!/bin/sh\nexit 0\n' > "$D65/g/shim/objdump"; chmod +x "$D65/g/shim/objdump"
-  t65 g "$ROOT/fixtures/conservation_cpp/impl" PATH="$D65/g/shim:$PATH" "${TGT[@]}"; rg=$?   # objdump reads nothing: no GLIBC_ version
+  t65 g "$ROOT/fixtures/conservation_cpp/impl" FV_TEST_HOOK_TOOL_DIR="$D65/g/shim" "${TGT[@]}"; rg=$?   # objdump reads nothing: no GLIBC_ version
   [ $rg -eq 3 ] && jq -e '.detail | test("no GLIBC_ symbol version found")' "$D65/g/run/fuzz.json" > /dev/null \
     && [ ! -e "$D65/g/run/remote-local" ] || r65+="(g) exit=$rg [$(jq -r .detail "$D65/g/run/fuzz.json" 2>/dev/null | cut -c1-100)] "
   if [ -z "$r65" ]; then

@@ -128,6 +128,35 @@
 #
 # Exit: 0 PASS, 1 FAIL (mismatch, sanitizer, leak, hang or OOM), 2 BLOCKED, 3 ERROR. Summary: RUNDIR/fuzz.json.
 set -uo pipefail
+# The caller's environment does not reach the builds or the run: variables such as ASAN_OPTIONS (halt_on_error=0,
+# detect_leaks=0), LD_PRELOAD, CC, CFLAGS, CPATH, LIBRARY_PATH, CMAKE_*, RUSTFLAGS, an exported shell function or a
+# PATH entry the agent can write (~/.local/bin, ~/.cargo/bin) would change what is built or how it is judged without
+# appearing in the record. So the script runs itself again with only FV_* (the harness's own settings, all of them
+# read from config/ or recorded), HOME, USER, LOGNAME and TERM, the system PATH of root-owned directories and
+# LC_ALL=C.UTF-8 (sorting that matters says LC_ALL=C itself). Every
+# pinned toolchain is reached by an absolute path from config/ (LEAN_TC, FV_RUST_HOME, FV_PY, the solc and TRON-TVM
+# pins), never through PATH. fuzz.json records the PATH and the tool versions used (env).
+FV_CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+fv_env_clean() { # true iff the environment is already the allowlisted one
+  local kv n
+  while IFS= read -r -d '' kv; do
+    n=${kv%%=*}
+    case "$n" in
+      FV_*|HOME|USER|LOGNAME|TERM|PWD|OLDPWD|SHLVL|_) ;;
+      PATH) [ "${kv#PATH=}" = "$FV_CLEAN_PATH" ] || return 1 ;;
+      LC_ALL) [ "${kv#LC_ALL=}" = C.UTF-8 ] || return 1 ;;
+      *) return 1 ;;
+    esac
+  done < <(env -0)
+  [ "${LC_ALL:-}" = C.UTF-8 ]
+}
+if ! fv_env_clean; then
+  fv_keep=()
+  while IFS= read -r -d '' kv; do case "${kv%%=*}" in FV_*|HOME|USER|LOGNAME|TERM) fv_keep+=("$kv") ;; esac; done < <(env -0)
+  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash "$0" "$@"
+fi
+# Controls only (recorded in test_hooks like every FV_TEST_HOOK_*): a directory of tool shims put first on PATH.
+if [ -n "${FV_TEST_HOOK_TOOL_DIR:-}" ]; then export PATH="$FV_TEST_HOOK_TOOL_DIR:$PATH"; fi
 # The verdict binary contains no classify code (see diff_oracle_template.cpp); these variables only
 # matter to the separate classify build, and are cleared so nothing inherited can reach either.
 unset FV_CLASSIFY FV_CLASSIFY_RENDER FV_CLASSIFY_TIME_IMPL
@@ -160,8 +189,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -d "$proj" ] && [ -f "$lock" ] && [ -d "$cmake_dir" ] && [ -n "$target" ] || die "missing required arguments (see header)"
-proj="$(cd "$proj" && pwd)"; cmake_dir="$(cd "$cmake_dir" && pwd)"
+proj="$(cd "$proj" && pwd -P)"; cmake_dir="$(cd "$cmake_dir" && pwd -P)"   # physical paths: what is built is what is recorded
 lock="$(cd "$(dirname "$lock")" && pwd)/$(basename "$lock")"
+# What the run used from the host, recorded (the environment itself is the allowlisted one, above).
+ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | LC_ALL=C sort | tr '\n' ' ')" \
+  --arg clang "$(clang --version 2>/dev/null | head -1)" --arg cmake "$(cmake --version 2>/dev/null | head -1)" \
+  --arg py3 "$(python3 --version 2>&1)" --arg lean "$("$LEAN_TC/bin/lean" --version 2>/dev/null)" \
+  '{path: $path, fv_variables: ($fv | split(" ") | map(select(. != ""))),
+    tools: {clang: $clang, cmake: $cmake, python3: $py3, lean: $lean}}')
+env_tool() { ENV_JSON=$(jq -c --arg k "$1" --arg v "$2" '.tools[$k] = $v' <<< "$ENV_JSON"); }  # env_tool NAME VERSION
 [ -n "$runs" ] || [ -n "$secs" ] || runs=1000000
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive whole number"
 [ -z "$runs" ] || { [[ "$runs" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$runs" -le 2147483647 ]; } || die "--runs must be a positive whole number below 2^31 (got '$runs')"
@@ -172,7 +208,7 @@ if [ -n "$remote" ]; then
   elif [[ "$remote" =~ ^ssh:([A-Za-z0-9_]+):([1-9][0-9]*)$ ]]; then rname=${BASH_REMATCH[1]}; rk=${BASH_REMATCH[2]}
   else die "--remote must be local:K or ssh:NAME:K"; fi
 fi
-corpus="${corpus:-$cmake_dir/corpus}"; mkdir -p "$corpus"
+corpus="${corpus:-$cmake_dir/corpus}"; mkdir -p "$corpus"; corpus="$(cd "$corpus" && pwd -P)"
 cfg() { # cfg KEY DEFAULT -> [fuzz] KEY from CMAKE_DIR/fv.toml, or DEFAULT
   python3 -I -c 'import sys, tomllib
 try: print(tomllib.load(open(sys.argv[1], "rb")).get("fuzz", {}).get(sys.argv[2], sys.argv[3]))
@@ -256,6 +292,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   local J="$RUN/.verdict-parts"; mkdir -p "$J"
   printf '%s' "${EVM_JSON:-null}" > "$J/evm.json"; printf '%s' "${WORKERS_JSON:-null}" > "$J/workers.json"
   printf '%s' "${CLASSES_JSON:-null}" > "$J/classes.json"; printf '%s' "${REMOTE_JSON:-null}" > "$J/remote.json"
+  printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
     --arg lock "$(sha256sum "$lock" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
@@ -267,13 +304,13 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson srcd "${SRC_JSON_START:-null}" \
-    '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote |
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
+    '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, workers:$workers, total_executions:$total, remote:$remote,
       vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" then null else $evm end),
-      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd}' \
+      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
@@ -358,6 +395,8 @@ fi
 # directory. The builds write to $RUN only; Python runs with -B, so it writes no bytecode next to the sources.
 case "$lang" in evm|tron-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
 [ -d "$SRC_IMPL_DIR" ] || verdict 3 ERROR "the implementation directory $SRC_IMPL_DIR does not exist (--impl-dir)"
+SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" && pwd -P)"   # the one physical directory every build below uses and the record names
+impl="$SRC_IMPL_DIR"
 src_json() { # src_json: {impl_dir, impl: {rel: sha256}, binding_dir, binding: {rel: sha256}, excluded, refused}
   python3 -I "$HERE/../scripts/source_digests.py" --impl-dir "$SRC_IMPL_DIR" --binding-dir "$cmake_dir" --exclude "$corpus"
 }
@@ -368,7 +407,7 @@ SRC_JSON_START="$SRC_REC"
 BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)
-    [ -n "$impl" ] && cfg+=(-DIMPL_DIR="$(cd "$impl" && pwd)")
+    cfg+=(-DIMPL_DIR="$SRC_IMPL_DIR")   # always: never the CMakeLists' own default, which the record would not name
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
@@ -383,11 +422,7 @@ case "$lang" in
   rust|evm)
     rh="${FV_RUST_HOME:-$FV_ROOT/rust}"
     [ -x "$rh/cargo/bin/cargo-fuzz" ] || verdict 3 ERROR "cargo-fuzz not installed under $rh (docs/LANGUAGES.md)"
-    if [ "$lang" = evm ]; then
-      impl_dir="$(cd "${impl:-$cmake_dir/../contract}" && pwd)"
-    else
-      impl_dir="$(cd "${impl:-$cmake_dir/../impl}" && pwd)"
-    fi
+    impl_dir="$SRC_IMPL_DIR"
     # The comparison loop is the harness's (fuzz/rust/fv_diff.rs): the target must use it.
     tsrc="$cmake_dir/fuzz_targets/$target.rs"
     [ -f "$tsrc" ] || verdict 3 ERROR "no fuzz target source $tsrc"
@@ -431,6 +466,7 @@ case "$lang" in
          FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
+    env_tool rustc "$(env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
     TSRC_SHA=$(sha256sum < "$tsrc" | cut -d' ' -f1)  # the fv_class! sources as built (classify_report.py checks them)
     CLS_FILE=("--classes-file" "$tsrc" "--classes-file-sha256" "$TSRC_SHA")
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
@@ -453,7 +489,8 @@ case "$lang" in
   python)
     py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
     { [ -x "$py" ] && "$py" -I -c 'import atheris' 2>/dev/null; } || verdict 3 ERROR "atheris not available to $py (docs/LANGUAGES.md)"
-    impl_dir="$(cd "${impl:-$cmake_dir/../impl}" && pwd)"
+    env_tool python "$("$py" -I -c 'import sys, atheris; print(sys.version.split()[0], sys.prefix, "atheris", getattr(atheris, "__version__", "?"))' 2>&1)"
+    impl_dir="$SRC_IMPL_DIR"
     bnd="$cmake_dir/binding.py"
     [ -f "$bnd" ] || verdict 3 ERROR "no Python binding $bnd"
     # The loop is the harness's (fuzz/python/fv_diff.py): the binding must not drive the fuzzer.
@@ -503,7 +540,7 @@ case "$lang" in
     [ -x "$solc" ] || verdict 3 ERROR "TRON solc not installed at $solc (docs/LANGUAGES.md)"
     ssha=$(sha256sum < "$solc" | cut -d' ' -f1)
     [ "$ssha" = "$FV_TRON_SOLC_SHA256" ] || verdict 3 ERROR "TRON solc at $solc is not the pinned build: sha256 $ssha, pinned $FV_TRON_SOLC_SHA256"
-    impl_dir="$(cd "${impl:-$cmake_dir/../contract}" && pwd)"
+    impl_dir="$SRC_IMPL_DIR"
     bnd="$cmake_dir/binding.py"
     [ -f "$bnd" ] || verdict 3 ERROR "no Python binding $bnd"
     if grep -qE '^[^#]*(def[[:space:]]+TestOneInput|atheris\.(Setup|Fuzz))' "$bnd"; then
@@ -547,7 +584,7 @@ case "$lang" in
     [ "$jdksha" = "$FV_TRON_TVM_JDK_TREE_SHA256" ] \
       || verdict 3 ERROR "the JDK tree at $jdk (sha256 $jdksha) is not the pinned one ($FV_TRON_TVM_JDK_TREE_SHA256)"
     mkdir -p "$RUN/tron-tvm/drv"
-    if ! capped_off "$jdk/bin/javac" -nowarn -cp "$cp" -d "$RUN/tron-tvm/drv" "$HERE/tron-tvm/FvTronTvmDriver.java" > "$RUN/tron-tvm/javac.log" 2>&1; then
+    if ! capped_off "$jdk/bin/javac" -nowarn -encoding UTF-8 -cp "$cp" -d "$RUN/tron-tvm/drv" "$HERE/tron-tvm/FvTronTvmDriver.java" > "$RUN/tron-tvm/javac.log" 2>&1; then
       verdict 3 ERROR "TRON-TVM driver build failed (see $RUN/tron-tvm/javac.log)"
     fi
     prof=$(python3 -I -c 'import sys, tomllib

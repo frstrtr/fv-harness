@@ -10,7 +10,7 @@
 #     must lie in [0, 2^64) (the oracle's C boundary); a value outside FAILs ("DOMAIN") instead of
 #     being reduced, so a difference that only shows above 2^64 cannot be masked;
 #   - the mismatch report: both states printed, the input written to
-#     $FV_FUZZ_ARTIFACT_DIR/mismatch-<fnv1a>, exit status 86.
+#     $FV_FUZZ_ARTIFACT_DIR/mismatch-<sha1>, exit status 86.
 # fuzz/run_fuzz.sh --lang python runs it as `python -I fv_diff.py <libFuzzer args>` with
 #   FV_BINDING    the project's binding.py      FV_IMPL_DIR  the implementation's directory
 #   FV_ORACLE_SO  the oracle shared library
@@ -28,6 +28,7 @@
 #   u64_values(state) -> [(name, value), ...]    the values that must lie in [0, 2^64)
 #   same(a, b) -> bool;  show_state(state) -> str;  show_op(op) -> str
 
+import hashlib
 import os
 import sys
 
@@ -89,7 +90,7 @@ def _fail(kind: str, data: bytes, step: int, before, op, want, got, extra: str =
     e.write(f"  before {B.show_state(before)}\n  op     {B.show_op(op)}\n")
     e.write(f"  oracle {B.show_state(want)}\n  impl   {B.show_state(got)}\n")
     d = os.environ.get("FV_FUZZ_ARTIFACT_DIR") or "."
-    path = f"{d}/mismatch-{_fnv1a(data):016x}"
+    path = f"{d}/mismatch-{hashlib.sha1(data).hexdigest()}"   # prefix + SHA-1, as libFuzzer names its artifacts
     try:
         with open(path, "wb") as f:
             f.write(data)
@@ -109,9 +110,9 @@ def TestOneInput(data: bytes) -> None:
     try:
         _test_one(data)
     except Exception as e:  # TRON-TVM has no Python implementation: an exception is the binding's or the harness's
-        # Kept for debugging as artifacts/binding-error-<fnv1a> (the run is ERROR; the input never joins
+        # Kept for debugging as artifacts/binding-error-<sha1> (the run is ERROR; the input never joins
         # the corpus).
-        path = f"{os.environ.get('FV_FUZZ_ARTIFACT_DIR') or '.'}/binding-error-{_fnv1a(data):016x}"
+        path = f"{os.environ.get('FV_FUZZ_ARTIFACT_DIR') or '.'}/binding-error-{hashlib.sha1(data).hexdigest()}"
         try:
             with open(path, "wb") as f:
                 f.write(data)
