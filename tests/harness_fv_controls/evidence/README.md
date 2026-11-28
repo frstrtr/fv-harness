@@ -7,12 +7,13 @@ implementation language. They come from `tests/harness_fv_controls/run_controls.
 4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on this release's code (cfcec03); the later commits change only documentation and this directory.
+The run was on this release's code (c4bbbfe); the later commits change only documentation, comments and this directory.
+Both rehearsal logs start with their run identifier and the harness commit.
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
 record has a complete classification except the controls whose subject is a classification or retention error or a
-skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b)), and the fuzz records c115 (f) and c119 write by
-hand (no classes) to test CLOSE.
+skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), whose subject is the source record), and
+the fuzz records c115 (f), c119 and c121 write by hand (no classes) to test CLOSE.
 
 `clang18-and-red.txt`: c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
@@ -21,7 +22,7 @@ an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and 
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
 
-Result: 96 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+Result: 98 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
 The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
 naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
 
@@ -36,7 +37,15 @@ Each was first run against the code without its feature, where it misbehaved (`r
   the audit, a gate run without a solution manifest, and an implementation edited after COUPLE; a challenge edited
   after COUPLE is BLOCKED, also on a record of reduced coverage (before the coverage decision); a writer between the
   checks and the tree record is refused; unchanged, it closes with the checked solution, sources and git tree;
-- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`);
+- c120, the source record (`scripts/source_digests.py`): sources under `build/` and `target/`, a `.pyc` and a file named
+  `build` are recorded and the corpus is left out by exact path; a symbolic link and a missing implementation directory
+  are ERROR before any build; a writer after the build is ERROR at the re-check before the verdict, also with
+  `SRC_CHECKED=1` inherited from the caller;
+- c121, CLOSE over the sources: a project whose `.git` is a file closes; with the project, `impl/` and `fuzz/` in one
+  repository it closes with no source directory outside the tree; a writer to `impl/` between the source check and
+  the tree record, a writer to a project outside git, a hook path outside the project, an empty implementation record,
+  a link planted in `impl/`, and a hooked CLOSE whose edit no check covers are each refused;
+- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`, sections 2 and 5);
 - c108's synthetic audit carries the lock digest and the solution manifest.
 
 ## Controls added in v0.3.3

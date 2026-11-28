@@ -309,7 +309,7 @@ else
   report c119_close_audited WRONG "$r119"
 fi
 
-# Control 121: CLOSE over the sources the campaign fuzzed (v0.3.4 final review).
+# Control 121: CLOSE over the sources the campaign fuzzed.
 # (a) A project whose .git is a file (a git worktree): CLOSED, .git left out as spec_lock.sh leaves it out.
 # (b)/(g) The shipped layout, the project, impl/ and fuzz/ in one repository: unchanged, CLOSED with no source directory
 #   outside the tree; (b) a writer to impl/ between the source check and the tree record (a test hook): refused, the

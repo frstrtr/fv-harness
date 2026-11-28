@@ -29,7 +29,7 @@ c119_close_audited     WRONG  (a) exit=3 [[c119a-565648] CLOSE -> ERROR: CLOSE r
 # RY (cfcec03): formal_task.py without the recorded-tree check, with the integrity checks after the coverage decision (as
 # before), and without the source comparison, the CLOSE test hook kept: c119 (g), (h), (i).
 c119_close_audited     WRONG  (g) exit=0 [[c119g-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119g-1052253/closure.js]; (h) exit=11 [[c119h-1052253] CLOSE refused: reduced coverage (no classification record); the task stays in CLOSE: close it ]; (i) exit=0 [[c119i-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119i-1052253/closure.js]; 
-# Final-review fixes (c120, c121). Reds on the gate host, cores 12-15, test hooks kept. WRONG is the expected result.
+# The source record and CLOSE over the sources (c120, c121). Reds on the gate host, cores 12-15, test hooks kept. WRONG is the expected result.
 # RA: the release candidate d6b60f4 itself, with the new controls (c120 on d6b60f4's run_fuzz.sh; its c121 fails on the record format, not shown):
 c120_source_record WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","impl":["cached.pyc","ledger.hpp"]}; (b) exit=0 {"verdict":"PASS","detail":"no mismatch"}; (c) exit=3 {"verdict":"ERROR","detail":"fuzzer build failed (see <fv_root>/runs/v034f-v034RA-trimfz5.c5U1/out/c120/c/run/fuzz.log)"}; (d) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; (e) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; 
 # (c) above is ERROR for another reason: the C++ build fails without the implementation directory. The new rule stops before any build.
