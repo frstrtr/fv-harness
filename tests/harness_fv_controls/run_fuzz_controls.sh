@@ -422,7 +422,11 @@ merged c53_merge_failure "$ROOT/tests/harness_fv_controls/variants/c53_merge_onl
 rc=$?; j="$OUT/c53_merge_failure/run/fuzz.json"
 cl=$(grep -c 'diff-oracle: MISMATCH' "$OUT/c53_merge_failure/run/campaign.log" 2>/dev/null)
 nart=$(ls "$OUT/c53_merge_failure/run/artifacts/" 2>/dev/null | grep -vc '^slow-unit-')
-kept=0; for f in "$OUT/c53_merge_failure/run/artifacts/"*; do [ -f "$f" ] && cmp -s "$f" "$OUT/c53_merge_failure/corpus/$(basename "$f")" && kept=1; done
+# a reproducer joins the corpus under a content name (<prefix>-<sha1>): kept iff a corpus file holds the same bytes
+kept=0; for f in "$OUT/c53_merge_failure/run/artifacts/"*; do
+  [ -f "$f" ] || continue; h=$(sha1sum < "$f" | cut -c1-40)
+  for g in "$OUT/c53_merge_failure/corpus/"*"$h"; do [ -f "$g" ] && cmp -s "$f" "$g" && kept=1; done
+done
 if [ $rc -eq 1 ] && [ "$(jq -r .verdict "$j")" = FAIL ] && jq -r .detail "$j" | grep -q 'during the corpus merge: oracle/implementation mismatch' \
    && [ -n "$(jq -r '.mismatch // empty' "$j")" ] && [ "${cl:-0}" -eq 0 ] && [ "$nart" -ge 1 ] && [ $kept -eq 1 ]; then
   echo "c53_merge_failure OK FAIL during the merge (campaign clean, $(grep -c '^MERGE-OUTER: attempt' "$OUT/c53_merge_failure/run/merge.log") merge attempts), mismatch recorded, reproducer kept: $(jq -r .detail "$j" | cut -c1-110)"
