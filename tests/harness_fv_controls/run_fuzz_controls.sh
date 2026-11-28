@@ -87,6 +87,12 @@
 #   c116_retain_uncaptured  a generation that stops on an input it could not leave behind (a test hook: its artifact
 #                 directory unwritable, the recording off) is ERROR "not captured", never PASS: (a) a trap,
 #                 (b) an AddressSanitizer report, (c) a LeakSanitizer report.
+#   c120_source_record  the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
+#                 subdirectory of the implementation, a .pyc file and a file named build, and a source in a target/
+#                 subdirectory of the binding, are all recorded; (b) a symbolic link in the implementation: ERROR
+#                 before the build; (c) a missing implementation directory: ERROR; (d) a writer after the build (a
+#                 test hook): ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited from the
+#                 caller: still ERROR.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -532,6 +538,39 @@ if [ -z "$r116" ]; then
   echo "c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() ($(jq -r '.detail | .[0:90]' "$OUT/c116exit/run/fuzz.json")); hook recorded"
 else
   echo "c116_retain_uncaptured WRONG $r116"; fails=1
+fi
+
+# Control 120: the source record (scripts/source_digests.py) has no name-based holes and is checked again before the
+# verdict. Variants (a), (d), (e) build; (b), (c) stop before any build.
+r120=""; V120="$OUT/c120"; rm -rf "$V120"; mkdir -p "$V120"
+mk120() { # mk120 KEY: V120/KEY/{impl, fuzz (with its corpus, the default place)}
+  mkdir -p "$V120/$1"; cp -r "$ROOT/fixtures/conservation_cpp/impl" "$V120/$1/impl"; mkdir -p "$V120/$1/fuzz"; cp -r "$CPP"/. "$V120/$1/fuzz/"; }
+rf120() { # rf120 KEY [ENV...] -> rc; fuzz.json at V120/KEY/run
+  local k="$1"; shift
+  env "$@" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V120/$k/fuzz" --target diff_transfer \
+    --corpus "$V120/$k/fuzz/corpus" --no-merge --out "$V120/$k/run" --runs 1 --impl-dir "$V120/$k/impl" > "$V120/$k/run_fuzz.out" 2>&1; }
+mk120 a; mkdir -p "$V120/a/impl/build" "$V120/a/fuzz/target"; echo '// c120' > "$V120/a/impl/build/x.cpp"
+printf 'c120' > "$V120/a/impl/cached.pyc"; echo c120 > "$V120/a/impl/build/build"; echo '// c120' > "$V120/a/fuzz/target/mod.rs"
+FV_NO_CLASSIFY=1 rf120 a; ra=$?; j="$V120/a/run/fuzz.json"
+{ [ $ra -eq 0 ] && jq -e '.source_digests | (.impl | has("build/x.cpp") and has("cached.pyc") and has("build/build"))
+     and (.binding | has("target/mod.rs")) and .refused == [] and (.binding | keys | map(startswith("corpus")) | any | not) and .excluded == [$c]' --arg c "$(realpath "$V120/a/fuzz/corpus")" "$j" > /dev/null; } \
+  || r120+="(a) exit=$ra $(jq -c '{verdict, detail, impl: (.source_digests.impl | keys?)}' "$j" 2>/dev/null | cut -c1-200); "
+mk120 b; ln -s ledger.hpp "$V120/b/impl/alias.hpp"; rf120 b; rb=$?
+{ [ $rb -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("not regular files")) and (.detail | contains("alias.hpp: a symbolic link"))' "$V120/b/run/fuzz.json" > /dev/null \
+  && [ ! -e "$V120/b/run/build" ]; } || r120+="(b) exit=$rb $(jq -c '{verdict, detail}' "$V120/b/run/fuzz.json" 2>/dev/null | cut -c1-160); "
+mk120 c; rm -rf "$V120/c/impl"; rf120 c; rc120=$?
+{ [ $rc120 -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("does not exist"))' "$V120/c/run/fuzz.json" > /dev/null; } \
+  || r120+="(c) exit=$rc120 $(jq -c '{verdict, detail}' "$V120/c/run/fuzz.json" 2>/dev/null | cut -c1-160); "
+for k in d e; do
+  mk120 $k; extra=(); [ $k = e ] && extra=(SRC_CHECKED=1)
+  FV_NO_CLASSIFY=1 rf120 $k FV_TEST_HOOK_SRC_EDIT=ledger.hpp "${extra[@]}"; rk=$?
+  { [ $rk -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("changed during the campaign")) and .test_hooks == ["FV_TEST_HOOK_SRC_EDIT"]' \
+      "$V120/$k/run/fuzz.json" > /dev/null; } || r120+="($k) exit=$rk $(jq -c '{verdict, detail, test_hooks}' "$V120/$k/run/fuzz.json" 2>/dev/null | cut -c1-160); "
+done
+if [ -z "$r120" ]; then
+  echo "c120_source_record OK (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
+else
+  echo "c120_source_record WRONG $r120"; fails=1
 fi
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation

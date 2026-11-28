@@ -10,6 +10,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/rehearsal"; TASKS="$FV_ROOT/tasks"
 fails=0
+# A run identifier first, so a reader can tell one run's log from another's.
+echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty}')"
 expect() { # expect WANT_RC WANT_STATE TASK LABEL CMD...
   local want_rc="$1" want_state="$2" task="$3" label="$4"; shift 4
   "$@" > "$TASKS/.rehearsal-$label.out" 2>&1; local rc=$?

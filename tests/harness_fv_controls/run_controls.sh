@@ -257,24 +257,23 @@ r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); D119="$OUT/c119"; P119="$D
 cp -r "$OUT/c1_clean/project" "$P119"; rm -rf "$P119/.lake"
 (cd "$P119" && git init -q && git add -A && git -c user.name=c119 -c user.email=c119@localhost commit -qm c119)
 cp -r "$ROOT/fixtures/conservation_cpp/impl" "$D119/impl"; mkdir -p "$D119/fuzz"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/." "$D119/fuzz/"
-src119() { # src119 DIR: run_fuzz.sh's src_list as {rel: sha256}
-  (cd "$1" && find . \( -name corpus -o -name target -o -name build -o -name __pycache__ \) -prune -o -type f -printf '%P\0' \
-     | LC_ALL=C sort -z | xargs -0 -r sha256sum) | jq -Rn '[inputs | select(. != "") | {(.[66:]): .[0:64]}] | add // {}'; }
-SRC119=$(jq -n --arg id "$D119/impl" --arg bd "$D119/fuzz" --argjson i "$(src119 "$D119/impl")" --argjson b "$(src119 "$D119/fuzz")" \
-  '{impl_dir: $id, impl: $i, binding_dir: $bd, binding: $b}')
+src119() { # src119 IMPL FUZZ: run_fuzz.sh's source record (scripts/source_digests.py, the corpus excluded)
+  python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$1" --binding-dir "$2" --exclude "$2/corpus"; }
+SRC119=$(src119 "$D119/impl" "$D119/fuzz")
 CLS119='{"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}'
-mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES]
-  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "$SRC119" --argjson cls "${3:-$CLS119}" \
-    '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src}' > "$1/fuzz.json"; }
+mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
+  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "${4:-$SRC119}" --argjson cls "${3:-$CLS119}" \
+    '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src, corpus: ($src.binding_dir + "/corpus")}' > "$1/fuzz.json"; }
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
-close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out
+close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
-  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "$P119" --arg l "$LOCK" --arg d "$3" \
-    --arg cm "$D119/fuzz" --arg im "$D119/impl" '{task: $t, state: "CLOSE",
+  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "${P119X:-$P119}" --arg l "$LOCK" --arg d "$3" \
+    --arg cm "${F119X:-$D119/fuzz}" --arg im "${I119X:-$D119/impl}" '{task: $t, state: "CLOSE",
     project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
-  ${HOOK119:+env FV_TEST_HOOK_CLOSE_EDIT="$HOOK119"} python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$D119/$1.out" 2>&1; local r=$?
+  env ${HOOK119:+FV_TEST_HOOK_CLOSE_EDIT="$HOOK119"} ${HOOK119I:+FV_TEST_HOOK_CLOSE_EDIT_IMPL="$HOOK119I"} \
+    python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$D119/$1.out" 2>&1; local r=$?
   cp -r "$FV_ROOT/tasks/$t" "$D119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
 }
 refused119() { # refused119 KEY RC WANT_RC PATTERN
@@ -288,9 +287,11 @@ close119 d "$OUT/c1_clean/run" "$L119"; rd=$?; T119d=$(ls -d "$D119"/c119d-* 2>/
   && [ "$(jq -c '.source_digests.solution' "$T119d/closure.json" 2>/dev/null)" = \
        "$(paste -d' ' <(cut -c67- "$OUT/c1_clean/run/solution.manifest") <(cut -c1-64 "$OUT/c1_clean/run/solution.manifest") | jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add')" ] \
   && [ "$(jq -c '.source_digests.impl.files' "$T119d/closure.json" 2>/dev/null)" = "$(jq -c .impl <<< "$SRC119")" ] \
-  && jq -e '.closed_tree.content_kind == "git tree" and .checked_snapshot.sha256' "$T119d/closure.json" > /dev/null; } \
+  && jq -e --arg i "$D119/impl" --arg f "$D119/fuzz" '.closed_tree.content_kind == "git tree" and .checked_snapshot.sha256
+           and .closed_tree.sources_outside_tree == [$i, $f]' "$T119d/closure.json" > /dev/null; } \
   || r119+="(d) exit=$rd state=$(jq -r .state "$T119d/state.json" 2>/dev/null) [$(tail -1 "$D119/d.out" | cut -c1-100)]; "
 HOOK119=spec/challenge/Challenge.lean; close119 g "$OUT/c1_clean/run" "$L119"; rg119=$?; HOOK119=""; refused119 g $rg119 3 'CLOSE refused: the recorded tree differs from the checked files (spec/challenge/Challenge.lean)'
+grep -q '"test_hooks"' "$(ls -d "$D119"/c119g-*/state.json | head -1)" 2>/dev/null && r119+="(g) a hook refusal before the tree check; "
 restore119
 printf '\n-- edited after COUPLE\n' >> "$P119/spec/challenge/Challenge.lean"
 close119 e "$OUT/c1_clean/run" "$L119"; refused119 e $? 11 "CLOSE refused: the project's trusted files do not match the signed lock now"
@@ -306,6 +307,69 @@ if [ -z "$r119" ]; then
   report c119_close_audited OK "CLOSE refuses (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
 else
   report c119_close_audited WRONG "$r119"
+fi
+
+# Control 121: CLOSE over the sources the campaign fuzzed (v0.3.4 final review).
+# (a) A project whose .git is a file (a git worktree): CLOSED, .git left out as spec_lock.sh leaves it out.
+# (b)/(g) The shipped layout, the project, impl/ and fuzz/ in one repository: unchanged, CLOSED with no source directory
+#   outside the tree; (b) a writer to impl/ between the source check and the tree record (a test hook): refused, the
+#   recorded tree differs at impl/ledger.hpp. (c) A project outside git (a .source-commit archive) with a writer to the
+#   project between the checks and the record: refused against the hashed manifest. (d) A hook path outside the
+#   project: ERROR, nothing written. (e) A fuzz record with an empty implementation record: refused. (f) A link planted
+#   in impl/ after COUPLE: refused. (h) A hook that would pass every check: still refused, the hook in the history.
+r121=""; D121="$OUT/c121"; rm -rf "$D121"; mkdir -p "$D121"
+mk121() { # mk121 DIR: DIR/{lean (a copy of the c119 project), impl, fuzz}
+  mkdir -p "$1"; cp -r "$P119" "$1/lean"; rm -rf "$1/lean/.git"; cp -r "$ROOT/fixtures/conservation_cpp/impl" "$1/impl"
+  mkdir -p "$1/fuzz"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/." "$1/fuzz/"; }
+couple121() { mk119couple "$1/couple" "$L119" "" "$(src119 "$2/impl" "$2/fuzz")"; }
+git121() { git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.name=c121 -c user.email=c121@localhost commit -qm c121; }
+on121() { P119X="$1/lean" I119X="$1/impl" F119X="$1/fuzz" close119 "$2" "$OUT/c1_clean/run" "$L119" "$1/couple"; }
+refused121() { # refused121 KEY RC WANT_RC PATTERN
+  { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r121+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
+st121() { jq -r .state "$(ls -d "$D119"/c119"$1"-*/state.json | head -1)" 2>/dev/null; }
+# (a) the worktree: the project's own repository checked out as a worktree, so the project root's .git is a file
+mk121 "$D121/a-main"; git121 "$D121/a-main/lean"; git -C "$D121/a-main/lean" worktree add -q "$D121/a" 2>/dev/null
+[ -f "$D121/a/.git" ] || r121+="(a) setup: no .git file; "
+couple121 "$D121/a-main" "$D121/a-main"
+P119X="$D121/a" I119X="$D121/a-main/impl" F119X="$D121/a-main/fuzz" close119 121a "$OUT/c1_clean/run" "$L119" "$D121/a-main/couple"; ra=$?
+{ [ $ra -eq 0 ] && [ "$(st121 121a)" = CLOSED ]; } || r121+="(a) exit=$ra state=$(st121 121a) [$(tail -1 "$D119/121a.out" | cut -c1-110)]; "
+# (g), (b), (h) the shipped layout
+mk121 "$D121/s"; git121 "$D121/s"; couple121 "$D121/s" "$D121/s"
+on121 "$D121/s" 121g; rg=$?; T121g=$(ls -d "$D119"/c119121g-* | head -1)
+{ [ $rg -eq 0 ] && [ "$(st121 121g)" = CLOSED ] && jq -e '.closed_tree.sources_outside_tree == []' "$T121g/closure.json" > /dev/null; } \
+  || r121+="(g) exit=$rg state=$(st121 121g) [$(tail -1 "$D119/121g.out" | cut -c1-110)]; "
+HOOK119I=ledger.hpp on121 "$D121/s" 121b; rb=$?
+refused121 121b $rb 3 'CLOSE refused: the recorded tree differs from the checked files (impl/ledger.hpp)' 
+git -C "$D121/s" checkout -q -- .
+# (h) a file no check covers: ignored by git, in the solution directory but not a .lean file
+echo lean/spec/solution/notes.txt > "$D121/s/.gitignore"; echo notes > "$D121/s/lean/spec/solution/notes.txt"
+git -C "$D121/s" add .gitignore && git -C "$D121/s" -c user.name=c121 -c user.email=c121@localhost commit -qm ignore
+HOOK119=spec/solution/notes.txt on121 "$D121/s" 121h; rh=$?
+refused121 121h $rh 3 'CLOSE refused: test hooks FV_TEST_HOOK_CLOSE_EDIT ran'
+jq -e '.history[-1].test_hooks == ["FV_TEST_HOOK_CLOSE_EDIT"]' "$(ls -d "$D119"/c119121h-*/state.json | head -1)" > /dev/null 2>&1 \
+  || r121+="(h) the hook is not in the history; "
+# (c) the archive
+mk121 "$D121/c"; echo 0123abc > "$D121/c/.source-commit"; couple121 "$D121/c" "$D121/c"
+HOOK119=spec/challenge/Challenge.lean on121 "$D121/c" 121c; rc121=$?
+refused121 121c $rc121 3 'CLOSE refused: the recorded tree differs from the checked files (lean/spec/challenge/Challenge.lean)'
+# (d) a hook path outside the project
+mk121 "$D121/d"; git121 "$D121/d"; couple121 "$D121/d" "$D121/d"; echo keep > "$D121/outside"
+HOOK119=../../outside on121 "$D121/d" 121d; rd121=$?
+refused121 121d $rd121 3 'CLOSE refused: FV_TEST_HOOK_CLOSE_EDIT names no regular file inside'
+[ "$(cat "$D121/outside")" = keep ] || r121+="(d) the hook wrote outside the project; "
+# (e) an empty implementation record: the implementation directory missing at COUPLE and still missing at CLOSE (what
+# a v0.3.4 run_fuzz.sh recorded as impl: {})
+mk121 "$D121/e"; git121 "$D121/e"; mk119couple "$D121/e/couple" "$L119" "" "$(src119 "$D121/e/impl" "$D121/e/fuzz" | jq -c '.impl = {} | .refused = []')"
+rm -rf "$D121/e/impl"; on121 "$D121/e" 121e; re121=$?
+refused121 121e $re121 3 "CLOSE refused: the fuzz record's source digests are not a complete record"
+# (f) a link planted after COUPLE
+mk121 "$D121/f"; git121 "$D121/f"; couple121 "$D121/f" "$D121/f"; ln -s ledger.hpp "$D121/f/impl/alias.hpp"
+on121 "$D121/f" 121f; rf121=$?
+refused121 121f $rf121 3 'CLOSE refused: the implementation or binding directory now holds entries that are not regular files: impl: alias.hpp: a symbolic link'
+if [ -z "$r121" ]; then
+  report c121_close_sources OK "CLOSE: (a) a worktree project (.git a file): CLOSED; (g) impl and fuzz in the project's repository: CLOSED, no source directory outside the tree; (b) a writer to impl/ after the source check: refused at impl/ledger.hpp; (c) a project outside git with a writer after the checks: refused against the hashed manifest; (d) a hook path outside the project: ERROR, nothing written; (e) an empty implementation record (no implementation directory): refused; (f) a link planted in impl/: refused; (h) a hooked run is never CLOSED"
+else
+  report c121_close_sources WRONG "$r121"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a

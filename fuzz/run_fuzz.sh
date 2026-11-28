@@ -202,6 +202,8 @@ RETAIN_JSON=null
 #   FV_TEST_HOOK_REPLAY_STATUS=retention|merge  (--lang tron-tvm) after that replay, append one forged "ready"
 #     observation (a driver that saw an interface other than lo), as a driver started in that replay would write
 #     it; the driver checks that follow that replay must then refuse the run.
+#   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
+#     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
 TEST_HOOKS_JSON=$(compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(. != ""))')
 test_hook_replay_status() { # test_hook_replay_status PHASE
@@ -232,9 +234,10 @@ if [ "$draft" -eq 1 ]; then
   merge=0
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
+SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
 verdict() { # verdict EXIT VERDICT DETAIL
   # The sources again: what fuzz.json records must be what was built and run.
-  if [ -n "${SRC_JSON_START:-}" ] && [ -z "${SRC_CHECKED:-}" ]; then
+  if [ -n "${SRC_JSON_START:-}" ] && [ -z "$SRC_CHECKED" ]; then
     SRC_CHECKED=1
     if [ "$(src_json)" != "$SRC_JSON_START" ]; then
       set -- 3 ERROR "the implementation or binding files changed during the campaign (fuzz.json records them as they were at the start)"
@@ -349,21 +352,19 @@ if [ -n "${FV_BUILD_SYSROOT:-}" ]; then
 fi
 # The sources this campaign builds and runs: the implementation directory and the binding (fuzz) directory, hashed
 # before the build and again before the verdict (a change in between is ERROR). fuzz.json records them, and CLOSE
-# closes only a tree whose files are the same. Directories named corpus, target, build or __pycache__ are generated
-# and left out; links are not followed.
+# closes only a tree whose files are the same (scripts/source_digests.py, shared with CLOSE). Every regular file is
+# recorded whatever its name; only the campaign's persisted corpus (which the campaign writes) is left out, by exact
+# path. A link or any other non-regular entry in either directory is ERROR, and so is a missing implementation
+# directory. The builds write to $RUN only; Python runs with -B, so it writes no bytecode next to the sources.
 case "$lang" in evm|tron-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
-SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" 2>/dev/null && pwd || echo "$SRC_IMPL_DIR")"; SRC_BIND_DIR="$(cd "$cmake_dir" && pwd)"
-src_list() { # src_list DIR: "sha256  relpath" of every regular file, generated directories pruned
-  [ -d "$1" ] || return 0
-  (cd "$1" && find . \( -name corpus -o -name target -o -name build -o -name __pycache__ \) -prune -o -type f -printf '%P\0' \
-     | LC_ALL=C sort -z | xargs -0 -r sha256sum)
+[ -d "$SRC_IMPL_DIR" ] || verdict 3 ERROR "the implementation directory $SRC_IMPL_DIR does not exist (--impl-dir)"
+src_json() { # src_json: {impl_dir, impl: {rel: sha256}, binding_dir, binding: {rel: sha256}, excluded, refused}
+  python3 -I "$HERE/../scripts/source_digests.py" --impl-dir "$SRC_IMPL_DIR" --binding-dir "$cmake_dir" --exclude "$corpus"
 }
-src_json() { # src_json: the two lists as {impl_dir, impl: {rel: sha256}, binding_dir, binding: {rel: sha256}}
-  jq -n --arg idir "$SRC_IMPL_DIR" --arg bdir "$SRC_BIND_DIR" --arg il "$(src_list "$SRC_IMPL_DIR")" --arg bl "$(src_list "$SRC_BIND_DIR")" \
-    'def m: split("\n") | map(select(. != "") | {(.[66:]): .[0:64]}) | add // {};
-     {impl_dir: $idir, impl: ($il | m), binding_dir: $bdir, binding: ($bl | m)}'
-}
-SRC_JSON_START="$(src_json)"
+if ! SRC_REC="$(src_json)"; then
+  verdict 3 ERROR "the implementation or binding directory holds entries that are not regular files: $(jq -r '.refused | join("; ")' <<< "$SRC_REC" 2>/dev/null | cut -c1-300)"
+fi
+SRC_JSON_START="$SRC_REC"
 BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)
@@ -465,7 +466,7 @@ case "$lang" in
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
-    printf '#!/bin/sh\nexec env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -I %q "$@"\n' \
+    printf '#!/bin/sh\nexec env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -I %q "$@"\n' \
       "$BIN" "$bnd" "$impl_dir" "$so" "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay (fuzz/python/fv_classify.py): its own wrapper, never the implementation.
@@ -473,7 +474,7 @@ case "$lang" in
       BIN_CLS="$RUN/classify-$target"
       # Fixed string hashing (PYTHONHASHSEED=0), so the retention pass is reproducible; every other PYTHON*
       # variable of the caller is removed (-s -P instead of -I, which would also ignore PYTHONHASHSEED).
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -s -P %q "$@"\n' \
         "$bnd" "$so" "$cmake_dir/classes.py" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")
@@ -577,9 +578,9 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     BIN="$RUN/fuzz-$target"
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap, and a
     # fresh node store of its own (the outer process's node still holds its store).
-    printf '#!/bin/sh\nFV_TRON_TVM_DB=$(mktemp -d %q) exec %q -I %q "$@"\n' "$RUN/tron-tvm/db.XXXXXX" "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
+    printf '#!/bin/sh\nFV_TRON_TVM_DB=$(mktemp -d %q) exec %q -B -I %q "$@"\n' "$RUN/tron-tvm/db.XXXXXX" "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
     chmod +x "$BIN.inner"
-    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap --dev-bind / / --unshare-net -- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -I %q "$@"\n' \
+    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap --dev-bind / / --unshare-net -- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -I %q "$@"\n' \
       "$RUN/tron-tvm/db.XXXXXX" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" "$RUN/tron-tvm/coverage.pcs" "$RUN/tron-tvm/status.jsonl" \
       "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
@@ -587,7 +588,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     # store, status and coverage files, so nothing it does counts as the run's TRON-TVM observation.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap --dev-bind / / --unshare-net -- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap --dev-bind / / --unshare-net -- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -s -P %q "$@"\n' \
         "$RUN/tron-tvm/db.XXXXXX" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" \
         "$RUN/classify/tron-tvm-coverage.pcs" "$RUN/classify/tron-tvm-status.jsonl" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
@@ -672,6 +673,12 @@ if [ "$lang" = tron-tvm ]; then
     grep -q -- '--unshare-net' "$w" 2>/dev/null || verdict 3 ERROR "the $lang wrapper $w does not enter its own network namespace"
   done
   CAP_BIN=capped; [ -n "$BIN_CLS" ] && CAP_CLS=capped
+fi
+if [ -n "${FV_TEST_HOOK_SRC_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the build
+  he="$SRC_IMPL_DIR/$FV_TEST_HOOK_SRC_EDIT"
+  case "$(realpath -m "$he")/" in "$(realpath "$SRC_IMPL_DIR")"/?*) ;; *) verdict 3 ERROR "FV_TEST_HOOK_SRC_EDIT names a path outside the implementation directory" ;; esac
+  [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_SRC_EDIT names no regular file in the implementation directory"
+  printf '\n' >> "$he"
 fi
 # 3. Regression replay of the persisted corpus.
 $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/" "$corpus" > "$RUN/replay.log" 2>&1

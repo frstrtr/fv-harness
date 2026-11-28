@@ -47,6 +47,9 @@ FV_ROOT = pathlib.Path(os.environ.get("FV_ROOT", pathlib.Path.home() / "fv-harne
 spec = importlib.util.spec_from_file_location("dlp", HARNESS / "prover/dispatch_local_prover.py")
 dlp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dlp)
+spec = importlib.util.spec_from_file_location("source_digests", HARNESS / "scripts/source_digests.py")
+srcd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(srcd)
 
 LEGAL = {  # command -> states it may run from
     "spec-lock": {"SPEC_LOCK"},
@@ -108,16 +111,19 @@ def solution_files(proj: pathlib.Path) -> list[pathlib.Path]:
 
 
 SOLUTION_REL = "spec/solution"
-GENERATED_DIRS = {"corpus", "target", "build", "__pycache__"}
 
 
 def project_snapshot(proj: pathlib.Path) -> dict:
-    """Every regular file of the project (links not followed), read once: {relative path: sha256}. .lake and .git are
-    the build's and the repository's own, never part of the spec or the solution."""
+    """Every regular file of the project (links not followed), read once: {relative path: sha256}. The project's own
+    .lake and .git (a directory, or the file a worktree or submodule has) are the build's and the repository's, never
+    part of the spec or the solution: left out at the project root only, as spec_lock.sh does."""
     out = {}
     for d, dirs, files in os.walk(proj):
-        dirs[:] = sorted(x for x in dirs if x not in (".lake", ".git") and not os.path.islink(os.path.join(d, x)))
+        top = pathlib.Path(d) == proj
+        dirs[:] = sorted(x for x in dirs if not (top and x in (".lake", ".git")) and not os.path.islink(os.path.join(d, x)))
         for f in files:
+            if top and f in (".lake", ".git"):
+                continue
             fp = pathlib.Path(d) / f
             if fp.is_file() and not fp.is_symlink():
                 out[str(fp.relative_to(proj))] = hashlib.sha256(fp.read_bytes()).hexdigest()
@@ -128,41 +134,82 @@ def snapshot_digest(snap: dict) -> str:
     return hashlib.sha256("".join(f"{v}  {k}\n" for k, v in sorted(snap.items())).encode()).hexdigest()
 
 
-def source_list(d: pathlib.Path) -> dict:
-    """run_fuzz.sh's src_list: every regular file under d, directories named corpus/target/build/__pycache__ pruned."""
-    out = {}
-    if not d.is_dir():
-        return out
-    for root, dirs, files in os.walk(d):
-        dirs[:] = [x for x in dirs if x not in GENERATED_DIRS and not os.path.islink(os.path.join(root, x))]
-        for f in files:
-            fp = pathlib.Path(root) / f
-            if fp.is_file() and not fp.is_symlink():
-                out[str(fp.relative_to(d))] = hashlib.sha256(fp.read_bytes()).hexdigest()
-    return out
+def source_record(sd: dict, corpus: str | None) -> dict:
+    """The implementation and binding files now, by scripts/source_digests.py (the rules run_fuzz.sh recorded them
+    with): the same directories, the same exact exclusion (the campaign's corpus)."""
+    return srcd.record(sd.get("impl_dir") or "/nonexistent", sd.get("binding_dir") or "/nonexistent",
+                       [corpus] if corpus else [])
 
 
-def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict) -> str:
-    """For a git-recorded tree, the paths under the project whose blobs differ from the checked snapshot ("" if none)."""
-    if ct.get("content_kind") != "git tree" or not ct.get("content_tree"):
+def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[str, dict, list]] = ()) -> str:
+    """The recorded tree against the checked files ("" if they agree). snap is the project snapshot; sources lists
+    (directory, {rel: sha256}, [excluded absolute paths]) for the implementation and binding directories.
+    - git tree: for the project and every source directory inside the repository, each blob of the tree object under
+      that directory must equal the checked file, and each checked file must be in the tree or ignored by git.
+    - sha256 manifest (no git): the same, against the manifest closed_tree hashed (its "manifest").
+    A source directory outside the recorded tree is not covered by it; closure.json says so (sources_outside_tree)."""
+    kind = ct.get("content_kind")
+    if not ct.get("content_tree") or kind not in ("git tree", "sha256 of a sorted sha256 manifest"):
         return ""
-    top = subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
-    root = pathlib.Path(top).resolve(); pre = str(proj.resolve().relative_to(root))
-    pre = "" if pre == "." else pre + "/"
-    ls = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or "."],
-                        capture_output=True, check=True).stdout.split(b"\0")
-    seen, bad = set(), []
-    for e in ls:
-        if not e:
+    if kind == "git tree":
+        top = subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        root = pathlib.Path(top).resolve()
+    else:
+        root = pathlib.Path(ct["source"]).resolve().parent
+    bad = []
+    for d, files, excl in [(str(proj), snap, [str(proj / ".lake"), str(proj / ".git")])] + list(sources):
+        dp = pathlib.Path(d).resolve()
+        if dp != root and root not in dp.parents:
             continue
-        meta, path = e.split(b"\t", 1)
-        rel = path.decode()[len(pre):]
-        blob = subprocess.run(["git", "-C", str(root), "cat-file", "blob", meta.split()[2].decode()], capture_output=True, check=True).stdout
-        seen.add(rel)
-        if snap.get(rel) != hashlib.sha256(blob).hexdigest():
-            bad.append(rel)
-    bad += [k for k in snap if k not in seen and not subprocess.run(["git", "-C", str(proj), "check-ignore", "-q", k]).returncode == 0]
+        pre = "" if dp == root else str(dp.relative_to(root)) + "/"
+        ex = [str(pathlib.Path(e).resolve().relative_to(dp)) for e in excl
+              if pathlib.Path(e).resolve() == dp or dp in pathlib.Path(e).resolve().parents]
+        def excluded(rel: str) -> bool:
+            return any(rel == e or rel.startswith(e + "/") for e in ex)
+        seen = set()
+        if kind == "git tree":
+            ls = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or "."],
+                                capture_output=True, check=True).stdout.split(b"\0")
+            for e in ls:
+                if not e:
+                    continue
+                meta, path = e.split(b"\t", 1)
+                rel = path.decode()[len(pre):]
+                if excluded(rel):
+                    continue
+                seen.add(rel)
+                if meta.split()[0] != b"100644" and meta.split()[0] != b"100755":
+                    bad.append(pre + rel); continue
+                blob = subprocess.run(["git", "-C", str(root), "cat-file", "blob", meta.split()[2].decode()],
+                                      capture_output=True, check=True).stdout
+                if files.get(rel) != hashlib.sha256(blob).hexdigest():
+                    bad.append(pre + rel)
+            bad += [pre + k for k in files if k not in seen and not excluded(k)
+                    and subprocess.run(["git", "-C", str(root), "check-ignore", "-q", pre + k]).returncode != 0]
+        else:
+            for path, h in (ct.get("manifest") or {}).items():
+                if pre and not path.startswith(pre):
+                    continue
+                rel = path[len(pre):]
+                if excluded(rel):
+                    continue
+                seen.add(rel)
+                if files.get(rel) != h:
+                    bad.append(path)
+            bad += [pre + k for k in files if k not in seen and not excluded(k)]
     return ", ".join(sorted(set(bad)))
+
+
+def sources_outside(ct: dict, proj: pathlib.Path, dirs: list[str]) -> list[str] | None:
+    """The source directories the recorded tree does not contain (None when no tree is recorded)."""
+    if ct.get("content_kind") == "git tree":
+        root = pathlib.Path(subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True,
+                                           text=True).stdout.strip()).resolve()
+    elif ct.get("content_kind"):
+        root = pathlib.Path(ct["source"]).resolve().parent
+    else:
+        return None
+    return [d for d in dirs if not (pathlib.Path(d).resolve() == root or root in pathlib.Path(d).resolve().parents)]
 
 
 def audited_solution(audit: pathlib.Path) -> dict | None:
@@ -506,14 +553,16 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
         if f.is_file():
             d = d.resolve()
             rel = [str(g.relative_to(d)) for g in gen if d in g.parents]
-            h = hashlib.sha256()
+            h = hashlib.sha256(); man = {}
             for x in sorted(p for p in d.rglob("*") if p.is_file()):
                 if any(g == x or g in x.resolve().parents for g in gen):
                     continue
-                h.update(f"{sha256(x)}  {x.relative_to(d)}\n".encode())
+                man[str(x.relative_to(d))] = (xh := sha256(x))
+                h.update(f"{xh}  {x.relative_to(d)}\n".encode())
+            # "manifest": the hashes this digest is made of, for CLOSE's check against the checked files (not recorded)
             return {"commit": f.read_text().strip(), "source": str(f), "content_tree": h.hexdigest(),
                     "content_kind": "sha256 of a sorted sha256 manifest", "commit_tree": None,
-                    "content_equals_commit": None, "tracked_changes": None, "excluded": rel}
+                    "content_equals_commit": None, "tracked_changes": None, "excluded": rel, "manifest": man}
     return {"commit": None, "source": "unknown", "content_tree": None, "content_kind": None,
             "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
 
@@ -636,16 +685,37 @@ def cmd_close(a):
     if not sd:
         t.move(st, "ERROR", "CLOSE refused: the fuzz record has no source digests (a campaign before v0.3.4)")
         return 3
-    src_now = {"impl_dir": sd.get("impl_dir"), "impl": source_list(pathlib.Path(sd.get("impl_dir") or "/nonexistent")),
-               "binding_dir": sd.get("binding_dir"), "binding": source_list(pathlib.Path(sd.get("binding_dir") or "/nonexistent"))}
+    if sd.get("refused") or not sd.get("impl") or not sd.get("binding"):
+        t.move(st, "ERROR", "CLOSE refused: the fuzz record's source digests are not a complete record (refused entries "
+                            f"{sd.get('refused')!r}, {len(sd.get('impl') or {})} implementation and "
+                            f"{len(sd.get('binding') or {})} binding files)")
+        return 3
+    src_now = source_record(sd, fz.get("corpus"))
+    if src_now["refused"]:
+        t.move(st, "ERROR", f"CLOSE refused: the implementation or binding directory now holds entries that are not "
+                            f"regular files: {'; '.join(src_now['refused'])[:300]}")
+        return 3
     if src_now != sd:
         diff = [f"{side}/{k}" for side in ("impl", "binding") for k in sorted(set(src_now[side]) | set(sd.get(side) or {}))
                 if src_now[side].get(k) != (sd.get(side) or {}).get(k)]
+        diff += [k for k in ("impl_dir", "binding_dir", "excluded") if src_now.get(k) != sd.get(k)]
         t.move(st, "ERROR", f"CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: {', '.join(diff)[:300]}")
         return 3
-    if os.environ.get("FV_TEST_HOOK_CLOSE_EDIT"):   # controls only: a writer between the checks and the tree record
-        with open(proj / os.environ["FV_TEST_HOOK_CLOSE_EDIT"], "a") as fh:
-            fh.write("\n-- FV_TEST_HOOK_CLOSE_EDIT\n")
+    # Test hooks (controls only; README "Test hooks"): a writer between the checks above and the tree record below.
+    # FV_TEST_HOOK_CLOSE_EDIT=REL appends a line to the project file REL, FV_TEST_HOOK_CLOSE_EDIT_IMPL=REL to the
+    # implementation file REL; each must name a regular file inside that directory. A CLOSE that ran a hook is
+    # refused after its checks (the hook is in the history), never closed.
+    close_hooks = []
+    for hv, base in (("FV_TEST_HOOK_CLOSE_EDIT", proj), ("FV_TEST_HOOK_CLOSE_EDIT_IMPL", pathlib.Path(sd["impl_dir"]))):
+        if os.environ.get(hv):
+            close_hooks.append(hv)
+            hp = base / os.environ[hv]
+            if not (hp.resolve().is_relative_to(base.resolve()) and hp.resolve() != base.resolve()
+                    and hp.is_file() and not hp.is_symlink()):
+                t.move(st, "ERROR", f"CLOSE refused: {hv} names no regular file inside {base}")
+                return 3
+            with open(hp, "a") as fh:
+                fh.write("\n")
     # Reduced coverage, read from the record: no classification (FV_NO_CLASSIFY=1, a classification error) or
     # an incomplete class-guided retention pass (retain_runs = 0, its time guard, a stopped generation, a
     # classify build without retention) means the campaign compared fewer inputs than a full one. Never an
@@ -691,7 +761,7 @@ def cmd_close(a):
         # First on purpose: the operator compares this fingerprint with the one they stated.
         "spec_lock_signer": signer,
         **({"reduced_coverage": reduced} if reduced else {}),
-        "closed_tree": (ct := closed_tree(proj, [pathlib.Path(st["cpp"]["cmake_dir"]) / "build"])),
+        "closed_tree": (ct := closed_tree(proj)),
         # The files the checks above read, by sha256: the trusted ones equal the signed lock, the solution the audited one.
         "checked_snapshot": {"sha256": snapshot_digest(snap), "files": len(snap)},
         "harness_commit": (hs := harness_state())["commit"], "harness": hs,
@@ -701,6 +771,7 @@ def cmd_close(a):
             "solution": cur,   # the hashes checked against the gate's solution manifest above, not read again
             "impl": {"lang": fuzz_lang(st), "dir": sd["impl_dir"], "files": sd["impl"]},
             "binding_dir": {"dir": sd["binding_dir"], "files": sd["binding"]},
+            "excluded": sd.get("excluded") or [],
         },
         "exports_sha256": verdict.get("exports_sha256"),
         "gate": {"verdict": verdict.get("verdict"), "stages": verdict.get("stages"), "run": str(audit)},
@@ -719,11 +790,18 @@ def cmd_close(a):
                   "same_failure_wall": st.get("same_failure_wall"), "stats": st.get("tier2_stats")},
         "stubs": st["stubs"], "rounds": st["rounds"], "history": st["history"],
     }
-    # The tree recorded above was taken after the checks: for a git project its tree object must hold, under the
-    # project, exactly the checked files (blob by blob); otherwise the record names a tree that was not checked.
-    bad_tree = tree_mismatch(proj, ct, snap)
+    # The tree recorded above was taken after the checks. Its content (the git tree object, or the manifest hashed
+    # without git) must hold exactly the checked files under the project and under each source directory inside it;
+    # otherwise the record names a tree that was not checked. A source directory outside it is named as such.
+    man = ct.pop("manifest", None)
+    srcs = [(sd["impl_dir"], sd["impl"], sd.get("excluded") or []), (sd["binding_dir"], sd["binding"], sd.get("excluded") or [])]
+    bad_tree = tree_mismatch(proj, {**ct, "manifest": man}, snap, srcs)
     if bad_tree:
         t.move(st, "ERROR", f"CLOSE refused: the recorded tree differs from the checked files ({bad_tree[:300]})")
+        return 3
+    ct["sources_outside_tree"] = sources_outside(ct, proj, [sd["impl_dir"], sd["binding_dir"]])
+    if close_hooks:
+        t.move(st, "ERROR", f"CLOSE refused: test hooks {', '.join(close_hooks)} ran (controls only)", test_hooks=close_hooks)
         return 3
     (t.dir / "closure.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
     md = [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "
@@ -843,7 +921,8 @@ def main():
     sub.add_parser("harness", help="print the harness record (commit, clean or dirty) of this harness")
     a = ap.parse_args()
     if a.cmd == "tree":
-        print(json.dumps(closed_tree(pathlib.Path(a.project).resolve())))
+        rec = closed_tree(pathlib.Path(a.project).resolve()); rec.pop("manifest", None)
+        print(json.dumps(rec))
         sys.exit(0)
     if a.cmd == "harness":
         print(json.dumps(harness_state()))
