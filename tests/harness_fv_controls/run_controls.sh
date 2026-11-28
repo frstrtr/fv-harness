@@ -262,8 +262,9 @@ src119() { # src119 DIR: run_fuzz.sh's src_list as {rel: sha256}
      | LC_ALL=C sort -z | xargs -0 -r sha256sum) | jq -Rn '[inputs | select(. != "") | {(.[66:]): .[0:64]}] | add // {}'; }
 SRC119=$(jq -n --arg id "$D119/impl" --arg bd "$D119/fuzz" --argjson i "$(src119 "$D119/impl")" --argjson b "$(src119 "$D119/fuzz")" \
   '{impl_dir: $id, impl: $i, binding_dir: $bd, binding: $b}')
+CLS119='{"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}'
 mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES]
-  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "$SRC119" --argjson cls "${3:-{\"inputs\": 10, \"retention\": {\"complete\": true, \"runs\": 200000, \"retained\": []}}}" \
+  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "$SRC119" --argjson cls "${3:-$CLS119}" \
     '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src}' > "$1/fuzz.json"; }
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
