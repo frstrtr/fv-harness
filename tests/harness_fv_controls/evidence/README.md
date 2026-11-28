@@ -7,7 +7,7 @@ implementation language. They come from `tests/harness_fv_controls/run_controls.
 4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on this release's code (4a32f23); the later commits change only documentation and this directory.
+The run was on this release's code (cfcec03); the later commits change only documentation and this directory.
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
 record has a complete classification except the controls whose subject is a classification or retention error or a
@@ -33,8 +33,10 @@ Each was first run against the code without its feature, where it misbehaved (`r
   BLOCKED by the lock-copy re-check; (j) the lock copy edited after the last step is BLOCKED at the verdict;
 - c118 (k) a forged manifest behind the run's `lock.manifest` link, with the trees edited to match it, is BLOCKED;
 - c119: CLOSE refuses a task lock digest and a fuzz-record lock other than the audited one, a solution edited after
-  the audit, a gate run without a solution manifest, and a challenge edited after COUPLE; unchanged, it closes with
-  the audited solution hashes;
+  the audit, a gate run without a solution manifest, and an implementation edited after COUPLE; a challenge edited
+  after COUPLE is BLOCKED, also on a record of reduced coverage (before the coverage decision); a writer between the
+  checks and the tree record is refused; unchanged, it closes with the checked solution, sources and git tree;
+- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`);
 - c108's synthetic audit carries the lock digest and the solution manifest.
 
 ## Controls added in v0.3.3
