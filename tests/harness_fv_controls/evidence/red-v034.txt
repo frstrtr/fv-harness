@@ -21,3 +21,8 @@ c115_gate_held_out     WRONG  (d) exit=0 lock=PASS trusted=staged;
 # the genuine G back. The gate's copy was the forged F (b18b7174…), lock.manifest was G (64e0f8f7…), and the held-out
 # step compared the edited project with G. The two reds interacted; nothing changed during the run. On the release
 # code lock.manifest is the link to the copy, so that path does not exist.
+# RX (4a32f23): gate_inner.sh reading the manifest through the run's lock.manifest link, the copies checked but not the
+# link; formal_task.py as at 5a6bda7 (CLOSE without the signed-lock check and without the fuzz record's lock digest):
+# c118 (k), c119 (e), (f). c119 (a)'s refusal there comes from the earlier check, worded differently.
+c118_inner_rechecks    WRONG  (k) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; 
+c119_close_audited     WRONG  (a) exit=3 [[c119a-565648] CLOSE -> ERROR: CLOSE refused: the gate audited the lock with digest '64e0f8f79ee7b9a]; (f) exit=0 [[c119f-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119f-565648/cl]; (e) exit=0 [[c119e-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119e-565648/cl]; 
