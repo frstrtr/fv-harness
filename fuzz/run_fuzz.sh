@@ -233,6 +233,13 @@ if [ "$draft" -eq 1 ]; then
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
 verdict() { # verdict EXIT VERDICT DETAIL
+  # The sources again: what fuzz.json records must be what was built and run.
+  if [ -n "${SRC_JSON_START:-}" ] && [ -z "${SRC_CHECKED:-}" ]; then
+    SRC_CHECKED=1
+    if [ "$(src_json)" != "$SRC_JSON_START" ]; then
+      set -- 3 ERROR "the implementation or binding files changed during the campaign (fuzz.json records them as they were at the start)"
+    fi
+  fi
   if [ "$lang" = tron-tvm ] && [ -f "$RUN/tron-tvm/runtime.bin" ] && [ -n "${EVM_JSON:-}" ] && [ "$EVM_JSON" != null ]; then
     # Contract coverage over every fuzz process of the run (labels only, never the verdict).
     python3 -I "$HERE/tron-tvm/contract_coverage.py" --runtime "$RUN/tron-tvm/runtime.bin" --solc-output "$RUN/tron-tvm/solc-output.json" \
@@ -257,13 +264,13 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson srcd "${SRC_JSON_START:-null}" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, workers:$workers, total_executions:$total, remote:$remote,
       vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" then null else $evm end),
-      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks}' \
+      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
@@ -340,6 +347,23 @@ if [ -n "${FV_BUILD_SYSROOT:-}" ]; then
   cfg+=(-DCMAKE_SYSROOT="$FV_BUILD_SYSROOT" -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc"
         -DCMAKE_SHARED_LINKER_FLAGS="-static-libstdc++ -static-libgcc")
 fi
+# The sources this campaign builds and runs: the implementation directory and the binding (fuzz) directory, hashed
+# before the build and again before the verdict (a change in between is ERROR). fuzz.json records them, and CLOSE
+# closes only a tree whose files are the same. Directories named corpus, target, build or __pycache__ are generated
+# and left out; links are not followed.
+case "$lang" in evm|tron-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
+SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" 2>/dev/null && pwd || echo "$SRC_IMPL_DIR")"; SRC_BIND_DIR="$(cd "$cmake_dir" && pwd)"
+src_list() { # src_list DIR: "sha256  relpath" of every regular file, generated directories pruned
+  [ -d "$1" ] || return 0
+  (cd "$1" && find . \( -name corpus -o -name target -o -name build -o -name __pycache__ \) -prune -o -type f -printf '%P\0' \
+     | LC_ALL=C sort -z | xargs -0 -r sha256sum)
+}
+src_json() { # src_json: the two lists as {impl_dir, impl: {rel: sha256}, binding_dir, binding: {rel: sha256}}
+  jq -n --arg idir "$SRC_IMPL_DIR" --arg bdir "$SRC_BIND_DIR" --arg il "$(src_list "$SRC_IMPL_DIR")" --arg bl "$(src_list "$SRC_BIND_DIR")" \
+    'def m: split("\n") | map(select(. != "") | {(.[66:]): .[0:64]}) | add // {};
+     {impl_dir: $idir, impl: ($il | m), binding_dir: $bdir, binding: ($bl | m)}'
+}
+SRC_JSON_START="$(src_json)"
 BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)

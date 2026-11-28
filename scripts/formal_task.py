@@ -107,6 +107,64 @@ def solution_files(proj: pathlib.Path) -> list[pathlib.Path]:
     return sorted((proj / "spec/solution").rglob("*.lean"))
 
 
+SOLUTION_REL = "spec/solution"
+GENERATED_DIRS = {"corpus", "target", "build", "__pycache__"}
+
+
+def project_snapshot(proj: pathlib.Path) -> dict:
+    """Every regular file of the project (links not followed), read once: {relative path: sha256}. .lake and .git are
+    the build's and the repository's own, never part of the spec or the solution."""
+    out = {}
+    for d, dirs, files in os.walk(proj):
+        dirs[:] = sorted(x for x in dirs if x not in (".lake", ".git") and not os.path.islink(os.path.join(d, x)))
+        for f in files:
+            fp = pathlib.Path(d) / f
+            if fp.is_file() and not fp.is_symlink():
+                out[str(fp.relative_to(proj))] = hashlib.sha256(fp.read_bytes()).hexdigest()
+    return out
+
+
+def snapshot_digest(snap: dict) -> str:
+    return hashlib.sha256("".join(f"{v}  {k}\n" for k, v in sorted(snap.items())).encode()).hexdigest()
+
+
+def source_list(d: pathlib.Path) -> dict:
+    """run_fuzz.sh's src_list: every regular file under d, directories named corpus/target/build/__pycache__ pruned."""
+    out = {}
+    if not d.is_dir():
+        return out
+    for root, dirs, files in os.walk(d):
+        dirs[:] = [x for x in dirs if x not in GENERATED_DIRS and not os.path.islink(os.path.join(root, x))]
+        for f in files:
+            fp = pathlib.Path(root) / f
+            if fp.is_file() and not fp.is_symlink():
+                out[str(fp.relative_to(d))] = hashlib.sha256(fp.read_bytes()).hexdigest()
+    return out
+
+
+def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict) -> str:
+    """For a git-recorded tree, the paths under the project whose blobs differ from the checked snapshot ("" if none)."""
+    if ct.get("content_kind") != "git tree" or not ct.get("content_tree"):
+        return ""
+    top = subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+    root = pathlib.Path(top).resolve(); pre = str(proj.resolve().relative_to(root))
+    pre = "" if pre == "." else pre + "/"
+    ls = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or "."],
+                        capture_output=True, check=True).stdout.split(b"\0")
+    seen, bad = set(), []
+    for e in ls:
+        if not e:
+            continue
+        meta, path = e.split(b"\t", 1)
+        rel = path.decode()[len(pre):]
+        blob = subprocess.run(["git", "-C", str(root), "cat-file", "blob", meta.split()[2].decode()], capture_output=True, check=True).stdout
+        seen.add(rel)
+        if snap.get(rel) != hashlib.sha256(blob).hexdigest():
+            bad.append(rel)
+    bad += [k for k in snap if k not in seen and not subprocess.run(["git", "-C", str(proj), "check-ignore", "-q", k]).returncode == 0]
+    return ", ".join(sorted(set(bad)))
+
+
 def audited_solution(audit: pathlib.Path) -> dict | None:
     """The solution files the gate built, as it hashed them (RUN/solution.manifest: "<sha256>  spec/solution/..."),
     or None when the run has no such manifest."""
@@ -537,31 +595,57 @@ def cmd_close(a):
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the TRON-TVM fuzz record lacks {', '.join(miss)}")
             return 3
-    # The closure is about what the gate audited, checked before any human decision on coverage: the task's signed
-    # lock (the file itself, and the trusted files against it), the same lock digest in the gate's verdict and the
-    # fuzz record, and the same solution files, byte for byte, as the gate's solution manifest. The checked hashes
-    # are what the closure records.
-    lock_now = sha256(pathlib.Path(st["lock"])) if pathlib.Path(st["lock"]).is_file() else None
+    # The closure is about what the gate audited and the campaign fuzzed, checked before any human decision on coverage.
+    # Every file is read once: the lock (with its signature, checked from these bytes) and a snapshot of the project.
+    # The checks run on those bytes, and the closure records exactly them; a git tree recorded later is checked
+    # against the snapshot, blob by blob.
+    lock_p = pathlib.Path(st["lock"])
+    lock_bytes = lock_p.read_bytes() if lock_p.is_file() else b""
+    lock_now = hashlib.sha256(lock_bytes).hexdigest() if lock_p.is_file() else None
     digests = {"task": st.get("lock_digest"), "lock file now": lock_now, "gate verdict": verdict.get("lock_digest"),
                "fuzz record": fz.get("lock_digest")}
     if not st.get("lock_digest") or len(set(digests.values())) != 1:
         t.move(st, "ERROR", "CLOSE refused: the lock digests differ: " + ", ".join(f"{k} {v!r}" for k, v in digests.items()))
         return 3
-    chk = subprocess.run([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]],
-                         capture_output=True, text=True)
-    if chk.returncode != 0:
-        why = next((l for l in reversed(chk.stdout.splitlines()) if l.startswith("BLOCKED")), f"exit {chk.returncode}")
-        t.move(st, "ERROR", f"CLOSE refused: the project's trusted files do not match the signed lock now ({why[:200]})")
-        return 3
+    snap = project_snapshot(proj)
+    with tempfile.TemporaryDirectory() as td:   # the signature checked on the bytes just hashed, never the file again
+        tl = pathlib.Path(td) / lock_p.name
+        tl.write_bytes(lock_bytes)
+        for side in (lock_p.with_name(lock_p.name + ".sig"), lock_p.with_name(lock_p.name.removesuffix(".sha256") + ".allowed_signers")):
+            if side.is_file():
+                (pathlib.Path(td) / side.name).write_bytes(side.read_bytes())
+        chk = subprocess.run([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], str(tl)],
+                             capture_output=True, text=True)
+    locked = {line[66:]: line[:64] for line in lock_bytes.decode(errors="replace").splitlines() if len(line) > 66}
+    trusted = {k: v for k, v in snap.items() if not k.startswith(SOLUTION_REL + "/")}
+    if chk.returncode != 0 or trusted != locked:
+        why = next((l for l in reversed(chk.stdout.splitlines()) if l.startswith("BLOCKED")), "") or \
+            "changed: " + ", ".join(sorted(k for k in set(trusted) | set(locked) if trusted.get(k) != locked.get(k)))[:200]
+        t.move(st, "BLOCKED", f"CLOSE refused: the project's trusted files do not match the signed lock now ({why[:200]})")
+        return NEEDS_HUMAN
     aud = audited_solution(audit)
     if aud is None:
         t.move(st, "ERROR", f"CLOSE refused: the audit {audit} has no solution manifest (a gate run before v0.3.3?)")
         return 3
-    cur = {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)}
+    cur = {k: v for k, v in snap.items() if k.startswith(SOLUTION_REL + "/") and k.endswith(".lean")}
     if cur != aud:
         diff = sorted(k for k in set(cur) | set(aud) if cur.get(k) != aud.get(k))
         t.move(st, "ERROR", f"CLOSE refused: the solution differs from the one the gate audited: {', '.join(diff)[:300]}")
         return 3
+    sd = fz.get("source_digests")
+    if not sd:
+        t.move(st, "ERROR", "CLOSE refused: the fuzz record has no source digests (a campaign before v0.3.4)")
+        return 3
+    src_now = {"impl_dir": sd.get("impl_dir"), "impl": source_list(pathlib.Path(sd.get("impl_dir") or "/nonexistent")),
+               "binding_dir": sd.get("binding_dir"), "binding": source_list(pathlib.Path(sd.get("binding_dir") or "/nonexistent"))}
+    if src_now != sd:
+        diff = [f"{side}/{k}" for side in ("impl", "binding") for k in sorted(set(src_now[side]) | set(sd.get(side) or {}))
+                if src_now[side].get(k) != (sd.get(side) or {}).get(k)]
+        t.move(st, "ERROR", f"CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: {', '.join(diff)[:300]}")
+        return 3
+    if os.environ.get("FV_TEST_HOOK_CLOSE_EDIT"):   # controls only: a writer between the checks and the tree record
+        with open(proj / os.environ["FV_TEST_HOOK_CLOSE_EDIT"], "a") as fh:
+            fh.write("\n-- FV_TEST_HOOK_CLOSE_EDIT\n")
     # Reduced coverage, read from the record: no classification (FV_NO_CLASSIFY=1, a classification error) or
     # an incomplete class-guided retention pass (retain_runs = 0, its time guard, a stopped generation, a
     # classify build without retention) means the campaign compared fewer inputs than a full one. Never an
@@ -607,17 +691,16 @@ def cmd_close(a):
         # First on purpose: the operator compares this fingerprint with the one they stated.
         "spec_lock_signer": signer,
         **({"reduced_coverage": reduced} if reduced else {}),
-        "closed_tree": closed_tree(proj, [pathlib.Path(st["cpp"]["cmake_dir"]) / "build"]),
+        "closed_tree": (ct := closed_tree(proj, [pathlib.Path(st["cpp"]["cmake_dir"]) / "build"])),
+        # The files the checks above read, by sha256: the trusted ones equal the signed lock, the solution the audited one.
+        "checked_snapshot": {"sha256": snapshot_digest(snap), "files": len(snap)},
         "harness_commit": (hs := harness_state())["commit"], "harness": hs,
         "task": st["task"], "closed": now(),
         "source_digests": {
             "lock_manifest": st.get("lock_digest"),
             "solution": cur,   # the hashes checked against the gate's solution manifest above, not read again
-            "impl": {"lang": fuzz_lang(st), "dir": str(impl_dir_used(st, fz)),
-                     "files": {str(f): sha256(f) for f in sorted(impl_dir_used(st, fz).rglob("*"))
-                               if f.is_file() and "__pycache__" not in f.parts}},
-            "binding_dir": {str(f): sha256(f) for f in sorted(pathlib.Path(st["cpp"]["cmake_dir"]).rglob("*"))
-                            if f.is_file() and not {"corpus", "target", "build", "__pycache__"} & set(f.relative_to(st["cpp"]["cmake_dir"]).parts)},
+            "impl": {"lang": fuzz_lang(st), "dir": sd["impl_dir"], "files": sd["impl"]},
+            "binding_dir": {"dir": sd["binding_dir"], "files": sd["binding"]},
         },
         "exports_sha256": verdict.get("exports_sha256"),
         "gate": {"verdict": verdict.get("verdict"), "stages": verdict.get("stages"), "run": str(audit)},
@@ -636,9 +719,11 @@ def cmd_close(a):
                   "same_failure_wall": st.get("same_failure_wall"), "stats": st.get("tier2_stats")},
         "stubs": st["stubs"], "rounds": st["rounds"], "history": st["history"],
     }
-    # The tree record above was taken after the checks: the solution must still be the checked one.
-    if {str(f.relative_to(proj)): sha256(f) for f in solution_files(proj)} != cur:
-        t.move(st, "ERROR", "CLOSE refused: the solution changed while the closure was assembled")
+    # The tree recorded above was taken after the checks: for a git project its tree object must hold, under the
+    # project, exactly the checked files (blob by blob); otherwise the record names a tree that was not checked.
+    bad_tree = tree_mismatch(proj, ct, snap)
+    if bad_tree:
+        t.move(st, "ERROR", f"CLOSE refused: the recorded tree differs from the checked files ({bad_tree[:300]})")
         return 3
     (t.dir / "closure.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
     md = [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "

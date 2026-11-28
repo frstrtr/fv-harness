@@ -245,45 +245,64 @@ else
   report c118_inner_rechecks WRONG "$r118"
 fi
 
-# Control 119: CLOSE closes what the gate audited, and checks it before any decision on coverage. From c1's clean gate
-# PASS (no hook) and a complete fuzz record of the same lock: (a) the task's lock digest differs from the audited one;
-# (f) the fuzz record names another lock; (b) the project's solution edited after the audit, naming the file; (c) a gate
-# run without a solution manifest; (e) a trusted challenge file edited after COUPLE: each refused. (d) Unchanged: CLOSED,
-# the closure recording the audited solution hashes.
-r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); P119="$OUT/c119/project"; rm -rf "$OUT/c119"; mkdir -p "$OUT/c119"
-cp -r "$OUT/c1_clean/project" "$P119"
-mk119couple() { # mk119couple DIR LOCK_DIGEST
-  mkdir -p "$1"; jq -n --arg d "$2" '{lang: "cpp", verdict: "PASS", lock_digest: $d,
-    classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}}' > "$1/fuzz.json"; }
-mk119couple "$OUT/c119/couple" "$L119"; mk119couple "$OUT/c119/couple-other" "$(printf 'f%.0s' $(seq 64))"
-cp -r "$OUT/c1_clean/run" "$OUT/c119/nomanifest"; rm -f "$OUT/c119/nomanifest/solution.manifest"
-close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $OUT/c119/KEY.out
+# Control 119: CLOSE closes what the gate audited and the campaign fuzzed, checked before any decision on coverage. From
+# c1's clean gate PASS (no hook), a git copy of its project, copies of the C++ implementation and binding, and a complete
+# fuzz record of the same lock and sources: (a) the task's lock digest differs from the audited one; (f) the fuzz record
+# names another lock; (c) a gate run without a solution manifest; (b) the solution edited after the audit; (i) the
+# implementation edited after COUPLE: each refused (ERROR). (e) A challenge file edited after COUPLE: BLOCKED. (h) The
+# same with a fuzz record of reduced coverage: BLOCKED for the tampering, before any coverage decision. (g) A writer
+# between the checks and the tree record (a test hook): refused, the recorded tree not the checked one. (d) Unchanged:
+# CLOSED, the closure recording the audited solution and the fuzzed sources.
+r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); D119="$OUT/c119"; P119="$D119/project"; rm -rf "$D119"; mkdir -p "$D119"
+cp -r "$OUT/c1_clean/project" "$P119"; rm -rf "$P119/.lake"
+(cd "$P119" && git init -q && git add -A && git -c user.name=c119 -c user.email=c119@localhost commit -qm c119)
+cp -r "$ROOT/fixtures/conservation_cpp/impl" "$D119/impl"; mkdir -p "$D119/fuzz"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/." "$D119/fuzz/"
+src119() { # src119 DIR: run_fuzz.sh's src_list as {rel: sha256}
+  (cd "$1" && find . \( -name corpus -o -name target -o -name build -o -name __pycache__ \) -prune -o -type f -printf '%P\0' \
+     | LC_ALL=C sort -z | xargs -0 -r sha256sum) | jq -Rn '[inputs | select(. != "") | {(.[66:]): .[0:64]}] | add // {}'; }
+SRC119=$(jq -n --arg id "$D119/impl" --arg bd "$D119/fuzz" --argjson i "$(src119 "$D119/impl")" --argjson b "$(src119 "$D119/fuzz")" \
+  '{impl_dir: $id, impl: $i, binding_dir: $bd, binding: $b}')
+mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES]
+  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "$SRC119" --argjson cls "${3:-{\"inputs\": 10, \"retention\": {\"complete\": true, \"runs\": 200000, \"retained\": []}}}" \
+    '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src}' > "$1/fuzz.json"; }
+mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
+cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
+close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
-  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$OUT/c119/couple}" --arg p "$P119" --arg l "$LOCK" --arg d "$3" \
-    --arg cm "$ROOT/fixtures/conservation_cpp/fuzz" --arg im "$ROOT/fixtures/conservation_cpp/impl" '{task: $t, state: "CLOSE",
+  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "$P119" --arg l "$LOCK" --arg d "$3" \
+    --arg cm "$D119/fuzz" --arg im "$D119/impl" '{task: $t, state: "CLOSE",
     project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
-  python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$OUT/c119/$1.out" 2>&1; local r=$?
-  cp -r "$FV_ROOT/tasks/$t" "$OUT/c119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
+  ${HOOK119:+env FV_TEST_HOOK_CLOSE_EDIT="$HOOK119"} python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$D119/$1.out" 2>&1; local r=$?
+  cp -r "$FV_ROOT/tasks/$t" "$D119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
 }
-refused119() { # refused119 KEY RC PATTERN
-  { [ "$2" -eq 3 ] && grep -q -- "$3" "$OUT/c119/$1.out"; } || r119+="($1) exit=$2 [$(tail -1 "$OUT/c119/$1.out" | cut -c1-100)]; "; }
-close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; refused119 a $? 'CLOSE refused: the lock digests differ'
-close119 f "$OUT/c1_clean/run" "$L119" "$OUT/c119/couple-other"; refused119 f $? 'CLOSE refused: the lock digests differ'
-close119 c "$OUT/c119/nomanifest" "$L119"; refused119 c $? 'has no solution manifest'
-close119 d "$OUT/c1_clean/run" "$L119"; rd=$?; T119d=$(ls -d "$OUT"/c119/c119d-* 2>/dev/null | head -1)
+refused119() { # refused119 KEY RC WANT_RC PATTERN
+  { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r119+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
+restore119() { (cd "$P119" && git checkout -q -- . ); cp -r "$ROOT/fixtures/conservation_cpp/impl/." "$D119/impl/"; }
+close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; refused119 a $? 3 'CLOSE refused: the lock digests differ'
+close119 f "$OUT/c1_clean/run" "$L119" "$D119/couple-other"; refused119 f $? 3 'CLOSE refused: the lock digests differ'
+close119 c "$D119/nomanifest" "$L119"; refused119 c $? 3 'has no solution manifest'
+close119 d "$OUT/c1_clean/run" "$L119"; rd=$?; T119d=$(ls -d "$D119"/c119d-* 2>/dev/null | head -1)
 { [ $rd -eq 0 ] && [ "$(jq -r .state "$T119d/state.json" 2>/dev/null)" = CLOSED ] \
   && [ "$(jq -c '.source_digests.solution' "$T119d/closure.json" 2>/dev/null)" = \
-       "$(cut -c67- "$OUT/c1_clean/run/solution.manifest" | paste -d' ' - <(cut -c1-64 "$OUT/c1_clean/run/solution.manifest") | jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add')" ]; } \
-  || r119+="(d) exit=$rd state=$(jq -r .state "$T119d/state.json" 2>/dev/null) [$(tail -1 "$OUT/c119/d.out" | cut -c1-100)]; "
-cp -r "$P119" "$OUT/c119/project-clean"
+       "$(paste -d' ' <(cut -c67- "$OUT/c1_clean/run/solution.manifest") <(cut -c1-64 "$OUT/c1_clean/run/solution.manifest") | jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add')" ] \
+  && [ "$(jq -c '.source_digests.impl.files' "$T119d/closure.json" 2>/dev/null)" = "$(jq -c .impl <<< "$SRC119")" ] \
+  && jq -e '.closed_tree.content_kind == "git tree" and .checked_snapshot.sha256' "$T119d/closure.json" > /dev/null; } \
+  || r119+="(d) exit=$rd state=$(jq -r .state "$T119d/state.json" 2>/dev/null) [$(tail -1 "$D119/d.out" | cut -c1-100)]; "
+HOOK119=spec/challenge/Challenge.lean; close119 g "$OUT/c1_clean/run" "$L119"; rg119=$?; HOOK119=""; refused119 g $rg119 3 'CLOSE refused: the recorded tree differs from the checked files (spec/challenge/Challenge.lean)'
+restore119
 printf '\n-- edited after COUPLE\n' >> "$P119/spec/challenge/Challenge.lean"
-close119 e "$OUT/c1_clean/run" "$L119"; refused119 e $? "CLOSE refused: the project's trusted files do not match the signed lock now"
-rm -rf "$P119"; cp -r "$OUT/c119/project-clean" "$P119"
+close119 e "$OUT/c1_clean/run" "$L119"; refused119 e $? 11 "CLOSE refused: the project's trusted files do not match the signed lock now"
+close119 h "$OUT/c1_clean/run" "$L119" "$D119/couple-reduced"; refused119 h $? 11 "CLOSE refused: the project's trusted files do not match the signed lock now"
+restore119
 printf '\n-- edited after the audit\n' >> "$P119/$FV_SOLUTION_REL/Solution.lean"
-close119 b "$OUT/c1_clean/run" "$L119"; refused119 b $? "CLOSE refused: the solution differs from the one the gate audited: $FV_SOLUTION_REL/Solution.lean"
+close119 b "$OUT/c1_clean/run" "$L119"; refused119 b $? 3 "CLOSE refused: the solution differs from the one the gate audited: $FV_SOLUTION_REL/Solution.lean"
+restore119
+printf '\n// edited after COUPLE\n' >> "$D119/impl/ledger.hpp"
+close119 i "$OUT/c1_clean/run" "$L119"; refused119 i $? 3 "CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: impl/ledger.hpp"
+restore119
 if [ -z "$r119" ]; then
-  report c119_close_audited OK "CLOSE refuses (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (b) a solution edited after the audit, (c) a gate run without a solution manifest, (e) a challenge edited after COUPLE; (d) unchanged: CLOSED with the audited solution hashes"
+  report c119_close_audited OK "CLOSE refuses (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
 else
   report c119_close_audited WRONG "$r119"
 fi

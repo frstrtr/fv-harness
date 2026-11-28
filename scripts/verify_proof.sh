@@ -14,7 +14,7 @@
 #                     ($FV_LOCK_STORE or $FV_ROOT/lock-store/<manifest sha256>) and verified -> BLOCKED otherwise;
 #                     every staged tree comes from there, never again from the working tree
 #   staged            each staged tree (trusted, full, native) re-hashed against the lock and its staging right
-#                     before the builds, and again before every audit step that reads it (no unlisted file, no
+#                     before the builds, and again before every step that reads it (no unlisted file, no
 #                     .lake before its first build) -> BLOCKED otherwise
 #   lint              policy lint over the gate's one copy of spec/solution/, which the full and native trees are
 #                     built from (re-hashed before each use)
@@ -41,6 +41,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
 
 proj=""; lock=""; out=""; git_base=""; expect_fp=""
+LOCK_SUMS_SHA=""   # set only once the lock copies are hashed below, never taken from the environment
 while [ $# -gt 0 ]; do
   case "$1" in
     --project) proj="$2"; shift 2 ;;
@@ -112,7 +113,7 @@ for f in "$lock" "$lock.sig" "${lock%.sha256}.allowed_signers"; do
     stage_set lock BLOCKED; finish 2 BLOCKED; fi
   copies+=("$(basename "$f")")
 done
-# The copies' hashes, checked again before the held-out copy is used, before every audit step (gate_inner.sh) and
+# The copies' hashes, checked again before the held-out copy is used, before every step that reads a tree (gate_inner.sh) and
 # before the verdict (a writer in the run directory after the check). Named one by one: a glob skips a dotfile.
 (cd "$RUN/lock" && sha256sum -- "${copies[@]}" > "$RUN/lock.sha256sums")
 # The record's own hash stays in this process (and goes to gate_inner.sh by its environment), never only in the run.
