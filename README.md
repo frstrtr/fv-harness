@@ -14,7 +14,7 @@ The pipeline:
   other kernel implementations bundled with the Lean release (lean4lean, nanoda, con-leche, con-ron) must accept
   them. These check that the proofs are valid, not that they prove the signed statements: that is the job of two
   statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
-  `--compare`.
+  master's `--compare`.
 - A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity or a TRON-TVM contract)
   and the proved model side by side, compares them after every step, and reports the first input where they differ.
   This is testing, not proof.
@@ -62,11 +62,12 @@ On one x86-64 Linux gate machine, after the prerequisites in `docs/USAGE.md` (se
 bubblewrap, Lean 4.36.0 through elan, con-leche, and passwordless `sudo`, used only for `unshare --net`; without it
 the `netns` stage is ERROR).
 
-**Clone into a directory other than `FV_ROOT`.** `FV_ROOT` (default `~/fv-harness`) holds the toolchains, runs,
-tasks and lock store; the checkout must not be that directory, or the suite writes into the harness root.
+**The checkout must not be `FV_ROOT` itself.** `FV_ROOT` (default `~/fv-harness`) holds the toolchains, runs,
+tasks and lock store. The reference layout puts the checkout in `$FV_ROOT/harness`, the path the agent-side
+commands in `agent-config/` use.
 
 ```sh
-git clone https://github.com/frstrtr/fv-harness.git ~/fv-harness-src && cd ~/fv-harness-src
+git clone https://github.com/frstrtr/fv-harness.git ~/fv-harness/harness && cd ~/fv-harness/harness
 cp config/hosts.example.env config/hosts.env    # optional: site values (FV_ROOT, cores to use)
 tests/harness_fv_controls/run_controls.sh       # the acceptance suite: each control OK or SKIP, "0 control(s) misbehaved"
 examples/risk-limit/run.sh                      # gate PASS; correct C++ PASS; overflow-buggy C++ FAIL

@@ -28,14 +28,15 @@
 | Privileges | passwordless `sudo` for the gate account (the audit runs in a fresh network namespace); on 24.04, one AppArmor profile for `bwrap` (`docs/USAGE.md` A1) | a dedicated gate account; agents and developers do not get that sudo rule |
 
 Measured:
-- **Minimum profile:** a clean GitHub-hosted Ubuntu 24.04 runner with 2 vCPUs ran the whole
-  install from scratch, the 15 acceptance controls and the end-to-end example in **about 18
-  minutes**.
+- **Minimum profile:** a clean GitHub-hosted Ubuntu 24.04 runner ran the whole install from
+  scratch, the acceptance suite (its language controls SKIP there: no toolchain) and the end-to-end
+  example in **65 and 69 minutes**, in two public CI runs of v0.3.3.
   - The install covered distribution packages, elan with Lean 4.36.0, and the `--compare` checker
     built from source.
-  - The controls' 10^6-run fuzz leg ran at about 8,500 exec/s.
-- **Recommended profile:** the same suite takes about 6 minutes on 8 cores of a 16-thread
-  workstation, with Lean, the checkers and the fuzzer already installed.
+  - The controls' 10^6-run fuzz leg ran at about 8,000 exec/s.
+- **Recommended profile:** one measured run of the full v0.3.3 suite (95 controls, every language
+  toolchain) on the reference gate host took about 2 h 20 min, with the toolchains already
+  installed.
 
 Disk, as installed:
 

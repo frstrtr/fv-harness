@@ -9,8 +9,8 @@ Tested in two places:
 - **Ubuntu 26.04:** the reference gate host.
 - **Ubuntu 24.04:** a clean GitHub-hosted runner, by this repository's CI workflow
   (`.github/workflows/controls.yml`). It runs A1 and A2 with exactly these commands, including the
-  bwrap AppArmor step, which that runner needs. A cold install plus the full suite takes about
-  18 minutes there.
+  bwrap AppArmor step, which that runner needs. A cold install, the suite (language controls
+  SKIP there) and the example took 65 and 69 minutes in two public CI runs of v0.3.3.
 
 ## Adopt it in your project
 
@@ -94,17 +94,17 @@ On a shared workstation, reserve cores in `config/hosts.env`, e.g. `FV_CPUSET=4-
 ### A2. Clone and prove the install
 
 ```sh
-git clone <this repository> ~/fv-harness-src && cd ~/fv-harness-src   # not into FV_ROOT (~/fv-harness)
+git clone <this repository> ~/fv-harness/harness && cd ~/fv-harness/harness   # $FV_ROOT/harness, not FV_ROOT itself
 tests/harness_fv_controls/run_controls.sh
 ```
 
-Clone into a directory other than `FV_ROOT`: `FV_ROOT` holds the toolchains, runs, tasks and lock store, and a
-checkout there makes the suite write into the harness root.
+The checkout must not be `FV_ROOT` itself, which holds the toolchains, runs, tasks and lock store. The reference
+layout is `$FV_ROOT/harness`, the path the agent-side commands in `agent-config/` use.
 
 Expected: each control `OK` or `SKIP` (a language control whose toolchain is absent), then `0 control(s)
-misbehaved`, exit 0. The v0.3.3 evidence has 95 controls; with every language toolchain they took 2 h 18 min on 4
-reserved cores of the gate host. The hosted CI job (install, the suite with the language controls skipped, and
-the example) takes about 65–70 minutes on a GitHub-hosted `ubuntu-24.04` runner. The first controls:
+misbehaved`, exit 0. The v0.3.3 evidence has 95 controls; one measured run on the reference gate host took about
+2 h 20 min with every language toolchain. The hosted CI job (install, the suite with the language controls
+skipped, and the example) took 65 and 69 minutes in two public CI runs on a GitHub-hosted `ubuntu-24.04` runner. The first controls:
 - **c1** (clean proof: every stage PASS, 10^6 fuzz runs);
 - **c2–c4** (`sorry`, a custom axiom, `trustCompiler`, `native_decide`, a weakened statement, a
   shadowed definition: FAIL, each at the stages listed in its line);
