@@ -18,6 +18,11 @@ VAR="$ROOT/tests/harness_fv_controls/variants"
 OUT="${1:-$FV_ROOT/runs/controls-$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 SUM="$OUT/summary.txt"; : > "$SUM"
+# Disk guard: a full run starts only with FV_DISK_START_GB free (default 50 GiB), and is stopped, marked not countable in
+# OUT/NOT-COUNTABLE, if free space falls below FV_DISK_FLOOR_GB (default 10 GiB) while it runs.
+if ! why=$("$ROOT/scripts/disk_guard.sh" start); then printf '%-22s %-6s %s\n' disk_guard REFUSED "$why" | tee -a "$SUM"; exit 3; fi
+"$ROOT/scripts/disk_guard.sh" watch $$ "$OUT/NOT-COUNTABLE" & DISK_WATCH=$!
+trap 'kill "$DISK_WATCH" 2>/dev/null' EXIT
 # For c114: what the harness root and the caller's directory hold before any control runs.
 PRE_ROOT=$(ls -A "$ROOT" | LC_ALL=C sort); PRE_CWD=$(ls -A . | LC_ALL=C sort)
 fails=0
@@ -446,6 +451,36 @@ if [ -z "$r125" ]; then
   report c125_git_rewrites OK "(a) a replace ref making HEAD's tree the work tree's: CLOSE refuses the repository; (b) GIT_DIR naming another repository: the closure names the project's own HEAD; (c) the gate's --git-base on a repository with a replace ref: BLOCKED"
 else
   report c125_git_rewrites WRONG "$r125"
+fi
+
+# Control 126: the disk guard (scripts/disk_guard.sh), driven by a fake free-space probe (FV_TEST_HOOK_FREE_KB[_FILE]).
+# (a) start: 40 GiB free is refused, 60 GiB passes; (b) watch: a running process tree is stopped, and the run marked not
+# countable, when free space drops below the 10 GiB floor; (c) the gate does not start below the floor (ERROR, hook
+# recorded); (d) the control suite itself refuses to start below 50 GiB (no control runs).
+r126=""; D126="$OUT/c126"; rm -rf "$D126"; mkdir -p "$D126"; DG="$ROOT/scripts/disk_guard.sh"
+FV_TEST_HOOK_FREE_KB=$((40 * 1048576)) "$DG" start > "$D126/a40.out" 2>&1; ra40=$?
+FV_TEST_HOOK_FREE_KB=$((60 * 1048576)) "$DG" start > "$D126/a60.out" 2>&1; ra60=$?
+{ [ $ra40 -eq 2 ] && grep -q 'below 50 GiB' "$D126/a40.out" && [ $ra60 -eq 0 ]; } || r126+="(a) 40G exit=$ra40 60G exit=$ra60; "
+echo $((20 * 1048576)) > "$D126/free"
+bash -c 'sleep 300 & sleep 300; wait' & tree=$!; sleep 1; kid=$(pgrep -P $tree | head -1)
+FV_TEST_HOOK_FREE_KB_FILE="$D126/free" FV_DISK_INTERVAL_S=1 "$DG" watch $tree "$D126/NOT-COUNTABLE" & wpid=$!
+sleep 2; [ -e "$D126/NOT-COUNTABLE" ] && r126+="(b) marked at 20 GiB free; "
+echo $((5 * 1048576)) > "$D126/free"; for _ in $(seq 1 20); do kill -0 $wpid 2>/dev/null || break; sleep 1; done
+wait $wpid 2>/dev/null; rw=$?
+{ [ $rw -eq 2 ] && grep -q '^not countable: disk guard: 5 GiB free' "$D126/NOT-COUNTABLE" && ! kill -0 $tree 2>/dev/null \
+  && { [ -z "$kid" ] || ! kill -0 "$kid" 2>/dev/null; }; } || { r126+="(b) watch exit=$rw marker=[$(cat "$D126/NOT-COUNTABLE" 2>/dev/null)]; "; kill $tree $kid 2>/dev/null; }
+p126=$(new_project c126)
+FV_TEST_HOOK_FREE_KB=1 "$ROOT/scripts/verify_proof.sh" --project "$p126" --lock "$LOCK" --out "$D126/gate" > "$D126/gate.out" 2>&1; rc126=$?
+{ [ $rc126 -eq 3 ] && [ "$(cat "$D126/gate/stages/disk.status" 2>/dev/null)" = ERROR ] \
+  && jq -e '.verdict == "ERROR" and (.test_hooks | index("FV_TEST_HOOK_FREE_KB"))' "$D126/gate/verdict.json" > /dev/null; } \
+  || r126+="(c) exit=$rc126 disk=$(cat "$D126/gate/stages/disk.status" 2>/dev/null) $(jq -c '{verdict, test_hooks}' "$D126/gate/verdict.json" 2>/dev/null); "
+FV_TEST_HOOK_FREE_KB=1 timeout 60 bash "$ROOT/tests/harness_fv_controls/run_controls.sh" "$D126/suite" > "$D126/suite.out" 2>&1; rs=$?
+{ [ $rs -eq 3 ] && grep -q '^disk_guard  *REFUSED' "$D126/suite/summary.txt" && [ "$(wc -l < "$D126/suite/summary.txt")" -eq 1 ]; } \
+  || r126+="(d) suite exit=$rs [$(head -2 "$D126/suite/summary.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-120)]; "
+if [ -z "$r126" ]; then
+  report c126_disk_guard OK "(a) 40 GiB free: refused to start, 60 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 50 GiB: refused, no control run"
+else
+  report c126_disk_guard WRONG "$r126"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a

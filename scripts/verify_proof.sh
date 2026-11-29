@@ -97,6 +97,9 @@ finish() { # finish EXITCODE VERDICT
 #                                      a link REL or a directory REL in RUN/TREE (TREE lock: the gate's lock copies)
 #                                      (a writer in the run between the checks)
 compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
+# Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
+# every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
+if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi
 
 # The lock, its signature and its allowed signers are copied once into the fresh run directory, and everything after
 # (the signature check, the content check, staging, the verdict's digest) reads only these copies.

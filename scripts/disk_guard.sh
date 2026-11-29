@@ -1,0 +1,36 @@
+#!/bin/bash -p
+# disk_guard.sh start | check | watch PID MARKER — free space on the filesystem of FV_ROOT, for a full evidence run and
+# the gate. A run on a full disk loses writes (artifacts, corpus, logs) and is never countable.
+#   start          exit 0 iff at least FV_DISK_START_GB (default 50) GiB are free; else print why and exit 2;
+#   check          exit 0 iff at least FV_DISK_FLOOR_GB (default 10) GiB are free; else print why and exit 2;
+#   watch PID M    every FV_DISK_INTERVAL_S (default 30) seconds while PID lives: below the floor, write marker M
+#                  ("not countable: ..."), stop PID's whole process tree (TERM, then KILL) and exit 2.
+# Test hooks (controls only; every caller records FV_TEST_HOOK_*): FV_TEST_HOOK_FREE_KB=N reports N KiB free;
+# FV_TEST_HOOK_FREE_KB_FILE=F reads that number from F at each check (so a control can lower it mid-run).
+set -uo pipefail
+. "$(cd "$(dirname "$0")" && pwd)/lib.sh"
+free_kb() {
+  if [ -n "${FV_TEST_HOOK_FREE_KB_FILE:-}" ]; then cat "$FV_TEST_HOOK_FREE_KB_FILE" 2>/dev/null || echo 0
+  elif [ -n "${FV_TEST_HOOK_FREE_KB:-}" ]; then echo "$FV_TEST_HOOK_FREE_KB"
+  else df -Pk "$FV_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi
+}
+need() { # need GIB: exit 0 iff at least GIB GiB are free
+  local f; f=$(free_kb); [[ "$f" =~ ^[0-9]+$ ]] || { echo "disk guard: cannot read the free space of $FV_ROOT"; return 2; }
+  [ "$f" -ge $(( $1 * 1048576 )) ] || { echo "disk guard: $(( f / 1048576 )) GiB free on the filesystem of $FV_ROOT, below $1 GiB"; return 2; }
+}
+tree_pids() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do [ "$p" = "$$" ] && continue; tree_pids "$p"; echo "$p"; done; }
+case "${1:-}" in
+  start) need "${FV_DISK_START_GB:-50}" ;;
+  check) need "${FV_DISK_FLOOR_GB:-10}" ;;
+  watch)
+    pid="${2:?}"; mark="${3:?}"
+    while kill -0 "$pid" 2>/dev/null; do
+      if ! why=$(need "${FV_DISK_FLOOR_GB:-10}"); then
+        echo "not countable: $why (stopped at $(date -Is))" > "$mark"
+        pids="$(tree_pids "$pid") $pid"; kill -TERM $pids 2>/dev/null; sleep 5; kill -KILL $pids 2>/dev/null
+        exit 2
+      fi
+      sleep "${FV_DISK_INTERVAL_S:-30}"
+    done ;;
+  *) echo "usage: $0 start | check | watch PID MARKER" >&2; exit 3 ;;
+esac

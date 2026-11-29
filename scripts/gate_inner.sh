@@ -73,6 +73,9 @@ inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verif
 check_trees() { # check_trees STEP TREE:BUILT ...
   local step="$1" tb; shift
   inner_hook "$step"
+  if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then   # free space below the floor: no verdict
+    stage_set disk ERROR; for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
+      [ -e "$RUN/stages/$s.status" ] || stage_set "$s" SKIP; done; exit 0; fi
   for tb in "$@"; do
     if ! check_tree "${tb%%:*}" "${tb#*:}" "$step" > "$RUN/stages/staged.log" 2>&1; then stage_set staged BLOCKED; exit 0; fi
   done

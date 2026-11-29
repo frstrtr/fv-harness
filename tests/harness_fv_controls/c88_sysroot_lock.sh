@@ -15,6 +15,9 @@ OUT="$1"; mkdir -p "$OUT"
 for t in gpg gpgv dpkg; do command -v "$t" > /dev/null || { echo "c88_sysroot_lock SKIPPED $t is absent"; exit 0; }; done
 W=$(mktemp -d "$OUT/c88.XXXX")
 export GNUPGHOME="$W/gnupg"; mkdir -m 700 "$GNUPGHOME"
+# The key generation starts a gpg-agent for this home: it is stopped when the control ends, whatever the outcome.
+agent_left() { pgrep -u "$(id -u)" -f -- "gpg-agent --homedir $GNUPGHOME( |$)" > /dev/null; }
+trap 'gpgconf --homedir "$GNUPGHOME" --kill all > /dev/null 2>&1' EXIT
 gpg --batch --quiet --passphrase '' --quick-gen-key "fv c88 test <nobody@nonexistent.invalid>" ed25519 sign never > /dev/null 2>&1
 gpg --batch --export > "$W/test-keyring.gpg"
 python3 -I - "$W" <<'PY' || { echo "c88_sysroot_lock WRONG setup failed"; exit 1; }
@@ -67,8 +70,10 @@ sed "s/ $want / $(printf '%064d' 0) /" "$W/a.lock" > "$W/d.lock"
 ml honest --check "$W/d.lock" > "$W/d.out" 2>&1; rd=$?
 { [ $rd -eq 1 ] && grep -q '^\[TEST MIRROR/KEYRING, not the Ubuntu archive\] libc6 1.0-3 (noble-updates): MISMATCH' "$W/d.out"; } \
   || r+="(d) exit=$rd [$(grep -m1 libc6 "$W/d.out")]; "
+gpgconf --homedir "$GNUPGHOME" --kill all > /dev/null 2>&1; sleep 1
+agent_left && r+="a gpg-agent for $GNUPGHOME is still running after the control; "
 if [ -z "$r" ]; then
-  echo "c88_sysroot_lock OK (a) honest test mirror: lock written, --check 8/8 match; (b) unsigned SHA256 list before the signed block: refused ($(grep -o 'differs from the verified InRelease[^;]*' "$W/b.out" | head -1)); (c) another suite's InRelease: refused; (d) a changed sha256: --check exit 1, MISMATCH"
+  echo "c88_sysroot_lock OK (a) honest test mirror: lock written, --check 8/8 match; (b) unsigned SHA256 list before the signed block: refused ($(grep -o 'differs from the verified InRelease[^;]*' "$W/b.out" | head -1)); (c) another suite's InRelease: refused; (d) a changed sha256: --check exit 1, MISMATCH; no gpg-agent left"
 else
   echo "c88_sysroot_lock WRONG $r"
 fi
