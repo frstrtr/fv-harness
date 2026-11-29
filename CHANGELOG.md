@@ -4,6 +4,7 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
+| v0.3.4 | not yet tagged | |
 | v0.3.3 | 2026-11-27 | |
 | v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
 | v0.3.1 | 2026-11-26 | |
@@ -12,8 +13,119 @@ Newest first. Release tags (signed) and their dates:
 | v0.2.0 | 2026-11-23 | |
 | v0.1.0 | 2026-11-23 | first public release |
 
-The sections below are the release notes as they appeared in the README up to v0.3.3. v0.1.0 and v0.2.0 have no
-release notes.
+The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
+releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.3.4
+
+- **CLOSE closes what the gate audited and the campaign fuzzed.** Before any decision on coverage,
+  `formal_task.py close` reads the lock and the project's files once and refuses a task:
+  - whose project no longer matches its signed lock (the signature checked on the bytes read, the trusted files
+    against them: a challenge edited after COUPLE is BLOCKED, as at DECOMPOSE);
+  - whose lock digest differs among the task, the lock file now, the gate's verdict and the fuzz record (another
+    signed lock put in place between AUDIT and COUPLE);
+  - whose solution files differ, byte for byte, from the gate's `solution.manifest` (a solution edited after the
+    audit, as in c117 (b)), or whose gate run has no such manifest.
+
+  - whose implementation or binding differs from what the campaign built and fuzzed (`fuzz.json` now records their
+    file hashes, taken before the build and checked again before the verdict), or whose fuzz record of them is
+    incomplete (no implementation or binding files, or refused entries).
+
+  The closure records the hashes it checked. The tree it records is then checked against them: the git tree object
+  blob by blob, or, for a project outside git, the manifest `closed_tree` hashed. This covers the project and every
+  source directory inside that tree (the shipped layout keeps the project, `impl/` and `fuzz/` in one repository),
+  so a writer between the checks and the record is refused (controls c119, c121). A source directory outside the
+  recorded tree is listed in `closed_tree.sources_outside_tree`; `source_digests` is its record. This closes
+  v0.3.3's known limitation.
+- **The source record has no name-based holes.** The implementation and binding directories are recorded by
+  `scripts/source_digests.py`, shared by `run_fuzz.sh` and CLOSE. Every regular file is recorded whatever its name (a
+  source under a `build/`, `target/` or `__pycache__/` subdirectory, a `.pyc`, a file named `build`). Only the
+  content-named files of the campaign's persisted corpus are left out (see below). A symbolic link or any other non-regular entry in either
+  directory is ERROR at COUPLE and refused at CLOSE, and a missing implementation directory is ERROR at COUPLE.
+  Builds write to the run directory only, and Python runs with `-B`, so nothing is generated next to the sources
+  (control c120).
+- **Nothing that can run is left out of the recorded tree.** CLOSE refuses a checked file (project, implementation
+  or binding) that the recorded tree does not hold, also when git ignores it: an ignored extension module loads
+  before the tracked Python source, and an ignored `.pyc` can run too (c122). Corpus files not named by the SHA-1
+  of their content (as libFuzzer and the harness name what they add) are recorded like sources: a seed or a header a
+  binding could include is checked before the build, at the verdict and at CLOSE, and must be in the tree;
+  content-named inputs are bound by their names. A symbolic `.source-commit` is refused. Python's reproducers are now
+  named `mismatch-<sha1>` and `binding-error-<sha1>` (were FNV-1a), and a reproducer that joins the persisted corpus
+  is named `<prefix>-<sha1>` there (the C++ and Rust oracles' `mismatch-<fnv1a>` included).
+- **The caller's environment reaches neither the build nor the verdict.** `fuzz/run_fuzz.sh` runs itself again with
+  only FV_*, HOME, USER, LOGNAME and TERM, the system `PATH` of root-owned directories (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`) and `LC_ALL=C.UTF-8`: ASAN_OPTIONS,
+  LD_PRELOAD, CC, CFLAGS, CPATH, CMAKE_*, RUSTFLAGS, JAVA_TOOL_OPTIONS, an exported shell function or a writable PATH
+  entry no longer reach the build or the run (c123, c36 (k)). Every pinned toolchain is reached through config/, never
+  PATH. `fuzz.json .env` records the PATH, the FV_* variable names and the tool versions. Every build uses the one
+  physical implementation directory the record names (C++ always gets `-DIMPL_DIR`).
+- **A project whose `.git` is a file** (a git worktree or submodule) closes: CLOSE leaves out `.git` and `.lake` at
+  the project root, file or directory, exactly as `spec_lock.sh` does (c121 (a)).
+- **The lock copies are checked at every later read.** `gate_inner.sh` re-hashes them before every step that reads a tree, and
+  `verify_proof.sh` once more before the verdict (stage `lock_copy`, BLOCKED on a difference, and on a missing or
+  emptied record). Every reader uses the gate's copy itself, never the run's `lock.manifest` link, and the hash of
+  the copies' record is kept in the gate's process (passed to `gate_inner.sh` in its environment), not only in the
+  run directory. The copies are named one by one when hashed, so a lock whose name starts with a dot no longer
+  stops the gate without a verdict.
+- **Unlisted entries of any type** in a staged tree are BLOCKED: a symbolic link, a directory or a fifo, not only a
+  file (c118 (g), (h)).
+- `formal_task.py audit`: a gate exit 1 without a verdict is ERROR, never a FAIL to repair. A block's cause names a
+  lock link, the `--git-base` diff gate or the lock copy.
+- The `FV_TEST_HOOK_INNER` hook gains `link`, `dir`, `relock`, `relink`, the tree `lock` and the step `end`
+  (controls c118 (g)-(k)).
+- **Disk guard.** A full control run (`run_controls.sh`) starts only with 30 GiB free on the filesystem of FV_ROOT
+  (`FV_DISK_START_GB`), and is stopped, marked not countable in `OUT/NOT-COUNTABLE`, if free space falls below 10 GiB
+  (`FV_DISK_FLOOR_GB`) while it runs; the gate refuses to start below the floor and checks again before every step
+  (stage `disk`). A run whose writes may fail is never a verdict (`scripts/disk_guard.sh`; control c126). c88 stops
+  the gpg-agent it starts.
+- **Threat model.** v0.3.4 binds the record against changes, after COUPLE, to the project, the implementation, the
+  binding and the corpus; against the caller's environment (only an allowlist reaches the run; the caller's FV_*
+  settings are kept, but every value and every resolved toolchain path is recorded, each one is compared with a clean
+  evaluation of config/, and CLOSE refuses a record with any override); and against git object replacement and the
+  caller's git environment. It does
+  NOT defend against a process running as the same OS user that rewrites the harness itself, the toolchains (until
+  v0.3.5 pins them) or the gate's run directory while the gate runs: the checks narrow that window but cannot close it.
+  The complete fix is a separate gate user (planned).
+- **Corpus (stated limit).** A content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`)
+  builds or runs code the closed commit does not hold, and still closes. v0.3.5 refuses any build-time or run-time read
+  of a corpus file as code (the dependency-file audit), instead of relying on the name.
+- **Stated limits (v0.3.5):** files read outside the recorded directories (an absolute include path, Rust
+  `include!` of an outside file, a Python import from outside), the Cargo registry and Cargo/rustup configuration
+  outside the recorded directories, and the toolchain trees (Lean, the Python venv) are not yet bound to the record.
+  The compiler, cmake and system libraries under /usr are root-owned; their versions are recorded. Content-named
+  corpus files are bound by SHA-1, up to collisions.
+- **Test hooks, for controls only.** Each names a regular file inside its directory (anything else is ERROR) and is
+  recorded; a run with one never counts.
+  - `run_fuzz.sh`: `FV_TEST_HOOK_SRC_EDIT=REL` appends an empty line to the implementation file REL after the build,
+    so the re-check before the verdict must see it (ERROR, `test_hooks` in `fuzz.json`; c120 (d), (e)).
+    `FV_TEST_HOOK_TOOL_DIR=DIR` puts a directory of tool shims first on the clean PATH (c48, c65 (f), (g)).
+  - `formal_task.py close`: `FV_TEST_HOOK_CLOSE_EDIT=REL` (a project file) and `FV_TEST_HOOK_CLOSE_EDIT_IMPL=REL` (an
+    implementation file) append an empty line between the checks and the tree record. CLOSE then refuses, either at
+    the tree check or, if no check covers the file, because the hook ran (ERROR, the hook in the task history;
+    c119 (g), c121 (b)-(d), (h)).
+- **Upgrading from v0.3.3:** CLOSE needs the audit's `solution.manifest` (written since v0.3.3) and the fuzz record's
+  `source_digests` (written since v0.3.4): a task audited or coupled by an older harness is re-audited or re-coupled
+  before CLOSE.
+  - **Closure format change.** In `closure.json`, `source_digests.impl.files` is keyed by paths relative to
+    `impl.dir` (v0.3.3: absolute paths), and `source_digests.binding_dir` is `{dir, files}`, the files keyed relative
+    to `dir` (v0.3.3: a flat map keyed by absolute paths). `source_digests.excluded` lists the exact paths left out
+    (the corpus);
+    `closed_tree.sources_outside_tree` lists the source directories the recorded tree does not contain.
+    `closed_tree.excluded` no longer names the fuzz directory's `build/` (builds write to the run directory).
+  - A source directory holding a symbolic link is ERROR at COUPLE: replace the link with the file.
+  - Before CLOSE, a file git ignores in the project or a source directory is refused (the recorded tree would not
+    hold it). An untracked file that git does not ignore goes into the recorded content tree (`content_equals_commit`
+    is then false), so commit it for the closure to name a commit that holds it. Build output belongs in the run
+    directory; the corpus may hold content-named inputs.
+  - COUPLE runs `fuzz/run_fuzz.sh` under `/usr/bin/env -i` with only `fuzz/env-allowlist` (FV_*, HOME, USER, LOGNAME,
+    TERM, SSH_AUTH_SOCK); run it directly or as `/bin/bash -p`, never as `bash run_fuzz.sh`. An FV_* value the caller
+    sets that config/ would not give (FV_PY, FV_RUST_HOME, FV_SOLC, ...) is recorded as an override, and CLOSE refuses
+    the record: put site settings in config/hosts.env. An ssh agent is still reached (SSH_AUTH_SOCK kept, recorded).
+  - CLOSE and the `--git-base` diff gate ignore the caller's GIT_* variables and git configuration, ignore replace
+    objects, and refuse a repository with replace refs or grafts.
+  - `fuzz/python/fv_diff.py` changed (reproducers named by SHA-1): `fuzz/VENDORED.sha256` has v0.3.4 lines for every
+    vendorable file; a vendored v0.3.3 copy still matches its own line.
+  - `run_fuzz.sh` no longer sees the caller's environment: settings that used to come from it (a compiler on PATH,
+    ASAN_OPTIONS, CFLAGS) must come from config/ (FV_* variables) or the project's own files. `fuzz.json` gains `env`.
 
 ## Changes in v0.3.3
 
@@ -54,11 +166,11 @@ release notes.
     (c116: a trap, an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer report, and the target
     calling `exit()`, through a hook that makes the artifact directory unwritable and turns the recording off).
   - CI uploads the fuzz records and the retention logs.
-- **Known limitation: CLOSE does not yet tie the closure to the audited solution.** `formal_task.py close` hashes the
-  project as it is at CLOSE time (`closed_tree`), and nothing compares that with the solution the gate audited
-  (`solution.manifest` in the gate's run). A solution edited after the audit (as in c117 (b), where the gate builds
-  the clean copy it linted) is then named in the closure though it was never audited. The next release compares the
-  two and refuses CLOSE on a mismatch.
+- **Known limitation (fixed in v0.3.4): CLOSE does not yet tie the closure to the audited solution.**
+  `formal_task.py close` hashes the project as it is at CLOSE time (`closed_tree`), and nothing compares that with
+  the solution the gate audited (`solution.manifest` in the gate's run). A solution edited after the audit (as in
+  c117 (b), where the gate builds the clean copy it linted) is then named in the closure though it was never
+  audited.
 - **On a clang 18 host, the main campaign** can lose a finding's input the same way: libFuzzer dies inside its
   crash handler before writing the reproducer. The run is still FAIL (the death is a finding) or ERROR, never PASS,
   but the mutated input that triggered it is not kept; re-run on a host with a newer clang to get the reproducer.

@@ -79,14 +79,16 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.3.3 (2026-11-27)
+## Latest release: v0.3.4 (not yet tagged)
 
-- The gate audits the locked files, never what the working tree holds later: a new run directory, the lock copied
-  in and re-checked, a read-only content-addressed store of the locked files, and every staged tree re-hashed
-  before each step that reads it.
-- A retention stop is never lost and never passes, including when libFuzzer dies in its own crash handler
-  (clang 18).
-- Known limitation: CLOSE does not yet compare the closed tree with the solution the gate audited.
+- CLOSE closes what the gate audited and the campaign fuzzed: before any coverage decision it re-checks the signed
+  lock, the lock digests, the audited solution and the fuzzed implementation and binding, then checks the recorded
+  tree against them blob by blob. This fixes v0.3.3's known limitation.
+- Nothing that can run is left out of the record or the tree, and the caller's environment reaches neither the
+  build nor the verdict: an allowlist, every FV_* value and toolchain path recorded, any override refused at CLOSE.
+- CLOSE and the gate's `--git-base` diff ignore git replace objects and the caller's git environment.
+- A disk guard stops a full run, marked not countable, before its writes can fail.
+- What it defends against and what it does not: "Threat model" below. Upgrading from v0.3.3: `CHANGELOG.md`.
 
 All release notes, newest first: `CHANGELOG.md`.
 
@@ -163,9 +165,10 @@ A verified project is a Lake project with:
 
 | Stage | Check | Catches |
 |---|---|---|
+| `disk` | Free space on the filesystem of FV_ROOT is at or above the floor (`FV_DISK_FLOOR_GB`, 10 GiB), at the start and again before every step; shown only when it fails | A run whose writes may fail (ERROR, never a verdict) |
 | `lock` | `LOCK.sig` verifies, its signer matches the pinned fingerprint, and the trusted files equal the manifest (optional `--git-base` diff gate). Failure means BLOCKED and nothing is audited | Edits to the challenge or build config; a lock rewritten without the operator's key |
 | `held_out` | The locked files, copied once into a read-only content-addressed store and verified against the manifest; every tree is staged from there | A writer changing the trusted files after the check |
-| `staged` | Every staged tree (its locked and staged solution files) re-hashed right before the builds and before every audit step that reads it, and the gate's solution copy before each staging; no unlisted file, no `.lake` before the first build | A writer in the run directory between the gate's steps |
+| `staged` | Every staged tree (its locked and staged solution files) re-hashed right before the builds and before every step that reads it, and the gate's solution copy before each staging; no unlisted file, no `.lake` before the first build | A writer in the run directory between the gate's steps |
 | `lint` | On the gate's copy of `spec/solution`: no sorry/admit/axiom/native_decide/extern/implemented_by/metaprogramming; files ≤ 1000 lines; only `Solution*.lean` | Policy violations, early |
 | `netns` | The audit runs in a fresh network namespace (`sudo unshare --net`, then setpriv back to the user) | Network access during verification |
 | `config` | `comparator.json`'s `permitted_axioms` equal the harness policy (`propext, Quot.sound, Classical.choice`); otherwise ERROR and the audit stages SKIP | A widened axiom whitelist |
@@ -174,6 +177,7 @@ A verified project is a Lake project with:
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
 | `con_leche`, `con_ron` | Bundled checkers on the solution export. PASS requires exit 0 and `accepted N declarations` | sorry, custom axioms, native_decide, kernel bugs |
 | `con_leche_compare` | con-leche master `--compare challenge solution` | Statement mismatch, shadowed definitions |
+| `lock_copy` | The gate's copies of the lock, re-hashed once more before the verdict (earlier re-checks block at the step they guard); shown only when it fails | A lock copy changed during the run (BLOCKED) |
 
 Facts the policy rests on, verified on Lean v4.36.0:
 - Lean 4.36 removed `Lean.trustCompiler`, `reduceBool`, `ofReduceBool` and `ofReduceNat`.
@@ -224,13 +228,14 @@ What remains is detective:
 - The control suite compares against a recorded constant (control `c5d_key_swap`).
 
 **The run directory has the same limit.** The gate and the prover run as one OS user on the reference host, so a
-process of that user can edit the run directory between a check and the read it guards. v0.3.3 narrows that window:
-the lock files are copied once and tested again after the copy, the locked files come from a read-only store, the
-solution is copied once, the staged trees are re-hashed right before each build and audit step that reads them, and
-the solution copy before each staging. Not everything is checked again: the lock copies are re-hashed once, before
-the held-out step; after that the staging, `gate_inner.sh`'s checks and the verdict's `lock_digest` read the lock
-copy without checking it again. Within a step (between the last check and the read itself), and for a writer who
-also edits the gate's own records, nothing in-band can close it; only a separate user for the gate would.
+process of that user can edit the run directory between a check and the read it guards. The gate narrows that
+window: the lock files are copied once and tested again after the copy, the locked files come from a read-only store,
+the solution is copied once, the staged trees are re-hashed right before each build and audit step that reads them,
+and the solution copy before each staging. Since v0.3.4 the lock copies are re-hashed before the held-out step,
+before every step that reads a tree and before the verdict (the staging reads them right after the held-out check), and CLOSE
+refuses a closure whose lock digest or solution files differ from the ones the gate audited. Within a step (between
+the last check and the read itself), and for a writer who also edits the gate's own records, nothing in-band can
+close it; only a separate user for the gate would.
 
 **The final assurance is the operator's ten-second check:** the fingerprint on the first line of
 each CLOSE report must equal the one they stated. A report whose fingerprint differs is void.
@@ -238,6 +243,25 @@ each CLOSE report must equal the one they stated. A report whose fingerprint dif
 Optionally, the operator can register the key as a GitHub SSH signing key in the web UI. Commits
 that touch `spec/challenge/` or `locks/` then show "Verified". The agents' token has no
 key-admin scope, so it cannot add signing keys.
+
+## Threat model
+
+- **Bound to the record.** Changes after COUPLE to the project, the implementation, the binding and the corpus. The
+  caller's environment: only an allowlist reaches the run; the caller's FV_* settings are kept, but every value and
+  every resolved toolchain path is recorded, each one is compared with a clean evaluation of `config/`, and CLOSE
+  refuses a record with any override. Git object replacement and the caller's git environment.
+- **Not defended against.** A process running as the same OS user that rewrites the harness itself, the toolchains,
+  or the gate's run directory while the gate runs: the checks narrow that window but cannot close it. The complete
+  fix is a separate gate user (planned).
+- **Stated limits, planned for v0.3.5:**
+  - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
+    Python import from outside);
+  - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
+  - the toolchain trees (Lean, the Python venv);
+  - a content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`) builds or runs code the
+    closed commit does not hold, and still closes; content-named corpus files are bound by SHA-1, up to collisions.
+
+  The compiler, cmake and system libraries under /usr are root-owned; their versions are recorded.
 
 ## Oracle bridge and differential fuzzer (Module 5)
 
