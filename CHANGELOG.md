@@ -4,15 +4,16 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.3.3 | 2026-11-27 | the current release on `main` |
-| v0.3.2 | not tagged | its changes shipped in v0.3.3, which includes them |
+| v0.3.3 | 2026-11-27 | |
+| v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
 | v0.3.1 | 2026-11-26 | |
 | v0.3.0 | 2026-11-23 | |
 | v0.2.1 | 2026-11-23 | |
 | v0.2.0 | 2026-11-23 | |
 | v0.1.0 | 2026-11-23 | first public release |
 
-The sections below are the release notes as they appeared in the README up to v0.3.3.
+The sections below are the release notes as they appeared in the README up to v0.3.3. v0.1.0 and v0.2.0 have no
+release notes.
 
 ## Changes in v0.3.3
 

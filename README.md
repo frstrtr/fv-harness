@@ -1,36 +1,31 @@
 # Formal-verification harness
 
 You write a reference model of a production routine in Lean 4, with the theorems it must satisfy, and a human owner
-signs it. Proofs come from people or from automated provers. This harness then does two things:
-
-- it **audits the proofs** in an isolated gate, which accepts them only if every checker below agrees and the
-  theorem statements are exactly the signed ones;
-- it **ties the shipped code to the proved model** with a differential fuzzer, which runs both side by side and
-  reports the first input where they differ.
-
-It is the trusted side of the pipeline: the gate, the challenge/solution trust boundary and the acceptance controls.
-Synthesis (proof-writing) agents never edit this repository.
+signs it. Proofs come from people or from automated provers. This repository is the trusted side of that pipeline:
+the verification gate, the challenge/solution trust boundary and the acceptance controls. By policy, synthesis
+(proof-writing) agents never edit it; in the reference deployment that is a rule, not a barrier (see "Signed
+SPEC_LOCK and the residual risk").
 
 The pipeline:
 - A human owner **signs** a Lean specification of a production routine: a reference model plus
   theorem statements.
 - Provers (people, or AI provers) write the proofs in a separate, agent-writable tree.
-- An isolated **gate** re-checks them with Lean's own checkers (`leanchecker`, `leanchecker-paranoid`), four
-  independent kernels (lean4lean, nanoda, con-leche, con-ron) and two statement comparisons (comparator, and
-  con-leche `--compare`).
-- A **differential fuzzer** ties the shipped implementation (C/C++, Rust, Python, Solidity or a TRON-TVM contract)
-  to the proved model, step for step.
+- An isolated **gate** audits the proofs. Lean's own checker (`leanchecker`, and `leanchecker-paranoid`) and four
+  other kernel implementations bundled with the Lean release (lean4lean, nanoda, con-leche, con-ron) must accept
+  them. These check that the proofs are valid, not that they prove the signed statements: that is the job of two
+  statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
+  `--compare`.
+- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity or a TRON-TVM contract)
+  and the proved model side by side, compares them after every step, and reports the first input where they differ.
+  This is testing, not proof.
 
 ## What it checks, and what it does not
 
-- **The proofs.** For a signed specification, the gate accepts a solution only if all of these accept its
-  proofs: Lean's `leanchecker` and `leanchecker-paranoid`, and the four independent kernels lean4lean, nanoda,
-  con-leche and con-ron. A statement comparator must also find the solution's theorem statements identical to the
-  signed ones, and only three standard axioms may be used. A solution that weakens or replaces a statement is
-  refused. The stages, in order, are in "Gate stages" below.
-- **The code.** The differential fuzzer runs the implementation and the proved model side by side and
-  compares them after every step. This is testing, not proof: it shows agreement on every input it
-  ran, guided by coverage and by boundary values, and it reports the first input where they differ.
+- **The proofs.** For a signed specification, the gate accepts a solution only if every checker above accepts its
+  proofs, the statement comparators find its theorem statements identical to the signed ones, and only three
+  standard axioms are used. A solution that weakens or replaces a statement is refused. The stages, in order, are
+  in "Gate stages" below.
+- **The code.** The fuzzer shows agreement on every input it ran, guided by coverage and by boundary values.
   "The implementation equals the model" is therefore evidence, not a theorem.
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against
   deliberately broken inputs: each control must reach the verdict the broken input calls for. One full
@@ -64,17 +59,21 @@ oracle: `docs/LANGUAGES.md`.
 ## Quick start
 
 On one x86-64 Linux gate machine, after the prerequisites in `docs/USAGE.md` (section A1: clang with libFuzzer,
-bubblewrap, Lean 4.36.0 through elan, con-leche):
+bubblewrap, Lean 4.36.0 through elan, con-leche, and passwordless `sudo`, used only for `unshare --net`; without it
+the `netns` stage is ERROR).
+
+**Clone into a directory other than `FV_ROOT`.** `FV_ROOT` (default `~/fv-harness`) holds the toolchains, runs,
+tasks and lock store; the checkout must not be that directory, or the suite writes into the harness root.
 
 ```sh
-git clone https://github.com/frstrtr/fv-harness.git && cd fv-harness
+git clone https://github.com/frstrtr/fv-harness.git ~/fv-harness-src && cd ~/fv-harness-src
 cp config/hosts.example.env config/hosts.env    # optional: site values (FV_ROOT, cores to use)
-tests/harness_fv_controls/run_controls.sh       # the acceptance suite: every control OK, "0 control(s) misbehaved"
+tests/harness_fv_controls/run_controls.sh       # the acceptance suite: each control OK or SKIP, "0 control(s) misbehaved"
 examples/risk-limit/run.sh                      # gate PASS; correct C++ PASS; overflow-buggy C++ FAIL
 tests/lang_rehearsal.sh cpp                     # a task SPEC_LOCK -> CLOSE; its buggy twin -> CPP_BUGFIX
 ```
 
-Without a language's toolchain, its controls SKIP (listed, not failures). Compare your run with
+A language control SKIPs when its toolchain is absent (listed, not a failure). Compare your run with
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
@@ -91,10 +90,10 @@ All release notes, newest first: `CHANGELOG.md`.
 
 ## Start here
 
-- **Adopting it for your own code?** Read `docs/USAGE.md`, "Adopt it in your project" (written for C++; the other
-  languages differ as `docs/LANGUAGES.md` describes). It
-  covers prerequisites and install, proving the install with the control suite, starting from
-  `examples/risk-limit`, signing with your own key, gating and fuzzing your code, and CI.
+- **Adopting it for your own code?** Read `docs/USAGE.md`, "Adopt it in your project". It covers prerequisites
+  and install, proving the install with the control suite, starting from `examples/risk-limit`, signing with your
+  own key, gating and fuzzing your code, and CI. It is written for C++; `docs/LANGUAGES.md` covers how the other
+  languages differ.
 - `docs/USAGE.md`, "The walk-through": every pipeline state on the shipped fixture.
 - `docs/APPLICATIONS.md`: where it fits (blockchain and pools, trading, matching, settlement,
   codecs) and where it does not.
@@ -167,6 +166,7 @@ A verified project is a Lake project with:
 | `staged` | Every staged tree (its locked and staged solution files) re-hashed right before the builds and before every audit step that reads it, and the gate's solution copy before each staging; no unlisted file, no `.lake` before the first build | A writer in the run directory between the gate's steps |
 | `lint` | On the gate's copy of `spec/solution`: no sorry/admit/axiom/native_decide/extern/implemented_by/metaprogramming; files ≤ 1000 lines; only `Solution*.lean` | Policy violations, early |
 | `netns` | The audit runs in a fresh network namespace (`sudo unshare --net`, then setpriv back to the user) | Network access during verification |
+| `config` | `comparator.json`'s `permitted_axioms` equal the harness policy (`propext, Quot.sound, Classical.choice`); otherwise ERROR and the audit stages SKIP | A widened axiom whitelist |
 | `comparator_native` | `lake comparator --paranoid`: Lake builds and exports in bwrap, compares statements structurally, checks the axiom whitelist, then runs leanchecker, leanchecker-paranoid, lean4lean, nanoda, con-leche and con-ron | Weakened or shadowed statements, axioms, kernel bugs |
 | `export` | The gate's own bwrap builds. The challenge comes from a solution-free tree. Writes inert NDJSON exports | Solutions that do not build |
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
