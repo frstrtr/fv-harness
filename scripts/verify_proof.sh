@@ -136,9 +136,17 @@ expect=(); [ -n "$expect_fp" ] && expect=(--expect-fingerprint "$expect_fp")
   rc=0
   "$HERE/spec_lock.sh" check "$proj" "$LOCKC" "${expect[@]}" || rc=$?
   if [ "$rc" -eq 0 ] && [ -n "$git_base" ]; then
-    changed=$(git -C "$proj" diff --name-only "$git_base" -- . ":(exclude)$FV_SOLUTION_REL" ; \
-              git -C "$proj" ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL")
-    if [ -n "$changed" ]; then echo "BLOCKED: git diff gate vs $git_base:"; echo "$changed"; rc=2
+    # git without the caller's GIT_* (GIT_DIR, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_CONFIG*, ...), without global or
+    # system configuration, and ignoring replace objects; a repository with replace refs or grafts is BLOCKED.
+    gitc() { /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 \
+               GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$proj" "$@"; }
+    rewr=$(gitc for-each-ref --format='%(refname)' refs/replace/ 2>&1 | head -1)
+    gp=$(gitc rev-parse --git-path info/grafts 2>/dev/null); case "$gp" in /*) ;; ?*) gp="$proj/$gp" ;; esac
+    changed=$(gitc diff --name-only "$git_base" -- . ":(exclude)$FV_SOLUTION_REL" ; \
+              gitc ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL")
+    if [ -n "$rewr" ] || { [ -n "$gp" ] && [ -e "$gp" ]; }; then
+      echo "BLOCKED: git diff gate: the repository rewrites its history (${rewr:-info/grafts})"; rc=2
+    elif [ -n "$changed" ]; then echo "BLOCKED: git diff gate vs $git_base:"; echo "$changed"; rc=2
     else echo "OK: git diff gate vs $git_base clean outside $FV_SOLUTION_REL"; fi
   fi
   exit "$rc"

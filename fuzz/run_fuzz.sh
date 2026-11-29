@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
 #   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm]
@@ -131,30 +131,41 @@ set -uo pipefail
 # The caller's environment does not reach the builds or the run: variables such as ASAN_OPTIONS (halt_on_error=0,
 # detect_leaks=0), LD_PRELOAD, CC, CFLAGS, CPATH, LIBRARY_PATH, CMAKE_*, RUSTFLAGS, an exported shell function or a
 # PATH entry the agent can write (~/.local/bin, ~/.cargo/bin) would change what is built or how it is judged without
-# appearing in the record. So the script runs itself again with only FV_* (the harness's own settings, all of them
-# read from config/ or recorded), HOME, USER, LOGNAME and TERM, the system PATH of root-owned directories and
-# LC_ALL=C.UTF-8 (sorting that matters says LC_ALL=C itself). Every
-# pinned toolchain is reached by an absolute path from config/ (LEAN_TC, FV_RUST_HOME, FV_PY, the solc and TRON-TVM
-# pins), never through PATH. fuzz.json records the PATH and the tool versions used (env).
+# appearing in the record. So the script runs itself again with only the names in fuzz/env-allowlist (FV_*, HOME,
+# USER, LOGNAME, TERM, SSH_AUTH_SOCK), the system PATH of root-owned directories and LC_ALL=C.UTF-8 (sorting that
+# matters says LC_ALL=C itself). Every toolchain is reached by an absolute path from an FV_* setting (LEAN_TC,
+# FV_RUST_HOME, FV_PY, the solc and TRON-TVM pins), never through PATH. fuzz.json .env records the PATH, every FV_*
+# value, the resolved toolchain paths and the tool versions; an FV_* value the caller set that config/ would not give
+# is an override (.env.overrides), and CLOSE refuses such a record.
 FV_CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+# The shebang's -p (privileged mode) makes bash ignore BASH_ENV, ENV, SHELLOPTS and functions in the environment, so
+# nothing the caller exports runs before this check; every command below is a builtin or an absolute path. Run the
+# script directly (or as /bin/bash -p), never as `bash run_fuzz.sh`.
+FV_SELF_DIR=${BASH_SOURCE[0]%/*}; [ "$FV_SELF_DIR" != "${BASH_SOURCE[0]}" ] || FV_SELF_DIR=.
+FV_ALLOW=(); while IFS= read -r l; do case "$l" in ''|'#'*) ;; *) FV_ALLOW+=("$l") ;; esac; done < "$FV_SELF_DIR/env-allowlist"
+fv_allowed() { local a; for a in "${FV_ALLOW[@]}"; do case "$a" in *'*') [[ "$1" == "${a%'*'}"* ]] && return 0 ;; *) [ "$1" = "$a" ] && return 0 ;; esac; done; return 1; }
 fv_env_clean() { # true iff the environment is already the allowlisted one
   local kv n
+  [[ $- == *p* ]] || return 1
   while IFS= read -r -d '' kv; do
     n=${kv%%=*}
+    fv_allowed "$n" && continue
     case "$n" in
-      FV_*|HOME|USER|LOGNAME|TERM|PWD|OLDPWD|SHLVL|_) ;;
+      PWD|OLDPWD|SHLVL|_) ;;
       PATH) [ "${kv#PATH=}" = "$FV_CLEAN_PATH" ] || return 1 ;;
       LC_ALL) [ "${kv#LC_ALL=}" = C.UTF-8 ] || return 1 ;;
       *) return 1 ;;
     esac
-  done < <(env -0)
+  done < <(/usr/bin/env -0)
   [ "${LC_ALL:-}" = C.UTF-8 ]
 }
 if ! fv_env_clean; then
   fv_keep=()
-  while IFS= read -r -d '' kv; do case "${kv%%=*}" in FV_*|HOME|USER|LOGNAME|TERM) fv_keep+=("$kv") ;; esac; done < <(env -0)
-  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash "$0" "$@"
+  while IFS= read -r -d '' kv; do fv_allowed "${kv%%=*}" && fv_keep+=("$kv"); done < <(/usr/bin/env -0)
+  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" "$@"
 fi
+# The FV_* variables the caller passed, by name and value (compared with config/ below).
+FV_INHERITED=$(/usr/bin/env -0 | tr '\0' '\n' | grep -E '^FV_[A-Z0-9_]*=' || true)
 # Controls only (recorded in test_hooks like every FV_TEST_HOOK_*): a directory of tool shims put first on PATH.
 if [ -n "${FV_TEST_HOOK_TOOL_DIR:-}" ]; then export PATH="$FV_TEST_HOOK_TOOL_DIR:$PATH"; fi
 # The verdict binary contains no classify code (see diff_oracle_template.cpp); these variables only
@@ -192,12 +203,28 @@ done
 proj="$(cd "$proj" && pwd -P)"; cmake_dir="$(cd "$cmake_dir" && pwd -P)"   # physical paths: what is built is what is recorded
 lock="$(cd "$(dirname "$lock")" && pwd)/$(basename "$lock")"
 # What the run used from the host, recorded (the environment itself is the allowlisted one, above).
+# What config/ alone gives (the same FV_ROOT), to tell the caller's overrides from the configuration. Exempt: the test
+# hooks, the guard settings and FV_NO_CLASSIFY (recorded and judged on their own), CPU, jobs, nice, FV_ROOT, and
+# FV_REQUIRE_LANGS (a requirement of the control runner).
+FV_CFG_VIEW=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH="$FV_CLEAN_PATH" /bin/bash -p -c \
+  '. "$1"; for v in $(compgen -v | grep -E "^FV_[A-Z0-9_]*$"); do printf "%s=%s\n" "$v" "${!v}"; done' _ "$FV_HARNESS_DIR/config/pins.env")
+FV_OVERRIDES=$(while IFS= read -r kv; do
+    [ -n "$kv" ] || continue; n=${kv%%=*}
+    case "$n" in FV_TEST_HOOK_*|FV_GUARD*|FV_RETAIN_GUARD_S|FV_NO_CLASSIFY|FV_CPUSET|FV_JOBS|FV_NICE|FV_ROOT|FV_REQUIRE_LANGS) continue ;; esac
+    grep -qxF -- "$kv" <<< "$FV_CFG_VIEW" || echo "$n"
+  done <<< "$FV_INHERITED" | LC_ALL=C sort -u | tr '\n' ' ')
 ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | LC_ALL=C sort | tr '\n' ' ')" \
+  --arg vals "$(for v in $(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | grep -vxE 'FV_(CFG_VIEW|INHERITED|OVERRIDES|ALLOW)'); do printf '%s=%s\n' "$v" "${!v}"; done)" \
+  --arg ovr "$FV_OVERRIDES" --arg ssh "${SSH_AUTH_SOCK:+set}" --arg leantc "$LEAN_TC" \
   --arg clang "$(clang --version 2>/dev/null | head -1)" --arg cmake "$(cmake --version 2>/dev/null | head -1)" \
   --arg py3 "$(python3 --version 2>&1)" --arg lean "$("$LEAN_TC/bin/lean" --version 2>/dev/null)" \
   '{path: $path, fv_variables: ($fv | split(" ") | map(select(. != ""))),
+    values: ($vals | split("\n") | map(select(. != "") | capture("^(?<k>[^=]*)=(?<v>.*)$")) | map({(.k): .v}) | add // {}),
+    overrides: ($ovr | split(" ") | map(select(. != ""))), ssh_agent: ($ssh == "set"),
+    paths: {lean_tc: $leantc},
     tools: {clang: $clang, cmake: $cmake, python3: $py3, lean: $lean}}')
 env_tool() { ENV_JSON=$(jq -c --arg k "$1" --arg v "$2" '.tools[$k] = $v' <<< "$ENV_JSON"); }  # env_tool NAME VERSION
+env_path() { ENV_JSON=$(jq -c --arg k "$1" --arg v "$2" '.paths[$k] = $v' <<< "$ENV_JSON"); }  # env_path NAME PATH
 [ -n "$runs" ] || [ -n "$secs" ] || runs=1000000
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive whole number"
 [ -z "$runs" ] || { [[ "$runs" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$runs" -le 2147483647 ]; } || die "--runs must be a positive whole number below 2^31 (got '$runs')"
@@ -420,7 +447,7 @@ case "$lang" in
     fi
     ;;
   rust|evm)
-    rh="${FV_RUST_HOME:-$FV_ROOT/rust}"
+    rh="${FV_RUST_HOME:-$FV_ROOT/rust}"; env_path rust_home "$rh"
     [ -x "$rh/cargo/bin/cargo-fuzz" ] || verdict 3 ERROR "cargo-fuzz not installed under $rh (docs/LANGUAGES.md)"
     impl_dir="$SRC_IMPL_DIR"
     # The comparison loop is the harness's (fuzz/rust/fv_diff.rs): the target must use it.
@@ -446,7 +473,7 @@ case "$lang" in
     xenv=()
     if [ "$lang" = evm ]; then
       solc="${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}"
-      [ -x "$solc" ] || verdict 3 ERROR "solc not installed at $solc (docs/LANGUAGES.md)"
+      [ -x "$solc" ] || verdict 3 ERROR "solc not installed at $solc (docs/LANGUAGES.md)"; env_path solc "$solc"
       ssha=$(sha256sum < "$solc" | cut -d' ' -f1)
       [ "$ssha" = "$FV_SOLC_SHA256" ] || verdict 3 ERROR "solc at $solc is not the pinned build: sha256 $ssha, pinned $FV_SOLC_SHA256"
       if ! EVM_JSON=$(capped_off python3 -I "$HERE/evm/compile.py" --solc "$solc" --src-dir "$impl_dir" \
@@ -487,7 +514,7 @@ case "$lang" in
     impl="$impl_dir"
     ;;
   python)
-    py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
+    py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"; env_path python "$py"
     { [ -x "$py" ] && "$py" -I -c 'import atheris' 2>/dev/null; } || verdict 3 ERROR "atheris not available to $py (docs/LANGUAGES.md)"
     env_tool python "$("$py" -I -c 'import sys, atheris; print(sys.version.split()[0], sys.prefix, "atheris", getattr(atheris, "__version__", "?"))' 2>&1)"
     impl_dir="$SRC_IMPL_DIR"
@@ -503,7 +530,7 @@ case "$lang" in
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
-    printf '#!/bin/sh\nexec env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -I %q "$@"\n' \
+    printf '#!/bin/sh\nexec env FV_HARNESS_PY= FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -I %q "$@"\n' \
       "$BIN" "$bnd" "$impl_dir" "$so" "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay (fuzz/python/fv_classify.py): its own wrapper, never the implementation.
@@ -511,7 +538,7 @@ case "$lang" in
       BIN_CLS="$RUN/classify-$target"
       # Fixed string hashing (PYTHONHASHSEED=0), so the retention pass is reproducible; every other PYTHON*
       # variable of the caller is removed (-s -P instead of -I, which would also ignore PYTHONHASHSEED).
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_HARNESS_PY= FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -s -P %q "$@"\n' \
         "$bnd" "$so" "$cmake_dir/classes.py" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")
@@ -519,7 +546,7 @@ case "$lang" in
     impl="$impl_dir"
     ;;
   tron-tvm)
-    py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
+    py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"; env_path python "$py"
     { [ -x "$py" ] && "$py" -I -c 'import atheris' 2>/dev/null; } || verdict 3 ERROR "atheris not available to $py (docs/LANGUAGES.md)"
     th="${FV_TRON_TVM_HOME:-$FV_ROOT/tron-tvm}"; jdk="$th/$FV_TRON_TVM_JDK"; jt="$th/java-tron"
     [ -x "$jdk/bin/java" ] && [ -f "$th/framework-test-classpath.txt" ] || verdict 3 ERROR "TRON-TVM reference executor not installed under $th (docs/LANGUAGES.md)"
@@ -537,7 +564,7 @@ case "$lang" in
     [ "$jtc" = "$FV_JAVA_TRON_COMMIT" ] || verdict 3 ERROR "java-tron at $jt is ${jtc:-not a git tree}, pinned $FV_JAVA_TRON_COMMIT"
     [ -z "$(git -C "$jt" status --porcelain --untracked-files=no 2>/dev/null)" ] || verdict 3 ERROR "java-tron tree at $jt has local changes"
     solc="${FV_TRON_SOLC:-$th/tron-solc-$FV_TRON_SOLC_VERSION}"
-    [ -x "$solc" ] || verdict 3 ERROR "TRON solc not installed at $solc (docs/LANGUAGES.md)"
+    [ -x "$solc" ] || verdict 3 ERROR "TRON solc not installed at $solc (docs/LANGUAGES.md)"; env_path tron_solc "$solc"; env_path tron_tvm_home "$th"
     ssha=$(sha256sum < "$solc" | cut -d' ' -f1)
     [ "$ssha" = "$FV_TRON_SOLC_SHA256" ] || verdict 3 ERROR "TRON solc at $solc is not the pinned build: sha256 $ssha, pinned $FV_TRON_SOLC_SHA256"
     impl_dir="$SRC_IMPL_DIR"

@@ -263,7 +263,8 @@ SRC119=$(src119 "$D119/impl" "$D119/fuzz")
 CLS119='{"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}'
 mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
   mkdir -p "$1"; jq -n --arg d "$2" --argjson src "${4:-$SRC119}" --argjson cls "${3:-$CLS119}" \
-    '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src, corpus: ($src.binding_dir + "/corpus")}' > "$1/fuzz.json"; }
+    '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src, corpus: ($src.binding_dir + "/corpus"),
+      env: {overrides: []}}' > "$1/fuzz.json"; }
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
 close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
@@ -411,6 +412,40 @@ if [ -z "$r122" ]; then
   report c122_close_whole_tree OK "CLOSE refuses (a) an ignored extension module and (b) an ignored .pyc in impl/, (f) an ignored project file, a corpus header (c) edited after COUPLE or (h) ignored by git, (e) a linked .source-commit; (d) a content-named corpus input added after the commit: CLOSED"
 else
   report c122_close_whole_tree WRONG "$r122"
+fi
+
+# Control 125: git's view of the history cannot be rewritten for CLOSE or the gate. The shipped layout as a repository:
+# HEAD is a commit X whose tree lacks the implementation the work tree holds; a commit Y has exactly the work tree.
+# (a) `git replace X Y`: CLOSE refuses the repository (red: CLOSED with content_equals_commit true, X's tree reported
+# as the work tree's). (b) No replace ref, CLOSE run with GIT_DIR naming a copy whose HEAD is Y: the closure names the
+# project's own HEAD X, its content differing from the commit (red: Y, content equal). (c) The gate with --git-base
+# HEAD on a project repository with a replace ref: BLOCKED at the lock stage (red: PASS).
+r125=""; D125="$OUT/c125"; rm -rf "$D125"; mkdir -p "$D125"
+refused125() { { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r125+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
+gitc125() { git -C "$1" -c user.name=c125 -c user.email=c125@localhost "${@:2}"; }
+mk125() { # mk125 DIR: X (impl without the c125 line) is HEAD; Y (the work tree, impl with it) is refs/heads/y
+  mk121 "$1"; printf '\n// c125 change\n' >> "$1/impl/ledger.hpp"; git -C "$1" init -q; gitc125 "$1" add -A
+  gitc125 "$1" commit -qm Y; gitc125 "$1" branch y; cp "$ROOT/fixtures/conservation_cpp/impl/ledger.hpp" "$1/impl/ledger.hpp"
+  gitc125 "$1" commit -qam X; printf '\n// c125 change\n' >> "$1/impl/ledger.hpp"; }
+mk125 "$D125/a"; mk119couple "$D125/a.couple" "$L119" "" "$(src119 "$D125/a/impl" "$D125/a/fuzz")"; gitc125 "$D125/a" replace "$(git -C "$D125/a" rev-parse HEAD)" "$(git -C "$D125/a" rev-parse y)"
+P119X="$D125/a/lean" I119X="$D125/a/impl" F119X="$D125/a/fuzz" close119 125a "$OUT/c1_clean/run" "$L119" "$D125/a.couple"
+refused125 125a $? 3 'CLOSE refused: the repository .* has replace refs'
+mk125 "$D125/b"; mk119couple "$D125/b.couple" "$L119" "" "$(src119 "$D125/b/impl" "$D125/b/fuzz")"; cp -r "$D125/b/.git" "$D125/other.git"; git --git-dir="$D125/other.git" update-ref HEAD "$(git -C "$D125/b" rev-parse y)"
+X125=$(git -C "$D125/b" rev-parse HEAD)
+GIT_DIR="$D125/other.git" GIT_WORK_TREE="$D125/b" P119X="$D125/b/lean" I119X="$D125/b/impl" F119X="$D125/b/fuzz" close119 125b "$OUT/c1_clean/run" "$L119" "$D125/b.couple"; rb125=$?
+T125b=$(ls -d "$D119"/c119125b-* | head -1)
+{ [ $rb125 -eq 0 ] && jq -e --arg x "$X125" '.closed_tree.commit == $x and .closed_tree.content_equals_commit == false' "$T125b/closure.json" > /dev/null; } \
+  || r125+="(b) exit=$rb125 commit=$(jq -r .closed_tree.commit "$T125b/closure.json" 2>/dev/null | cut -c1-12) equal=$(jq -r .closed_tree.content_equals_commit "$T125b/closure.json" 2>/dev/null) (X ${X125:0:12}); "
+P125="$D125/gate-project"; cp -r "$P119" "$P125"; printf '\n-- c125\n' >> "$P125/spec/challenge/Challenge.lean"
+gitc125 "$P125" commit -qam edit; B125=$(git -C "$P125" rev-parse HEAD~1); gitc125 "$P125" replace "$(git -C "$P125" rev-parse HEAD)" "$B125"
+git -C "$P125" checkout -q "$B125" -- spec/challenge/Challenge.lean   # the work tree as the lock has it
+"$ROOT/scripts/verify_proof.sh" --project "$P125" --lock "$LOCK" --git-base HEAD --out "$D125/gate" > "$D125/gate.out" 2>&1; rc125=$?
+{ [ $rc125 -eq 2 ] && grep -q 'rewrites its history' "$D125/gate/stages/lock.log"; } \
+  || r125+="(c) exit=$rc125 [$(grep -m1 -E 'BLOCKED|OK: git diff' "$D125/gate/stages/lock.log" 2>/dev/null | cut -c1-100)]; "
+if [ -z "$r125" ]; then
+  report c125_git_rewrites OK "(a) a replace ref making HEAD's tree the work tree's: CLOSE refuses the repository; (b) GIT_DIR naming another repository: the closure names the project's own HEAD; (c) the gate's --git-base on a repository with a replace ref: BLOCKED"
+else
+  report c125_git_rewrites WRONG "$r125"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a

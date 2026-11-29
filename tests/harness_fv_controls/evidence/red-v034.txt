@@ -53,3 +53,8 @@ c123_clean_env WRONG (a) exit=1 shim=ran {"verdict":"FAIL","detail":"regression 
 c36k WRONG exit=0 picked-up=6 [no mismatch]
 # RF for c36 (k) (c4bbbfe refused the variable instead):
 c36k WRONG exit=3 picked-up=none [JAVA_TOOL_OPTIONS is set in the environment ('-Xint'): it would change the reference executor; unset it]
+# The environment guard (c124) and git rewrites (c125). Reds on 66cbfd8 with the new controls (gate host, cores 12-15):
+# the shebang #!/usr/bin/env bash (a bash or env shim on PATH runs first), env -0 by PATH, BASH_ENV and imported
+# functions honoured; CLOSE's git calls with the caller's GIT_* and replace objects.
+c125_git_rewrites      WRONG  (125a) exit=0 [[c119125a-3362523] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119125a-3362523/clos]; (b) exit=0 commit=d593812de450 equal=true (X 283f7bd9df7b); (c) exit=0 [OK: git diff gate vs HEAD clean outside spec/solution]; 
+c124_env_guard WRONG exit=0 ran=[bash-env-ran bash-shim-ran env-shim-ran] {"verdict":"PASS","detail":"no mismatch","path":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","overrides":null}; 

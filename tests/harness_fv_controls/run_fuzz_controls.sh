@@ -99,6 +99,11 @@
 #                 shell function: FAIL as LEAK, the shim never ran, fuzz.json records the clean PATH and the tools;
 #                 (b) --impl-dir given through a symbolic link, and (c) no --impl-dir: the directory CMake built from
 #                 is the physical one the record names; (d) a binding directory with 3000 files: recorded, PASS.
+#   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
+#                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
+#                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
+#                 used the system compiler (PASS), fuzz.json records the clean PATH, and the caller's FV_PY is an
+#                 override in the record.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -625,6 +630,30 @@ if [ -z "$r123" ]; then
   echo "c123_clean_env OK (a) ASAN_OPTIONS=detect_leaks=0, a clang++ shim on PATH and an exported function: still FAIL as LEAK, the shim never ran, the clean PATH and the tools recorded; (b) --impl-dir through a link and (c) no --impl-dir: CMake built the physical directory the record names; (d) 3000 binding files recorded, PASS"
 else
   echo "c123_clean_env WRONG $r123"; fails=1
+fi
+
+# Control 124: the environment guard cannot be fooled into skipping its clean re-exec (run_fuzz.sh is #!/bin/bash -p,
+# its checks use /usr/bin/env, the re-exec runs /bin/bash -p).
+r124=""; V124="$OUT/c124"; rm -rf "$V124"; mkdir -p "$V124/bin" "$V124/run-corpus"; cp -r "$CPP/corpus/." "$V124/run-corpus/"
+printf '#!/bin/sh\n: > %q\nexec /usr/bin/env "$@"\n' "$V124/env-shim-ran" > "$V124/bin/env"
+printf '#!/bin/sh\n: > %q\nexec /bin/bash "$@"\n' "$V124/bash-shim-ran" > "$V124/bin/bash"; chmod +x "$V124/bin/env" "$V124/bin/bash"
+printf ': > %q\n' "$V124/bash-env-ran" > "$V124/bash_env"
+(
+  env() { : > "$V124_FN_MARK"; }; export -f env; export V124_FN_MARK="$V124/env-function-ran"
+  export BASH_ENV="$V124/bash_env" PATH="$V124/bin:$PATH" LC_ALL=C.UTF-8 CC=/nonexistent/cc CXX=/nonexistent/c++ \
+    ASAN_OPTIONS=detect_leaks=0:halt_on_error=0 FV_PY=/nonexistent/python FV_NO_CLASSIFY=1
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+    --corpus "$V124/run-corpus" --no-merge --out "$V124/run" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" \
+    > "$V124/out" 2>&1
+); r=$?; j="$V124/run/fuzz.json"
+ran=$(cd "$V124" && ls env-shim-ran bash-shim-ran bash-env-ran env-function-ran 2>/dev/null | tr '\n' ' ')
+{ [ $r -eq 0 ] && [ -z "$ran" ] && jq -e '.verdict == "PASS" and .env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    and (.env.overrides | index("FV_PY")) and (.env.values | has("V124_FN_MARK") | not)' "$j" > /dev/null; } \
+  || r124+="exit=$r ran=[${ran% }] $(jq -c '{verdict, detail: (.detail | .[0:90]), path: .env.path, overrides: .env.overrides}' "$j" 2>/dev/null); "
+if [ -z "$r124" ]; then
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override"
+else
+  echo "c124_env_guard WRONG $r124"; fails=1
 fi
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation

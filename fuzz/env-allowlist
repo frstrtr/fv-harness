@@ -1,0 +1,10 @@
+# Environment names fuzz/run_fuzz.sh keeps from its caller (it runs itself again under env -i with only these,
+# PATH set to the system directories and LC_ALL=C.UTF-8). formal_task.py launches it the same way. A name ending in
+# "*" is a prefix. Every FV_* value is recorded in fuzz.json (.env.values); one that differs from config/ is an
+# override (.env.overrides), and CLOSE refuses a record with overrides, as it refuses test hooks.
+HOME
+USER
+LOGNAME
+TERM
+SSH_AUTH_SOCK
+FV_*

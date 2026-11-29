@@ -155,7 +155,7 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
     if not ct.get("content_tree") or kind not in ("git tree", "sha256 of a sorted sha256 manifest"):
         return ""
     if kind == "git tree":
-        top = subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip()
+        top = git("-C", str(proj), "rev-parse", "--show-toplevel", capture_output=True, text=True).stdout.strip()
         root = pathlib.Path(top).resolve()
     else:
         root = pathlib.Path(ct["source"]).resolve().parent
@@ -171,7 +171,7 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
             return rel not in files and any(rel == e or rel.startswith(e + "/") for e in ex)   # content-named)
         seen = set()
         if kind == "git tree":
-            ls = subprocess.run(["git", "-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or "."],
+            ls = git("-C", str(root), "ls-tree", "-r", "-z", ct["content_tree"], "--", pre or ".",
                                 capture_output=True, check=True).stdout.split(b"\0")
             for e in ls:
                 if not e:
@@ -183,7 +183,7 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
                 seen.add(rel)
                 if meta.split()[0] != b"100644" and meta.split()[0] != b"100755":
                     bad.append(pre + rel); continue
-                blob = subprocess.run(["git", "-C", str(root), "cat-file", "blob", meta.split()[2].decode()],
+                blob = git("-C", str(root), "cat-file", "blob", meta.split()[2].decode(),
                                       capture_output=True, check=True).stdout
                 if files.get(rel) != hashlib.sha256(blob).hexdigest():
                     bad.append(pre + rel)
@@ -205,7 +205,7 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
 def sources_outside(ct: dict, proj: pathlib.Path, dirs: list[str]) -> list[str] | None:
     """The source directories the recorded tree does not contain (None when no tree is recorded)."""
     if ct.get("content_kind") == "git tree":
-        root = pathlib.Path(subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True,
+        root = pathlib.Path(git("-C", str(proj), "rev-parse", "--show-toplevel", capture_output=True,
                                            text=True).stdout.strip()).resolve()
     elif ct.get("content_kind"):
         root = pathlib.Path(ct["source"]).resolve().parent
@@ -249,6 +249,48 @@ def scan_stubs(proj: pathlib.Path) -> tuple[dict, list]:
                     bad.append(f"{rel}: `sorry` in {m.group(1)} {name}")
             i = j
     return stubs, bad
+
+
+CLEAN_PATH = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+
+def fuzz_env_cmd(cmd: list[str]) -> list[str]:
+    """cmd (fuzz/run_fuzz.sh ...) under /usr/bin/env -i with only the names in fuzz/env-allowlist, the system PATH and
+    LC_ALL=C.UTF-8, run by /bin/bash -p: the caller's other variables, BASH_ENV and exported functions never reach it."""
+    allow = [l.strip() for l in (HARNESS / "fuzz/env-allowlist").read_text().splitlines() if l.strip() and not l.startswith("#")]
+    def ok(n: str) -> bool:
+        return any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow)
+    keep = [f"{k}={v}" for k, v in sorted(os.environ.items()) if ok(k)]
+    return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+
+
+def git_env() -> dict:
+    """The environment for every git call of CLOSE: no GIT_* from the caller (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
+    GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_CONFIG*, ...), no global or system configuration, and
+    replace objects ignored."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def git(*args: str, env: dict | None = None, **kw) -> subprocess.CompletedProcess:
+    """git with git_env() (plus env, e.g. a throw-away GIT_INDEX_FILE)."""
+    e = git_env()
+    if env:
+        e.update(env)
+    return subprocess.run(["git", *args], env=e, **kw)
+
+
+def git_rewrites(root: pathlib.Path) -> str:
+    """Why a repository's history may not be what its objects say ("" if nothing): replace refs or grafts."""
+    why = []
+    rr = git("-C", str(root), "for-each-ref", "--format=%(refname)", "refs/replace/", capture_output=True, text=True)
+    if rr.returncode != 0 or rr.stdout.strip():
+        why.append("replace refs " + (rr.stdout.split() or ["(unreadable)"])[0])
+    gp = git("-C", str(root), "rev-parse", "--git-path", "info/grafts", capture_output=True, text=True).stdout.strip()
+    if gp and (root / gp if not os.path.isabs(gp) else pathlib.Path(gp)).exists():
+        why.append("info/grafts")
+    return ", ".join(why)
 
 
 def run_logged(cmd: list[str], log: pathlib.Path) -> int:
@@ -473,7 +515,8 @@ def fuzz_lang(st) -> str:
 
 
 def impl_dir_used(st, fz) -> pathlib.Path:
-    """The implementation directory the campaign used: run_fuzz.sh records it (for C++ only when given)."""
+    """The implementation directory the campaign used: run_fuzz.sh records the physical directory it built from (always
+    since v0.3.4; "default" in older records, which fall back to the task's)."""
     d = fz.get("impl_dir")
     return pathlib.Path(d if d and d != "default" else st["cpp"]["impl_dir"])
 
@@ -488,7 +531,7 @@ def cmd_couple(a):
     if st["cpp"].get("impl_dir_given"):
         cmd += ["--impl-dir", st["cpp"]["impl_dir"]]
     cmd += ["--time", str(st["cpp"]["time"])] if st["cpp"].get("time") else ["--runs", str(st["cpp"]["runs"] or 1000000)]
-    rc = run_logged(cmd, t.dir / f"couple-{n}.log")
+    rc = run_logged(fuzz_env_cmd(cmd), t.dir / f"couple-{n}.log")
     fz = json.loads((run / "fuzz.json").read_text()) if (run / "fuzz.json").is_file() else {}
     st["last_couple"] = str(run)
     if fz and fz.get("lang", "cpp") != fuzz_lang(st):  # the campaign must be the task's language
@@ -529,23 +572,28 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
                    called build or .lake elsewhere is NOT excluded.
     tracked_changes: whether tracked files differ from HEAD (git only)."""
     gen = [g.resolve() for g in ([proj / ".lake"] + list(generated or [])) if g.exists()]
-    top = subprocess.run(["git", "-C", str(proj), "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    top = git("-C", str(proj), "rev-parse", "--show-toplevel", capture_output=True, text=True)
     if top.returncode == 0:
         root = pathlib.Path(top.stdout.strip()).resolve()
+        rw = git_rewrites(root)
+        if rw:   # the objects would not say what the history holds: never recorded
+            return {"commit": None, "source": f"refused: the repository {root} has {rw}", "content_tree": None,
+                    "content_kind": None, "commit_tree": None, "content_equals_commit": None, "tracked_changes": None,
+                    "excluded": []}
         rel = [str(g.relative_to(root)) for g in gen if root in g.parents]
         # Paths .gitignore already ignores are left out by `git add -A` itself (and git refuses an
         # exclude pathspec that names them); the record still lists them as excluded.
-        need = [r for r in rel if subprocess.run(["git", "-C", str(root), "check-ignore", "-q", r]).returncode != 0]
-        head = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-        dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
+        need = [r for r in rel if git("-C", str(root), "check-ignore", "-q", r).returncode != 0]
+        head = git("-C", str(root), "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
+        dirty = git("-C", str(root), "status", "--porcelain", "--untracked-files=no",
                                capture_output=True, text=True).stdout.strip()
         with tempfile.TemporaryDirectory() as td:
-            env = dict(os.environ, GIT_INDEX_FILE=str(pathlib.Path(td) / "index"))
-            subprocess.run(["git", "-C", str(root), "add", "-A", "--", ".", *[f":(exclude,literal){r}" for r in need]],
-                           env=env, capture_output=True, check=True)
-            content = subprocess.run(["git", "-C", str(root), "write-tree"], env=env, capture_output=True, text=True,
+            env = {"GIT_INDEX_FILE": str(pathlib.Path(td) / "index")}
+            git("-C", str(root), "add", "-A", "--", ".", *[f":(exclude,literal){r}" for r in need],
+                env=env, capture_output=True, check=True)
+            content = git("-C", str(root), "write-tree", env=env, capture_output=True, text=True,
                                      check=True).stdout.strip()
-        head_tree = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD^{tree}"], capture_output=True,
+        head_tree = git("-C", str(root), "rev-parse", "HEAD^{tree}", capture_output=True,
                                    text=True).stdout.strip()
         return {"commit": head or None, "source": "git HEAD", "content_tree": content, "content_kind": "git tree",
                 "commit_tree": head_tree or None, "content_equals_commit": content == head_tree,
@@ -595,9 +643,9 @@ def harness_state() -> dict:
         extra = sorted(str(x.relative_to(HARNESS)) for x in HARNESS.rglob("*")
                        if x.is_file() and str(x.relative_to(HARNESS)) not in listed | skip and "__pycache__" not in x.parts)
         return {"commit": commit, "kind": "deployment", "dirty": bool(changed), "changed": changed[:50], "extra": extra[:50]}
-    r = subprocess.run(["git", "-C", str(HARNESS), "rev-parse", "--short=12", "HEAD"], capture_output=True, text=True)
+    r = git("-C", str(HARNESS), "rev-parse", "--short=12", "HEAD", capture_output=True, text=True)
     if r.returncode == 0:
-        st = subprocess.run(["git", "-C", str(HARNESS), "status", "--porcelain", "--untracked-files=no"],
+        st = git("-C", str(HARNESS), "status", "--porcelain", "--untracked-files=no",
                             capture_output=True, text=True).stdout.splitlines()
         return {"commit": r.stdout.strip(), "kind": "git checkout", "dirty": bool(st), "changed": [l[3:] for l in st][:50], "extra": []}
     return {"commit": "unknown", "kind": "unknown", "dirty": None, "changed": [], "extra": []}
@@ -632,6 +680,11 @@ def cmd_close(a):
     gth = verdict.get("test_hooks") or []
     if gth:  # the same for the gate: a hook edits trusted files to test the held-out copy
         t.move(st, "ERROR", f"CLOSE refused: the gate ran with test hooks {', '.join(gth)}")
+        return 3
+    eo = (fz.get("env") or {}).get("overrides")
+    if eo is None or eo:  # the configuration is config/'s, never the caller's (and the record must say so)
+        t.move(st, "ERROR", "CLOSE refused: " + (f"the campaign ran with configuration overrides {', '.join(eo)}" if eo
+                                                 else "the fuzz record has no environment record (a campaign before v0.3.4)"))
         return 3
     go = (fz.get("remote") or {}).get("guard_overrides") or []
     if go:  # fake guard probes or thresholds are for controls, never for a countable campaign
@@ -787,7 +840,7 @@ def cmd_close(a):
                     "con_leche_compare": grab("con_leche_compare", r"^con-leche: (accepted|theorem)")},
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
-                                        "total_executions", "remote", "evm", "tron_tvm")},
+                                        "total_executions", "remote", "evm", "tron_tvm", "env")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
