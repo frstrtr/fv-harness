@@ -1,7 +1,7 @@
 #!/bin/bash -p
 # disk_guard.sh start | check | watch PID MARKER — free space on the filesystem of FV_ROOT, for a full evidence run and
 # the gate. A run on a full disk loses writes (artifacts, corpus, logs) and is never countable.
-#   start          exit 0 iff at least FV_DISK_START_GB (default 50) GiB are free; else print why and exit 2;
+#   start          exit 0 iff at least FV_DISK_START_GB (default 30) GiB are free; else print why and exit 2;
 #   check          exit 0 iff at least FV_DISK_FLOOR_GB (default 10) GiB are free; else print why and exit 2;
 #   watch PID M    every FV_DISK_INTERVAL_S (default 30) seconds while PID lives: below the floor, write marker M
 #                  ("not countable: ..."), stop PID's whole process tree (TERM, then KILL) and exit 2.
@@ -20,7 +20,7 @@ need() { # need GIB: exit 0 iff at least GIB GiB are free
 }
 tree_pids() { local p; for p in $(ps -o pid= --ppid "$1" 2>/dev/null); do [ "$p" = "$$" ] && continue; tree_pids "$p"; echo "$p"; done; }
 case "${1:-}" in
-  start) need "${FV_DISK_START_GB:-50}" ;;
+  start) need "${FV_DISK_START_GB:-30}" ;;
   check) need "${FV_DISK_FLOOR_GB:-10}" ;;
   watch)
     pid="${2:?}"; mark="${3:?}"

@@ -18,7 +18,7 @@ VAR="$ROOT/tests/harness_fv_controls/variants"
 OUT="${1:-$FV_ROOT/runs/controls-$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 SUM="$OUT/summary.txt"; : > "$SUM"
-# Disk guard: a full run starts only with FV_DISK_START_GB free (default 50 GiB), and is stopped, marked not countable in
+# Disk guard: a full run starts only with FV_DISK_START_GB free (default 30 GiB), and is stopped, marked not countable in
 # OUT/NOT-COUNTABLE, if free space falls below FV_DISK_FLOOR_GB (default 10 GiB) while it runs.
 if ! why=$("$ROOT/scripts/disk_guard.sh" start); then printf '%-22s %-6s %s\n' disk_guard REFUSED "$why" | tee -a "$SUM"; exit 3; fi
 "$ROOT/scripts/disk_guard.sh" watch $$ "$OUT/NOT-COUNTABLE" & DISK_WATCH=$!
@@ -454,13 +454,13 @@ else
 fi
 
 # Control 126: the disk guard (scripts/disk_guard.sh), driven by a fake free-space probe (FV_TEST_HOOK_FREE_KB[_FILE]).
-# (a) start: 40 GiB free is refused, 60 GiB passes; (b) watch: a running process tree is stopped, and the run marked not
+# (a) start: 20 GiB free is refused, 40 GiB passes; (b) watch: a running process tree is stopped, and the run marked not
 # countable, when free space drops below the 10 GiB floor; (c) the gate does not start below the floor (ERROR, hook
-# recorded); (d) the control suite itself refuses to start below 50 GiB (no control runs).
+# recorded); (d) the control suite itself refuses to start below 30 GiB (no control runs).
 r126=""; D126="$OUT/c126"; rm -rf "$D126"; mkdir -p "$D126"; DG="$ROOT/scripts/disk_guard.sh"
-FV_TEST_HOOK_FREE_KB=$((40 * 1048576)) "$DG" start > "$D126/a40.out" 2>&1; ra40=$?
-FV_TEST_HOOK_FREE_KB=$((60 * 1048576)) "$DG" start > "$D126/a60.out" 2>&1; ra60=$?
-{ [ $ra40 -eq 2 ] && grep -q 'below 50 GiB' "$D126/a40.out" && [ $ra60 -eq 0 ]; } || r126+="(a) 40G exit=$ra40 60G exit=$ra60; "
+FV_TEST_HOOK_FREE_KB=$((20 * 1048576)) "$DG" start > "$D126/a40.out" 2>&1; ra40=$?
+FV_TEST_HOOK_FREE_KB=$((40 * 1048576)) "$DG" start > "$D126/a60.out" 2>&1; ra60=$?
+{ [ $ra40 -eq 2 ] && grep -q 'below 30 GiB' "$D126/a40.out" && [ $ra60 -eq 0 ]; } || r126+="(a) 20G exit=$ra40 40G exit=$ra60; "
 echo $((20 * 1048576)) > "$D126/free"
 bash -c 'sleep 300 & sleep 300; wait' & tree=$!; sleep 1; kid=$(pgrep -P $tree | head -1)
 FV_TEST_HOOK_FREE_KB_FILE="$D126/free" FV_DISK_INTERVAL_S=1 "$DG" watch $tree "$D126/NOT-COUNTABLE" & wpid=$!
@@ -478,7 +478,7 @@ FV_TEST_HOOK_FREE_KB=1 timeout 60 bash "$ROOT/tests/harness_fv_controls/run_cont
 { [ $rs -eq 3 ] && grep -q '^disk_guard  *REFUSED' "$D126/suite/summary.txt" && [ "$(wc -l < "$D126/suite/summary.txt")" -eq 1 ]; } \
   || r126+="(d) suite exit=$rs [$(head -2 "$D126/suite/summary.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-120)]; "
 if [ -z "$r126" ]; then
-  report c126_disk_guard OK "(a) 40 GiB free: refused to start, 60 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 50 GiB: refused, no control run"
+  report c126_disk_guard OK "(a) 20 GiB free: refused to start, 40 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 30 GiB: refused, no control run"
 else
   report c126_disk_guard WRONG "$r126"
 fi
