@@ -45,16 +45,17 @@ The pipeline:
 
 ## Languages
 
-| Implementation language | How it runs | Example |
-|---|---|---|
-| C++ (and C) | libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer | `examples/risk-limit` |
-| Rust | cargo-fuzz, a pinned nightly toolchain | `examples/risk-limit-rust` |
-| Python | Atheris | `examples/risk-limit-py` |
-| Solidity | an in-process EVM (revm), a pinned solc | `examples/risk-limit-evm` |
-| TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` |
+| Implementation language | How it runs | Example | Status |
+|---|---|---|---|
+| C++ (and C) | libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer | `examples/risk-limit` | shipped |
+| Rust | cargo-fuzz, a pinned nightly toolchain | `examples/risk-limit-rust` | shipped |
+| Python | Atheris | `examples/risk-limit-py` | shipped |
+| Solidity | an in-process EVM (revm), a pinned solc | `examples/risk-limit-evm` | shipped |
+| TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` | shipped |
+| TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | — | next release |
 
-Planned, not shipped: Go, Java/Kotlin and JavaScript/TypeScript. Toolchains, pins and how each language binds to the
-oracle: `docs/LANGUAGES.md`.
+TON-TVM is not on `main` yet; it comes in the next release. Go, Java/Kotlin and JavaScript/TypeScript follow; they
+are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 
@@ -103,8 +104,8 @@ All release notes, newest first: `CHANGELOG.md`.
 - `docs/HARDWARE.md`: machine profiles (minimum and recommended) and the prover models by GPU class. No GPU is needed for the gate.
 - `docs/LANGUAGES.md`: languages beyond C++. Rust, Python, Solidity/EVM and TRON-TVM contracts are
   shipped (`examples/risk-limit-rust`, `examples/risk-limit-py`, `examples/risk-limit-evm`,
-  `examples/token-faucet-tron-tvm`); Go, Java/Kotlin and JavaScript/TypeScript are planned. It also covers how each
-  binds to the oracle.
+  `examples/token-faucet-tron-tvm`); TON-TVM contracts come in the next release, and Go, Java/Kotlin and
+  JavaScript/TypeScript follow. It also covers how each binds to the oracle.
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`). Third-party tools and models are referenced, not
 vendored (`THIRD-PARTY.md`). Commit ids cited in reports refer to the development history from
