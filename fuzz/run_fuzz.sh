@@ -696,7 +696,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
 try: c = tomllib.load(open(sys.argv[1], "rb")).get("ton-tvm", {})
 except OSError: c = {}
 print(json.dumps(c))' "$cmake_dir/fv.toml")
-    src=$(jq -r '.source // ""' <<< "$tcfg"); prof=$(jq -r '.profile // ""' <<< "$tcfg"); SRC_NOTE=""
+    src=$(jq -r '.source // ""' <<< "$tcfg"); prof=$(jq -r '.profile // ""' <<< "$tcfg"); SRC_NOTE=""; CACHE_FILES_JSON=""
     tnow=$(jq -r '.now // ""' <<< "$tcfg"); expc=$(jq -r '.expect_code_hash // ""' <<< "$tcfg")
     # source = "name.fif" (in the implementation directory) or "@release/<path>.fif" (a file of the pinned
     # release itself, e.g. its smartcont sources, covered by FV_TON_TVM_TREE_SHA256).
@@ -736,6 +736,14 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       # the copy of the source lives only until func has run: it stays only in the read-only cache
       srcfail() { rm -rf -- "$RUN/ton-tvm/src"; verdict 3 ERROR "$1"; }
       mkdir -p "$RUN/ton-tvm/src"; tgit archive HEAD | tar -x -C "$RUN/ton-tvm/src"
+      # Each FunC source as read from the cache, before any edit, by sha256 (git's object names are not
+      # re-hashed on read): fuzz.json records them, and a signed coupling pin can bind them.
+      CACHE_FILES_JSON=$(jq -nc --arg r "$repo" --arg c "$chead" '{repo: $r, commit: $c, files: {}}')
+      while IFS= read -r f; do
+        g="$RUN/ton-tvm/src/$(dirname "$spath")/$f"
+        [[ "$f" != *..* ]] && [ -f "$g" ] && [ ! -L "$g" ] || srcfail "[ton-tvm] func_files: no regular file $f next to $spath"
+        CACHE_FILES_JSON=$(jq -c --arg f "$f" --arg h "$(sha256sum < "$g" | cut -d' ' -f1)" '.files[$f] = $h' <<< "$CACHE_FILES_JSON")
+      done < <(jq -r '.func_files // [] | .[]' <<< "$tcfg")
       [ -n "$fver" ] || find "$RUN/ton-tvm/src" -type f \( -name '*.fc' -o -name '*.func' \) -exec sed -i '/^[[:space:]]*#pragma version/d' {} +
       sd="$RUN/ton-tvm/src/$(dirname "$spath")"; ff=()
       while IFS= read -r f; do [[ "$f" != *..* ]] && [ -f "$sd/$f" ] && ff+=("$f") || srcfail "[ton-tvm] func_files: no $f next to $spath"; done \
@@ -769,12 +777,12 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       || verdict 2 BLOCKED "code cell hash $chash differs from expect_code_hash $expc (fv.toml); not coupled"
     EVM_JSON=$(jq -nc --arg rel "${FV_TON_TVM_RELEASE:-v2026.10}" --arg esha "$esha" --arg tsha "$tsha" --arg prof "$prof" --argjson pmeta "$(cat "$pm")" \
       --arg src "$src" --arg ssha "$(sha256sum < "$srcf" | cut -d' ' -f1)" --arg ch "$chash" --arg exp "$expc" --argjson now "$tnow" --arg snote "${SRC_NOTE:-}" \
-      --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" \
+      --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" --argjson cf "${CACHE_FILES_JSON:-null}" \
       '{executor: "ton libemulator (reference), in process", release: $rel, emulator_sha256: $esha, install_tree_sha256: $tsha,
         config_profile: {name: $prof, config_cell_hash: $pmeta.config_cell_hash, boc_sha256: $pmeta.boc_sha256, key_block: $pmeta.key_block,
                          global_version: $pmeta.global_version},
         compiler: (if $snote == "" then "fift (Asm.fif)" else "func, then fift (Asm.fif)" end), source: $src, source_note: (if $snote == "" then null else $snote end),
-        source_sha256: $ssha, code_hash: $ch, expect_code_hash: (if $exp == "" then null else $exp end),
+        source_sha256: $ssha, cache_sources: $cf, code_hash: $ch, expect_code_hash: (if $exp == "" then null else $exp end),
         now: $now, client_sha256: $cs}')
     : > "$RUN/ton-tvm/status.jsonl"
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then

@@ -241,6 +241,15 @@ TYB="$OUT/tycho-target"
     cargo build --release --locked --offline --target-dir "$TYB" ) > "$OUT/tycho-build.log" 2>&1
 TY="$TYB/release/fv-tycho-driver"
 [ -x "$TY" ] || echo "setup: fv-tycho-driver did not build (see $OUT/tycho-build.log)" >&2
+# The driver as pinned (config/pins.env): its sources before the build, its binary after (when a pin is set).
+# A driver that is not the pinned one makes c80 and c82 WRONG, and its digest is in their summary lines.
+TY_SRC=$( cd "$ROOT/fuzz/ton-tvm/tycho-driver" && sha256sum Cargo.lock Cargo.toml src/main.rs | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')
+TY_BIN=$(sha256sum < "$TY" 2>/dev/null | cut -d' ' -f1)
+TY_PIN=""
+[ "$TY_SRC" = "${FV_TON_TVM_TYCHO_SRC_SHA256:-}" ] || TY_PIN+="sources $TY_SRC != pinned ${FV_TON_TVM_TYCHO_SRC_SHA256:-none}; "
+[ -z "${FV_TON_TVM_TYCHO_BIN_SHA256:-}" ] || [ "$TY_BIN" = "$FV_TON_TVM_TYCHO_BIN_SHA256" ] \
+  || TY_PIN+="binary ${TY_BIN:-none} != pinned $FV_TON_TVM_TYCHO_BIN_SHA256; "
+TY_NOTE="driver bin ${TY_BIN:0:16}$( [ -n "${FV_TON_TVM_TYCHO_BIN_SHA256:-}" ] && echo ' (pinned)' || echo ' (recorded, no binary pin)')"
 tenv() { # the client's environment for a script run on the wallet v3 r2 code
   local d; d=$(mktemp -d "$OUT/env.XXXX")
   printf '"%s/smartcont/wallet-v3-code.fif" include 2 boc+>B "%s/code.boc" B>file\n' "$TH" "$d" > "$d/b.fif"
@@ -255,10 +264,10 @@ tenv() { # the client's environment for a script run on the wallet v3 r2 code
 K="$OUT/c80"; fresh "$K"
 env $(tenv) bwrap --dev-bind / / --unshare-net -- "$PY" -B -I "$ROOT/tests/harness_fv_controls/ton_known_answers.py" \
   "$TH/bin/fift" "$TH/lib" "$K" > "$OUT/c80.out" 2>&1; rc=$?
-if [ $rc -eq 0 ] && grep -q '^KNOWN-ANSWERS ok=20 bad=0$' "$OUT/c80.out"; then
-  echo "c80_ton_tvm_known_answers OK 10 probes x 2 executors: $(grep -c '^OK  reference' "$OUT/c80.out") reference, $(grep -c '^OK  second' "$OUT/c80.out") second reading (tycho-vm) give the specified answers"
+if [ -z "$TY_PIN" ] && [ $rc -eq 0 ] && grep -q '^KNOWN-ANSWERS ok=20 bad=0$' "$OUT/c80.out"; then
+  echo "c80_ton_tvm_known_answers OK 10 probes x 2 executors: $(grep -c '^OK  reference' "$OUT/c80.out") reference, $(grep -c '^OK  second' "$OUT/c80.out") second reading (tycho-vm) give the specified answers; $TY_NOTE"
 else
-  echo "c80_ton_tvm_known_answers WRONG exit=$rc $(grep -E '^(BAD|KNOWN)' "$OUT/c80.out" | head -4 | tr '\n' ';' | cut -c1-400)"; fails=1
+  echo "c80_ton_tvm_known_answers WRONG ${TY_PIN:+[$TY_PIN] }exit=$rc $(grep -E '^(BAD|KNOWN)' "$OUT/c80.out" | head -4 | tr '\n' ';' | cut -c1-400)"; fails=1
 fi
 
 # --- c81: a vendored copy of the client is pinned ---
@@ -462,10 +471,10 @@ for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072b
   if [ $rc -eq 0 ] && [[ "$l" =~ agree=([0-9]+)\ disagree=0\ externals=([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then s82+="$1 ${BASH_REMATCH[1]}/${BASH_REMATCH[2]}; "
   else r82+="($1) exit=$rc [$l] $(grep -m1 '^DISAGREE' "$OUT/c82-$1.out" | cut -c1-200) $(tail -1 "$OUT/c82-$1.out" | cut -c1-120); "; fi
 done
-if [ -z "$r82" ]; then
-  echo "c82_ton_tvm_second_reading OK tycho-vm and the reference agree on acceptance, exit, data, actions and the integer get-methods, every external of 300 generated steps per wallet: $s82"
+if [ -z "$r82" ] && [ -z "$TY_PIN" ]; then
+  echo "c82_ton_tvm_second_reading OK tycho-vm and the reference agree on acceptance, exit, data, actions and the integer get-methods, every external of 300 generated steps per wallet: $s82; $TY_NOTE"
 else
-  echo "c82_ton_tvm_second_reading WRONG $r82"; fails=1
+  echo "c82_ton_tvm_second_reading WRONG ${TY_PIN:+[$TY_PIN] }$r82"; fails=1
 fi
 
 # --- c111: a classes.py that raises is seen by the clean check (the red for classes_ok, on all six wallets) ---
