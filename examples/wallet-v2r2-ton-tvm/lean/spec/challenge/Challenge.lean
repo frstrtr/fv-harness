@@ -1,4 +1,5 @@
 import WalletV2R2Spec.Model
+import Mutants
 
 /-! # Challenge: wallet v2r2 statements (holes discharged in spec/solution).
 
@@ -116,5 +117,110 @@ theorem a5_separate_fees (avail v f : Nat) : actionPhase avail [⟨1, v, f⟩] =
 theorem a6_all_then_plain (avail v w f g : Nat) (hf : f ≤ avail) (hg : 0 < g) :
     actionPhase avail [⟨128, v, f⟩, ⟨0, w, g⟩] = 37 := by
   sorry
+
+
+/-- A +128 send (all the balance left) fits exactly when the balance covers its forward fee. -/
+theorem a7_all_fit (avail v f : Nat) : actionPhase avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail := by
+  sorry
+
+/-- Two +1 sends: each must fit, value and fee, in what the one before it left. -/
+theorem a8_two_separate (avail v f w g : Nat) :
+    actionPhase avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f := by
+  sorry
+
+/-- Two plain sends: each must carry its fee inside its value and fit in what the one before it left. -/
+theorem a9_two_plain (avail v f w g : Nat) :
+    actionPhase avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) := by
+  sorry
+
+/-- A message the compute phase completed and accepted goes through the action phase over its sends. -/
+theorem a10_action_runs (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send)
+    (h0 : (recvExternal s now m).exit = 0) (ha : (recvExternal s now m).accepted = true) :
+    (transact s now m avail sends).2 = actionPhase avail sends := by
+  sorry
+
+
+/-! ## Spec methods (spec-side, proved here)
+
+(a) The hypotheses of each statement hold together on an instance. (b) Each generated mutant (Mutants.lean,
+scripts/spec_mutate.py) of `recvExternal`, `perform` (through `actionPhase`) and `transact` is ruled out by one
+statement: a kernel-checked counterexample to it with the function replaced by the mutant. a7-a10 were added, as for
+wallet v3 r2, because the action-phase mutants survived the first statements.
+-/
+theorem s1_auth_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, by decide⟩
+theorem s5_expiry_sat : ∃ (s : State) (now : Nat) (m : Ext), m.headOk = true ∧ m.validUntil ≤ now :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 0, 0, []⟩, by decide, by decide⟩
+theorem s8_reject_unchanged_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).exit ≠ 0 :=
+  ⟨⟨0, 0⟩, 0, ⟨false, true, true, 1, 0, []⟩, by decide⟩
+theorem exit_codes_sat : ∃ (s : State) (now : Nat) (m : Ext), m.headOk = true :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, by decide⟩
+theorem seqno_fits_sat : ∃ (s : State) (now : Nat) (m : Ext), s.seqno < 2 ^ 32 :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, by decide⟩
+theorem replay_after_failure_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true ∧ (recvExternal s now m).exit ≠ 0 :=
+  ⟨⟨0, 0⟩, 0, ⟨true, false, true, 1, 0, []⟩, by decide, by decide⟩
+theorem a1_replay_after_action_failure_sat : ∃ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send), (transact s now m avail sends).2 ≠ 0 :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, 0, [⟨0, 1, 0⟩], by decide⟩
+theorem a2_ignore_errors_sat : ∃ (avail : Nat) (sends : List Send), ∀ x ∈ sends, x.mode % 4 / 2 = 1 :=
+  ⟨0, [⟨2, 0, 0⟩], by decide⟩
+theorem a3_success_sat : ∃ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send), (transact s now m avail sends).2 = 0 :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, 0, [], by decide⟩
+theorem a6_all_then_plain_sat : ∃ (avail v w f g : Nat), f ≤ avail ∧ 0 < g :=
+  ⟨0, 0, 0, 0, 1, by decide, by decide⟩
+theorem a10_action_runs_sat : ∃ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send), (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0⟩, 0, ⟨true, true, true, 1, 0, []⟩, 0, [], by decide, by decide⟩
+
+theorem kill_recvExternal_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨false, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut3 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 0, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut4 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut4 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 0, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut5 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut5 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut6 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut6 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 1, []⟩) (by decide)
+theorem kill_recvExternal_mut7 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut7 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut8 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut8 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, false, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut9 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (m.headOk = false → (recvExternal_mut9 s now m).accepted = false ∧ (recvExternal_mut9 s now m).exit = 9) ∧ (m.headOk = true → now < m.validUntil → m.seqno = s.seqno → m.sigOk = true → ¬ m.tailOk = true → (recvExternal_mut9 s now m).accepted = true ∧ (recvExternal_mut9 s now m).exit = 9 ∧ (recvExternal_mut9 s now m).actions = [] ∧ (recvExternal_mut9 s now m).state = s) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, false, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut10 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (m.headOk = false → (recvExternal_mut10 s now m).accepted = false ∧ (recvExternal_mut10 s now m).exit = 9) ∧ (m.headOk = true → now < m.validUntil → m.seqno = s.seqno → m.sigOk = true → ¬ m.tailOk = true → (recvExternal_mut10 s now m).accepted = true ∧ (recvExternal_mut10 s now m).exit = 9 ∧ (recvExternal_mut10 s now m).actions = [] ∧ (recvExternal_mut10 s now m).state = s) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, false, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut11 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (s.seqno < 2 ^ 32) → (recvExternal_mut11 s now m).state.seqno < 2 ^ 32 :=
+  fun h => absurd (h ⟨2 ^ 32 - 1, 0⟩ 0 ⟨true, true, true, 1, 2 ^ 32 - 1, []⟩ (by decide)) (by decide)
+theorem kill_recvExternal_mut12 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (s.seqno < 2 ^ 32) → (recvExternal_mut12 s now m).state.seqno < 2 ^ 32 :=
+  fun h => absurd (h ⟨2 ^ 32 - 1, 0⟩ 0 ⟨true, true, true, 1, 2 ^ 32 - 1, []⟩ (by decide)) (by decide)
+theorem kill_recvExternal_mut13 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (s.seqno < 2 ^ 32) → (recvExternal_mut13 s now m).state.seqno < 2 ^ 32 :=
+  fun h => absurd (h ⟨2 ^ 32 - 1, 0⟩ 0 ⟨true, true, true, 1, 2 ^ 32 - 1, []⟩ (by decide)) (by decide)
+theorem kill_recvExternal_mut14 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut14 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨2 ^ 32 - 1, 0⟩ 0 ⟨true, true, true, 1, 2 ^ 32 - 1, []⟩) (by decide)
+theorem kill_recvExternal_mut15 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut15 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.sigOk = true) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut16 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_mut16 s now m).exit = 0 → (recvExternal_mut16 s now m).accepted = true → m.seqno = s.seqno ∧ (recvExternal_mut16 s now m).state.seqno = s.seqno + 1) ∧ (m.seqno ≠ s.seqno → (recvExternal_mut16 s now m).accepted = false) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_recvExternal_mut17 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_mut17 s now m).exit = 0 → (recvExternal_mut17 s now m).accepted = true → m.seqno = s.seqno ∧ (recvExternal_mut17 s now m).state.seqno = s.seqno + 1) ∧ (m.seqno ≠ s.seqno → (recvExternal_mut17 s now m).accepted = false) :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
+theorem kill_actionPhase_perform_mut1 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut1 avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail :=
+  fun h => absurd (h 1 0 1) (by decide)
+theorem kill_actionPhase_perform_mut2 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut2 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+  fun h => absurd (h 1 1 1) (by decide)
+theorem kill_actionPhase_perform_mut3 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut3 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+  fun h => absurd (h 2 1 1) (by decide)
+theorem kill_actionPhase_perform_mut4 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut4 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+  fun h => absurd (h 2 1 1 1 1) (by decide)
+theorem kill_actionPhase_perform_mut5 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut5 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+  fun h => absurd (h 2 1 1 1 1) (by decide)
+theorem kill_actionPhase_perform_mut6 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut6 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+  fun h => absurd (h 1 1 1) (by decide)
+theorem kill_actionPhase_perform_mut7 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut7 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+  fun h => absurd (h 1 1 0) (by decide)
+theorem kill_actionPhase_perform_mut8 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut8 avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) :=
+  fun h => absurd (h 1 1 0 1 0) (by decide)
+theorem kill_transact_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send), ((recvExternal s now m).exit = 0) → ((recvExternal s now m).accepted = true) → (transact_mut1 s now m avail sends).2 = actionPhase avail sends :=
+  fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩ 0 [⟨0, 1, 0⟩] (by decide) (by decide)) (by decide)
 
 end WalletV2

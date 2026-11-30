@@ -21,11 +21,36 @@
         "WalletV2.a3_success",
         "WalletV2.a4_plain_fit",
         "WalletV2.a5_separate_fees",
-        "WalletV2.a6_all_then_plain"
+        "WalletV2.a6_all_then_plain",
+        "WalletV2.a7_all_fit",
+        "WalletV2.a8_two_separate",
+        "WalletV2.a9_two_plain",
+        "WalletV2.a10_action_runs"
     ],
     "permitted_axioms": [
         "propext",
         "Quot.sound",
         "Classical.choice"
-    ]
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "WalletV2R2Spec.Model"
+        ],
+        "model_file": "spec/challenge/WalletV2R2Spec/Model.lean",
+        "namespace": "WalletV2",
+        "functions": [
+            "recvExternal",
+            {
+                "name": "perform",
+                "via": "actionPhase"
+            },
+            "actionPhase",
+            "transact"
+        ]
+    }
 }
