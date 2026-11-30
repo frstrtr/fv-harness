@@ -135,7 +135,7 @@ set -uo pipefail
 # detect_leaks=0), LD_PRELOAD, CC, CFLAGS, CPATH, LIBRARY_PATH, CMAKE_*, RUSTFLAGS, an exported shell function or a
 # PATH entry the agent can write (~/.local/bin, ~/.cargo/bin) would change what is built or how it is judged without
 # appearing in the record. So the script runs itself again with only the names in fuzz/env-allowlist (FV_*, HOME,
-# USER, LOGNAME, TERM, SSH_AUTH_SOCK), the system PATH of root-owned directories and LC_ALL=C.UTF-8 (sorting that
+# USER, LOGNAME, TERM), the system PATH of root-owned directories and LC_ALL=C.UTF-8 (sorting that
 # matters says LC_ALL=C itself). Every toolchain is reached by an absolute path from an FV_* setting (LEAN_TC,
 # FV_RUST_HOME, FV_PY, the solc and TRON-TVM pins), never through PATH. fuzz.json .env records the PATH, every FV_*
 # value, the resolved toolchain paths and the tool versions; an FV_* value the caller set that config/ would not give
@@ -153,6 +153,8 @@ fv_allowed() { local a; for a in "${FV_ALLOW[@]}"; do case "$a" in *'*') [[ "$1"
 if [ "${1:-}" != --fv-clean-child ]; then
   fv_keep=()
   while IFS= read -r -d '' kv; do fv_allowed "${kv%%=*}" && fv_keep+=("$kv"); done < <(/usr/bin/env -0)
+  # An ssh agent's socket is for the ssh worker path only: carried under a private name, unexported in the child.
+  [ -z "${SSH_AUTH_SOCK:-}" ] || fv_keep+=("RUN_FUZZ_SSH_AUTH_SOCK=$SSH_AUTH_SOCK")
   exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" --fv-clean-child "$@"
 fi
 shift
@@ -171,7 +173,7 @@ for kv in sys.stdin.buffer.read().split(b"\0"):
     seen.add(n)
     if n.startswith("FV_") and "\n" in v:
         nl.append(n)
-    if n in ("PWD", "OLDPWD", "SHLVL", "_") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
+    if n in ("PWD", "OLDPWD", "SHLVL", "_", "RUN_FUZZ_SSH_AUTH_SOCK") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
         continue
     if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
         continue
@@ -186,6 +188,10 @@ if bad or "LC_ALL" not in seen or "PATH" not in seen:
 ' "$FV_SELF_DIR/env-allowlist" "$FV_CLEAN_PATH"; then
   exit 3
 fi
+# The agent socket (if any) leaves the environment at once: no build, campaign or implementation process inherits
+# it; only the ssh commands of the worker path get it (fv_ssh).
+fv_ssh_sock=${RUN_FUZZ_SSH_AUTH_SOCK:-}; unset RUN_FUZZ_SSH_AUTH_SOCK
+fv_ssh() { if [ -n "$fv_ssh_sock" ]; then SSH_AUTH_SOCK="$fv_ssh_sock" /usr/bin/ssh "$@"; else /usr/bin/ssh "$@"; fi; }
 # The FV_* variables the caller passed, by name and value (compared with config/ below).
 FV_INHERITED=$(/usr/bin/env -0 | tr '\0' '\n' | grep -E '^FV_[A-Z0-9_]*=' || true)
 # Controls only (recorded in test_hooks like every FV_TEST_HOOK_*): a directory of tool shims put first on PATH.
@@ -237,7 +243,7 @@ FV_OVERRIDES=$(while IFS= read -r kv; do
   done <<< "$FV_INHERITED" | LC_ALL=C sort -u | tr '\n' ' ')
 ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | LC_ALL=C sort | tr '\n' ' ')" \
   --arg vals "$(for v in $(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | grep -vxE 'FV_(CFG_VIEW|INHERITED|OVERRIDES|ALLOW)'); do printf '%s=%s\n' "$v" "${!v}"; done)" \
-  --arg ovr "$FV_OVERRIDES" --arg ssh "${SSH_AUTH_SOCK:+set}" --arg leantc "$LEAN_TC" \
+  --arg ovr "$FV_OVERRIDES" --arg ssh "${fv_ssh_sock:+set}" --arg leantc "$LEAN_TC" \
   --arg clang "$(clang --version 2>/dev/null | head -1)" --arg cmake "$(cmake --version 2>/dev/null | head -1)" \
   --arg py3 "$(python3 --version 2>&1)" --arg lean "$("$LEAN_TC/bin/lean" --version 2>/dev/null)" \
   '{path: $path, fv_variables: ($fv | split(" ") | map(select(. != ""))),
@@ -884,7 +890,7 @@ remote_cleanup() {
   [ "$unit_started" = 1 ] && c+="systemctl --user stop $(q "$unit.scope") 2>/dev/null; "
   [ "$rd_owned" = 1 ] && c+="rm -rf -- $(q "$RD"); "
   [ -z "$c" ] || "${SSH[@]}" "$c" < /dev/null > /dev/null 2>&1
-  ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
+  fv_ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
 }
 if [ -n "$rname" ]; then
   dv="FV_WORKER_SSH_$rname"; read -r -a dest <<< "${!dv:-}"
@@ -898,8 +904,8 @@ if [ -n "$rname" ]; then
   [ "$memb" -ge "$need" ] || verdict 3 ERROR "MemoryMax $memb B is below $rk x rss_limit_mb $RSS_MB + margin ($need B); lower K or raise FV_WORKER_MEMMAX"
   maxsec="${FV_WORKER_MAX_SEC:-$([ -n "$secs" ] && echo $(( secs * 3 + 3600 )) || echo 172800)}"
   [[ "$maxsec" =~ ^[0-9]+$ ]] || verdict 3 ERROR "FV_WORKER_MAX_SEC '$maxsec' is not a number"
-  ctl="$RUN/ssh-ctl"; SSH=(ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
-  ssh -o ControlMaster=yes -o ControlPath="$ctl" -o ControlPersist=no -o BatchMode=yes -o ConnectTimeout=20 -fN "${dest[@]}" \
+  ctl="$RUN/ssh-ctl"; SSH=(fv_ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
+  fv_ssh -o ControlMaster=yes -o ControlPath="$ctl" -o ControlPersist=no -o BatchMode=yes -o ConnectTimeout=20 -fN "${dest[@]}" \
     || { ctl=""; verdict 3 ERROR "cannot open the ssh connection to worker $rname"; }
   trap 'remote_cleanup; kill_local' EXIT; trap 'exit 130' INT TERM HUP
   rhome=$("${SSH[@]}" 'printf %s "$HOME"' < /dev/null)

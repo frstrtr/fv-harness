@@ -261,6 +261,8 @@ def fuzz_env_cmd(cmd: list[str]) -> list[str]:
     def ok(n: str) -> bool:
         return any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow)
     keep = [f"{k}={v}" for k, v in sorted(os.environ.items()) if ok(k)]
+    if os.environ.get("SSH_AUTH_SOCK"):   # for the ssh worker path only: run_fuzz.sh keeps it from every other child
+        keep.append(f"SSH_AUTH_SOCK={os.environ['SSH_AUTH_SOCK']}")
     return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
 
 

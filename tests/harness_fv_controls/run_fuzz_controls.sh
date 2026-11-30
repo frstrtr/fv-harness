@@ -108,7 +108,10 @@
 #                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
 #                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
 #                 (e) FV_PY set to config/'s own value followed by a newline and more: ERROR (exit 3) before any build,
-#                 naming FV_PY (a line-by-line comparison would see config/'s value and record no override).
+#                 naming FV_PY (a line-by-line comparison would see config/'s value and record no override). (f) With
+#                 SSH_AUTH_SOCK set by the caller, an implementation that traps when it sees SSH_AUTH_SOCK or the
+#                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
+#                 override.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -675,8 +678,16 @@ env FV_PY="$FV_PY"$'\n/../x' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lo
   --corpus "$V124/nl-corpus" --no-merge --out "$V124/nl" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/nl.out" 2>&1; re=$?
 { [ $re -eq 3 ] && grep -q 'an FV_\* value holds a newline (FV_PY)' "$V124/nl.out" && [ ! -d "$V124/nl/build" ]; } \
   || r124+="(e) exit=$re $(jq -c '{verdict, overrides: .env.overrides, fv_py: .env.values.FV_PY}' "$V124/nl/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/nl.out" | cut -c1-120)]; "
+V124F="$V124/ssh-fuzz"; mkdir -p "$V124F" "$V124/ssh-corpus"; cp -r "$CPP/." "$V124F/"; cp -r "$CPP/corpus/." "$V124/ssh-corpus/"   # (f)
+sed -i '1i #include <cstdlib>  // c124 (f)' "$V124F/binding.hpp"
+sed -i 's|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  if (std::getenv("SSH_AUTH_SOCK") \|\| std::getenv("RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)\n  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|' "$V124F/binding.hpp"
+grep -q 'RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)' "$V124F/binding.hpp" || r124+="(f) setup: binding line not found; "
+env SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V124F" --target diff_transfer \
+  --corpus "$V124/ssh-corpus" --no-merge --out "$V124/ssh" --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/ssh.out" 2>&1; rf=$?
+{ [ $rf -eq 0 ] && jq -e '.verdict == "PASS" and .env.ssh_agent == true and .env.overrides == []' "$V124/ssh/fuzz.json" > /dev/null; } \
+  || r124+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent, overrides: .env.overrides}' "$V124/ssh/fuzz.json" 2>/dev/null); "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
