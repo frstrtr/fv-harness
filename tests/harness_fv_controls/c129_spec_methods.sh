@@ -17,6 +17,18 @@
 #        unmutated model: FAIL, WRONGTYPE; (d) a mutant (and its kill) dropped from Mutants.lean: FAIL (the file is not
 #        the generator's output); (e) a mutant declared equivalent without a reason: FAIL; with a reason and no kill:
 #        PASS, EQUIV. Red: (b) and (d) through a harness copy without the spec_mutation stage: PASS.
+#   c129 (g) a statement whose hypothesis bounds a variable by a large constant (n ≤ 100000), where the TRIVIAL probe's
+#        `decide` over the bounded ∀ exceeds its recursion depth: the run completes (SPEC-SAT-DONE), PASS, and the
+#        statement is not TRIVIAL. Red: a harness copy whose probe does not catch runtime exceptions: spec_sat ERROR.
+#   c133 global substitution. A variant model adds `inc n = n + 1` (2 mutants) and `twice n = inc (inc n)`. (a) Its only
+#        statement about them links the two (twice n = inc (inc n)), with kills that replace inc there and not in twice:
+#        FAIL, both WRONGTYPE (about the globally mutated model, twice calls the mutant too, and the link holds);
+#        (b) those kills removed: FAIL, both SURVIVES; (c) a statement about twice alone (twice n = n + 2) with kills
+#        about the globally mutated model: PASS. Red: (a) through a harness copy whose generator substitutes the
+#        mutant only where the function is named (no callers): PASS, both KILLED.
+#   c134 coverage: (a) the variant of c133 (c) records zero_mutant_functions ["twice"]; (b) a model function with
+#        mutation sites missing from mutation.functions: FAIL; (c) a declared function with no site: FAIL. Red: (b) and
+#        (c) through a harness copy without the coverage rule: PASS.
 #   c131 every shipped spec (fixtures/conservation, examples/*/lean) declares spec_methods ["sat", "mutation"]: the
 #        release gate on the methods. Each missing one is named.
 set -uo pipefail
@@ -65,6 +77,25 @@ variant b; sed -i '/^theorem bump_grows_sat/d' "$W/b/project/$C"
 variant c; sed -i 's/^theorem bump_le_sat : ∃ n cap : Nat, n ≤ cap := ⟨0, 0, Nat.le_refl 0⟩$/theorem bump_le_sat : ∃ n cap : Nat, True := ⟨0, 0, trivial⟩/' "$W/c/project/$C"
 variant d; add_thm d bump_vac "bump_vac (n : Nat) (h : n < 0) : bump n 0 = 7" "omega"
 variant e; add_thm e bump_zero "bump_zero (n : Nat) : n + 0 = n" "rfl"
+variant g; add_thm g bump_big "bump_big (n : Nat) (h : n ≤ 100000) : bump n 100001 = n + 1" "unfold bump; split <;> omega"
+sed -i 's|^theorem bump_le_sat|theorem bump_big_sat : ∃ n : Nat, n ≤ 100000 := ⟨0, Nat.zero_le _⟩\ntheorem bump_le_sat|' "$W/g/project/$C"
+twice_model() { # twice_model NAME: the variant's model gains inc and twice, mutation.functions inc; Mutants regenerated
+  local p="$W/$1/project"
+  sed -i 's|^end SM$|def inc (n : Nat) : Nat := n + 1\n\ndef twice (n : Nat) : Nat := inc (inc n)\n\nend SM|' "$p/spec/challenge/SM/Model.lean"
+  jq '.mutation.functions += ["inc"]' "$p/comparator.json" > "$p/c.json" && mv "$p/c.json" "$p/comparator.json"
+}
+regen() { python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/$1/project" > "$W/$1/project/spec/challenge/Mutants.lean"; }
+# c133 (a): the link statement, kills replacing inc only where it is named (the kill text a non-global tool accepts)
+variant ga; twice_model ga; add_thm ga twice_def "twice_def (n : Nat) : twice n = inc (inc n)" "rfl"; regen ga
+for k in 1 2; do sed -i "s|^end SM\$|theorem kill_inc_mut$k : ¬ ∀ (n : Nat), twice n = inc_mut$k (inc_mut$k n) :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/ga/project/$C"; done
+variant gb; twice_model gb; add_thm gb twice_def "twice_def (n : Nat) : twice n = inc (inc n)" "rfl"; regen gb
+variant gc; twice_model gc; add_thm gc twice_val "twice_val (n : Nat) : twice n = n + 2" "unfold twice inc; omega"; regen gc
+for k in 1 2; do sed -i "s|^end SM\$|theorem kill_inc_mut$k : ¬ ∀ (n : Nat), twice_inc_mut$k n = n + 2 :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/gc/project/$C"; done
+# c134 (b): inc not declared; (c): a declared function with no site (twice)
+variant cb; twice_model cb; add_thm cb twice_val "twice_val (n : Nat) : twice n = n + 2" "unfold twice inc; omega"
+jq '.mutation.functions = ["bump"]' "$W/cb/project/comparator.json" > "$W/cb/c.json" && mv "$W/cb/c.json" "$W/cb/project/comparator.json"; regen cb
+variant cc; cp -r "$W/gc/project/." "$W/cc/project/"
+jq '.mutation.functions += ["twice"]' "$W/cc/project/comparator.json" > "$W/cc/c.json" && mv "$W/cc/c.json" "$W/cc/project/comparator.json"; regen cc
 variant f; jq 'del(.spec_methods)' "$W/f/project/comparator.json" > "$W/f/c.json" && mv "$W/f/c.json" "$W/f/project/comparator.json"
 variant mb; sed -i '/^theorem kill_bump_mut2/,+1d' "$W/mb/project/$C"
 variant mc; sed -i 's/^theorem kill_bump_mut2 : ¬ ∀ (n cap : Nat), n < cap → bump_mut2 n cap = n + 1 :=$/theorem kill_bump_mut2 : ¬ ∀ (n cap : Nat), n < cap → bump n cap = n :=/' "$W/mc/project/$C"
@@ -82,15 +113,28 @@ variant me; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/me/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": ""}]' "$W/me/project/comparator.json" > "$W/me/c.json" && mv "$W/me/c.json" "$W/me/project/comparator.json"
 variant mf; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/mf/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "control only: declared equivalent to test the mechanism"}]' "$W/mf/project/comparator.json" > "$W/mf/c.json" && mv "$W/mf/c.json" "$W/mf/project/comparator.json"
-for n in a b c d e f mb mc md me mf; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf ga gb gc cb cc; do seal "$n"; done
 shred_key; trap - EXIT
 
-# The red harness copies: the gate without spec_sat, and without spec_mutation.
-HS="$W/h-nosat"; HM="$W/h-nomut"
-for h in "$HS" "$HM"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+# The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
+# exceptions, a generator without global substitution, and a gate without the coverage rule.
+HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
+for h in "$HS" "$HM" "$HT" "$HG" "$HC"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
-redok=1; grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || redok=0; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || redok=0
+sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
+sed -i 's/^            names = {fn: mname, \*\*{c: f"{c}_{tag}" for c in cl}}$/            names = {fn: mname}   # c133 red: no callers/' "$HG/scripts/spec_mutate.py"
+python3 -I -B - "$HC/scripts/gate_inner.sh" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read()
+a = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; exit 4'
+b = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; : c134 red'
+c = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; exit 4'
+d = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; : c134 red'
+if s.count(a) == 1 and s.count(c) == 1: open(p, "w").write(s.replace(a, b).replace(c, d))
+PY
+redok=1; grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
+grep -q 'c133 red: no callers' "$HG/scripts/spec_mutate.py" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
+grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || redok=0; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || redok=0
 
 # c129
 r=""
@@ -102,20 +146,23 @@ re_=$(gate e); [ "$re_" = 0 ] && grep -qx 'SM.bump_zero' "$W/e/run/spec_sat_triv
   && jq -e '.spec_sat_trivial | index("SM.bump_zero")' "$W/e/run/verdict.json" > /dev/null || r+="(e) exit=$re_ trivial=[$(cat "$W/e/run/spec_sat_trivial.txt" 2>/dev/null)]; "
 rf=$(gate f); [ "$rf" = 0 ] && [ "$(st f spec_sat)" = SKIP ] && [ "$(st f spec_mutation)" = SKIP ] && lg f spec_sat | grep -q 'a lock before v0.4.0' \
   || r+="(f) exit=$rf spec_sat=$(st f spec_sat) spec_mutation=$(st f spec_mutation); "
+rg=$(gate g); [ "$rg" = 0 ] && [ "$(st g spec_sat)" = PASS ] && lg g spec_sat | grep -q '^SPEC-SAT-DONE ' && lg g spec_sat | grep -qx 'SPEC-SAT SM.bump_big OK' \
+  && ! grep -qx 'SM.bump_big' "$W/g/run/spec_sat_trivial.txt" 2>/dev/null || r+="(g) exit=$rg spec_sat=$(st g spec_sat) [$(lg g spec_sat | grep -E 'bump_big|DONE|error' | tr '\n' ' ' | cut -c1-140)]; "
 jq -e '.test_hooks | index("FV_TEST_HOOK_EPHEMERAL_KEY")' "$W/a/run/verdict.json" > /dev/null || r+="(a) the ephemeral-key hook is not recorded; "
 if [ $redok = 1 ]; then
   for n in b c d; do x=$(gate "$n" "$HS"); [ "$x" = 0 ] || r+="(red $n) without spec_sat: exit=$x, expected PASS; "; done
+  x=$(gate g "$HT"); { [ "$(st g spec_sat red)" = ERROR ] && ! lg g spec_sat red | grep -q '^SPEC-SAT-DONE'; } || r+="(red g) a probe without the runtime catch: exit=$x spec_sat=$(st g spec_sat red), expected ERROR; "
 else r+="(red) the red patch did not apply; "; fi
 left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || r+="key material left: $left; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
 if [ -z "$r" ]; then
-  echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; red: (b)-(d) PASS without the stage; the key shredded, the real pins unchanged"
+  echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged"
 else echo "c129_spec_sat WRONG $r"; fi
 r129="$r"
 
 # c130
 r=""
-[ "$(st a spec_mutation)" = PASS ] && jq -e '.spec_mutation == {"killed": 3, "equivalent": 0, "total": 3}' "$W/a/run/verdict.json" > /dev/null \
+[ "$(st a spec_mutation)" = PASS ] && jq -e '.spec_mutation | .killed == 3 and .equivalent == 0 and .total == 3 and .substitution == "global" and .zero_mutant_functions == []' "$W/a/run/verdict.json" > /dev/null \
   || r+="(a) spec_mutation=$(st a spec_mutation) $(jq -c .spec_mutation "$W/a/run/verdict.json" 2>/dev/null) [$(lg a spec_mutation | tail -2 | tr '\n' ' ' | cut -c1-120)]; "
 x=$(gate mb); [ "$x" = 1 ] && lg mb spec_mutation | grep -q '^SPEC-MUT SM.bump_mut2 SURVIVES' || r+="(b) exit=$x spec_mutation=$(st mb spec_mutation); "
 x=$(gate mc); [ "$x" = 1 ] && lg mc spec_mutation | grep -q '^SPEC-MUT SM.bump_mut2 WRONGTYPE' || r+="(c) exit=$x spec_mutation=$(st mc spec_mutation); "
@@ -128,6 +175,35 @@ fi
 if [ -z "$r" ]; then
   echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage"
 else echo "c130_spec_mutation WRONG $r"; fi
+
+# c133: global substitution
+r=""
+x=$(gate ga); [ "$x" = 1 ] && [ "$(lg ga spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] WRONGTYPE$')" = 2 ] || r+="(a) exit=$x [$(lg ga spec_mutation | grep inc_mut | tr '\n' ' ')]; "
+x=$(gate gb); [ "$x" = 1 ] && [ "$(lg gb spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] SURVIVES$')" = 2 ] || r+="(b) exit=$x [$(lg gb spec_mutation | grep inc_mut | tr '\n' ' ')]; "
+x=$(gate gc); [ "$x" = 0 ] && [ "$(lg gc spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED SM.twice_val$')" = 2 ] || r+="(c) exit=$x [$(lg gc spec_mutation | grep -E 'inc_mut|CONFIG' | tr '\n' ' ')]; "
+grep -q '^-- mutant: SM.inc_mut1 SM.inc>SM.inc_mut1,SM.twice>SM.twice_inc_mut1$' "$W/gc/project/spec/challenge/Mutants.lean" || r+="(c) the index has no global map for inc_mut1; "
+if [ $redok = 1 ]; then
+  x=$(gate ga "$HG"); [ "$x" = 0 ] && [ "$(lg ga spec_mutation red | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED')" = 2 ] \
+    || r+="(red a) a non-global generator: exit=$x [$(lg ga spec_mutation red | grep -E 'inc_mut|CONFIG' | tr '\n' ' ' | cut -c1-160)], expected PASS, both KILLED; "
+else r+="(red) a red patch did not apply; "; fi
+if [ -z "$r" ]; then
+  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; red: (a) PASS, both KILLED, with a generator that does not replace inc in its callers"
+else echo "c133_spec_mutation_global WRONG $r"; fi
+
+# c134: coverage
+r=""
+jq -e '.spec_mutation.zero_mutant_functions == ["twice"]' "$W/gc/run/verdict.json" > /dev/null && lg gc spec_mutation | grep -qx 'SPEC-MUT-ZERO twice' \
+  || r+="(a) zero list $(jq -c .spec_mutation.zero_mutant_functions "$W/gc/run/verdict.json" 2>/dev/null); "
+x=$(gate cb); [ "$x" = 1 ] && [ "$(st cb spec_mutation)" = FAIL ] && lg cb spec_mutation | grep -q 'model function inc has 2 mutation site(s) but is not in mutation.functions' \
+  || r+="(b) exit=$x spec_mutation=$(st cb spec_mutation) [$(lg cb spec_mutation | grep CONFIG)]; "
+x=$(gate cc); [ "$x" = 1 ] && [ "$(st cc spec_mutation)" = FAIL ] && lg cc spec_mutation | grep -q 'declared function twice has no mutant' \
+  || r+="(c) exit=$x spec_mutation=$(st cc spec_mutation) [$(lg cc spec_mutation | grep CONFIG)]; "
+if [ $redok = 1 ]; then
+  for n in cb cc; do x=$(gate "$n" "$HC"); [ "$(st "$n" spec_mutation red)" = PASS ] || r+="(red $n) without the coverage rule: exit=$x spec_mutation=$(st "$n" spec_mutation red), expected PASS; "; done
+fi
+if [ -z "$r" ]; then
+  echo "c134_spec_mutation_coverage OK (a) zero_mutant_functions [twice] recorded; (b) an undeclared function with sites: FAIL; (c) a declared function with no site: FAIL; red: (b), (c) PASS without the coverage rule"
+else echo "c134_spec_mutation_coverage WRONG $r"; fi
 
 # c131: every shipped spec declares both methods.
 r=""

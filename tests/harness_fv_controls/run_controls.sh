@@ -646,7 +646,7 @@ collect c128 "$OUT/c128.out" $rc128 c128_falsify
 
 # Controls 129-131: methods (a) spec_sat and (b) spec_mutation in the gate, red first; every shipped spec declares both.
 "$ROOT/tests/harness_fv_controls/c129_spec_methods.sh" "$OUT/c129" > "$OUT/c129.out" 2>&1; rc129=$?
-collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_methods_declared
+collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global c134_spec_mutation_coverage
 # Control 132: the pre-sign rehearsal is never a closure (tests/harness_fv_controls/c132_rehearsal.sh, from c1's run).
 "$ROOT/tests/harness_fv_controls/c132_rehearsal.sh" "$OUT/c132" "$OUT/c1_clean" > "$OUT/c132.out" 2>&1; rc132=$?
 collect c132 "$OUT/c132.out" $rc132 c132_rehearsal

@@ -57,18 +57,21 @@ def expectedSat (ty : Expr) : MetaM Expected :=
       e := mkApp2 (mkConst ``Exists [u]) α body
     return .some e
 
-/-- Whether `tac` closes a goal of type `stmt` (labels only; any error counts as no). -/
+/-- Whether `tac` closes `stmt`: a bounded probe. It runs with its own small recursion depth and heartbeat budget, and
+any exception, including the runtime ones (maximum recursion depth, heartbeats: `decide` over a bounded ∀ with a large
+bound), only makes the probe inconclusive: not TRIVIAL, and never the end of the run. -/
 def closesBy (stmt : Expr) (tac : TSyntax `tactic) : TermElabM Bool := do
   let saved ← saveState
-  try
-    let mv ← mkFreshExprMVar stmt
-    let gs ← Tactic.run mv.mvarId! (Tactic.evalTactic tac)
-    let ok := gs.isEmpty
-    saved.restore
-    return ok
-  catch _ =>
-    saved.restore
-    return false
+  tryCatchRuntimeEx
+    (do
+      let ok ← withTheReader Core.Context (fun c => { c with maxRecDepth := 512, maxHeartbeats := 50000 * 1000 }) <|
+        withCurrHeartbeats do
+          let mv ← mkFreshExprMVar stmt
+          let gs ← Tactic.run mv.mvarId! (Tactic.evalTactic tac)
+          pure gs.isEmpty
+      saved.restore
+      return ok)
+    (fun _ => do saved.restore; return false)
 
 def trivial (stmt : Expr) : TermElabM Bool := do
   if ← closesBy stmt (← `(tactic| decide)) then return true

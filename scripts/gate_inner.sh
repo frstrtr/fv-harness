@@ -196,9 +196,11 @@ fi
 # ---- spec_mutation (method (b)): every mutant of the model excluded by a statement ---------------------
 # scripts/spec_mutate.py regenerates the mutants of comparator.json mutation.functions from the locked model; the
 # locked spec/challenge/<module>.lean must be exactly that output, so no mutant can be dropped. Then
-# prover/FvMutCheck.lean requires, for each mutant, a proved kill whose type is the negation of a listed theorem with
-# the model function replaced by the mutant, or a declared equivalence with a reason (signed with the lock). Opt-in
-# as for spec_sat; without it, SKIP with the reason.
+# prover/FvMutCheck.lean requires, for each mutant, a proved kill whose type is the negation of a listed theorem about
+# the globally mutated model (the mutant in place of the function, and in every model function that reaches it), or a
+# declared equivalence with a reason (signed with the lock). A declared function with no mutant FAILs; the model
+# functions with no mutant are listed (SPEC-MUT-ZERO, spec_mutation.json zero_mutant_functions). Opt-in as for
+# spec_sat; without it, SKIP with the reason.
 if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "object")' "$cfg" > /dev/null 2>&1; then
   check_trees spec_mutation trusted:1
   SM="$RUN/spec_mutation"; mkdir -p "$SM"
@@ -212,8 +214,21 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     if jq -e '[.mutation.equivalent // [] | .[] | select((.reason // "") | length < 10)] | length > 0' "$cfg" > /dev/null; then
       echo "SPEC-MUT-CONFIG an equivalent mutant without a reason"; exit 4
     fi
-    # The generator's index: one "-- mutants: <function the statements mention> <mutant>,<mutant>,..." line each.
-    fns=$(sed -n 's/^-- mutants: \([^ ]*\) \([^ ]*\)$/"\1:\2"/p' "$SM/generated.lean" | paste -sd, -)
+    # Coverage: "-- coverage: fn:sites ..." for every model function, "-- declared: fn ..." for mutation.functions.
+    # Every function with a mutation site must be declared (mutated), and every declared one must have a site.
+    cov=$(sed -n 's/^-- coverage: //p' "$SM/generated.lean" | tr ' ' '\n'); decl=$(sed -n 's/^-- declared: //p' "$SM/generated.lean" | tr ' ' '\n')
+    zero=$(sed -n 's/^\(.*\):0$/\1/p' <<< "$cov" | paste -sd' ' -)
+    echo "SPEC-MUT-ZERO ${zero:-none}"
+    while IFS=: read -r f n; do
+      [ -n "$f" ] || continue
+      if grep -qxF "$f" <<< "$decl"; then
+        [ "$n" -gt 0 ] || { echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; exit 4; }
+      else
+        [ "$n" -eq 0 ] || { echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; exit 4; }
+      fi
+    done <<< "$cov"
+    # The generator's index: one "-- mutant: <mutant> <function>><image>,..." line per mutant (its substitution map).
+    fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/generated.lean" | paste -sd, -)
     [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
     eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
@@ -230,8 +245,11 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
+  zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
   [ -z "$sc" ] || jq -nc --argjson k "$(echo "$sc" | awk '{print $2}')" --argjson e "$(echo "$sc" | awk '{print $3}')" \
-    --argjson t "$(echo "$sc" | awk '{print $4}')" '{killed: $k, equivalent: $e, total: $t}' > "$RUN/spec_mutation.json"
+    --argjson t "$(echo "$sc" | awk '{print $4}')" --arg z "${zl:-}" \
+    '{killed: $k, equivalent: $e, total: $t, substitution: "global",
+      zero_mutant_functions: ($z | split(" ") | map(select(. != "" and . != "none")))}' > "$RUN/spec_mutation.json"
 else
   echo "SKIP: comparator.json has no spec_methods [\"mutation\"] with a mutation section (a lock before v0.4.0): statements not checked against model mutants" > "$RUN/stages/spec_mutation.log"
   stage_set spec_mutation SKIP
