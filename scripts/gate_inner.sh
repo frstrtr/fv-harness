@@ -173,14 +173,15 @@ C="$RUN/exports/challenge.ndjson"; S="$RUN/exports/solution.ndjson"
 if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
   check_trees spec_sat trusted:1
   SS="$RUN/spec_sat"; mkdir -p "$SS"
-  {
+  (   # a subshell: an early exit ends this stage's checks, not the gate
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
-    sbx --ro "$HERE/../prover" --rw "$SS" --chdir "$SS" -- "$LEAN_TC/bin/lean" -o "$SS/FvSpecCheck.olean" "$HERE/../prover/FvSpecCheck.lean" || exit 3
+    cp "$HERE/../prover/FvSpecCheck.lean" "$SS/FvSpecCheck.lean"   # lean compiles only a file inside its working directory
+    sbx --rw "$SS" --chdir "$SS" -- "$LEAN_TC/bin/lean" -o "$SS/FvSpecCheck.olean" FvSpecCheck.lean || exit 3
     { echo "import $chal_mod"; echo "import FvSpecCheck"
       echo "#eval FvSpecCheck.main [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
     } > "$SS/Run.lean"
-    sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env LEAN_PATH "$lp:$SS" -- "$LEAN_TC/bin/lean" "$SS/Run.lean"
-  } > "$RUN/stages/spec_sat.log" 2>&1
+    sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env LEAN_PATH "$lp:$SS" -- "$LEAN_TC/bin/lean" Run.lean
+  ) > "$RUN/stages/spec_sat.log" 2>&1
   rc=$?
   n=$(jq '.theorem_names | length' "$cfg")
   if [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
@@ -202,7 +203,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   check_trees spec_mutation trusted:1
   SM="$RUN/spec_mutation"; mkdir -p "$SM"
   mmod=$(jq -r .mutation.module "$cfg"); mns=$(jq -r .mutation.namespace "$cfg")
-  {
+  (   # a subshell, as for spec_sat
     [[ "$mmod" =~ ^[A-Z][A-Za-z0-9_.]*$ ]] || { echo "SPEC-MUT-CONFIG bad mutation.module '$mmod'"; exit 4; }
     python3 -I -B "$HERE/spec_mutate.py" "$RUN/trusted" > "$SM/generated.lean" || exit 3
     if ! cmp -s "$SM/generated.lean" "$RUN/trusted/spec/challenge/${mmod//.//}.lean"; then
@@ -216,12 +217,13 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
             printf '"%s.%s:%s", ' "$mns" "$f" "$ms"; done | sed 's/, $//')
     eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
-    sbx --ro "$HERE/../prover" --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" "$HERE/../prover/FvMutCheck.lean" || exit 3
+    cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
+    sbx --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" FvMutCheck.lean || exit 3
     { echo "import $chal_mod"; echo "import FvMutCheck"
       echo "#eval FvMutCheck.main [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
     } > "$SM/Run.lean"
-    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" "$SM/Run.lean"
-  } > "$RUN/stages/spec_mutation.log" 2>&1
+    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" Run.lean
+  ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
