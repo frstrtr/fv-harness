@@ -158,6 +158,8 @@ if [ "${1:-}" != --fv-clean-child ]; then
   exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" --fv-clean-child "$@"
 fi
 shift
+# The check needs /usr/bin/python3 (a listed dependency): without it, ERROR (fail closed), never a skipped check.
+[ -x /usr/bin/python3 ] || { echo "run_fuzz.sh: ERROR: /usr/bin/python3 is missing; the environment check needs it" >&2; exit 3; }
 # The clean child: every name allowlisted (or bash's own PWD, OLDPWD, SHLVL, _), PATH the system one, LC_ALL=C.UTF-8;
 # else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here). An FV_*
 # value holding a newline is ERROR too: the comparison with config/ and the record below go line by line, so such a

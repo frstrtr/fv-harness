@@ -113,7 +113,9 @@
 #                 no override). (f) With
 #                 SSH_AUTH_SOCK set by the caller, an implementation that traps when it sees SSH_AUTH_SOCK or the
 #                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
-#                 override.
+#                 override. (g) The ssh worker path still gets the socket: --remote ssh:C124:1 whose ssh arguments
+#                 (FV_WORKER_SSH_C124: -F /dev/null and a ProxyCommand that records the SSH_AUTH_SOCK it sees, then
+#                 fails) make the worker connection fail (ERROR), and the ProxyCommand saw the caller's socket.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -697,8 +699,16 @@ env SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$F
   --corpus "$V124/ssh-corpus" --no-merge --out "$V124/ssh" --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/ssh.out" 2>&1; rf=$?
 { [ $rf -eq 0 ] && jq -e '.verdict == "PASS" and .env.ssh_agent == true and .env.overrides == []' "$V124/ssh/fuzz.json" > /dev/null; } \
   || r124+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent, overrides: .env.overrides}' "$V124/ssh/fuzz.json" 2>/dev/null); "
+mkdir -p "$V124/g-corpus"; cp -r "$CPP/corpus/." "$V124/g-corpus/"   # (g)
+printf '#!/bin/sh\nprintf "%%s" "${SSH_AUTH_SOCK:-unset}" > %q\nexit 1\n' "$V124/g-proxy-saw" > "$V124/g-proxy"; chmod +x "$V124/g-proxy"
+env SSH_AUTH_SOCK="$V124/agent.sock" FV_WORKER_SSH_C124="-F /dev/null -o ProxyCommand=$V124/g-proxy c124-worker" \
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$V124/g-corpus" \
+  --no-merge --out "$V124/g" --runs 100 --remote ssh:C124:1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/g.out" 2>&1; rg=$?
+{ [ $rg -eq 3 ] && [ "$(cat "$V124/g-proxy-saw" 2>/dev/null)" = "$V124/agent.sock" ] \
+    && jq -e '.env.ssh_agent == true and (.detail | contains("cannot open the ssh connection"))' "$V124/g/fuzz.json" > /dev/null; } \
+  || r124+="(g) exit=$rg proxy-saw=[$(cat "$V124/g-proxy-saw" 2>/dev/null)] $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent}' "$V124/g/fuzz.json" 2>/dev/null); "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override; (g) the ssh worker command still gets it"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
