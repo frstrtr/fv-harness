@@ -1,4 +1,5 @@
 import HighloadV3Spec.Model
+import Mutants
 
 /-! # Challenge: highload wallet v3 statements (holes discharged in spec/solution). -/
 
@@ -69,5 +70,86 @@ theorem h10_exit_codes (s : State) (now : Nat) (m : Ext) (hh : m.headOk = true) 
 theorem h11_run_fixed (s : State) (evs : List (Nat × Ext)) :
     (run s evs).pubkey = s.pubkey ∧ (run s evs).subwallet = s.subwallet ∧ (run s evs).timeout = s.timeout := by
   sorry
+
+
+/-- An external is accepted exactly when every check passes and the query is new. -/
+theorem h12_accept_iff (s : State) (now : Nat) (m : Ext) :
+    (recvExternal s now m).accepted = true ↔
+      (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧
+        now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧
+        (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) := by
+  sorry
+
+
+/-! ## Spec methods (spec-side, proved here)
+
+(a) The hypotheses of each statement hold together on an instance. (b) Each generated mutant (Mutants.lean,
+scripts/spec_mutate.py) of `verdict`, `edgeOld` and `edgeNew` (through `verdict`), `clean` (through `stored`), all
+through `recvExternal`, and of `recvExternal` itself is ruled out by one statement: a kernel-checked counterexample to it
+with the function replaced by the mutant. h12_accept_iff was added because the mutants that reject a valid, new query
+survived the first statements (which say only what an accepted message satisfies). afterCommit has no mutation site
+under the generator's patterns (its only operator is the bitwise ||| of the send mode).
+-/
+theorem h1_auth_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h2_no_replay_sat : ∃ (s : State) (now : Nat) (m : Ext), (m.shift, m.bit) ∈ (clean s now).old ∨ (m.shift, m.bit) ∈ (clean s now).queries :=
+  ⟨⟨0, 0, [], [(0, 0)], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h3_recorded_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h4_checks_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h7_reject_unchanged_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = false :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, false, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h8_cleanup_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide⟩
+theorem h9_refused_after_accept_sat : ∃ (s : State) (now : Nat) (m : Ext), (recvExternal s now m).accepted = true ∧ (m.kind = 1 ∨ m.kind = 2 ∨ m.kind = 3) :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 1⟩, by decide, by decide⟩
+theorem h10_exit_codes_sat : ∃ (s : State) (now : Nat) (m : Ext), m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true :=
+  ⟨⟨0, 0, [], [], 0, 10⟩, 5, ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩, by decide, by decide, by decide⟩
+
+theorem kill_recvExternal_verdict_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut3 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut4 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut4 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut5 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut5 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut6 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut6 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut7 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_verdict_mut7 s now m).accepted = true) → m.headOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 10 ⟨true, true, true, 0, 0, 0, 0, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_verdict_mut8 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut8 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 5, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut9 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut9 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut10 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut10 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut11 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut11 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_mut12 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut12 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_edgeOld_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_edgeOld_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [(0, 5)], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_edgeNew_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_edgeNew_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [(0, 5)], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_edgeOld_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_edgeOld_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [(0, 5)], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_verdict_edgeNew_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_edgeNew_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [(0, 5)], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
+theorem kill_recvExternal_stored_clean_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_stored_clean_mut1 s now m).accepted = true) → (recvExternal_stored_clean_mut1 s now m).state.old = (clean s now).old ∧ (recvExternal_stored_clean_mut1 s now m).state.lastClean = (clean s now).lastClean ∧ (recvExternal_stored_clean_mut1 s now m).state.queries = (m.shift, m.bit) :: (clean s now).queries :=
+  fun h => absurd (h ⟨0, 0, [], [(9, 9)], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_stored_clean_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_stored_clean_mut2 s now m).accepted = true) → (recvExternal_stored_clean_mut2 s now m).state.old = (clean s now).old ∧ (recvExternal_stored_clean_mut2 s now m).state.lastClean = (clean s now).lastClean ∧ (recvExternal_stored_clean_mut2 s now m).state.queries = (m.shift, m.bit) :: (clean s now).queries :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 10 ⟨true, true, true, 0, 0, 0, 5, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_stored_clean_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_stored_clean_mut3 s now m).accepted = true) → (recvExternal_stored_clean_mut3 s now m).state.old = (clean s now).old ∧ (recvExternal_stored_clean_mut3 s now m).state.lastClean = (clean s now).lastClean ∧ (recvExternal_stored_clean_mut3 s now m).state.queries = (m.shift, m.bit) :: (clean s now).queries :=
+  fun h => absurd (h ⟨0, 0, [], [(9, 9)], 0, 10⟩ 15 ⟨true, true, true, 0, 0, 0, 10, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_stored_clean_mut4 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_stored_clean_mut4 s now m).accepted = true) → (recvExternal_stored_clean_mut4 s now m).state.old = (clean s now).old ∧ (recvExternal_stored_clean_mut4 s now m).state.lastClean = (clean s now).lastClean ∧ (recvExternal_stored_clean_mut4 s now m).state.queries = (m.shift, m.bit) :: (clean s now).queries :=
+  fun h => absurd (h ⟨0, 0, [], [(9, 9)], 0, 10⟩ 20 ⟨true, true, true, 0, 0, 0, 15, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_mut1 s now m).accepted = true) → m.sigOk = true :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, false, true, 0, 0, 0, 1, 10, 0, 0⟩ (by decide)) (by decide)
+theorem kill_recvExternal_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧ now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧ (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) :=
+  fun h => absurd (h ⟨0, 0, [], [], 0, 10⟩ 5 ⟨true, true, true, 0, 0, 0, 1, 10, 0, 0⟩) (by decide)
 
 end HighloadV3

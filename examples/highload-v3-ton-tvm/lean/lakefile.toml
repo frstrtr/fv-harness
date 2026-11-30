@@ -5,6 +5,7 @@ defaultTargets = ["HighloadV3Spec", "Challenge"]
 [[lean_lib]]
 name = "HighloadV3Spec"
 srcDir = "spec/challenge"
+roots = ["HighloadV3Spec", "Mutants"]
 
 [[lean_lib]]
 name = "Challenge"

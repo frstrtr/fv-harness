@@ -12,11 +12,60 @@
         "HighloadV3.h8_cleanup",
         "HighloadV3.h9_refused_after_accept",
         "HighloadV3.h10_exit_codes",
-        "HighloadV3.h11_run_fixed"
+        "HighloadV3.h11_run_fixed",
+        "HighloadV3.h12_accept_iff"
     ],
     "permitted_axioms": [
         "propext",
         "Quot.sound",
         "Classical.choice"
-    ]
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "HighloadV3Spec.Model"
+        ],
+        "model_file": "spec/challenge/HighloadV3Spec/Model.lean",
+        "namespace": "HighloadV3",
+        "functions": [
+            {
+                "name": "verdict",
+                "via": "recvExternal"
+            },
+            {
+                "name": "edgeOld",
+                "via": [
+                    "verdict",
+                    "recvExternal"
+                ]
+            },
+            {
+                "name": "edgeNew",
+                "via": [
+                    "verdict",
+                    "recvExternal"
+                ]
+            },
+            {
+                "name": "clean",
+                "via": [
+                    "stored",
+                    "recvExternal"
+                ]
+            },
+            {
+                "name": "stored",
+                "via": "recvExternal"
+            },
+            {
+                "name": "afterCommit",
+                "via": "recvExternal"
+            },
+            "recvExternal"
+        ]
+    }
 }

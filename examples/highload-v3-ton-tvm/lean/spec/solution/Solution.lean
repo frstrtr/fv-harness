@@ -115,4 +115,24 @@ theorem h11_run_fixed (s : State) (evs : List (Nat × Ext)) :
     simp only [run, List.foldl] at *
     exact ⟨a.trans k, b.trans sw, c.trans t⟩
 
+
+theorem h12_accept_iff (s : State) (now : Nat) (m : Ext) :
+    (recvExternal s now m).accepted = true ↔
+      (m.headOk = true ∧ m.sigOk = true ∧ m.innerOk = true ∧ m.subwallet = s.subwallet ∧ m.timeout = s.timeout ∧
+        now < m.createdAt + s.timeout ∧ m.createdAt ≤ now ∧ (m.shift, m.bit) ∉ (clean s now).old ∧
+        (m.shift, m.bit) ∉ (clean s now).queries ∧ m.bit ≠ 1023) := by
+  constructor
+  · intro h
+    have v := verdict_none s now m ((accepted_iff s now m).1 h)
+    exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2.1, v.2.2.2.2.1, v.2.2.2.2.2.1, v.2.2.2.2.2.2.1,
+      of_decide_eq_false v.2.2.2.2.2.2.2.1, of_decide_eq_false v.2.2.2.2.2.2.2.2.1, v.2.2.2.2.2.2.2.2.2⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩
+    apply (accepted_iff s now m).2
+    have e1 : edgeOld s now m = false := by simp [edgeOld, h10]
+    have e2 : edgeNew s now m = false := by simp [edgeNew, h10]
+    have s1 : seenOld s now m = false := by simp [seenOld, q, h8]
+    have s2 : seenNew s now m = false := by simp [seenNew, q, h9]
+    unfold verdict
+    simp [h1, h2, h3, h4, h5, h10, e1, e2, s1, s2, Nat.not_le.mpr h6, Nat.not_lt.mpr h7]
+
 end HighloadV3
