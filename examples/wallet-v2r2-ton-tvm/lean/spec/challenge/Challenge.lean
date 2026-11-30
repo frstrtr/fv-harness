@@ -67,6 +67,10 @@ theorem s9_malformed (s : State) (now : Nat) (m : Ext) :
 theorem internal_inert (s : State) : (recvInternal s).state = s ∧ (recvInternal s).actions = [] := by
   sorry
 
+/-- An internal message (a top-up; the body is not read) is accepted: exit code 0. -/
+theorem internal_accepted (s : State) : (recvInternal s).exit = 0 ∧ (recvInternal s).accepted = true := by
+  sorry
+
 theorem seqno_fits (s : State) (now : Nat) (m : Ext) (h : s.seqno < 2 ^ 32) :
     (recvExternal s now m).state.seqno < 2 ^ 32 := by
   sorry
@@ -204,23 +208,26 @@ theorem kill_recvExternal_mut16 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((re
   fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
 theorem kill_recvExternal_mut17 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_mut17 s now m).exit = 0 → (recvExternal_mut17 s now m).accepted = true → m.seqno = s.seqno ∧ (recvExternal_mut17 s now m).state.seqno = s.seqno + 1) ∧ (m.seqno ≠ s.seqno → (recvExternal_mut17 s now m).accepted = false) :=
   fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩) (by decide)
-theorem kill_actionPhase_perform_mut1 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut1 avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail :=
+theorem kill_perform_mut1 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut1 avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail :=
   fun h => absurd (h 1 0 1) (by decide)
-theorem kill_actionPhase_perform_mut2 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut2 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+theorem kill_perform_mut2 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut2 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
   fun h => absurd (h 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut3 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut3 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+theorem kill_perform_mut3 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut3 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
   fun h => absurd (h 2 1 1) (by decide)
-theorem kill_actionPhase_perform_mut4 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut4 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+theorem kill_perform_mut4 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut4 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
   fun h => absurd (h 2 1 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut5 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut5 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+theorem kill_perform_mut5 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut5 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
   fun h => absurd (h 2 1 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut6 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut6 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+theorem kill_perform_mut6 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut6 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
   fun h => absurd (h 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut7 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut7 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+theorem kill_perform_mut7 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut7 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
   fun h => absurd (h 1 1 0) (by decide)
-theorem kill_actionPhase_perform_mut8 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut8 avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) :=
+theorem kill_perform_mut8 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut8 avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) :=
   fun h => absurd (h 1 1 0 1 0) (by decide)
 theorem kill_transact_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send), ((recvExternal s now m).exit = 0) → ((recvExternal s now m).accepted = true) → (transact_mut1 s now m avail sends).2 = actionPhase avail sends :=
   fun h => absurd (h ⟨0, 0⟩ 0 ⟨true, true, true, 1, 0, []⟩ 0 [⟨0, 1, 0⟩] (by decide) (by decide)) (by decide)
+
+theorem kill_recvInternal_mut1 : ¬ ∀ (s : State), (recvInternal_mut1 s).exit = 0 ∧ (recvInternal_mut1 s).accepted = true :=
+  fun h => absurd (h ⟨0, 0⟩) (by decide)
 
 end WalletV2

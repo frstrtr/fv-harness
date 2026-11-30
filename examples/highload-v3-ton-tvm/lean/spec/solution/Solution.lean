@@ -135,4 +135,36 @@ theorem h12_accept_iff (s : State) (now : Nat) (m : Ext) :
     unfold verdict
     simp [h1, h2, h3, h4, h5, h10, e1, e2, s1, s2, Nat.not_le.mpr h6, Nat.not_lt.mpr h7]
 
+
+theorem h13_bit1023 (s : State) (now : Nat) (m : Ext) (hh : m.headOk = true) (hs : m.sigOk = true) (hi : m.innerOk = true)
+    (hw : m.subwallet = s.subwallet) (ht : m.timeout = s.timeout) (hc : now < m.createdAt + s.timeout)
+    (hc2 : m.createdAt ≤ now) (hb : m.bit = 1023) :
+    (recvExternal s now m).exit =
+      (if (∃ x ∈ (clean s now).old, x.1 = m.shift) ∨ (∃ x ∈ (clean s now).queries, x.1 = m.shift) then 9 else 8) := by
+  have e1 : ¬ (m.createdAt + s.timeout ≤ now) := Nat.not_le.mpr hc
+  have e2 : ¬ (now < m.createdAt) := Nat.not_lt.mpr hc2
+  unfold recvExternal verdict edgeOld edgeNew seenOld seenNew hasShift q
+  by_cases ho : ∃ x ∈ (clean s now).old, x.1 = m.shift
+  · have : (clean s now).old.any (fun x => x.1 == m.shift) = true := by
+      obtain ⟨x, hx, he⟩ := ho; exact List.any_eq_true.mpr ⟨x, hx, by simp [he]⟩
+    simp [hh, hs, hi, hw, ht, hb, e1, e2, this, ho]
+  · have a1 : (clean s now).old.any (fun x => x.1 == m.shift) = false := by
+      simp only [List.any_eq_false]; intro x hx he; exact ho ⟨x, hx, by simpa using he⟩
+    have a2 : (m.shift, 1023) ∉ (clean s now).old := fun hm => ho ⟨_, hm, rfl⟩
+    by_cases hq : ∃ x ∈ (clean s now).queries, x.1 = m.shift
+    · have : (clean s now).queries.any (fun x => x.1 == m.shift) = true := by
+        obtain ⟨x, hx, he⟩ := hq; exact List.any_eq_true.mpr ⟨x, hx, by simp [he]⟩
+      simp [hh, hs, hi, hw, ht, hb, e1, e2, a1, a2, this, ho, hq]
+    · have b1 : (clean s now).queries.any (fun x => x.1 == m.shift) = false := by
+        simp only [List.any_eq_false]; intro x hx he; exact hq ⟨x, hx, by simpa using he⟩
+      have b2 : (m.shift, 1023) ∉ (clean s now).queries := fun hm => hq ⟨_, hm, rfl⟩
+      simp [hh, hs, hi, hw, ht, hb, e1, e2, a1, a2, b1, b2, ho, hq]
+
+theorem h14_clean_rule (s : State) (now : Nat) (m : Ext) (h : (recvExternal s now m).accepted = true) :
+    (recvExternal s now m).state.lastClean = (if s.lastClean + s.timeout < now then now else s.lastClean) ∧
+    (recvExternal s now m).state.old =
+      (if s.lastClean + s.timeout < now then (if s.lastClean + 2 * s.timeout < now then [] else s.queries) else s.old) := by
+  rw [accepted_out s now m ((accepted_iff s now m).1 h)]
+  simp only [stored]; unfold clean; split <;> simp_all
+
 end HighloadV3

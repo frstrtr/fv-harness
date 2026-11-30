@@ -30,6 +30,7 @@
         "model_file": "spec/challenge/RiskSpec/Model.lean",
         "namespace": "Risk",
         "functions": [
+            "Inv",
             "step"
         ]
     }

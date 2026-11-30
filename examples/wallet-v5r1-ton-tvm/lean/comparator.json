@@ -40,33 +40,14 @@
         "model_file": "spec/challenge/WalletV5R1Spec/Model.lean",
         "namespace": "WalletV5",
         "functions": [
-            {
-                "name": "checkC5",
-                "via": [
-                    "actions",
-                    "recvExternal"
-                ]
-            },
-            {
-                "name": "xstep",
-                "via": [
-                    "xrun",
-                    "actions",
-                    "recvExtension",
-                    "step"
-                ]
-            },
-            {
-                "name": "sverdict",
-                "via": "recvExternal"
-            },
-            {
-                "name": "signed",
-                "via": "recvExternal"
-            },
+            "checkC5",
+            "xstep",
+            "sverdict",
+            "signed",
             "recvExternal",
             "recvSigned",
-            "recvExtension"
+            "recvExtension",
+            "live"
         ]
     }
 }

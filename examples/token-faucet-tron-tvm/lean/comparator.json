@@ -31,6 +31,8 @@
         "model_file": "spec/challenge/FaucetSpec/Model.lean",
         "namespace": "Faucet",
         "functions": [
+            "Inv",
+            "total",
             "step"
         ]
     }

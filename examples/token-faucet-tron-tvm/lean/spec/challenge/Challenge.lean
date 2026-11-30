@@ -113,4 +113,11 @@ theorem kill_step_mut16 : ¬ ∀ (s : State) (q : Nat), (step_mut16 s 2 q).ok = 
 theorem kill_step_mut17 : ¬ ∀ (s : State) (q : Nat), (step_mut17 s 3 q).ok = 0 :=
   fun h => absurd (h ⟨0, 0, 0, 0, 0, 0⟩ 0) (by decide)
 
+theorem kill_Inv_mut1 : ¬ ∀ (s : State) (op q : Nat), (Inv_mut1 s) → Inv_mut1 (step s op q) :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0 (by unfold Inv_mut1; decide)) (by unfold Inv_mut1; decide)
+theorem kill_total_mut1 : ¬ ∀ (s : State) (op q : Nat), total_mut1 (step s op q) = total_mut1 s :=
+  fun h => absurd (h ⟨1, 0, 5, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_total_mut2 : ¬ ∀ (s : State) (op q : Nat), total_mut2 (step s op q) = total_mut2 s :=
+  fun h => absurd (h ⟨0, 0, 5, 0, 0, 0⟩ 2 2) (by decide)
+
 end Faucet

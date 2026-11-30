@@ -164,37 +164,37 @@ theorem w19_ext_remove_sat : ∃ (s : State) (sender a : Nat), sender ≠ 8 ∧ 
 theorem w20_setsig_sat : ∃ (s : State) (sender : Nat) (b : Bool), sender ≠ 8 ∧ sender ∈ s.exts ∧ b ≠ s.sigAllowed :=
   ⟨⟨false, 0, 0, 0, [5]⟩, 5, true, by decide, by decide, by decide⟩
 
-theorem kill_recvExternal_actions_checkC5_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_actions_checkC5_mut1 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (r.acts.c5ok = true) → (∀ m ∈ r.acts.modes, 2 ≤ m % 4) → (r.acts.xs = []) → (recvExternal_actions_checkC5_mut1 s now r).exit = 0 ∧ (recvExternal_actions_checkC5_mut1 s now r).sends = r.acts.modes :=
+theorem kill_checkC5_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_checkC5_mut1 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (r.acts.c5ok = true) → (∀ m ∈ r.acts.modes, 2 ≤ m % 4) → (r.acts.xs = []) → (recvExternal_checkC5_mut1 s now r).exit = 0 ∧ (recvExternal_checkC5_mut1 s now r).sends = r.acts.modes :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩ (by decide) (by decide) (by decide) (by decide) (by decide)) (by decide)
-theorem kill_recvExternal_actions_checkC5_mut2 : ¬ ∀ (s : State) (now : Nat) (r : Req), ∀ m ∈ (recvExternal_actions_checkC5_mut2 s now r).sends, 2 ≤ m % 4 :=
+theorem kill_checkC5_mut2 : ¬ ∀ (s : State) (now : Nat) (r : Req), ∀ m ∈ (recvExternal_checkC5_mut2 s now r).sends, 2 ≤ m % 4 :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [0], []⟩⟩) (by decide)
-theorem kill_recvExternal_actions_checkC5_mut3 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_actions_checkC5_mut3 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (r.acts.c5ok = true) → (∀ m ∈ r.acts.modes, 2 ≤ m % 4) → (r.acts.xs = []) → (recvExternal_actions_checkC5_mut3 s now r).exit = 0 ∧ (recvExternal_actions_checkC5_mut3 s now r).sends = r.acts.modes :=
+theorem kill_checkC5_mut3 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_checkC5_mut3 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (r.acts.c5ok = true) → (∀ m ∈ r.acts.modes, 2 ≤ m % 4) → (r.acts.xs = []) → (recvExternal_checkC5_mut3 s now r).exit = 0 ∧ (recvExternal_checkC5_mut3 s now r).sends = r.acts.modes :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [2], []⟩⟩ (by decide) (by decide) (by decide) (by decide) (by decide)) (by decide)
-theorem kill_step_recvExtension_actions_xrun_xstep_mut1 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_recvExtension_actions_xrun_xstep_mut1 s e) :=
+theorem kill_xstep_mut1 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_xstep_mut1 s e) :=
   fun h => absurd (h ⟨false, 0, 0, 0, [5]⟩ (Ev.extn 5 ⟨true, [], [XAct.remove 5]⟩) (by unfold live; decide)) (by unfold live; decide)
-theorem kill_step_recvExtension_actions_xrun_xstep_mut2 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_recvExtension_actions_xrun_xstep_mut2 s e) :=
+theorem kill_xstep_mut2 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_xstep_mut2 s e) :=
   fun h => absurd (h ⟨false, 0, 0, 0, [5]⟩ (Ev.extn 5 ⟨true, [], [XAct.remove 5]⟩) (by unfold live; decide)) (by unfold live; decide)
-theorem kill_step_recvExtension_actions_xrun_xstep_mut3 : ¬ ∀ (s : State) (sender a : Nat), (sender ≠ 8) → (sender ∈ s.exts) → (a ≠ 8) → (a ∈ s.exts) → (s.sigAllowed = true) → (step_recvExtension_actions_xrun_xstep_mut3 s (.extn sender ⟨true, [], [XAct.remove a]⟩)).exts = s.exts.filter (· ≠ a) :=
+theorem kill_xstep_mut3 : ¬ ∀ (s : State) (sender a : Nat), (sender ≠ 8) → (sender ∈ s.exts) → (a ≠ 8) → (a ∈ s.exts) → (s.sigAllowed = true) → (step_xstep_mut3 s (.extn sender ⟨true, [], [XAct.remove a]⟩)).exts = s.exts.filter (· ≠ a) :=
   fun h => absurd (h ⟨true, 0, 0, 0, [5, 6]⟩ 6 5 (by decide) (by decide) (by decide) (by decide) (by decide)) (by decide)
-theorem kill_step_recvExtension_actions_xrun_xstep_mut4 : ¬ ∀ (s : State) (sender : Nat) (b : Bool), (sender ≠ 8) → (sender ∈ s.exts) → (b ≠ s.sigAllowed) → (step_recvExtension_actions_xrun_xstep_mut4 s (.extn sender ⟨true, [], [XAct.setSig b]⟩)).sigAllowed = b :=
+theorem kill_xstep_mut4 : ¬ ∀ (s : State) (sender : Nat) (b : Bool), (sender ≠ 8) → (sender ∈ s.exts) → (b ≠ s.sigAllowed) → (step_xstep_mut4 s (.extn sender ⟨true, [], [XAct.setSig b]⟩)).sigAllowed = b :=
   fun h => absurd (h ⟨false, 0, 0, 0, [5]⟩ 5 true (by decide) (by decide) (by decide)) (by decide)
-theorem kill_step_recvExtension_actions_xrun_xstep_mut5 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_recvExtension_actions_xrun_xstep_mut5 s e) :=
+theorem kill_xstep_mut5 : ¬ ∀ (s : State) (e : Ev), (live s) → live (step_xstep_mut5 s e) :=
   fun h => absurd (h ⟨true, 0, 0, 0, [5]⟩ (Ev.extn 5 ⟨true, [], [XAct.remove 5, XAct.setSig false]⟩) (by unfold live; decide)) (by unfold live; decide)
-theorem kill_recvExternal_sverdict_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut1 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
+theorem kill_sverdict_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut1 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨true, 0, 0, 0, [5]⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_sverdict_mut2 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut2 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
+theorem kill_sverdict_mut2 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut2 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨false, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_sverdict_mut3 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut3 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
+theorem kill_sverdict_mut3 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut3 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_sverdict_mut4 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut4 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
+theorem kill_sverdict_mut4 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut4 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_sverdict_mut5 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut5 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
+theorem kill_sverdict_mut5 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_sverdict_mut5 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 0, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_signed_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_signed_mut1 s now r).state.sigAllowed = false → (recvExternal_signed_mut1 s now r).state = s) ∧ ((recvSigned s now r).state.sigAllowed = false → (recvSigned s now r).state = s) :=
+theorem kill_signed_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), ((recvExternal_signed_mut1 s now r).state.sigAllowed = false → (recvExternal_signed_mut1 s now r).state = s) ∧ ((recvSigned_signed_mut1 s now r).state.sigAllowed = false → (recvSigned_signed_mut1 s now r).state = s) :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
-theorem kill_recvExternal_signed_mut2 : ¬ ∀ (s : State) (now now' : Nat) (r : Req), ((recvExternal_signed_mut2 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_signed_mut2 s now r).state.seqno = s.seqno + 1 ∧ (recvExternal_signed_mut2 (recvExternal_signed_mut2 s now r).state now' r).accepted = false :=
+theorem kill_signed_mut2 : ¬ ∀ (s : State) (now now' : Nat) (r : Req), ((recvExternal_signed_mut2 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_signed_mut2 s now r).state.seqno = s.seqno + 1 ∧ (recvExternal_signed_mut2 (recvExternal_signed_mut2 s now r).state now' r).accepted = false :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩ (by decide) (by decide)) (by decide)
-theorem kill_recvExternal_signed_mut3 : ¬ ∀ (s : State) (now now' : Nat) (r : Req), ((recvExternal_signed_mut3 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_signed_mut3 s now r).state.seqno = s.seqno + 1 ∧ (recvExternal_signed_mut3 (recvExternal_signed_mut3 s now r).state now' r).accepted = false :=
+theorem kill_signed_mut3 : ¬ ∀ (s : State) (now now' : Nat) (r : Req), ((recvExternal_signed_mut3 s now r).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_signed_mut3 s now r).state.seqno = s.seqno + 1 ∧ (recvExternal_signed_mut3 (recvExternal_signed_mut3 s now r).state now' r).accepted = false :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩ (by decide) (by decide)) (by decide)
 theorem kill_recvExternal_mut1 : ¬ ∀ (s : State) (now : Nat) (r : Req), (recvExternal_mut1 s now r).accepted = true ↔ (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧ now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) :=
   fun h => absurd (h ⟨true, 0, 0, 0, []⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by decide)
@@ -248,5 +248,10 @@ theorem kill_recvExtension_mut2 : ¬ ∀ (s : State) (now : Nat) (r : Req) (send
   fun h => absurd (h ⟨true, 0, 0, 0, [5]⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩ 5 ⟨false, [], []⟩) (by decide)
 theorem kill_recvExtension_mut3 : ¬ ∀ (s : State) (now : Nat) (r : Req) (sender : Nat) (a : Acts), (recvSigned s now r).accepted = true ∧ (recvExtension_mut3 s sender a).accepted = true :=
   fun h => absurd (h ⟨true, 0, 0, 0, [5]⟩ 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩ 5 ⟨true, [], []⟩) (by decide)
+
+theorem kill_live_mut1 : ¬ ∀ (s : State) (e : Ev), (live_mut1 s) → live_mut1 (step s e) :=
+  fun h => absurd (h ⟨false, 0, 0, 0, []⟩ (Ev.ext 0 ⟨true, true, true, 0, 1, 0, ⟨true, [], []⟩⟩) (by unfold live_mut1; decide)) (by unfold live_mut1; decide)
+theorem kill_live_mut2 : ¬ ∀ (s : State) (e : Ev), (live_mut2 s) → live_mut2 (step s e) :=
+  fun h => absurd (h ⟨true, 0, 0, 0, [5]⟩ (Ev.extn 5 ⟨true, [], [XAct.setSig false]⟩) (by unfold live_mut2; decide)) (by unfold live_mut2; decide)
 
 end WalletV5

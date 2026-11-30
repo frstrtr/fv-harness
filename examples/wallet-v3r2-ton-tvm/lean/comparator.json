@@ -14,6 +14,7 @@
         "WalletV3.exit_codes",
         "WalletV3.s9_malformed",
         "WalletV3.internal_inert",
+        "WalletV3.internal_accepted",
         "WalletV3.seqno_fits",
         "WalletV3.run_monotone",
         "WalletV3.replay_after_failure",
@@ -46,11 +47,8 @@
         "namespace": "WalletV3",
         "functions": [
             "recvExternal",
-            {
-                "name": "perform",
-                "via": "actionPhase"
-            },
-            "actionPhase",
+            "recvInternal",
+            "perform",
             "transact"
         ]
     }

@@ -105,4 +105,9 @@ theorem kill_step_mut16 : ¬ ∀ (s : State) (q : Nat), (step_mut16 s 3 q).pos =
 theorem kill_step_mut17 : ¬ ∀ (s : State) (op q : Nat), op % 4 ≠ 0 → (step_mut17 s op q).last = 0 :=
   fun h => absurd (h ⟨0, 0, 0, 0⟩ 3 0 (by decide)) (by decide)
 
+theorem kill_Inv_mut1 : ¬ ∀ (s : State) (op q : Nat), (Inv_mut1 s) → Inv_mut1 (step s op q) :=
+  fun h => absurd (h ⟨1, 1, 1, 0⟩ 2 1 (by unfold Inv_mut1; decide)) (by unfold Inv_mut1; decide)
+theorem kill_Inv_mut2 : ¬ ∀ (s : State) (op q : Nat), (Inv_mut2 s) → Inv_mut2 (step s op q) :=
+  fun h => absurd (h ⟨2, 0, 0, 0⟩ 0 2 (by unfold Inv_mut2; decide)) (by unfold Inv_mut2; decide)
+
 end Risk

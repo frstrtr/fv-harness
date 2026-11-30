@@ -22,6 +22,8 @@
         "model_file": "spec/challenge/FVSpec/Ledger.lean",
         "namespace": "FV",
         "functions": [
+            "Ledger.total",
+            "feeOf",
             "transfer"
         ]
     }

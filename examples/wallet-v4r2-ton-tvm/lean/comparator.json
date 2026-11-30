@@ -48,27 +48,12 @@
         "model_file": "spec/challenge/WalletV4R2Spec/Model.lean",
         "namespace": "WalletV4",
         "functions": [
-            {
-                "name": "verdict",
-                "via": "recvExternal"
-            },
-            {
-                "name": "afterCommit",
-                "via": "recvExternal"
-            },
-            {
-                "name": "bump",
-                "via": [
-                    "afterCommit",
-                    "recvExternal"
-                ]
-            },
+            "verdict",
+            "bump",
+            "afterCommit",
             "recvExternal",
             "recvInternal",
-            {
-                "name": "perform",
-                "via": "actionPhase"
-            },
+            "perform",
             "transact"
         ]
     }

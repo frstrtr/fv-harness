@@ -214,25 +214,25 @@ theorem a6_all_then_plain_sat : ∃ (avail v w f g : Nat), f ≤ avail ∧ 0 < g
 theorem a10_action_runs_sat : ∃ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List ASend), (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).accepted = true :=
   ⟨⟨0, 0, 0, []⟩, 0, ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩, 0, [], by decide, by decide⟩
 
-theorem kill_recvExternal_verdict_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
+theorem kill_verdict_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut1 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩) (by decide)
-theorem kill_recvExternal_verdict_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
+theorem kill_verdict_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut2 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 0, 0, 4, true, 0, 0⟩) (by decide)
-theorem kill_recvExternal_verdict_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut3 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
+theorem kill_verdict_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut3 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩) (by decide)
-theorem kill_recvExternal_verdict_mut4 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut4 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
+theorem kill_verdict_mut4 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut4 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩) (by decide)
-theorem kill_recvExternal_verdict_mut5 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut5 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
+theorem kill_verdict_mut5 : ¬ ∀ (s : State) (now : Nat) (m : Ext), (recvExternal_verdict_mut5 s now m).accepted = true ↔ (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩) (by decide)
-theorem kill_recvExternal_afterCommit_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut1 s now m).state.plugins ≠ s.plugins) → (recvExternal_afterCommit_mut1 s now m).exit = 0 ∧ (m.op = 1 ∨ m.op = 2 ∨ m.op = 3) :=
+theorem kill_afterCommit_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut1 s now m).state.plugins ≠ s.plugins) → (recvExternal_afterCommit_mut1 s now m).exit = 0 ∧ (m.op = 1 ∨ m.op = 2 ∨ m.op = 3) :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩ (by decide)) (by decide)
-theorem kill_recvExternal_afterCommit_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut2 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (m.op = 0) → (m.argsOk = true) → (recvExternal_afterCommit_mut2 s now m).exit = 0 ∧ (recvExternal_afterCommit_mut2 s now m).sends = (List.range m.nsends).map Send.body :=
+theorem kill_afterCommit_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut2 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (m.op = 0) → (m.argsOk = true) → (recvExternal_afterCommit_mut2 s now m).exit = 0 ∧ (recvExternal_afterCommit_mut2 s now m).sends = (List.range m.nsends).map Send.body :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 0, true, 0, 0⟩ (by decide) (by decide) (by decide) (by decide)) (by decide)
-theorem kill_recvExternal_afterCommit_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut3 s now m).accepted = true) → ((recvExternal_afterCommit_mut3 s now m).exit = 0) → ((m.op = 1 ∨ m.op = 2) → m.plugin ∈ (recvExternal_afterCommit_mut3 s now m).state.plugins) ∧ (m.op = 3 → m.plugin ∉ (recvExternal_afterCommit_mut3 s now m).state.plugins) :=
+theorem kill_afterCommit_mut3 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_mut3 s now m).accepted = true) → ((recvExternal_afterCommit_mut3 s now m).exit = 0) → ((m.op = 1 ∨ m.op = 2) → m.plugin ∈ (recvExternal_afterCommit_mut3 s now m).state.plugins) ∧ (m.op = 3 → m.plugin ∉ (recvExternal_afterCommit_mut3 s now m).state.plugins) :=
   fun h => absurd (h ⟨0, 0, 0, [5]⟩ 0 ⟨true, true, 0, 1, 0, 3, true, 5, 0⟩ (by decide) (by decide)) (by decide)
-theorem kill_recvExternal_afterCommit_bump_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_bump_mut1 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_afterCommit_bump_mut1 s now m).state.seqno = s.seqno + 1 :=
+theorem kill_bump_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_bump_mut1 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_bump_mut1 s now m).state.seqno = s.seqno + 1 :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩ (by decide) (by decide)) (by decide)
-theorem kill_recvExternal_afterCommit_bump_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_afterCommit_bump_mut2 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_afterCommit_bump_mut2 s now m).state.seqno = s.seqno + 1 :=
+theorem kill_bump_mut2 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_bump_mut2 s now m).accepted = true) → (s.seqno + 1 < 2 ^ 32) → (recvExternal_bump_mut2 s now m).state.seqno = s.seqno + 1 :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩ (by decide) (by decide)) (by decide)
 theorem kill_recvExternal_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext), ((recvExternal_mut1 s now m).accepted = true) → m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨false, true, 0, 1, 0, 4, true, 0, 0⟩ (by decide)) (by decide)
@@ -264,21 +264,21 @@ theorem kill_recvInternal_mut8 : ¬ ∀ (s : State) (i : IntMsg) (p : Nat), (Sen
   fun h => absurd (h ⟨0, 0, 0, [7]⟩ ⟨false, false, 1, 7, true, false⟩ 7 (by decide)) (by decide)
 theorem kill_recvInternal_mut9 : ¬ ∀ (s : State) (i : IntMsg), (i.bounced = false) → (i.short = false) → (i.op = 1) → (i.sender ∈ s.plugins) → i.sender ∉ (recvInternal_mut9 s i).state.plugins :=
   fun h => absurd (h ⟨0, 0, 0, [7]⟩ ⟨false, false, 1, 7, true, true⟩ (by decide) (by decide) (by decide) (by decide)) (by decide)
-theorem kill_actionPhase_perform_mut1 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut1 avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail :=
+theorem kill_perform_mut1 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut1 avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail :=
   fun h => absurd (h 1 0 1) (by decide)
-theorem kill_actionPhase_perform_mut2 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut2 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+theorem kill_perform_mut2 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut2 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
   fun h => absurd (h 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut3 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut3 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
+theorem kill_perform_mut3 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut3 avail [⟨1, v, f⟩] = 0 ↔ v + f ≤ avail :=
   fun h => absurd (h 2 1 1) (by decide)
-theorem kill_actionPhase_perform_mut4 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut4 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+theorem kill_perform_mut4 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut4 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
   fun h => absurd (h 2 1 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut5 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut5 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
+theorem kill_perform_mut5 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut5 avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f :=
   fun h => absurd (h 2 1 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut6 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut6 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+theorem kill_perform_mut6 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut6 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
   fun h => absurd (h 1 1 1) (by decide)
-theorem kill_actionPhase_perform_mut7 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut7 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
+theorem kill_perform_mut7 : ¬ ∀ (avail v f : Nat), actionPhase_perform_mut7 avail [⟨0, v, f⟩] = 0 ↔ f ≤ v ∧ v ≤ avail :=
   fun h => absurd (h 1 1 0) (by decide)
-theorem kill_actionPhase_perform_mut8 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut8 avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) :=
+theorem kill_perform_mut8 : ¬ ∀ (avail v f w g : Nat), actionPhase_perform_mut8 avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) :=
   fun h => absurd (h 1 1 0 1 0) (by decide)
 theorem kill_transact_mut1 : ¬ ∀ (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List ASend), ((recvExternal s now m).exit = 0) → ((recvExternal s now m).accepted = true) → (transact_mut1 s now m avail sends).2 = actionPhase avail sends :=
   fun h => absurd (h ⟨0, 0, 0, []⟩ 0 ⟨true, true, 0, 1, 0, 4, true, 0, 0⟩ 0 [⟨0, 1, 0⟩] (by decide) (by decide)) (by decide)

@@ -24,8 +24,9 @@ theorem transfer_source_le (l : Ledger) (amt bps : Nat) :
 
 - (a) The statements above have no hypotheses, so they need no `_sat` companions.
 - (b) Each generated mutant of `transfer` (Mutants.lean, scripts/spec_mutate.py) is ruled out by a statement:
-  a kernel-checked counterexample to the statement with `transfer` replaced by the mutant. `feeOf` is not mutated:
-  no statement here fixes the fee's amount, only that value is conserved and the source does not grow.
+  a kernel-checked counterexample to the statement with `transfer` replaced by the mutant. Since v0.4.0's global
+  substitution every model function with a mutation site is mutated, in the whole model: `Ledger.total`'s mutants
+  (the conserved quantity itself) and `feeOf`'s (a fee above the amount, through `transfer`) break conservation.
 -/
 
 /-- `x := max amt l.a` creates value: amt 1 from an empty ledger. -/
@@ -43,5 +44,12 @@ theorem kill_transfer_mut4 : ¬ ∀ (l : Ledger) (amt bps : Nat), (transfer_mut4
 /-- `fee := l.fee - f` destroys the fee. -/
 theorem kill_transfer_mut5 : ¬ ∀ (l : Ledger) (amt bps : Nat), (transfer_mut5 l amt bps).total = l.total :=
   fun h => absurd (h ⟨1, 0, 0⟩ 1 10000) (by decide)
+
+theorem Ledger.kill_total_mut1 : ¬ ∀ (l : Ledger) (amt bps : Nat), (transfer l amt bps).total_mut1 = l.total_mut1 :=
+  fun h => absurd (h ⟨5, 0, 0⟩ 2 0) (by decide)
+theorem Ledger.kill_total_mut2 : ¬ ∀ (l : Ledger) (amt bps : Nat), (transfer l amt bps).total_mut2 = l.total_mut2 :=
+  fun h => absurd (h ⟨5, 0, 0⟩ 2 10000) (by decide)
+theorem kill_feeOf_mut1 : ¬ ∀ (l : Ledger) (amt bps : Nat), (transfer_feeOf_mut1 l amt bps).total = l.total :=
+  fun h => absurd (h ⟨1, 0, 0⟩ 1 20000) (by decide)
 
 end FV

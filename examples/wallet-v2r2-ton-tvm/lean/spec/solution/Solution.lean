@@ -67,6 +67,9 @@ theorem s9_malformed (s : State) (now : Nat) (m : Ext) :
 theorem internal_inert (s : State) : (recvInternal s).state = s ∧ (recvInternal s).actions = [] := by
   simp [recvInternal]
 
+theorem internal_accepted (s : State) : (recvInternal s).exit = 0 ∧ (recvInternal s).accepted = true := by
+  simp [recvInternal]
+
 theorem seqno_fits (s : State) (now : Nat) (m : Ext) (h : s.seqno < 2 ^ 32) :
     (recvExternal s now m).state.seqno < 2 ^ 32 := by
   wc
