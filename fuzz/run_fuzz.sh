@@ -157,21 +157,28 @@ if [ "${1:-}" != --fv-clean-child ]; then
 fi
 shift
 # The clean child: every name allowlisted (or bash's own PWD, OLDPWD, SHLVL, _), PATH the system one, LC_ALL=C.UTF-8;
-# else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here).
+# else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here). An FV_*
+# value holding a newline is ERROR too: the comparison with config/ and the record below go line by line, so such a
+# value could hide an override and record only its first line.
 if ! /usr/bin/env -0 | /usr/bin/python3 -I -S -c '
 import sys
 allow = [l.strip() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
-bad = []; seen = set()
+bad = []; nl = []; seen = set()
 for kv in sys.stdin.buffer.read().split(b"\0"):
     if not kv:
         continue
     n, _, v = kv.decode("utf-8", "surrogateescape").partition("=")
     seen.add(n)
+    if n.startswith("FV_") and "\n" in v:
+        nl.append(n)
     if n in ("PWD", "OLDPWD", "SHLVL", "_") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
         continue
     if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
         continue
     bad.append(n)
+if nl:
+    sys.stderr.write("run_fuzz.sh: ERROR: an FV_* value holds a newline (%s)\n" % " ".join(sorted(nl)))
+    sys.exit(1)
 if bad or "LC_ALL" not in seen or "PATH" not in seen:
     sys.stderr.write("run_fuzz.sh: ERROR: the environment is not the clean one (%s)\n"
                      % ("%d name(s) outside the allowlist" % len(bad) if bad else "no PATH or LC_ALL"))

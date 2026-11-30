@@ -107,6 +107,8 @@
 #                 that times out, a function call that aborts) with LC_ALL=C.UTF-8, CC=/nonexistent/cc and
 #                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
 #                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
+#                 (e) FV_PY set to config/'s own value followed by a newline and more: ERROR (exit 3) before any build,
+#                 naming FV_PY (a line-by-line comparison would see config/'s value and record no override).
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -668,8 +670,13 @@ env LC_ALL=C.UTF-8 CC=/nonexistent/cc "$ROOT/fuzz/run_fuzz.sh" --fv-clean-child 
   --cmake-dir "$CPP" --target diff_transfer --no-merge --out "$V124/spoof" --runs 1 > "$V124/spoof.out" 2>&1; rd=$?   # (d)
 { [ $rd -eq 3 ] && grep -q 'not the clean one' "$V124/spoof.out" && [ ! -e "$V124/spoof/fuzz.json" ]; } \
   || r124+="(d) exit=$rd [$(tail -1 "$V124/spoof.out" | cut -c1-120)]; "
+mkdir -p "$V124/nl-corpus"; cp -r "$CPP/corpus/." "$V124/nl-corpus/"   # (e)
+env FV_PY="$FV_PY"$'\n/../x' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/nl-corpus" --no-merge --out "$V124/nl" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/nl.out" 2>&1; re=$?
+{ [ $re -eq 3 ] && grep -q 'an FV_\* value holds a newline (FV_PY)' "$V124/nl.out" && [ ! -d "$V124/nl/build" ]; } \
+  || r124+="(e) exit=$re $(jq -c '{verdict, overrides: .env.overrides, fv_py: .env.values.FV_PY}' "$V124/nl/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/nl.out" | cut -c1-120)]; "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
