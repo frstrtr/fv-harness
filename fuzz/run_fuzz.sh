@@ -696,7 +696,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
 try: c = tomllib.load(open(sys.argv[1], "rb")).get("ton-tvm", {})
 except OSError: c = {}
 print(json.dumps(c))' "$cmake_dir/fv.toml")
-    src=$(jq -r '.source // ""' <<< "$tcfg"); prof=$(jq -r '.profile // ""' <<< "$tcfg"); SRC_NOTE=""; CACHE_FILES_JSON=""
+    src=$(jq -r '.source // ""' <<< "$tcfg"); prof=$(jq -r '.profile // ""' <<< "$tcfg"); SRC_NOTE=""; CACHE_FILES_JSON=""; fver=""; fsha=""
     tnow=$(jq -r '.now // ""' <<< "$tcfg"); expc=$(jq -r '.expect_code_hash // ""' <<< "$tcfg")
     # source = "name.fif" (in the implementation directory) or "@release/<path>.fif" (a file of the pinned
     # release itself, e.g. its smartcont sources, covered by FV_TON_TVM_TREE_SHA256).
@@ -775,14 +775,62 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     chash=$("$py" -B -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$RUN/ton-tvm/code.boc")
     [ -z "$expc" ] || [ "$expc" = "$chash" ] \
       || verdict 2 BLOCKED "code cell hash $chash differs from expect_code_hash $expc (fv.toml); not coupled"
+    # Signed coupling pins: spec/coupling.pins inside the locked project, so the spec owner's signature covers the
+    # binding, the code and the TON toolchain this campaign couples to. One "KEY VALUE" pair per line ("#" comments):
+    #   binding.py | classes.py | fv.toml  SHA256      the wallet's fuzz-directory files
+    #   code_hash HEX                                    the code cell (the published hash for a standard wallet)
+    #   source STRING      func release|0.2.0            [ton-tvm] source and the compiler it needs
+    #   emulator_sha256 | install_tree_sha256 | profile_boc_sha256 | venv_requirements_lock_sha256 SHA256
+    #   func_0_2_0_sha256 SHA256                         only with func 0.2.0
+    #   cache_file NAME SHA256                           one per func_files source of an @cache source, as read
+    # Required for a signed (countable) TON-TVM campaign; checked when present in a draft. Any difference, a
+    # missing or unknown key, or a copy that differs from the lock: BLOCKED, before the oracle is built.
+    COUPLING_JSON=null
+    cpin="$RUN/oracle_project/spec/coupling.pins"
+    cpin_lock=$(awk '$2 == "spec/coupling.pins" { print $1 }' "$lock")
+    if [ -n "$cpin_lock" ]; then
+      [ -f "$cpin" ] && [ ! -L "$cpin" ] && [ "$(sha256sum < "$cpin" | cut -d' ' -f1)" = "$cpin_lock" ] \
+        || verdict 2 BLOCKED "spec/coupling.pins: the copy differs from the lock; not coupled"
+      rlock="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/requirements.lock"
+      declare -A want=( [binding.py]="$(sha256sum < "$cmake_dir/binding.py" | cut -d' ' -f1)"
+        [classes.py]="$(sha256sum < "$cmake_dir/classes.py" 2>/dev/null | cut -d' ' -f1)"
+        [fv.toml]="$(sha256sum < "$cmake_dir/fv.toml" | cut -d' ' -f1)" [code_hash]="$chash" [source]="$src"
+        [func]="${fver:-release}" [emulator_sha256]="$esha" [install_tree_sha256]="$tsha" [profile_boc_sha256]="$psha"
+        [venv_requirements_lock_sha256]="$(sha256sum < "$rlock" 2>/dev/null | cut -d' ' -f1)" )
+      [ -f "$cmake_dir/classes.py" ] || unset 'want[classes.py]'
+      [ "$fver" = "0.2.0" ] && want[func_0_2_0_sha256]="$fsha"
+      bad=""; seen=" "; cache_seen="{}"
+      while read -r k v1 v2 rest; do
+        [ -z "$k" ] || [[ "$k" == \#* ]] && continue
+        [ -z "${rest:-}" ] || { bad+="line '$k $v1 $v2 $rest' has extra fields; "; continue; }
+        if [ "$k" = cache_file ]; then
+          [ -n "$v1" ] && [[ "$v2" =~ ^[0-9a-f]{64}$ ]] || { bad+="cache_file '$v1' needs a sha256; "; continue; }
+          cache_seen=$(jq -c --arg f "$v1" --arg h "$v2" '.[$f] = $h' <<< "$cache_seen"); continue
+        fi
+        [ -z "${v2:-}" ] || { bad+="$k has extra fields; "; continue; }
+        [ -n "${want[$k]+x}" ] || { bad+="unknown key $k; "; continue; }
+        [[ "$seen" == *" $k "* ]] && { bad+="$k twice; "; continue; }
+        seen+="$k "
+        [ "$v1" = "${want[$k]}" ] || bad+="$k pinned ${v1:0:20}, used ${want[$k]:0:20}; "
+      done < "$cpin"
+      for k in "${!want[@]}"; do [[ "$seen" == *" $k "* ]] || bad+="$k not pinned; "; done
+      cache_used=$(jq -c '.files // {}' <<< "${CACHE_FILES_JSON:-null}" 2>/dev/null || echo '{}'); [ -n "$cache_used" ] || cache_used='{}'
+      [ "$(jq -cS . <<< "$cache_seen")" = "$(jq -cS . <<< "$cache_used")" ] \
+        || bad+="cache_file pins $(jq -cS . <<< "$cache_seen" | cut -c1-80) differ from the sources read $(jq -cS . <<< "$cache_used" | cut -c1-80); "
+      [ -z "$bad" ] || verdict 2 BLOCKED "spec/coupling.pins: ${bad%; }; not coupled"
+      COUPLING_JSON=$(jq -nc --arg f "$cpin_lock" --arg k "$(tr ' ' '\n' <<< "$seen" | sed '/^$/d' | LC_ALL=C sort | tr '\n' ' ')" \
+        '{file_sha256: $f, checked: ($k | split(" ") | map(select(. != "")))}')
+    elif [ "$draft" -eq 0 ]; then
+      verdict 2 BLOCKED "a signed TON-TVM spec must carry spec/coupling.pins (the binding, the code and the toolchain under the owner's signature); not coupled"
+    fi
     EVM_JSON=$(jq -nc --arg rel "${FV_TON_TVM_RELEASE:-v2026.10}" --arg esha "$esha" --arg tsha "$tsha" --arg prof "$prof" --argjson pmeta "$(cat "$pm")" \
       --arg src "$src" --arg ssha "$(sha256sum < "$srcf" | cut -d' ' -f1)" --arg ch "$chash" --arg exp "$expc" --argjson now "$tnow" --arg snote "${SRC_NOTE:-}" \
-      --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" --argjson cf "${CACHE_FILES_JSON:-null}" \
+      --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" --argjson cf "${CACHE_FILES_JSON:-null}" --argjson cp "$COUPLING_JSON" \
       '{executor: "ton libemulator (reference), in process", release: $rel, emulator_sha256: $esha, install_tree_sha256: $tsha,
         config_profile: {name: $prof, config_cell_hash: $pmeta.config_cell_hash, boc_sha256: $pmeta.boc_sha256, key_block: $pmeta.key_block,
                          global_version: $pmeta.global_version},
         compiler: (if $snote == "" then "fift (Asm.fif)" else "func, then fift (Asm.fif)" end), source: $src, source_note: (if $snote == "" then null else $snote end),
-        source_sha256: $ssha, cache_sources: $cf, code_hash: $ch, expect_code_hash: (if $exp == "" then null else $exp end),
+        source_sha256: $ssha, cache_sources: $cf, coupling_pins: $cp, code_hash: $ch, expect_code_hash: (if $exp == "" then null else $exp end),
         now: $now, client_sha256: $cs}')
     : > "$RUN/ton-tvm/status.jsonl"
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then

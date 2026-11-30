@@ -770,6 +770,33 @@ def cmd_close(a):
         diff += [k for k in ("impl_dir", "binding_dir", "excluded") if src_now.get(k) != sd.get(k)]
         t.move(st, "ERROR", f"CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: {', '.join(diff)[:300]}")
         return 3
+    if fz.get("lang") == "ton-tvm":
+        # The signed coupling pins (spec/coupling.pins, in the lock): the campaign must have checked exactly the
+        # pinned file, and the binding files it pins must be the ones the source record names.
+        pin_sha = locked.get("spec/coupling.pins")
+        cp = (fz.get("ton_tvm") or {}).get("coupling_pins") or {}
+        if not pin_sha:
+            t.move(st, "BLOCKED", "CLOSE refused: a TON-TVM spec must carry spec/coupling.pins in its signed lock")
+            return NEEDS_HUMAN
+        if cp.get("file_sha256") != pin_sha:
+            t.move(st, "ERROR", f"CLOSE refused: the campaign checked coupling pins {str(cp.get('file_sha256'))[:16]}, "
+                                f"the signed lock names {pin_sha[:16]}")
+            return 3
+        pf = proj / "spec" / "coupling.pins"
+        pin_bytes = pf.read_bytes() if pf.is_file() and not pf.is_symlink() else b""
+        if hashlib.sha256(pin_bytes).hexdigest() != pin_sha:   # read once; these bytes must be the signed ones
+            t.move(st, "BLOCKED", "CLOSE refused: spec/coupling.pins as read now differs from the signed lock")
+            return NEEDS_HUMAN
+        pins = {}
+        for line in pin_bytes.decode(errors="replace").splitlines():
+            f = line.split()
+            if len(f) == 2 and not f[0].startswith("#"):
+                pins[f[0]] = f[1]
+        bnd = sd.get("binding") or {}
+        miss = [k for k in ("binding.py", "classes.py", "fv.toml") if k in pins and bnd.get(k) != pins[k]]
+        if miss:
+            t.move(st, "ERROR", f"CLOSE refused: the fuzzed binding differs from its signed coupling pins: {', '.join(miss)}")
+            return 3
     # Test hooks (controls only; README "Test hooks"): a writer between the checks above and the tree record below.
     # FV_TEST_HOOK_CLOSE_EDIT=REL appends a line to the project file REL, FV_TEST_HOOK_CLOSE_EDIT_IMPL=REL to the
     # implementation file REL; each must name a regular file inside that directory. A CLOSE that ran a hook is
