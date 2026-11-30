@@ -42,18 +42,22 @@ MISMATCH_EXIT = 86
 harness_paths()
 B = load(os.environ["FV_BINDING"], "fv_binding")
 LIB = load_oracle(B)
-TRON_TVM = bool(os.environ.get("FV_TRON_TVM_CMD"))  # the implementation is a contract on the TRON-TVM
+# The implementation is a contract on a reference executor: the TRON-TVM (fuzz/tron-tvm/fv_tron_tvm.py)
+# or the TON-TVM (fuzz/ton-tvm/fv_ton_tvm.py). VM is that client's module name, VM_NAME the executor's.
+VM, VM_NAME = (("fv_tron_tvm", "TRON-TVM") if os.environ.get("FV_TRON_TVM_CMD")
+               else ("fv_ton_tvm", "TON-TVM") if os.environ.get("FV_TON_TVM_EMULATOR") else (None, None))
+TRON_TVM = VM is not None  # (name kept: any reference-executor contract, TRON-TVM or TON-TVM)
 
 
 def _executor_error(msg: str) -> None:
-    """TRON-TVM: a failure that is the binding's or the executor's, never a finding: ERROR (exit 87)."""
-    sys.stderr.write(f"fv_tron_tvm: EXECUTOR ERROR: {msg}\n")
+    """A contract VM: a failure that is the binding's or the executor's, never a finding: ERROR (exit 87)."""
+    sys.stderr.write(f"{VM}: EXECUTOR ERROR: {msg}\n")
     sys.stderr.flush()
     os._exit(87)
 
 
 def _tx_count() -> int:
-    m = sys.modules.get("fv_tron_tvm")
+    m = sys.modules.get(VM) if VM else None
     return m.TX_COUNT if m is not None else -1
 
 
@@ -133,7 +137,7 @@ def _test_one(data: bytes) -> None:
         PHASE[0] = f"impl_step (step {i})"
         got = B.impl_step(IMPL, s, op)
         if TRON_TVM and (c0 < 0 or _tx_count() <= c0):
-            _executor_error(f"step {i}: impl_step sent no transaction to the TRON-TVM (every step must run on the reference)")
+            _executor_error(f"step {i}: impl_step sent no transaction to the {VM_NAME} (every step must run on the reference)")
         PHASE[0] = f"u64_values / same (step {i})"
         for name, v in B.u64_values(got):
             if not isinstance(v, int) or not 0 <= v < U64:

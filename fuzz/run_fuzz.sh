@@ -336,13 +336,16 @@ verdict() { # verdict EXIT VERDICT DETAIL
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, workers:$workers, total_executions:$total, remote:$remote,
-      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" then null else $evm end),
-      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd, env:$env}' \
+      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" then null else $evm end),
+      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
                  and .tron_tvm.classpath_manifest_sha256 and .tron_tvm.jdk_tree_sha256
-                 and (.tron_tvm.processes.with_transactions // 0) >= 1))' "$RUN/fuzz.json.tmp" > /dev/null \
+                 and (.tron_tvm.processes.with_transactions // 0) >= 1))
+        and (.lang != "ton-tvm" or (.verdict | test("PASS") | not)
+             or (.ton_tvm.emulator_sha256 and .ton_tvm.install_tree_sha256 and .ton_tvm.config_profile.config_cell_hash
+                 and .ton_tvm.code_hash and (.ton_tvm.processes.with_transactions // 0) >= 1))' "$RUN/fuzz.json.tmp" > /dev/null \
     && mv "$RUN/fuzz.json.tmp" "$RUN/fuzz.json" \
     || { echo "ERROR: fuzz.json could not be written completely; the intended verdict was $v (exit $1): $3" >&2
          rm -f "$RUN/fuzz.json.tmp"
@@ -420,7 +423,7 @@ fi
 # recorded whatever its name; only the campaign's persisted corpus (which the campaign writes) is left out, by exact
 # path. A link or any other non-regular entry in either directory is ERROR, and so is a missing implementation
 # directory. The builds write to $RUN only; Python runs with -B, so it writes no bytecode next to the sources.
-case "$lang" in evm|tron-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
+case "$lang" in evm|tron-tvm|ton-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
 [ -d "$SRC_IMPL_DIR" ] || verdict 3 ERROR "the implementation directory $SRC_IMPL_DIR does not exist (--impl-dir)"
 SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" && pwd -P)"   # the one physical directory every build below uses and the record names
 impl="$SRC_IMPL_DIR"
@@ -660,7 +663,144 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     fi
     impl="$impl_dir"
     ;;
-  *) verdict 3 ERROR "unknown --lang $lang (cpp|rust|python|evm|tron-tvm)" ;;
+  ton-tvm)
+    py="${FV_TON_PY:-$FV_ROOT/ton/venv/bin/python}"; env_path ton_python "$py"
+    { [ -x "$py" ] && "$py" -B -I -c 'import atheris, pytoniq_core, nacl' 2>/dev/null; } \
+      || verdict 3 ERROR "the TON-TVM Python environment is not installed at $py (atheris, pytoniq-core, PyNaCl; docs/TON-TVM-REFERENCE.md)"
+    env_tool ton_python "$("$py" -B -I -c 'import sys, importlib.metadata as m; print(sys.version.split()[0], sys.prefix, *(f"{p} {m.version(p)}" for p in ("atheris", "pytoniq-core", "PyNaCl")))' 2>&1)"
+    th="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/${FV_TON_TVM_RELEASE:-v2026.10}"; env_path ton_tvm_home "$th"
+    emu="$th/emulator/libemulator.so"
+    [ -f "$emu" ] && [ -x "$th/bin/fift" ] || verdict 3 ERROR "TON-TVM reference executor not installed under $th (docs/TON-TVM-REFERENCE.md)"
+    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
+      || verdict 3 ERROR "cannot create a network namespace (bwrap --unshare-net): the TON-TVM must run offline"
+    for v in FV_TON_TVM_EMULATOR_SHA256 FV_TON_TVM_TREE_SHA256; do
+      [[ "${!v:-}" =~ ^[0-9a-f]{64}$ ]] || verdict 3 ERROR "$v is not set to a sha256 (config/pins.env): the executed TON-TVM build must be pinned"
+    done
+    for v in LD_PRELOAD LD_LIBRARY_PATH; do
+      [ -z "${!v+x}" ] || verdict 3 ERROR "$v is set in the environment ('${!v}'): it would change the reference executor; unset it"
+    done
+    esha=$(sha256sum < "$emu" | cut -d' ' -f1)
+    [ "$esha" = "$FV_TON_TVM_EMULATOR_SHA256" ] || verdict 3 ERROR "the emulator at $emu (sha256 $esha) is not the pinned build ($FV_TON_TVM_EMULATOR_SHA256)"
+    tsha=$( (cd "$th" && { find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum
+                           find . -type l -printf 'link %p -> %l\n' | LC_ALL=C sort; }) | sha256sum | cut -d' ' -f1)
+    [ "$tsha" = "$FV_TON_TVM_TREE_SHA256" ] || verdict 3 ERROR "the TON-TVM install tree $th (sha256 $tsha) is not the pinned one ($FV_TON_TVM_TREE_SHA256)"
+    impl_dir="$SRC_IMPL_DIR"   # the one physical directory the source record names
+    bnd="$cmake_dir/binding.py"
+    [ -f "$bnd" ] || verdict 3 ERROR "no Python binding $bnd"
+    if grep -qE '^[^#]*(def[[:space:]]+TestOneInput|atheris\.(Setup|Fuzz))' "$bnd"; then
+      verdict 3 ERROR "the Python binding must not define TestOneInput or call atheris.Setup/Fuzz (fuzz/python/fv_diff.py drives the fuzzer)"
+    fi
+    # [ton-tvm] in fv.toml: the code source (Fift assembler) in the implementation directory, the config
+    # profile (fuzz/ton-tvm/profiles/), the time the transactions run at, and the pinned code cell hash.
+    tcfg=$(python3 -I -c 'import json, sys, tomllib
+try: c = tomllib.load(open(sys.argv[1], "rb")).get("ton-tvm", {})
+except OSError: c = {}
+print(json.dumps(c))' "$cmake_dir/fv.toml")
+    src=$(jq -r '.source // ""' <<< "$tcfg"); prof=$(jq -r '.profile // ""' <<< "$tcfg"); SRC_NOTE=""
+    tnow=$(jq -r '.now // ""' <<< "$tcfg"); expc=$(jq -r '.expect_code_hash // ""' <<< "$tcfg")
+    # source = "name.fif" (in the implementation directory) or "@release/<path>.fif" (a file of the pinned
+    # release itself, e.g. its smartcont sources, covered by FV_TON_TVM_TREE_SHA256).
+    # "@release/<path>.fif#code": the first "<{ SETCP0 ... }>c" code block of a release script (the
+    # release's new-wallet*.fif carry the wallet code inline), extracted into the run directory.
+    if [[ "$src" =~ ^@release/([A-Za-z0-9][A-Za-z0-9._/-]*\.fif)#code$ ]] && [[ "$src" != *..* ]] && [ -f "$th/${BASH_REMATCH[1]}" ]; then
+      mkdir -p "$RUN/ton-tvm"; srcf="$RUN/ton-tvm/source-code.fif"
+      { echo '"Asm.fif" include'
+        awk '/^<\{ SETCP0/ { f = 1 } f { sub(/\}>c .*/, "}>c"); print } f && /^\}>c/ { exit }' "$th/${BASH_REMATCH[1]}"; } > "$srcf"
+      grep -q '^}>c$' "$srcf" || srcf=""
+    # "@cache/<repo>@<commit>/<path>.fc|.func": FunC source in the read-only source cache
+    # ($FV_TON_TVM_SRC_CACHE, default $FV_ROOT/ton/src-cache: git clones, never part of any repository),
+    # checked out at exactly <commit> and clean; compiled by the release's func from a copy of that commit
+    # (git archive), with [ton-tvm] func_files (relative to <path>'s directory) in order. "#pragma version"
+    # lines are removed from the copy, because the sources pin exact compiler versions: the code is still
+    # accepted only when its hash equals expect_code_hash, so the result is byte-identical to the
+    # published code. With [ton-tvm] func = "0.2.0" the source is compiled, unchanged, by the pinned
+    # FunC 0.2.0 build instead ($FV_TON_TVM_HOME/func-0.2.0, config/pins.env), for sources that pin it.
+    elif [[ "$src" =~ ^@cache/([A-Za-z0-9._-]+)@([0-9a-f]{7,40})/([A-Za-z0-9._/-]+\.(fc|func))$ ]] && [[ "$src" != *..* ]]; then
+      repo=${BASH_REMATCH[1]}; com=${BASH_REMATCH[2]}; spath=${BASH_REMATCH[3]}
+      cache="${FV_TON_TVM_SRC_CACHE:-$FV_ROOT/ton/src-cache}/$repo"
+      # git as CLOSE uses it (v0.3.4): no replace objects, no system or global configuration
+      tgit() { GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$cache" "$@"; }
+      chead=$(tgit rev-parse HEAD 2>/dev/null)
+      [[ "$chead" == "$com"* ]] || verdict 3 ERROR "source cache $cache is at ${chead:-no commit}, not $com"
+      [ -z "$(tgit status --porcelain 2>/dev/null)" ] || verdict 3 ERROR "source cache $cache has local changes"
+      [ -z "$(tgit for-each-ref refs/replace 2>/dev/null)" ] && [ ! -e "$cache/.git/info/grafts" ] \
+        || verdict 3 ERROR "source cache $cache has replace refs or grafts"
+      fver=$(jq -r '.func // ""' <<< "$tcfg"); fbin="$th/bin/func"
+      if [ "$fver" = "0.2.0" ]; then
+        fbin="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/func-0.2.0/bin/func"
+        [ -n "${FV_TON_TVM_FUNC_0_2_0_SHA256:-}" ] || verdict 3 ERROR "config/pins.env has no FV_TON_TVM_FUNC_0_2_0_SHA256"
+        fsha=$(sha256sum < "$fbin" 2>/dev/null | cut -d' ' -f1)
+        [ "$fsha" = "$FV_TON_TVM_FUNC_0_2_0_SHA256" ] || verdict 3 ERROR "FunC 0.2.0 at $fbin (sha256 ${fsha:-missing}) is not the pinned build"
+      elif [ -n "$fver" ]; then verdict 3 ERROR "[ton-tvm] func = \"$fver\": only the release's func or \"0.2.0\" is available"
+      fi
+      # the copy of the source lives only until func has run: it stays only in the read-only cache
+      srcfail() { rm -rf -- "$RUN/ton-tvm/src"; verdict 3 ERROR "$1"; }
+      mkdir -p "$RUN/ton-tvm/src"; tgit archive HEAD | tar -x -C "$RUN/ton-tvm/src"
+      [ -n "$fver" ] || find "$RUN/ton-tvm/src" -type f \( -name '*.fc' -o -name '*.func' \) -exec sed -i '/^[[:space:]]*#pragma version/d' {} +
+      sd="$RUN/ton-tvm/src/$(dirname "$spath")"; ff=()
+      while IFS= read -r f; do [[ "$f" != *..* ]] && [ -f "$sd/$f" ] && ff+=("$f") || srcfail "[ton-tvm] func_files: no $f next to $spath"; done \
+        < <(jq -r '.func_files // [] | .[]' <<< "$tcfg")
+      [ ${#ff[@]} -gt 0 ] || srcfail "[ton-tvm] a FunC source needs func_files"
+      ( cd "$sd" && capped bwrap --dev-bind / / --unshare-net -- "$fbin" -SPA -o "$RUN/ton-tvm/func-out.fif" "${ff[@]}" ) > "$RUN/ton-tvm/func.log" 2>&1 \
+        || srcfail "func failed (see $RUN/ton-tvm/func.log)"
+      rm -rf -- "$RUN/ton-tvm/src"
+      srcf="$RUN/ton-tvm/func-out.fif"
+      if [ -n "$fver" ]; then SRC_NOTE="$repo@$chead, func_files ${ff[*]}, FunC 0.2.0 (ton v2022.09 ac9fc3a5, sha256 ${fsha:0:16})"
+      else SRC_NOTE="$repo@$chead, func_files ${ff[*]}, '#pragma version' lines removed"; fi
+    elif [[ "$src" =~ ^@release/([A-Za-z0-9][A-Za-z0-9._/-]*\.fif)$ ]] && [[ "$src" != *..* ]]; then srcf="$th/${BASH_REMATCH[1]}"
+    elif [[ "$src" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.fif$ ]]; then srcf="$impl_dir/$src"
+    else srcf=""; fi
+    [ -n "$srcf" ] && [ -f "$srcf" ] \
+      || verdict 3 ERROR "[ton-tvm] source must name a Fift assembler file in $impl_dir or @release/... (got '$src')"
+    [[ "$tnow" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$tnow" -lt 4294967296 ] || verdict 3 ERROR "[ton-tvm] now must be a unix time below 2^32 (got '$tnow')"
+    pb="$HERE/ton-tvm/profiles/$prof.boc"; pm="$HERE/ton-tvm/profiles/$prof.meta.json"
+    [[ "$prof" =~ ^[a-z0-9][a-z0-9._-]*$ ]] && [ -f "$pb" ] && [ -f "$pm" ] \
+      || verdict 3 ERROR "[ton-tvm] profile must name a config profile in fuzz/ton-tvm/profiles/ (got '$prof')"
+    psha=$(sha256sum < "$pb" | cut -d' ' -f1)
+    [ "$psha" = "$(jq -r .boc_sha256 "$pm")" ] || verdict 3 ERROR "config profile $prof.boc is not the recorded one: sha256 $psha, recorded $(jq -r .boc_sha256 "$pm")"
+    mkdir -p "$RUN/ton-tvm"
+    printf '"%s" include 2 boc+>B "%s" B>file\n' "$srcf" "$RUN/ton-tvm/code.boc" > "$RUN/ton-tvm/build.fif"
+    if ! capped bwrap --dev-bind / / --unshare-net -- "$th/bin/fift" -I "$th/lib" -s "$RUN/ton-tvm/build.fif" > "$RUN/ton-tvm/fift.log" 2>&1 \
+       || [ ! -s "$RUN/ton-tvm/code.boc" ]; then
+      verdict 3 ERROR "code build failed (see $RUN/ton-tvm/fift.log)"
+    fi
+    chash=$("$py" -B -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$RUN/ton-tvm/code.boc")
+    [ -z "$expc" ] || [ "$expc" = "$chash" ] \
+      || verdict 2 BLOCKED "code cell hash $chash differs from expect_code_hash $expc (fv.toml); not coupled"
+    EVM_JSON=$(jq -nc --arg rel "${FV_TON_TVM_RELEASE:-v2026.10}" --arg esha "$esha" --arg tsha "$tsha" --arg prof "$prof" --argjson pmeta "$(cat "$pm")" \
+      --arg src "$src" --arg ssha "$(sha256sum < "$srcf" | cut -d' ' -f1)" --arg ch "$chash" --arg exp "$expc" --argjson now "$tnow" --arg snote "${SRC_NOTE:-}" \
+      --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" \
+      '{executor: "ton libemulator (reference), in process", release: $rel, emulator_sha256: $esha, install_tree_sha256: $tsha,
+        config_profile: {name: $prof, config_cell_hash: $pmeta.config_cell_hash, boc_sha256: $pmeta.boc_sha256, key_block: $pmeta.key_block,
+                         global_version: $pmeta.global_version},
+        compiler: (if $snote == "" then "fift (Asm.fif)" else "func, then fift (Asm.fif)" end), source: $src, source_note: (if $snote == "" then null else $snote end),
+        source_sha256: $ssha, code_hash: $ch, expect_code_hash: (if $exp == "" then null else $exp end),
+        now: $now, client_sha256: $cs}')
+    : > "$RUN/ton-tvm/status.jsonl"
+    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+      verdict 3 ERROR "oracle build failed (see $LOG)"
+    fi
+    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    BIN="$RUN/fuzz-$target"
+    tenv() { printf 'FV_TON_TVM_EMULATOR=%q FV_TON_TVM_CONFIG=%q FV_TON_TVM_CONFIG_HASH=%q FV_TON_TVM_CODE=%q FV_TON_TVM_CODE_HASH=%q FV_TON_TVM_NOW=%q FV_TON_TVM_STATUS=%q' \
+      "$emu" "$pb" "$(jq -r .config_cell_hash "$pm")" "$RUN/ton-tvm/code.boc" "$chash" "$tnow" "$1"; }
+    # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap.
+    printf '#!/bin/sh\nexec %q -B -I %q "$@"\n' "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
+    chmod +x "$BIN.inner"
+    printf '#!/bin/sh\nexec bwrap --dev-bind / / --unshare-net -- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q %s %q -B -I %q "$@"\n' \
+      "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/ton-tvm" "$(tenv "$RUN/ton-tvm/status.jsonl")" "$py" "$HERE/python/fv_diff.py" > "$BIN"
+    chmod +x "$BIN"
+    # The labels-only replay: the same deployment offline, then the oracle only; its own status file.
+    if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
+      BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec bwrap --dev-bind / / --unshare-net -- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q %s %q -B -s -P %q "$@"\n' \
+        "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/ton-tvm" "$(tenv "$RUN/classify/ton-tvm-status.jsonl")" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
+      chmod +x "$BIN_CLS"
+      CLS_FILE=(--classes-file "$cmake_dir/classes.py")
+    fi
+    impl="$impl_dir"
+    ;;
+  *) verdict 3 ERROR "unknown --lang $lang (cpp|rust|python|evm|tron-tvm|ton-tvm)" ;;
 esac
 classify_line_in() { # a verdict log must never come from the classify build
   local f; for f in "$@"; do [ -f "$f" ] && grep -q 'diff-oracle: CLASSIFY BUILD' "$f" && return 0; done; return 1
@@ -737,10 +877,10 @@ keep_reproducers() { # a failing input joins the persisted corpus, so replay fai
 }
 
 # Every process that runs the implementation under test runs offline: inside capped_off, except for a
-# language whose driver wrapper enters its own network namespace (TRON-TVM; nested namespaces are not
+# language whose driver wrapper enters its own network namespace (TRON-TVM, TON-TVM; nested namespaces are not
 # allowed on every host), whose wrapper must then say so, else ERROR.
 CAP_BIN=capped_off; CAP_CLS=capped_off
-if [ "$lang" = tron-tvm ]; then
+if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   for w in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do
     grep -q -- '--unshare-net' "$w" 2>/dev/null || verdict 3 ERROR "the $lang wrapper $w does not enter its own network namespace"
   done
@@ -757,7 +897,13 @@ $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/" "$corp
 replay_rc=$?
 classify_line_in "$RUN/replay.log" && verdict 3 ERROR "the replay ran a classify build, which never compares"
 executor_verdict() { # executor_verdict LOG: an executor failure is ERROR / BLOCKED, never a finding
-  if grep -q '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1"; then
+  if grep -q '^fv_ton_tvm: DEPLOYED CODE MISMATCH' "$1"; then
+    verdict 2 BLOCKED "$(grep -m1 '^fv_ton_tvm: DEPLOYED CODE MISMATCH' "$1" | sed 's/^fv_ton_tvm: //' | cut -c1-200)"
+  elif grep -q '^fv_ton_tvm: EXECUTOR ERROR' "$1"; then
+    verdict 3 ERROR "TON-TVM reference executor: $(grep -m1 '^fv_ton_tvm: EXECUTOR ERROR' "$1" | sed 's/^fv_ton_tvm: EXECUTOR ERROR: //' | cut -c1-200)"
+  elif [ "$lang" = ton-tvm ] && grep -q 'ERROR: libFuzzer: timeout' "$1"; then
+    verdict 3 ERROR "TON-TVM reference executor: an input exceeded the per-input timeout (${T_OUT} s): the executor's time, not a finding"
+  elif grep -q '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1"; then
     verdict 2 BLOCKED "$(grep -m1 '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1" | sed 's/^fv_tron_tvm: //' | cut -c1-200)"
   elif grep -q '^fv_tron_tvm: EXECUTOR ERROR' "$1"; then
     verdict 3 ERROR "TRON-TVM reference executor: $(grep -m1 '^fv_tron_tvm: EXECUTOR ERROR' "$1" | sed 's/^fv_tron_tvm: EXECUTOR ERROR: //' | cut -c1-200)"
@@ -1031,7 +1177,25 @@ tron_tvm_observed() {
           cpu_time_limit: (if ($c | contains("debug=true")) then "disabled (--debug, observed in every driver); OUT_OF_TIME not covered" else "UNKNOWN" end),
           processes: {driver_starts: $n, with_transactions: $k}}' <<< "$EVM_JSON")
 }
+# A PASS needs the TON-TVM to have run, as for the TRON-TVM: every emulator any verdict-binary process started
+# reports to status.jsonl (only lo, the pinned emulator build), so this runs again after each of those processes.
+ton_tvm_observed() {
+  [ "$lang" = ton-tvm ] || return 0
+  S="$RUN/ton-tvm/status.jsonl"
+  nready=$(jq -s '[.[] | select(.event == "ready")] | length' "$S" 2>/dev/null || echo 0)
+  ncall=$(jq -s '[.[] | select(.event == "call")] | length' "$S" 2>/dev/null || echo 0)
+  nlo=$(jq -s '[.[] | select(.event == "ready" and .net_ifaces == ["lo"])] | length' "$S" 2>/dev/null || echo 0)
+  nver=$(jq -s --arg c "857b8a57a178e6ae0fe7fa86e7d81c5233de8560" '[.[] | select(.event == "ready" and .emulator.emulatorLibCommitHash == $c)] | length' "$S" 2>/dev/null || echo 0)
+  if [ "$nready" -lt 1 ] || [ "$ncall" -lt 1 ]; then
+    verdict 3 ERROR "the TON-TVM reference did not demonstrably run: $nready emulator start(s), $ncall process(es) with a transaction (does the binding call fv_ton_tvm?)"
+  fi
+  [ "$nlo" -eq "$nready" ] || verdict 3 ERROR "a fuzz process saw network interfaces other than lo: $(jq -c -s '[.[] | select(.event == "ready") | .net_ifaces] | unique' "$S")"
+  [ "$nver" -eq "$nready" ] || verdict 3 ERROR "an emulator reported another build than ton 857b8a57 ($((nready - nver)) of $nready)"
+  EVM_JSON=$(jq -c --argjson n "$nready" --argjson k "$ncall" \
+    '. + {network: "none (observed: only lo in every fuzz process, \($n) of \($n))", processes: {emulator_starts: $n, with_transactions: $k}}' <<< "$EVM_JSON")
+}
 tron_tvm_observed
+ton_tvm_observed
 
 # 4b. Class-guided retention. libFuzzer's corpus keeps only inputs that add coverage, so an edge class the
 # campaign generated can be missing from it. The classify build (oracle only, never the implementation)
@@ -1140,6 +1304,7 @@ retention() {
 retention
 test_hook_replay_status retention
 tron_tvm_observed   # the retention replay's drivers too
+ton_tvm_observed
 
 # 5. Corpus persistence.
 # The merge re-runs every input in a fresh inner process. A failure there is a finding: libFuzzer would
@@ -1172,6 +1337,7 @@ if [ "$merge" -eq 1 ]; then
 fi
 [ "$merge" -eq 1 ] && test_hook_replay_status merge
 tron_tvm_observed   # and the merge's
+ton_tvm_observed
 # 6. Edge-case classification (labels only).
 classify corpus
 verdict 0 PASS "no mismatch"

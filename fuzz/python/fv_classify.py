@@ -85,7 +85,9 @@ def load_classes():
 harness_paths()
 B = load(os.environ["FV_BINDING"], "fv_binding")
 LIB = load_oracle(B)
-TRON_TVM = bool(os.environ.get("FV_TRON_TVM_CMD"))
+VM, VM_NAME = (("fv_tron_tvm", "TRON-TVM") if os.environ.get("FV_TRON_TVM_CMD")
+               else ("fv_ton_tvm", "TON-TVM") if os.environ.get("FV_TON_TVM_EMULATOR") else (None, None))
+TRON_TVM = VM is not None  # a contract on a reference executor (TRON-TVM or TON-TVM)
 try:
     DESCRIBE, CLASSES, UNIVERSE, HEADER = load_classes()
 except Exception as e:  # noqa: BLE001 — labels only: record and stop, never a verdict
@@ -99,7 +101,7 @@ if hasattr(B, "warm_up"):
 
 
 def _tx_count() -> int:
-    m = sys.modules.get("fv_tron_tvm")
+    m = sys.modules.get(VM) if VM else None
     return m.TX_COUNT if m is not None else -1
 
 
@@ -109,7 +111,7 @@ PHASE = ["start"]
 
 def TestOneInput(data: bytes) -> None:
     if TRON_TVM and _tx_count() != TX0:
-        _header_error(f"the TRON-TVM client sent {_tx_count() - TX0} transaction(s) during the oracle-only replay")
+        _header_error(f"the {VM_NAME} client sent {_tx_count() - TX0} transaction(s) during the oracle-only replay")
         os._exit(3)
     inp = Input(data)
     s, steps, saturate, repeated = prefix(B, inp, PHASE)
@@ -136,7 +138,7 @@ def TestOneInput(data: bytes) -> None:
             print("  classes:" + "".join(f" [{c}]" for c in names + k.infos))
         s = want
     if TRON_TVM and _tx_count() != TX0:
-        _header_error(f"the TRON-TVM client sent {_tx_count() - TX0} transaction(s) during the oracle-only replay")
+        _header_error(f"the {VM_NAME} client sent {_tx_count() - TX0} transaction(s) during the oracle-only replay")
         os._exit(3)
     if RETAIN:
         new = [c for c in hits if c not in RETAINED]

@@ -21,7 +21,7 @@ for old in fv_tvm.py FvTvmDriver.java; do
     out=$(jq -c --arg n "$old" '. + {($n): {match: false, reason: "old name before the TRON-TVM rename (now fv_tron_tvm.py / FvTronTvmDriver.java)"}}' <<< "$out"); rc=1
   fi
 done
-for name in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp fv_diff.rs fv_diff.py fv_input.py fv_sink.py fv_classify.py fv_oracle_bytes.py fv_evm.rs fv_tron_tvm.py FvTronTvmDriver.java; do
+for name in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp fv_diff.rs fv_diff.py fv_input.py fv_sink.py fv_classify.py fv_oracle_bytes.py fv_evm.rs fv_tron_tvm.py FvTronTvmDriver.java fv_ton_tvm.py; do
   f="$dir/$name"
   [ -e "$f" ] || [ -L "$f" ] || continue
   src="$HERE/$name"
@@ -32,6 +32,7 @@ for name in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp fv_diff.rs
   [ "$name" = fv_evm.rs ] && src="$HERE/evm/fv_evm.rs"        # the EVM executor
   [ "$name" = fv_tron_tvm.py ] && src="$HERE/tron-tvm/fv_tron_tvm.py"        # the TRON-TVM client
   [ "$name" = FvTronTvmDriver.java ] && src="$HERE/tron-tvm/FvTronTvmDriver.java"  # the TRON-TVM reference driver
+  [ "$name" = fv_ton_tvm.py ] && src="$HERE/ton-tvm/fv_ton_tvm.py"        # the TON-TVM client
   first=$(head -1 "$src")
   n=""; commit=""; body=""; pinned=""; hdr_ok=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
