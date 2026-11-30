@@ -293,6 +293,8 @@ RETAIN_JSON=null
 #   FV_TEST_HOOK_REPLAY_STATUS=retention|merge  (--lang tron-tvm) after that replay, append one forged "ready"
 #     observation (a driver that saw an interface other than lo), as a driver started in that replay would write
 #     it; the driver checks that follow that replay must then refuse the run.
+#   FV_TEST_HOOK_ORACLE_EDIT=REL  right after the lock check, append a line to the project's locked file REL (a regular
+#     file inside the project, else ERROR): a writer between the check and the oracle copy, which must be BLOCKED.
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
@@ -350,7 +352,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
-    --arg lock "$(sha256sum "$lock" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
+    --arg lock "$(sha256sum "${lockc:-$lock}" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
     --arg mm "$(cat "$RUN/campaign.log" "$RUN/merge.log" 2>/dev/null | grep -m1 'diff-oracle: MISMATCH')" \
     --arg art "$(ls "$RUN"/artifacts/ 2>/dev/null | head -1)" \
     --arg stats "$(grep -E '^(stat::number_of_executed_units|stat::average_exec_per_sec|stat::new_units_added)' "$RUN/campaign.log" 2>/dev/null | tr '\n' ' ')" \
@@ -384,11 +386,20 @@ verdict() { # verdict EXIT VERDICT DETAIL
 [ -z "$BAD_LIMIT" ] || verdict 3 ERROR "fv.toml: limits must be positive whole numbers (0 disables a limit; len_control may be 0): ${BAD_LIMIT% }"
 [ -z "$BAD_RETAIN" ] || verdict 3 ERROR "fv.toml: retain_runs must be a whole number below 2^31 (0 skips retention) and retain_seed one from 1 to 2^32-1 (0 would be random): ${BAD_RETAIN% }"
 
-# 1. Lock and trusted oracle copy.
+# 1. Lock and trusted oracle copy. The lock (with its signature and allowed signers) is copied once into the run; the
+# check reads the copies, the oracle copy is made from the copied lock and checked against it (sha256sum --check:
+# a writer between the check and the copy is BLOCKED), and fuzz.json records the copy's sha256 (lock_digest).
+lockd=$(mktemp -d "$RUN/lock.XXXXXX") || verdict 3 ERROR "cannot make the lock copy directory in $RUN"
+for f in "$lock" "$lock.sig" "${lock%.sha256}.allowed_signers"; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || verdict 2 BLOCKED "$f is not a regular file; oracle not built"
+  cp -- "$f" "$lockd/" || verdict 3 ERROR "cannot copy $f into the run"
+done
+lockc="$lockd/$(basename "$lock")"
 if [ "$draft" -eq 1 ]; then
-  "$HERE/../scripts/spec_lock.sh" check-content "$proj" "$lock" >> "$LOG" 2>&1 \
+  "$HERE/../scripts/spec_lock.sh" check-content "$proj" "$lockc" >> "$LOG" 2>&1 \
     || verdict 2 BLOCKED "draft spec project differs from its unsigned manifest; oracle not built"
-elif ! "$HERE/../scripts/spec_lock.sh" check "$proj" "$lock" >> "$LOG" 2>&1; then
+elif ! "$HERE/../scripts/spec_lock.sh" check "$proj" "$lockc" >> "$LOG" 2>&1; then
   verdict 2 BLOCKED "spec project differs from its lock; oracle not built"
 fi
 # 1b. Vendored harness files in the fuzz directory.
@@ -398,8 +409,15 @@ if [ $vrc -ne 0 ]; then
   verdict 1 FAIL "vendored harness file differs from the harness copy at its cited commit: $(jq -r 'to_entries[] | select(.value.match | not) | "\(.key) (commit \(.value.cited_commit | if . == "" then "none" else . end))"' <<< "$VENDORED_JSON" | tr '\n' ' ')"
 fi
 
+if [ -n "${FV_TEST_HOOK_ORACLE_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the lock check
+  he="$proj/$FV_TEST_HOOK_ORACLE_EDIT"
+  [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_ORACLE_EDIT names no regular file in the project"
+  echo "-- edited after the lock check (test hook)" >> "$he"
+fi
 mkdir -p "$RUN/oracle_project"
-(cd "$proj" && cut -d' ' -f3- "$lock" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
+(cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
+(cd "$RUN/oracle_project" && sha256sum --check --quiet --strict "$lockc") >> "$LOG" 2>&1 \
+  || verdict 2 BLOCKED "the oracle copy differs from the lock it was checked against; oracle not built"
 
 # 2. Build.
 cfg=(-S "$cmake_dir" -B "$RUN/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang

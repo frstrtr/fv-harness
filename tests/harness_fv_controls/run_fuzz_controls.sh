@@ -87,7 +87,8 @@
 #   c116_retain_uncaptured  a generation that stops on an input it could not leave behind (a test hook: its artifact
 #                 directory unwritable, the recording off) is ERROR "not captured", never PASS: (a) a trap,
 #                 (b) an AddressSanitizer report, (c) a LeakSanitizer report.
-#   c120_source_record  the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
+#   c120_source_record  (f) the oracle copy is checked against the lock: a writer between the lock check and the copy
+#                 is BLOCKED before any build. And the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
 #                 subdirectory of the implementation, a .pyc file and a file named build, and a source in a target/
 #                 subdirectory of the binding, are all recorded, and of the corpus only the files not named by their
 #                 content (the seeds); (b) a symbolic link in the implementation: ERROR
@@ -592,8 +593,17 @@ for k in d e; do
   { [ $rk -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("changed during the campaign")) and .test_hooks == ["FV_TEST_HOOK_SRC_EDIT"]' \
       "$V120/$k/run/fuzz.json" > /dev/null; } || r120+="($k) exit=$rk $(jq -c '{verdict, detail, test_hooks}' "$V120/$k/run/fuzz.json" 2>/dev/null | cut -c1-160); "
 done
+# (f) The oracle copy is checked against the lock it was checked with: a writer between the lock check and the copy
+# (FV_TEST_HOOK_ORACLE_EDIT on a copy of the fixture project) is BLOCKED before any build, and the hook is recorded.
+mk120 f; cp -r "$FIX" "$V120/f/proj"; rm -rf "$V120/f/proj/.lake"
+env FV_TEST_HOOK_ORACLE_EDIT=spec/challenge/Challenge.lean "$ROOT/fuzz/run_fuzz.sh" --lean-project "$V120/f/proj" --lock "$LOCK" \
+  --cmake-dir "$V120/f/fuzz" --target diff_transfer --corpus "$V120/f/fuzz/corpus" --no-merge --out "$V120/f/run" --runs 1 \
+  --impl-dir "$V120/f/impl" > "$V120/f/run_fuzz.out" 2>&1; rf=$?
+{ [ $rf -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("the oracle copy differs from the lock"))
+     and (.test_hooks | index("FV_TEST_HOOK_ORACLE_EDIT"))' "$V120/f/run/fuzz.json" > /dev/null && [ ! -d "$V120/f/run/build" ]; } \
+  || r120+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:100]), test_hooks}' "$V120/f/run/fuzz.json" 2>/dev/null); "
 if [ -z "$r120" ]; then
-  echo "c120_source_record OK (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
+  echo "c120_source_record OK (f) a writer between the lock check and the oracle copy: BLOCKED before any build; (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
 else
   echo "c120_source_record WRONG $r120"; fails=1
 fi
