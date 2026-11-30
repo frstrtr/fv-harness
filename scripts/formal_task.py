@@ -572,9 +572,19 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
     excluded:      only the run's own generated directories, by exact path (the project's .lake, and any
                    further directories the caller names); a source directory that merely happens to be
                    called build or .lake elsewhere is NOT excluded.
-    tracked_changes: whether tracked files differ from HEAD (git only)."""
+    tracked_changes: whether tracked files differ from HEAD (git only).
+    A tree that cannot be recorded is never closed: git refusing a repository the project is in (for example "dubious
+    ownership": CLOSE's git reads no global configuration, so safe.directory does not apply), or a project in no git
+    repository and with no .source-commit, gives a "refused: ..." source, which CLOSE refuses with that cause."""
     gen = [g.resolve() for g in ([proj / ".lake"] + list(generated or [])) if g.exists()]
     top = git("-C", str(proj), "rev-parse", "--show-toplevel", capture_output=True, text=True)
+    refused = lambda why: {"commit": None, "source": f"refused: {why}", "content_tree": None, "content_kind": None,
+                           "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
+    if top.returncode != 0:
+        inside = next((d for d in [proj, *proj.parents] if (d / ".git").exists()), None)
+        if inside is not None:   # a repository is there, but git will not read it: never treated as "no git"
+            err = " ".join((top.stderr or "").split())[:200] or f"exit {top.returncode}"
+            return refused(f"git cannot read the repository at {inside} ({err})")
     if top.returncode == 0:
         root = pathlib.Path(top.stdout.strip()).resolve()
         rw = git_rewrites(root)
@@ -618,8 +628,7 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
             return {"commit": f.read_text().strip(), "source": str(f), "content_tree": h.hexdigest(),
                     "content_kind": "sha256 of a sorted sha256 manifest", "commit_tree": None,
                     "content_equals_commit": None, "tracked_changes": None, "excluded": rel, "manifest": man}
-    return {"commit": None, "source": "unknown", "content_tree": None, "content_kind": None,
-            "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
+    return refused(f"{proj} is in no git repository and has no .source-commit, so no tree can be recorded")
 
 
 def harness_state() -> dict:

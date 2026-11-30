@@ -115,7 +115,7 @@
 #                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
 #                 override. (g) The ssh worker path still gets the socket: --remote ssh:C124:1 whose ssh arguments
 #                 (FV_WORKER_SSH_C124: -F /dev/null and a ProxyCommand that records the SSH_AUTH_SOCK it sees, then
-#                 fails) make the worker connection fail (ERROR), and the ProxyCommand saw the caller's socket.
+#                 fails; a worker target that any bundle meets) make the worker connection fail (ERROR), and the ProxyCommand saw the caller's socket.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -702,6 +702,7 @@ env SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$F
 mkdir -p "$V124/g-corpus"; cp -r "$CPP/corpus/." "$V124/g-corpus/"   # (g)
 printf '#!/bin/sh\nprintf "%%s" "${SSH_AUTH_SOCK:-unset}" > %q\nexit 1\n' "$V124/g-proxy-saw" > "$V124/g-proxy"; chmod +x "$V124/g-proxy"
 env SSH_AUTH_SOCK="$V124/agent.sock" FV_WORKER_SSH_C124="-F /dev/null -o ProxyCommand=$V124/g-proxy c124-worker" \
+  FV_WORKER_GLIBC_MAX_C124=99.0 FV_WORKER_GLIBCXX_MAX_C124=99.0 \
   "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$V124/g-corpus" \
   --no-merge --out "$V124/g" --runs 100 --remote ssh:C124:1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/g.out" 2>&1; rg=$?
 { [ $rg -eq 3 ] && [ "$(cat "$V124/g-proxy-saw" 2>/dev/null)" = "$V124/agent.sock" ] \
