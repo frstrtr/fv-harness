@@ -35,6 +35,8 @@ print(json.dumps({
     "stages": stages,
     "exports_sha256": exports,
     "provenance": prov.read_text().splitlines() if prov.is_file() else [],
+    # The Lean toolchain tree the gate ran (scripts/tree_digest.sh): its digest, the host pin and whether they match.
+    "toolchain_tree": json.loads((run_p / "toolchain.json").read_text()) if (run_p / "toolchain.json").is_file() else None,
     "run_dir": str(run_p),
     # Test hooks (FV_TEST_HOOK_*) set during the run: controls only; CLOSE refuses a run with any.
     "test_hooks": (run_p / "test_hooks.txt").read_text().split() if (run_p / "test_hooks.txt").is_file() else [],

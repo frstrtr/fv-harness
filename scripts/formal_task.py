@@ -677,6 +677,12 @@ def cmd_close(a):
     if th:  # test hooks forge observations for controls, never for a countable campaign
         t.move(st, "ERROR", f"CLOSE refused: the campaign ran with test hooks {', '.join(th)}")
         return 3
+    # A toolchain the host pins must have matched at the gate and at COUPLE (each refuses otherwise; this is the record).
+    bad_tc = [n for n, tr in [("gate lean", verdict.get("toolchain_tree") or {})] + list(((fz.get("env") or {}).get("trees") or {}).items())
+              if (tr or {}).get("match") == "no"]
+    if bad_tc:
+        t.move(st, "ERROR", f"CLOSE refused: a toolchain tree differs from the host's pin: {', '.join(bad_tc)}")
+        return 3
     gth = verdict.get("test_hooks") or []
     if gth:  # the same for the gate: a hook edits trusted files to test the held-out copy
         t.move(st, "ERROR", f"CLOSE refused: the gate ran with test hooks {', '.join(gth)}")
@@ -882,6 +888,7 @@ def cmd_close(a):
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
+        "toolchain_tree": verdict.get("toolchain_tree"),  # the gate's Lean toolchain digest, pinned or not (v0.4.0)
         "tier2": {"budget": st.get("budget"), "max_attempts": st.get("max_attempts"),
                   "same_failure_wall": st.get("same_failure_wall"), "stats": st.get("tier2_stats")},
         "stubs": st["stubs"], "rounds": st["rounds"], "history": st["history"],

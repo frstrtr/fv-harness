@@ -225,6 +225,15 @@ ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0
     tools: {clang: $clang, cmake: $cmake, python3: $py3, lean: $lean}}')
 env_tool() { ENV_JSON=$(jq -c --arg k "$1" --arg v "$2" '.tools[$k] = $v' <<< "$ENV_JSON"); }  # env_tool NAME VERSION
 env_path() { ENV_JSON=$(jq -c --arg k "$1" --arg v "$2" '.paths[$k] = $v' <<< "$ENV_JSON"); }  # env_path NAME PATH
+env_tree() { # env_tree NAME DIR PIN: a toolchain tree's digest (scripts/tree_digest.sh) into fuzz.json .env.trees;
+  # with a host pin (config/hosts.env), a tree that differs is ERROR before anything is built
+  local got m
+  got=$("$HERE/../scripts/tree_digest.sh" "$2" 2>&1) || verdict 3 ERROR "the $1 toolchain tree $2 cannot be read: $got"
+  m=$( [ -z "$3" ] && echo unpinned || { [ "$got" = "$3" ] && echo yes || echo no; })
+  ENV_JSON=$(jq -c --arg k "$1" --arg p "$2" --arg g "$got" --arg w "$3" --arg m "$m" \
+    '.trees[$k] = {path: $p, sha256: $g, pinned: (if $w == "" then null else $w end), match: $m}' <<< "$ENV_JSON")
+  [ "$m" != no ] || verdict 3 ERROR "the $1 toolchain tree $2 has digest $got, not the host's pin $3"
+}
 [ -n "$runs" ] || [ -n "$secs" ] || runs=1000000
 [[ "$jobs" =~ ^[1-9][0-9]*$ ]] || die "--jobs must be a positive whole number"
 [ -z "$runs" ] || { [[ "$runs" =~ ^[1-9][0-9]{0,9}$ ]] && [ "$runs" -le 2147483647 ]; } || die "--runs must be a positive whole number below 2^31 (got '$runs')"
@@ -358,6 +367,9 @@ verdict() { # verdict EXIT VERDICT DETAIL
 
 [ -z "$BAD_LIMIT" ] || verdict 3 ERROR "fv.toml: limits must be positive whole numbers (0 disables a limit; len_control may be 0): ${BAD_LIMIT% }"
 [ -z "$BAD_RETAIN" ] || verdict 3 ERROR "fv.toml: retain_runs must be a whole number below 2^31 (0 skips retention) and retain_seed one from 1 to 2^32-1 (0 would be random): ${BAD_RETAIN% }"
+
+# 0b. The Lean toolchain the oracle is built with, by tree digest (FV_LEAN_TC_TREE_SHA256 in config/hosts.env).
+env_tree lean "$LEAN_TC" "${FV_LEAN_TC_TREE_SHA256:-}"
 
 # 1. Lock and trusted oracle copy.
 if [ "$draft" -eq 1 ]; then
@@ -520,6 +532,7 @@ case "$lang" in
     py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"; env_path python "$py"
     { [ -x "$py" ] && "$py" -I -c 'import atheris' 2>/dev/null; } || verdict 3 ERROR "atheris not available to $py (docs/LANGUAGES.md)"
     env_tool python "$("$py" -I -c 'import sys, atheris; print(sys.version.split()[0], sys.prefix, "atheris", getattr(atheris, "__version__", "?"))' 2>&1)"
+    env_tree python_venv "$(cd "$(dirname "$py")/.." && pwd -P)" "${FV_PY_TREE_SHA256:-}"
     impl_dir="$SRC_IMPL_DIR"
     bnd="$cmake_dir/binding.py"
     [ -f "$bnd" ] || verdict 3 ERROR "no Python binding $bnd"
@@ -669,6 +682,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       || verdict 3 ERROR "the TON-TVM Python environment is not installed at $py (atheris, pytoniq-core, PyNaCl; docs/TON-TVM-REFERENCE.md)"
     env_tool ton_python "$("$py" -B -I -c 'import sys, importlib.metadata as m; print(sys.version.split()[0], sys.prefix, *(f"{p} {m.version(p)}" for p in ("atheris", "pytoniq-core", "PyNaCl")))' 2>&1)"
     th="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/${FV_TON_TVM_RELEASE:-v2026.10}"; env_path ton_tvm_home "$th"
+    env_tree ton_venv "$(cd "$(dirname "$py")/.." && pwd -P)" "${FV_TON_VENV_TREE_SHA256:-}"
     emu="$th/emulator/libemulator.so"
     [ -f "$emu" ] && [ -x "$th/bin/fift" ] || verdict 3 ERROR "TON-TVM reference executor not installed under $th (docs/TON-TVM-REFERENCE.md)"
     command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \

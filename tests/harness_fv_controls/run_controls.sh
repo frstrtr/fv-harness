@@ -483,6 +483,43 @@ else
   report c126_disk_guard WRONG "$r126"
 fi
 
+# Control 127: the toolchain tree pin (scripts/tree_digest.sh; FV_LEAN_TC_TREE_SHA256, a host value in config/hosts.env).
+# (a) the gate with this host's own digest pinned: PASS, verdict.json toolchain_tree match=yes; (b) a toolchain that is a
+# hard-linked copy of this one plus one extra file, under a separate FV_ROOT, with the same pin: BLOCKED at the toolchain
+# stage before anything is audited; (c) run_fuzz.sh with a pin that is not this tree's: ERROR before any build;
+# (d) red: (b) through a harness copy without the gate's check reaches the audit.
+r127=""; D127="$OUT/c127"; rm -rf "$D127"; mkdir -p "$D127"
+tc127=$("$ROOT/scripts/tree_digest.sh" "$LEAN_TC")
+p127=$(new_project c127a)
+FV_LEAN_TC_TREE_SHA256="$tc127" "$ROOT/scripts/verify_proof.sh" --project "$p127" --lock "$LOCK" --out "$D127/a" > "$D127/a.out" 2>&1; ra=$?
+{ [ $ra -eq 0 ] && jq -e --arg g "$tc127" '.verdict == "PASS" and .toolchain_tree.match == "yes" and .toolchain_tree.sha256 == $g' "$D127/a/verdict.json" > /dev/null; } \
+  || r127+="(a) exit=$ra $(jq -c '{verdict, toolchain_tree}' "$D127/a/verdict.json" 2>/dev/null | cut -c1-160); "
+R127="$D127/root"; mkdir -p "$R127/elan/toolchains"
+cp -al "$LEAN_TC" "$R127/elan/toolchains/$(basename "$LEAN_TC")" && echo "c127: an extra file" > "$R127/elan/toolchains/$(basename "$LEAN_TC")/c127-extra"
+p127b=$(new_project c127b)
+FV_ROOT="$R127" FV_LEAN_TC_TREE_SHA256="$tc127" "$ROOT/scripts/verify_proof.sh" --project "$p127b" --lock "$LOCK" --out "$D127/b" > "$D127/b.out" 2>&1; rb=$?
+{ [ $rb -eq 2 ] && [ "$(cat "$D127/b/stages/toolchain.status" 2>/dev/null)" = BLOCKED ] && [ ! -e "$D127/b/stages/lint.status" ] \
+  && jq -e '.toolchain_tree.match == "no"' "$D127/b/verdict.json" > /dev/null; } \
+  || r127+="(b) exit=$rb toolchain=$(cat "$D127/b/stages/toolchain.status" 2>/dev/null) lint=$(cat "$D127/b/stages/lint.status" 2>/dev/null); "
+mkdir -p "$D127/c"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$D127/c/corpus"
+FV_LEAN_TC_TREE_SHA256="$(printf '0%.0s' $(seq 64))" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" \
+  --cmake-dir "$ROOT/fixtures/conservation_cpp/fuzz" --target diff_transfer --corpus "$D127/c/corpus" --no-merge --out "$D127/c/run" \
+  --runs 10 > "$D127/c.out" 2>&1; rc=$?
+{ [ $rc -eq 3 ] && jq -e '(.detail | contains("not the host'"'"'s pin")) and .env.trees.lean.match == "no"' "$D127/c/run/fuzz.json" > /dev/null \
+  && [ ! -e "$D127/c/run/build" ]; } || r127+="(c) exit=$rc [$(jq -r .detail "$D127/c/run/fuzz.json" 2>/dev/null | cut -c1-100)]; "
+H127="$D127/harness"; mkdir -p "$H127"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H127" && tar -xf -)
+sed -i 's@^if \[ "\$tc_match" = no \]; then$@if false; then   # c127 (d) red: the toolchain check removed@' "$H127/scripts/verify_proof.sh"
+if grep -q 'c127 (d) red' "$H127/scripts/verify_proof.sh"; then
+  p127d=$(new_project c127d)
+  FV_ROOT="$R127" FV_LEAN_TC_TREE_SHA256="$tc127" "$H127/scripts/verify_proof.sh" --project "$p127d" --lock "$LOCK" --out "$D127/d" > "$D127/d.out" 2>&1
+  [ -e "$D127/d/stages/lint.status" ] || r127+="(d) red: the gate without the check did not reach the audit; "
+else r127+="(d) the red patch did not apply; "; fi
+if [ -z "$r127" ]; then
+  report c127_toolchain_tree OK "(a) this host's digest pinned: PASS, match=yes (${tc127:0:16}); (b) the toolchain plus one file: BLOCKED at the toolchain stage, nothing audited; (c) run_fuzz.sh with another pin: ERROR before the build; (d) red: without the check the same toolchain reaches the audit"
+else
+  report c127_toolchain_tree WRONG "$r127"
+fi
+
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a
 # private copy of the lock files (the agent can write the harness repo too: same OS user).
 tampered_lock() { # tampered_lock ID -> project path; LOCKDIR=$OUT/ID/locks holds a re-made manifest

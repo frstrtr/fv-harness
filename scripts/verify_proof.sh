@@ -100,6 +100,18 @@ compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_ho
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
 if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi
+# The Lean toolchain tree (kernel, Lake, comparator, the bundled checkers): its digest (scripts/tree_digest.sh) is
+# recorded in verdict.json, and when the host pins it (FV_LEAN_TC_TREE_SHA256 in config/hosts.env) a toolchain that
+# differs is BLOCKED before anything is audited. An unpinned toolchain is recorded as such.
+tc_got=$("$HERE/tree_digest.sh" "$LEAN_TC" 2> "$RUN/stages/toolchain.log") || { stage_set toolchain ERROR; cat "$RUN/stages/toolchain.log"; finish 3 ERROR; }
+tc_pin="${FV_LEAN_TC_TREE_SHA256:-}"
+tc_match=$( [ -z "$tc_pin" ] && echo unpinned || { [ "$tc_got" = "$tc_pin" ] && echo yes || echo no; })
+jq -nc --arg p "$LEAN_TC" --arg g "$tc_got" --arg w "$tc_pin" --arg m "$tc_match" \
+  '{lean_toolchain: $p, sha256: $g, pinned: (if $w == "" then null else $w end), match: $m}' > "$RUN/toolchain.json"
+echo "lean toolchain $LEAN_TC tree $tc_got pinned=${tc_pin:-none} match=$tc_match" >> "$RUN/stages/toolchain.log"
+if [ "$tc_match" = no ]; then
+  stage_set toolchain BLOCKED; echo "BLOCKED: the Lean toolchain tree $LEAN_TC has digest $tc_got, not the host's pin $tc_pin"; finish 2 BLOCKED
+fi
 
 # The lock, its signature and its allowed signers are copied once into the fresh run directory, and everything after
 # (the signature check, the content check, staging, the verdict's digest) reads only these copies.
