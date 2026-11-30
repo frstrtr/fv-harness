@@ -34,7 +34,7 @@ PATTERNS = [
 ]
 # A "<" or ">" that is part of another token is not a comparison.
 NOT_CMP = re.compile(r"<\||<;>|<\$>|<\*>|<\||->|=>|>>|\|>|<-|<<|<=|>=|\$>")
-TOP = re.compile(r"^(def|theorem|lemma|structure|inductive|abbrev|instance|end|namespace|section|open|@\[|/--|/-!|private|noncomputable|partial|protected|mutual)\b")
+TOP = re.compile(r"^(?:(?:def|theorem|lemma|structure|inductive|abbrev|instance|end|namespace|section|open|private|noncomputable|partial|protected|mutual)\b|@\[|/--|/-!)")
 
 
 def code_mask(text: str) -> list[bool]:
