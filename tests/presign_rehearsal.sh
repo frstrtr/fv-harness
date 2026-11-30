@@ -114,7 +114,7 @@ for s in "${SUITE[@]}"; do
   args=("${cmd[@]:1}"); case "${cmd[0]}" in tests/harness_fv_controls/run_*) args=("$out" "${args[@]}") ;; esac
   say "== $name start $(date -Is)"
   (cd "$RT/harness" && bash "${cmd[0]}" "${args[@]}") > "$R/$name.log" 2>&1; rc=$?
-  say "== $name exit $rc $(date -Is): $(grep -c '^\(OK\|[a-z0-9_]* *OK\)' "$R/$name.log") OK, $(grep -cE 'WRONG|^[a-z0-9_]+ +(WRONG|FAIL)' "$R/$name.log") WRONG"
+  say "== $name exit $rc $(date -Is): $(grep -cE '^(OK|[a-z0-9_-]+ +OK)\b' "$R/$name.log") OK, $(grep -cE '^(WRONG|[a-z0-9_-]+ +(WRONG|FAIL))\b' "$R/$name.log") WRONG"
   [ $rc -eq 0 ] || fails=$((fails + 1))
 done
 unset FV_TEST_HOOK_REHEARSAL_KEY
