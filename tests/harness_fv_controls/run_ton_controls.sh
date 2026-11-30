@@ -21,8 +21,11 @@
 #                       LD_PRELOAD never reaches the run (the v0.3.4 environment guard): the normal DRAFT PASS
 #                       Signed coupling pins (spec/coupling.pins in the locked project): (f) every item pinned as
 #                       used: DRAFT PASS, the keys recorded; (g) another binding.py hash, (h) another code hash, (i) a
-#                       missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock (this run's
-#                       own key, shredded after signing) without coupling pins: BLOCKED; (l) red: (g) through a
+#                       missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without
+#                       coupling pins: BLOCKED (c5d pattern: an ephemeral key made in the control's own mktemp dir,
+#                       shredded after signing or by an EXIT trap, trusted only through the control's temporary pins
+#                       file, the run marked by the recorded hook FV_TEST_HOOK_EPHEMERAL_KEY so CLOSE refuses it; then
+#                       no key file left and the real pins and allowed_signers unchanged); (l) red: (g) through a
 #                       harness copy without the pin check: DRAFT PASS
 #   c79_ton_tvm_refusals (a) a binding that answers every step from the oracle and never sends to the
 #                       emulator: ERROR (every implementation step must run on the reference), not PASS;
@@ -232,20 +235,35 @@ for c in "g:binding.py pinned" "h:code_hash pinned" "i:fv.toml not pinned" "j:un
   { [ "$(jq -r .exit "$j" 2>/dev/null)" = 2 ] && jq -e --arg w "$want" '.detail | contains($w)' "$j" > /dev/null && [ ! -e "$OUT/c78${k}_pins/run/build" ]; } \
     || r+="($k) exit=$(jq -r .exit "$j" 2>/dev/null) [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 done
-# (k) a signed (countable) TON-TVM lock without coupling pins: BLOCKED. The key is this run's own, made here and
-# shredded after signing; the harness copy pins it.
-K78="$OUT/c78k"; fresh "$K78"; cp -r "$EX/lean" "$K78/lean"; rm -rf "$K78/lean/.lake"; cp -r "$EX/fuzz/corpus" "$K78/corpus"
-ssh-keygen -q -t ed25519 -N "" -C "c78k test key, this run only" -f "$K78/key" > /dev/null
+# (k) a signed (countable) TON-TVM lock without coupling pins: BLOCKED. On the c5d pattern, and only so:
+#   - the key is ephemeral, made inside this control's own fresh directory (mktemp), written nowhere else, and shredded
+#     right after signing, and by an EXIT trap if anything fails before that;
+#   - it is trusted only through this control's temporary pins file (FV_SIGNER_PINS) and the allowed_signers next to the
+#     temporary lock, never through config/signer_pins.txt, the locks/ files or the lock store;
+#   - the run carries the test hook FV_TEST_HOOK_EPHEMERAL_KEY, recorded in fuzz.json, so CLOSE refuses it.
+# Afterwards: no key file is left, and the real pins and allowed_signers are byte for byte unchanged.
+real_pins() { cat "$ROOT/config/signer_pins.txt" "$ROOT"/locks/*.allowed_signers 2>/dev/null | sha256sum | cut -d' ' -f1; }
+pins0=$(real_pins)
+K78=$(mktemp -d "$OUT/c78k.XXXX"); KEYD=$(mktemp -d "$K78/key.XXXX"); chmod 700 "$KEYD"
+c78k_shred() { [ -n "${KEYD:-}" ] && [ -d "$KEYD" ] && { find "$KEYD" -type f -exec shred -u {} + 2>/dev/null; rm -rf -- "$KEYD"; }; }
+trap c78k_shred EXIT
+cp -r "$EX/lean" "$K78/lean"; rm -rf "$K78/lean/.lake"; cp -r "$EX/fuzz/corpus" "$K78/corpus"
+ssh-keygen -q -t ed25519 -N "" -C "c78k ephemeral control key" -f "$KEYD/key" > /dev/null
 "$ROOT/scripts/spec_lock.sh" lock "$K78/lean" "$K78/wallet-k.sha256" > /dev/null 2>&1
-ssh-keygen -q -Y sign -f "$K78/key" -n fv-spec-lock "$K78/wallet-k.sha256" > /dev/null 2>&1
-printf 'c78k namespaces="fv-spec-lock" %s\n' "$(cut -d' ' -f1,2 "$K78/key.pub")" > "$K78/wallet-k.allowed_signers"
-printf 'wallet-k %s c78k test key\n' "$(ssh-keygen -lf "$K78/key.pub" | awk '{print $2}')" > "$K78/pins.txt"
-shred -u "$K78/key" 2>/dev/null || rm -f "$K78/key"
-FV_SIGNER_PINS="$K78/pins.txt" "$ROOT/fuzz/run_fuzz.sh" --lang ton-tvm --lean-project "$K78/lean" --lock "$K78/wallet-k.sha256" \
-  --cmake-dir "$EX/fuzz" --target diff_wallet --impl-dir "$EX/contract" --corpus "$K78/corpus" --no-merge --out "$K78/run" --runs 100 > "$K78/out" 2>&1
+ssh-keygen -q -Y sign -f "$KEYD/key" -n fv-spec-lock "$K78/wallet-k.sha256" > /dev/null 2>&1
+printf 'c78k namespaces="fv-spec-lock" %s\n' "$(cut -d' ' -f1,2 "$KEYD/key.pub")" > "$K78/wallet-k.allowed_signers"
+printf 'wallet-k %s c78k ephemeral control key\n' "$(ssh-keygen -lf "$KEYD/key.pub" | awk '{print $2}')" > "$K78/pins.txt"
+c78k_shred; trap - EXIT
+FV_TEST_HOOK_EPHEMERAL_KEY=c78k FV_SIGNER_PINS="$K78/pins.txt" "$ROOT/fuzz/run_fuzz.sh" --lang ton-tvm --lean-project "$K78/lean" \
+  --lock "$K78/wallet-k.sha256" --cmake-dir "$EX/fuzz" --target diff_wallet --impl-dir "$EX/contract" --corpus "$K78/corpus" \
+  --no-merge --out "$K78/run" --runs 100 > "$K78/out" 2>&1
 jk="$K78/run/fuzz.json"
-{ [ "$(jq -r .exit "$jk" 2>/dev/null)" = 2 ] && jq -e '.detail | contains("must carry spec/coupling.pins")' "$jk" > /dev/null; } \
-  || r+="(k) exit=$(jq -r .exit "$jk" 2>/dev/null) [$(jq -r .detail "$jk" 2>/dev/null | cut -c1-90)]; "
+{ [ "$(jq -r .exit "$jk" 2>/dev/null)" = 2 ] && jq -e '(.detail | contains("must carry spec/coupling.pins"))
+    and (.test_hooks | index("FV_TEST_HOOK_EPHEMERAL_KEY"))' "$jk" > /dev/null; } \
+  || r+="(k) exit=$(jq -r .exit "$jk" 2>/dev/null) [$(jq -r .detail "$jk" 2>/dev/null | cut -c1-90)] hooks=$(jq -c .test_hooks "$jk" 2>/dev/null); "
+left=$(find "$K78" \( -name 'key' -o -name 'key.pub' -o -name 'key.*' \) -print 2>/dev/null)
+[ -z "$left" ] || r+="(k) key material left: $(echo $left | cut -c1-120); "
+[ "$(real_pins)" = "$pins0" ] || r+="(k) the real pins or allowed_signers changed; "
 # (l) red: the same wrong binding pin through a harness copy whose pin check is removed must PASS, so (g) is the
 # check's own refusal.
 H="$OUT/c78l-harness"; hcopy "$H"
@@ -255,7 +273,7 @@ if grep -q 'c78 (l) red: the pin check removed' "$H/fuzz/run_fuzz.sh"; then
   jq -e '.verdict == "DRAFT PASS"' "$jl" > /dev/null 2>&1 || r+="(l) red did not pass without the check: exit=$(jq -r .exit "$jl" 2>/dev/null); "
 else r+="(l) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without pins: BLOCKED; (l) red: without the check, (g) passes"
+  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
 else
   echo "c78_ton_tvm_pins WRONG $r"; fails=1
 fi
