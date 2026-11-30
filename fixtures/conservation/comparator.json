@@ -1,6 +1,28 @@
 {
     "challenge_module": "Challenge",
     "solution_module": "Solution",
-    "theorem_names": ["FV.transfer_conserves", "FV.transfer_source_le"],
-    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+    "theorem_names": [
+        "FV.transfer_conserves",
+        "FV.transfer_source_le"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "FVSpec.Ledger"
+        ],
+        "model_file": "spec/challenge/FVSpec/Ledger.lean",
+        "namespace": "FV",
+        "functions": [
+            "transfer"
+        ]
+    }
 }
