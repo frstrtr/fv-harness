@@ -98,6 +98,9 @@
 # FV_LANG_CONTROLS (default "rust python evm tron-tvm") limits which languages run (for negatives; the full
 # suite, run_controls.sh, requires every line).
 set -uo pipefail
+# FV_LANG_CONTROLS is a selector of this runner only (only() below reads the shell variable); never passed to
+# run_fuzz.sh or CLOSE, so no record lists it as an override.
+export -n FV_LANG_CONTROLS
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/tests/harness_fv_controls/lib_classes.sh"   # classes_ok: a clean run's classification ran to the end
 . "$ROOT/scripts/lib.sh"
