@@ -100,7 +100,8 @@ for e in "${LOCKS[@]}"; do
   echo "rehearsal-$ID@fv-harness namespaces=\"fv-spec-lock\" $PUB" > "$RT/harness/locks/$n.allowed_signers"
   "$RT/harness/scripts/spec_lock.sh" lock "$p" "$L" > /dev/null || die "lock $n"
   "$RT/harness/scripts/spec_lock.sh" sign "$L" "$K/key" > /dev/null || die "sign $n"
-  "$RT/harness/scripts/spec_lock.sh" check "$p" "$L" | head -1 | grep -q "fingerprint=$FP .*match=yes" || die "check $n"
+  chk=$("$RT/harness/scripts/spec_lock.sh" check "$p" "$L" 2>&1) || die "check $n: $(head -3 <<< "$chk" | tr '\n' ' ')"
+  grep -qF "fingerprint=$FP " <<< "$(head -1 <<< "$chk")" && grep -q "match=yes" <<< "$(head -1 <<< "$chk")" || die "check $n: $(head -1 <<< "$chk")"
 done
 shred_key; [ -z "$(ls -A "$K" 2>/dev/null)" ] && [ ! -e "$K" ] || die "the key directory $K remains"
 say "9 locks signed; key shredded; no key file remains ($K gone)"
