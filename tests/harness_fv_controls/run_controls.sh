@@ -633,6 +633,10 @@ TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusa
 # shellcheck disable=SC2086
 collect ton "$OUT/ton.out" $rct $TON_IDS
 
+# Control 128: falsify before prove (method (c); prover/falsify.sh, formal_task.py discharge).
+"$ROOT/tests/harness_fv_controls/c128_falsify.sh" "$OUT/c128" > "$OUT/c128.out" 2>&1; rc128=$?
+collect c128 "$OUT/c128.out" $rc128 c128_falsify
+
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"
 FV_LANG_CONTROLS="rust python evm tron-tvm" FV_REQUIRE_LANGS="rust python evm tron-tvm" FV_RUST_HOME="$D20/no-toolchain" FV_PY="$D20/no-python" FV_SOLC="$D20/no-solc" FV_TRON_TVM_HOME="$D20/no-tvm" "$ROOT/tests/harness_fv_controls/run_lang_controls.sh" "$D20/req" > "$D20/req.out" 2>&1; r1=$?

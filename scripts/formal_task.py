@@ -65,11 +65,12 @@ NEEDS_TIER1, NEEDS_HUMAN, CPP_BUGFIX = 10, 11, 12
 def tier2_defaults() -> dict:
     cfg = dlp.load_env(HARNESS / "config/tier2.env", dict(os.environ))
     return {"budget": int(cfg.get("TIER2_BUDGET", 4)), "max_attempts": int(cfg.get("TIER2_MAX_ATTEMPTS", 1)),
-            "same_failure_wall": cfg.get("TIER2_SAME_FAILURE_WALL", "1") not in ("0", "off", "no", "")}
+            "same_failure_wall": cfg.get("TIER2_SAME_FAILURE_WALL", "1") not in ("0", "off", "no", ""),
+            "falsify": cfg.get("TIER2_FALSIFY", "1") not in ("0", "off", "no", "")}
 
 
 STAT_KEYS = ("dispatches", "samples", "rounds", "completion_tokens", "seconds", "closed",
-             "walls_budget", "walls_same_failure", "attempts_saved")
+             "walls_budget", "walls_same_failure", "attempts_saved", "falsified", "refuted")
 
 
 def now() -> str:
@@ -317,9 +318,10 @@ def cmd_init(a):
     st["budget"] = a.budget if a.budget is not None else d["budget"]
     st["max_attempts"] = a.max_attempts if a.max_attempts is not None else d["max_attempts"]
     st["same_failure_wall"] = (a.same_failure_wall == "on") if a.same_failure_wall else d["same_failure_wall"]
+    st["falsify"] = (a.falsify == "on") if a.falsify else d["falsify"]
     t.save(st)
     print(f"[{a.task}] created in state SPEC_LOCK at {t.dir}; escalation {st['max_attempts']} x K={st['budget']}, "
-          f"same-failure wall {'on' if st['same_failure_wall'] else 'off'}")
+          f"same-failure wall {'on' if st['same_failure_wall'] else 'off'}, falsify {'on' if st['falsify'] else 'off'}")
 
 
 def cmd_set(a):
@@ -327,13 +329,15 @@ def cmd_set(a):
     t = Task(a.task); st = t.load()
     if st["state"] == "CLOSED":
         print("error: the task is CLOSED"); sys.exit(3)
-    old = {k: st.get(k) for k in ("budget", "max_attempts", "same_failure_wall")}
+    old = {k: st.get(k) for k in ("budget", "max_attempts", "same_failure_wall", "falsify")}
     if a.budget is not None:
         st["budget"] = a.budget
     if a.max_attempts is not None:
         st["max_attempts"] = a.max_attempts
     if a.same_failure_wall:
         st["same_failure_wall"] = a.same_failure_wall == "on"
+    if a.falsify:
+        st["falsify"] = a.falsify == "on"
     new = {k: st.get(k) for k in old}
     st["history"].append({"t": now(), "event": "escalation budget set", "old": old, "new": new})
     t.save(st)
@@ -399,6 +403,45 @@ def cmd_decompose(a):
     return 0
 
 
+def falsify_stubs(t: "Task", st: dict, stats: dict):
+    """Falsify before prove: look for a kernel-checked counterexample to every open stub before any Tier 2 budget is
+    spent. A refuted stub is false as stated, so the plan goes back to Tier 1 with the counterexamples and no dispatch.
+    Every other verdict (not refuted, not checkable, unconfirmed by the kernel, the falsifier failed) leaves the stub
+    to Tier 2 as before: falsification only saves budget, the gate alone decides proofs."""
+    refuted = {}
+    for name, s in st["stubs"].items():
+        if s["status"] != "open" or s.get("falsified_round") == st["rounds"]:
+            continue
+        out = t.dir / f"falsify-{name}-{st['rounds']}"
+        n = 1
+        while os.path.lexists(out):
+            n += 1; out = t.dir / f"falsify-{name}-{st['rounds']}.{n}"
+        log = out.parent / (out.name + ".log")
+        rc = run_logged([str(HARNESS / "prover/falsify.sh"), "--project", st["project"], "--file", s["file"],
+                         "--lemma", name, "--out", str(out)], log)
+        res = out / "result.json"
+        if rc != 0 or not res.is_file():
+            t.move(st, "ERROR", f"falsifier error on {name} (exit {rc})", log=str(log))
+            return 3
+        rep = json.loads(res.read_text())
+        s.setdefault("falsify", []).append({"round": st["rounds"], "out": str(out), **{k: rep.get(k) for k in (
+            "verdict", "sample", "detail", "seed", "budget", "test_hooks")}})
+        s["falsified_round"] = st["rounds"]
+        stats["falsified"] += 1
+        if rep.get("verdict") == "refuted":
+            s["wall_reason"] = f"refuted: counterexample {rep.get('sample')} (the kernel accepted ¬ {name})"
+            stats["refuted"] += 1
+            refuted[name] = s["wall_reason"]
+        t.save(st)
+    if refuted:
+        st["rounds"] += 1
+        t.move(st, "DECOMPOSE", f"refuted before Tier 2: {sorted(refuted)} false as stated "
+               f"({'; '.join(f'{k}: {v}' for k, v in refuted.items())}); Tier 1 re-decomposes, no dispatch",
+               event="refuted", refuted=refuted)
+        return NEEDS_TIER1
+    return None
+
+
 def cmd_discharge(a):
     t = Task(a.task); st = t.load(); guard(st, "discharge")
     pre = t.dir / f"preflight-{st['rounds']}.log"
@@ -406,6 +449,12 @@ def cmd_discharge(a):
         t.move(st, "ERROR", "pre-flight build failed: the trusted modules do not build", log=str(pre))
         return 3
     stats = st.setdefault("tier2_stats", {k: 0 for k in STAT_KEYS})
+    for k in STAT_KEYS:
+        stats.setdefault(k, 0)
+    if st.get("falsify", True):
+        rc = falsify_stubs(t, st, stats)
+        if rc is not None:
+            return rc
     sfw = st.get("same_failure_wall", True)
     walls = {}
     for name, s in st["stubs"].items():
@@ -692,6 +741,10 @@ def cmd_close(a):
         t.move(st, "ERROR", "CLOSE refused: " + (f"the campaign ran with configuration overrides {', '.join(eo)}" if eo
                                                  else "the fuzz record has no environment record (a campaign before v0.3.4)"))
         return 3
+    fth = sorted({h for s in st["stubs"].values() for r in s.get("falsify") or [] for h in r.get("test_hooks") or []})
+    if fth:  # the same for the falsifier: a hook claims a counterexample the kernel must refuse
+        t.move(st, "ERROR", f"CLOSE refused: the falsifier ran with test hooks {', '.join(fth)}")
+        return 3
     go = (fz.get("remote") or {}).get("guard_overrides") or []
     if go:  # fake guard probes or thresholds are for controls, never for a countable campaign
         t.move(st, "ERROR", f"CLOSE refused: the campaign ran with guard overrides {', '.join(go)}")
@@ -890,7 +943,8 @@ def cmd_close(a):
         "provenance": verdict.get("provenance"),
         "toolchain_tree": verdict.get("toolchain_tree"),  # the gate's Lean toolchain digest, pinned or not (v0.4.0)
         "tier2": {"budget": st.get("budget"), "max_attempts": st.get("max_attempts"),
-                  "same_failure_wall": st.get("same_failure_wall"), "stats": st.get("tier2_stats")},
+                  "same_failure_wall": st.get("same_failure_wall"), "falsify": st.get("falsify"),
+                  "stats": st.get("tier2_stats")},
         "stubs": st["stubs"], "rounds": st["rounds"], "history": st["history"],
     }
     # The tree recorded above was taken after the checks. Its content (the git tree object, or the manifest hashed
@@ -1010,10 +1064,12 @@ def main():
                    help="the implementation's language, passed to fuzz/run_fuzz.sh --lang")
     p.add_argument("--budget", type=int); p.add_argument("--max-attempts", type=int)
     p.add_argument("--same-failure-wall", choices=("on", "off"))
+    p.add_argument("--falsify", choices=("on", "off"), help="falsify each open stub before any Tier 2 dispatch (default on)")
     p.add_argument("--fuzz-runs", type=int); p.add_argument("--fuzz-time", type=int)
     p = sub.add_parser("set"); p.add_argument("task")
     p.add_argument("--budget", type=int); p.add_argument("--max-attempts", type=int)
     p.add_argument("--same-failure-wall", choices=("on", "off"))
+    p.add_argument("--falsify", choices=("on", "off"), help="falsify each open stub before any Tier 2 dispatch (default on)")
     for c in ("spec-lock", "discharge", "audit", "couple", "run", "status", "close"):
         sub.add_parser(c).add_argument("task")
     for c in ("close", "run"):
