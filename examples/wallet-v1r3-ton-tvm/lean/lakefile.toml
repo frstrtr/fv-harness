@@ -5,6 +5,7 @@ defaultTargets = ["WalletV1R3Spec", "Challenge"]
 [[lean_lib]]
 name = "WalletV1R3Spec"
 srcDir = "spec/challenge"
+roots = ["WalletV1R3Spec", "Mutants"]
 
 [[lean_lib]]
 name = "Challenge"

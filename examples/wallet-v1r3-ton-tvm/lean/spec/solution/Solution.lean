@@ -141,4 +141,31 @@ theorem a6_all_then_plain (avail v w f g : Nat) (hf : f ≤ avail) (hg : 0 < g) 
   have h : ¬(g ≤ w ∧ w = 0) := by omega
   simp [actionPhase, perform, hf, h]
 
+
+theorem a7_all_fit (avail v f : Nat) : actionPhase avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail := by
+  by_cases hc : f ≤ avail <;> simp [actionPhase, perform, hc]
+
+theorem a8_two_separate (avail v f w g : Nat) :
+    actionPhase avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f := by
+  by_cases h1 : v + f ≤ avail <;> by_cases h2 : w + g ≤ avail - v - f <;> simp [actionPhase, perform, h1, h2]
+
+theorem a9_two_plain (avail v f w g : Nat) :
+    actionPhase avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) := by
+  by_cases h1 : f ≤ v ∧ v ≤ avail <;> by_cases h2 : g ≤ w ∧ w ≤ avail - v <;> simp [actionPhase, perform, h1, h2]
+  all_goals omega
+
+theorem a10_action_runs (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List Send)
+    (h0 : (recvExternal s now m).exit = 0) (ha : (recvExternal s now m).accepted = true) :
+    (transact s now m avail sends).2 = actionPhase avail sends := by
+  unfold transact
+  rw [if_pos ⟨h0, ha⟩]
+  split <;> simp_all
+
+theorem s10_completes (s : State) (now : Nat) (m : Ext) (hh : m.headOk = true) (hs : m.seqno = s.seqno)
+    (hg : m.sigOk = true) (ht : m.tailOk = true) (hl : m.msgs.length ≤ 1) (hf : s.seqno + 1 < 2 ^ 32) :
+    (recvExternal s now m).exit = 0 := by
+  have h1 : ¬ (m.tailOk = false ∨ 1 < m.msgs.length) := by simp [ht]; omega
+  have h2 : ¬ 2 ^ 32 ≤ s.seqno + 1 := by omega
+  simp [recvExternal, hh, hs, hg, h1, h2]
+
 end WalletV1
