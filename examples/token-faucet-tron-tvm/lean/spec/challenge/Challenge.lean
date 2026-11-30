@@ -1,4 +1,5 @@
 import FaucetSpec.Model
+import Mutants
 
 /-!
 # Challenge: theorem statements only
@@ -44,5 +45,72 @@ theorem step_fits (s : State) (op q : Nat) (ht : total s < 2 ^ 64) (hc : s.cap <
     (step s op q).pool < 2 ^ 64 ∧ (step s op q).user < 2 ^ 64 ∧ (step s op q).owner < 2 ^ 64 ∧
     (step s op q).given < 2 ^ 64 := by
   sorry
+
+/-- A dispense is carried out exactly when the cap and the pool allow one more unit. -/
+theorem dispense_ok_iff (s : State) (q : Nat) : (step s 0 q).ok = 1 ↔ s.given < s.cap ∧ 1 ≤ s.pool := by
+  sorry
+
+/-- A request to dispense to the faucet itself is always refused. -/
+theorem self_refused (s : State) (q : Nat) : (step s 1 q).ok = 0 := by
+  sorry
+
+/-- The owner's withdrawal is carried out exactly when the pool holds the amount. -/
+theorem withdraw_ok_iff (s : State) (q : Nat) : (step s 2 q).ok = 1 ↔ q ≤ s.pool := by
+  sorry
+
+/-- A withdrawal by anyone other than the owner is always refused. -/
+theorem stranger_refused (s : State) (q : Nat) : (step s 3 q).ok = 0 := by
+  sorry
+
+/-! ## Spec methods (spec-side, proved here)
+
+(a) The hypotheses of each statement hold together on an instance. (b) Each generated mutant of `step`
+(Mutants.lean, scripts/spec_mutate.py) is ruled out by one statement: a kernel-checked counterexample to it with
+`step` replaced by the mutant. dispense_ok_iff, self_refused, withdraw_ok_iff and stranger_refused were added because
+mutants 2, 10, 11, 12, 16 and 17 survived the first seven statements.
+-/
+
+theorem step_preserves_sat : ∃ (s : State) (op q : Nat), Inv s := ⟨⟨0, 0, 0, 0, 0, 0⟩, 0, 0, by unfold Inv; decide⟩
+theorem run_preserves_sat : ∃ (s : State) (evs : List (Nat × Nat)), Inv s :=
+  ⟨⟨0, 0, 0, 0, 0, 0⟩, [], by unfold Inv; decide⟩
+theorem refused_changes_nothing_sat : ∃ (s : State) (op q : Nat), (step s op q).ok = 0 :=
+  ⟨⟨0, 0, 0, 0, 0, 0⟩, 1, 0, by decide⟩
+theorem step_fits_sat : ∃ (s : State) (op q : Nat), total s < 2 ^ 64 ∧ s.cap < 2 ^ 64 ∧ Inv s :=
+  ⟨⟨0, 0, 0, 0, 0, 0⟩, 0, 0, by decide, by decide, by unfold Inv; decide⟩
+
+theorem kill_step_mut1 : ¬ ∀ (s : State) (q : Nat), (step_mut1 s 0 q).ok = 1 ↔ s.given < s.cap ∧ 1 ≤ s.pool :=
+  fun h => absurd (h ⟨0, 0, 1, 0, 0, 0⟩ 0) (by decide)
+theorem kill_step_mut2 : ¬ ∀ (s : State) (q : Nat), (step_mut2 s 0 q).ok = 1 ↔ s.given < s.cap ∧ 1 ≤ s.pool :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0) (by decide)
+theorem kill_step_mut3 : ¬ ∀ (s : State) (op q : Nat), (step_mut3 s op q).user ≤ s.user + 1 ∧ ((step_mut3 s op q).user = s.user + 1 → (step_mut3 s op q).given = s.given + 1) :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut4 : ¬ ∀ (s : State) (op q : Nat), (step_mut4 s op q).user ≤ s.user + 1 ∧ ((step_mut4 s op q).user = s.user + 1 → (step_mut4 s op q).given = s.given + 1) :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut5 : ¬ ∀ (s : State) (op q : Nat), total (step_mut5 s op q) = total s :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut6 : ¬ ∀ (s : State) (op q : Nat), total (step_mut6 s op q) = total s :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut7 : ¬ ∀ (s : State) (op q : Nat), total (step_mut7 s op q) = total s :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut8 : ¬ ∀ (s : State) (op q : Nat), total (step_mut8 s op q) = total s :=
+  fun h => absurd (h ⟨1, 0, 1, 1, 0, 0⟩ 0 0) (by decide)
+theorem kill_step_mut9 : ¬ ∀ (s : State) (op q : Nat), (step_mut9 s op q).ok = 0 → (step_mut9 s op q).pool = s.pool ∧ (step_mut9 s op q).user = s.user ∧ (step_mut9 s op q).owner = s.owner ∧ (step_mut9 s op q).given = s.given :=
+  fun h => absurd (h ⟨1, 0, 1, 0, 0, 0⟩ 0 0 (by decide)) (by decide)
+theorem kill_step_mut10 : ¬ ∀ (s : State) (q : Nat), (step_mut10 s 0 q).ok = 1 ↔ s.given < s.cap ∧ 1 ≤ s.pool :=
+  fun h => absurd (h ⟨0, 0, 0, 0, 0, 0⟩ 0) (by decide)
+theorem kill_step_mut11 : ¬ ∀ (s : State) (q : Nat), (step_mut11 s 1 q).ok = 0 :=
+  fun h => absurd (h ⟨0, 0, 0, 0, 0, 0⟩ 0) (by decide)
+theorem kill_step_mut12 : ¬ ∀ (s : State) (q : Nat), (step_mut12 s 2 q).ok = 1 ↔ q ≤ s.pool :=
+  fun h => absurd (h ⟨0, 0, 1, 0, 0, 0⟩ 1) (by decide)
+theorem kill_step_mut13 : ¬ ∀ (s : State) (op q : Nat), total (step_mut13 s op q) = total s :=
+  fun h => absurd (h ⟨0, 0, 1, 0, 0, 0⟩ 2 1) (by decide)
+theorem kill_step_mut14 : ¬ ∀ (s : State) (op q : Nat), total (step_mut14 s op q) = total s :=
+  fun h => absurd (h ⟨0, 0, 1, 0, 1, 0⟩ 2 1) (by decide)
+theorem kill_step_mut15 : ¬ ∀ (s : State) (op q : Nat), (step_mut15 s op q).ok = 0 → (step_mut15 s op q).pool = s.pool ∧ (step_mut15 s op q).user = s.user ∧ (step_mut15 s op q).owner = s.owner ∧ (step_mut15 s op q).given = s.given :=
+  fun h => absurd (h ⟨0, 0, 1, 0, 0, 0⟩ 2 1 (by decide)) (by decide)
+theorem kill_step_mut16 : ¬ ∀ (s : State) (q : Nat), (step_mut16 s 2 q).ok = 1 ↔ q ≤ s.pool :=
+  fun h => absurd (h ⟨0, 0, 0, 0, 0, 0⟩ 1) (by decide)
+theorem kill_step_mut17 : ¬ ∀ (s : State) (q : Nat), (step_mut17 s 3 q).ok = 0 :=
+  fun h => absurd (h ⟨0, 0, 0, 0, 0, 0⟩ 0) (by decide)
 
 end Faucet

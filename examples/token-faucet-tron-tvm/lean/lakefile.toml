@@ -6,6 +6,7 @@ defaultTargets = ["FaucetSpec", "Challenge"]
 [[lean_lib]]
 name = "FaucetSpec"
 srcDir = "spec/challenge"
+roots = ["FaucetSpec", "Mutants"]
 
 [[lean_lib]]
 name = "Challenge"

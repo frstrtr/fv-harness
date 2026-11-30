@@ -72,4 +72,16 @@ theorem step_fits (s : State) (op q : Nat) (ht : total s < 2 ^ 64) (hc : s.cap <
   unfold Inv at hi
   refine ⟨by omega, by omega, by omega, by omega⟩
 
+theorem dispense_ok_iff (s : State) (q : Nat) : (step s 0 q).ok = 1 ↔ s.given < s.cap ∧ 1 ≤ s.pool := by
+  unfold step; simp only [Nat.zero_mod]; split <;> simp_all
+
+theorem self_refused (s : State) (q : Nat) : (step s 1 q).ok = 0 := by
+  simp [step]
+
+theorem withdraw_ok_iff (s : State) (q : Nat) : (step s 2 q).ok = 1 ↔ q ≤ s.pool := by
+  unfold step; simp only [Nat.reduceMod]; split <;> simp_all
+
+theorem stranger_refused (s : State) (q : Nat) : (step s 3 q).ok = 0 := by
+  simp [step]
+
 end Faucet
