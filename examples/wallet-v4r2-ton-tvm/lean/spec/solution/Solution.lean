@@ -217,4 +217,56 @@ theorem a6_all_then_plain (avail v w f g : Nat) (hf : f ≤ avail) (hg : 0 < g) 
   have h : ¬(g ≤ w ∧ w = 0) := by omega
   simp [actionPhase, perform, hf, h]
 
+
+theorem v14_accept_iff (s : State) (now : Nat) (m : Ext) :
+    (recvExternal s now m).accepted = true ↔
+      (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) := by
+  constructor
+  · exact v1_auth s now m
+  · intro ⟨h1, h2, h3, h4, h5⟩
+    apply (accepted_iff s now m).2
+    unfold verdict
+    simp [h1, h3, h4, h5, Nat.not_le.mpr h2]
+
+theorem v15_sends_op0 (s : State) (now : Nat) (m : Ext) (h : (recvExternal s now m).accepted = true)
+    (hs : s.seqno + 1 < 2 ^ 32) (ho : m.op = 0) (ha : m.argsOk = true) :
+    (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).sends = (List.range m.nsends).map Send.body := by
+  rw [committed s now m ((accepted_iff s now m).1 h) hs]
+  simp [afterCommit, ho, ha]
+
+theorem v16_internal_accepted (s : State) (i : IntMsg) : (recvInternal s i).accepted = true := by
+  unfold recvInternal
+  repeat' split
+  all_goals rfl
+
+theorem v17_destructed (s : State) (i : IntMsg) (p : Nat) (h : Send.destructed p ∈ (recvInternal s i).sends) :
+    i.bounce = true := by
+  unfold recvInternal at h
+  repeat' split at h
+  all_goals simp_all
+
+theorem v18_destruct_removes (s : State) (i : IntMsg) (hb : i.bounced = false) (hs : i.short = false) (ho : i.op = 1)
+    (hp : i.sender ∈ s.plugins) : i.sender ∉ (recvInternal s i).state.plugins := by
+  unfold recvInternal
+  simp [hb, hs, ho, hp]
+
+theorem a7_all_fit (avail v f : Nat) : actionPhase avail [⟨128, v, f⟩] = 0 ↔ f ≤ avail := by
+  by_cases hc : f ≤ avail <;> simp [actionPhase, perform, hc]
+
+theorem a8_two_separate (avail v f w g : Nat) :
+    actionPhase avail [⟨1, v, f⟩, ⟨1, w, g⟩] = 0 ↔ v + f ≤ avail ∧ w + g ≤ avail - v - f := by
+  by_cases h1 : v + f ≤ avail <;> by_cases h2 : w + g ≤ avail - v - f <;> simp [actionPhase, perform, h1, h2]
+
+theorem a9_two_plain (avail v f w g : Nat) :
+    actionPhase avail [⟨0, v, f⟩, ⟨0, w, g⟩] = 0 ↔ (f ≤ v ∧ v ≤ avail) ∧ (g ≤ w ∧ w ≤ avail - v) := by
+  by_cases h1 : f ≤ v ∧ v ≤ avail <;> by_cases h2 : g ≤ w ∧ w ≤ avail - v <;> simp [actionPhase, perform, h1, h2]
+  all_goals omega
+
+theorem a10_action_runs (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List ASend)
+    (h0 : (recvExternal s now m).exit = 0) (ha : (recvExternal s now m).accepted = true) :
+    (transact s now m avail sends).2 = actionPhase avail sends := by
+  unfold transact
+  rw [if_pos ⟨h0, ha⟩]
+  split <;> simp_all
+
 end WalletV4

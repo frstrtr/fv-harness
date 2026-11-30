@@ -20,11 +20,56 @@
         "WalletV4.a3_success",
         "WalletV4.a4_plain_fit",
         "WalletV4.a5_separate_fees",
-        "WalletV4.a6_all_then_plain"
+        "WalletV4.a6_all_then_plain",
+        "WalletV4.v14_accept_iff",
+        "WalletV4.v15_sends_op0",
+        "WalletV4.v16_internal_accepted",
+        "WalletV4.v17_destructed",
+        "WalletV4.v18_destruct_removes",
+        "WalletV4.a7_all_fit",
+        "WalletV4.a8_two_separate",
+        "WalletV4.a9_two_plain",
+        "WalletV4.a10_action_runs"
     ],
     "permitted_axioms": [
         "propext",
         "Quot.sound",
         "Classical.choice"
-    ]
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "WalletV4R2Spec.Model"
+        ],
+        "model_file": "spec/challenge/WalletV4R2Spec/Model.lean",
+        "namespace": "WalletV4",
+        "functions": [
+            {
+                "name": "verdict",
+                "via": "recvExternal"
+            },
+            {
+                "name": "afterCommit",
+                "via": "recvExternal"
+            },
+            {
+                "name": "bump",
+                "via": [
+                    "afterCommit",
+                    "recvExternal"
+                ]
+            },
+            "recvExternal",
+            "recvInternal",
+            {
+                "name": "perform",
+                "via": "actionPhase"
+            },
+            "transact"
+        ]
+    }
 }
