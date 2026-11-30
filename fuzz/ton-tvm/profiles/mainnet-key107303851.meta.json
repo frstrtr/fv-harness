@@ -1,0 +1,27 @@
+{
+  "network": "mainnet",
+  "key_block": {
+    "workchain": -1,
+    "shard": "8000000000000000",
+    "seqno": 107303851,
+    "root_hash": "0a9f7602cb8ecfb2611a4634bb6ca7eab5e1f8407e9f00e09a94b9deaf1f134f",
+    "file_hash": "b750ddfbf1e53d417dee54d0dc86a37fde83afa5ac8a018ed1a28eeef98c7796",
+    "gen_utime": 1795444488
+  },
+  "config_cell_hash": "08dfbc4a60c5d31a5a462fbade7074b0cc26a740c60c4382d3e00b07e6b4d251",
+  "boc_sha256": "65f4ac51785d3fa139df540c66cc06f419eb461c00a7991a9f6b2075ecbb2269",
+  "global_version": {
+    "capabilities": 1006,
+    "magic": "0xc4",
+    "version": 17
+  },
+  "fetched": "2026-11-24T09:26+04:00",
+  "sources": {
+    "primary": "toncenter.com/api/v2/getConfigAll?seqno=107303851 (BoC; root cell hash by fift v2026.10 and by pytoniq-core 0.2.1)",
+    "second": "tonapi.io/v2/liteserver/get_config_all (liteserver config_proof sha256 92ff2f1642af953bfbac01a3275d0459a7437f4c8eac9aca55822eca3fb5574b, state_proof sha256 771fb724060d75c9678fbf8b0c838f4906c00185a7fac36d54b92c02a75217e9): the config cell is inside the proof; the proof chains to the key block root hash"
+  },
+  "checks": {
+    "config_check_py_sha256": "74eb7f33b74c32bca1d5079b54a3b8c4155383cd7dce04c1edf0e6211a94c395",
+    "proof_chain_py_sha256": "7855254ef9fa9229203e6dbcfcb1e72df062a8985a46e59fbe1f1208463abed8"
+  }
+}

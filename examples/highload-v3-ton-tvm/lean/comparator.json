@@ -1,0 +1,22 @@
+{
+    "challenge_module": "Challenge",
+    "solution_module": "Solution",
+    "theorem_names": [
+        "HighloadV3.h1_auth",
+        "HighloadV3.h2_no_replay",
+        "HighloadV3.h3_recorded",
+        "HighloadV3.h4_checks",
+        "HighloadV3.h5_one_send",
+        "HighloadV3.h6_fixed",
+        "HighloadV3.h7_reject_unchanged",
+        "HighloadV3.h8_cleanup",
+        "HighloadV3.h9_refused_after_accept",
+        "HighloadV3.h10_exit_codes",
+        "HighloadV3.h11_run_fixed"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ]
+}

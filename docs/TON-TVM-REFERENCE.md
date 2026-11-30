@@ -1,0 +1,67 @@
+# TON-TVM reference executor (--lang ton-tvm): scope notes
+
+Draft, internal. The pins and the install are in `config/pins.env`; the controls are c76–c87
+(`tests/harness_fv_controls/run_ton_controls.sh`).
+
+## What runs
+- The reference is ton's own `libemulator` from release v2026.10 (commit 857b8a57), run in process,
+  offline, with a pinned mainnet config profile (`fuzz/ton-tvm/profiles/`), a fixed time, lt and random
+  seed. It runs whole transactions: compute, action and bounce phases.
+- The second reading is broxus tycho-vm 0.3.7 (`fuzz/ton-tvm/tycho-driver`), an independent TVM. It is
+  never the reference: it confirms or contradicts what the reference did (known answers, c80; wallet
+  externals, c82; and any mismatch before it is called anything).
+
+## Sources (`[ton-tvm] source` in `fuzz/fv.toml`)
+- `name.fif`: a Fift file in the implementation directory.
+- `@release/<path>.fif`, or `@release/<path>.fif#code` for the code block of one of the release's own
+  scripts: files of the pinned release tree (wallets v1 r3, v2 r2, v3 r2).
+- `@cache/<repo>@<commit>/<path>.fc|.func`, with `func_files`: FunC source in the read-only source cache
+  (`$FV_TON_TVM_SRC_CACHE`, git clones kept out of every repository), checked out at exactly that commit
+  and clean, compiled by the release's func from a copy (highload wallet v3, wallet v5 r1). `#pragma version` lines
+  are removed from the copy; the code is still accepted only when its hash equals `expect_code_hash`.
+  With `func = "0.2.0"` the copy is compiled unchanged by the pinned FunC 0.2.0 build (wallet v4 r2,
+  whose source pins exactly that version; `config/pins.env`). The copy is deleted once func has run.
+- In every form, a code whose hash differs from `expect_code_hash` (for the standard wallets, the
+  published hash) is BLOCKED before any build.
+
+## Limits
+- **The second reading has no blockchain config.** tycho-vm 0.3.7 cannot parse the current mainnet
+  config ("invalid tag"), so its driver runs the TVM directly with a c7 built from the time, the
+  balance, the address and a zero seed. It covers the compute phase of code that does not read the
+  config (the standard wallets v1–v5 and highload do not). A target whose behaviour depends on the
+  config (gas prices, forward fees, config parameters read through CONFIGPARAM) is not covered by the
+  second reading; such a slice needs a config-capable second executor first.
+- The second reading compares the compute phase only (acceptance, exit code, new data, the action list,
+  get-methods); action-phase results come from the reference alone.
+- Gas is recorded, not compared.
+
+## What the wallet slices cover, and what they do not
+- **Draft only.** Every wallet slice runs with `run_fuzz.sh --draft` against a manifest the control writes
+  itself (`spec_lock.sh lock`, unsigned): it validates the coupling but never counts, and no slice is CLOSED.
+- **Compared:** outcome (accepted or not), exit code, the action list (kind, mode, message cell hash, in
+  order), the action phase's result, the whole stored c4 cell (its hash against the cell the model's state
+  serialises to, so trailing bits or references are seen) and the decoded fields, and the get-methods.
+- **Generated:** valid and invalid keys, signatures by the stored key over a different cell, wrong seqno /
+  subwallet / expiry, malformed heads, bits after the last message, message references without their mode
+  byte, send modes 0..3 and above 3 (always with +2 on highload v3 and W5), and internal messages from another
+  account (v1 r3, v2 r2, v3 r2, v4 r2, v5 r1).
+- **The action phase (v1 r3, v2 r2, v3 r2, v4 r2):** modelled in Lean (`Model.transact`): the sends in order, the
+  forward fee of each from the pinned config's msg_forward_prices (param 25), +1, +2, +128. A send without +2
+  that does not fit fails the phase with 37, the new c4 is discarded (v4 r2's committed seqno too, verified on
+  the pinned emulator), and the same signed message can be replayed (`a1_replay_after_action_failure`; A2-A6 the
+  fit rules). Generated: values from 1 nanoton to above the balance and aimed at both sides of the fit boundary,
+  a value equal to its forward fee and one less, +128 followed by another send, +2 sends that do not fit. Control
+  c110: those classes exercised, and a model that keeps the new c4 on failure, or fails a +2 send, FAILs.
+- **Not covered:**
+  - +64 on an external (it takes the compute phase's fees from the value): not modelled, and never aimed at the
+    fee boundary; gas itself, so the model's action phase starts from the deploy value less a margin
+    (GAS_MARGIN, 10^7 nanoton) that every generated value clears on the side that decides the outcome;
+  - balance, fees and gas: recorded by the reference, never compared;
+  - replay after a failure past the accept: an accepted message that then fails (seqno at 2^32 − 1, a
+    malformed tail) leaves the state unchanged, so the same signed message is accepted again and pays gas
+    again. This is the wallets' design and is stated as a theorem (`replay_after_failure`), not prevented;
+  - highload wallet v3's internal path (`internal_transfer` from itself) is not modelled; wallet v4 r2's
+    bounced internals cannot be sent by the client; wallet v5 r1's exotic and library cells are not
+    generated;
+  - the second reading (tycho-vm) is asked externals only, compute phase only, without a blockchain config.
+

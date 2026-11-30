@@ -1,0 +1,17 @@
+name = "fv_wallet_v3"
+version = "0.1.0"
+defaultTargets = ["WalletV3Spec", "Challenge"]
+
+# Trusted reference model, oracle and statements (spec owner, read-only to synthesis agents).
+[[lean_lib]]
+name = "WalletV3Spec"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Challenge"
+srcDir = "spec/challenge"
+
+# Agent-writable proofs.
+[[lean_lib]]
+name = "Solution"
+srcDir = "spec/solution"

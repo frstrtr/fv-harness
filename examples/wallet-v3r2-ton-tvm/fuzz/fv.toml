@@ -1,0 +1,9 @@
+# Per-project settings read by fuzz/run_fuzz.sh.
+[ton-tvm]
+source = "@release/smartcont/wallet-v3-code.fif"   # ton v2026.10's own wallet v3 source (Fift assembler)
+expect_code_hash = "84dafa449f98a6987789ba232358072bc0f76dc4524002a5d0918b9a75d2d599"   # wallet v3 r2
+profile = "mainnet-key107303851"                     # config profile (fuzz/ton-tvm/profiles/)
+now = 1795444548                                     # unix time every transaction runs at
+
+[fuzz]
+timeout = 30

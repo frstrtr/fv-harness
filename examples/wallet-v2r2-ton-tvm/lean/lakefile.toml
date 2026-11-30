@@ -1,0 +1,15 @@
+name = "fv_wallet_v2"
+version = "0.1.0"
+defaultTargets = ["WalletV2R2Spec", "Challenge"]
+
+[[lean_lib]]
+name = "WalletV2R2Spec"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Challenge"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Solution"
+srcDir = "spec/solution"

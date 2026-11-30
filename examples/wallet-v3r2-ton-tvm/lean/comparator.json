@@ -1,0 +1,32 @@
+{
+    "challenge_module": "Challenge",
+    "solution_module": "Solution",
+    "theorem_names": [
+        "WalletV3.s1_auth",
+        "WalletV3.s2_seqno",
+        "WalletV3.s3_accept_iff",
+        "WalletV3.s4_subwallet",
+        "WalletV3.s5_expiry",
+        "WalletV3.s6_sends",
+        "WalletV3.emits_all_or_nothing",
+        "WalletV3.s7_getters",
+        "WalletV3.s8_reject_unchanged",
+        "WalletV3.exit_codes",
+        "WalletV3.s9_malformed",
+        "WalletV3.internal_inert",
+        "WalletV3.seqno_fits",
+        "WalletV3.run_monotone",
+        "WalletV3.replay_after_failure",
+        "WalletV3.a1_replay_after_action_failure",
+        "WalletV3.a2_ignore_errors",
+        "WalletV3.a3_success",
+        "WalletV3.a4_plain_fit",
+        "WalletV3.a5_separate_fees",
+        "WalletV3.a6_all_then_plain"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ]
+}

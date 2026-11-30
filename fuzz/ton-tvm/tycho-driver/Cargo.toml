@@ -1,0 +1,10 @@
+[package]
+name = "fv-tycho-driver"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# The second reading for TON-TVM (rule 3 of H9): broxus tycho-vm, an independent TVM implementation,
+# never the reference. Built offline from the committed Cargo.lock (fuzz/ton-tvm/tycho-driver).
+[dependencies]
+tycho-vm = "=0.3.7"

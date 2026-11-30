@@ -1,0 +1,9 @@
+# Per-project settings read by fuzz/run_fuzz.sh.
+[ton-tvm]
+source = "@release/smartcont/new-wallet-v2.fif#code"   # the wallet code block of ton v2026.10's own script
+expect_code_hash = "fe9530d3243853083ef2ef0b4c2908c0abf6fa1c31ea243aacaa5bf8c7d753f1"   # wallet v2r2
+profile = "mainnet-key107303851"
+now = 1795444548
+
+[fuzz]
+timeout = 30

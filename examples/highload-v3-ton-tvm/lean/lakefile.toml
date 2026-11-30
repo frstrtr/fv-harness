@@ -1,0 +1,15 @@
+name = "fv_highload_v3"
+version = "0.1.0"
+defaultTargets = ["HighloadV3Spec", "Challenge"]
+
+[[lean_lib]]
+name = "HighloadV3Spec"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Challenge"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Solution"
+srcDir = "spec/solution"

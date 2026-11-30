@@ -1,0 +1,23 @@
+{
+    "challenge_module": "Challenge",
+    "solution_module": "Solution",
+    "theorem_names": [
+        "WalletV5.w1_auth",
+        "WalletV5.w2_no_replay",
+        "WalletV5.w3_reject_unchanged",
+        "WalletV5.w4_external_modes",
+        "WalletV5.w5_failure_after_accept",
+        "WalletV5.w6_internal_failure",
+        "WalletV5.w7_signature_by_extension_only",
+        "WalletV5.w8_extension_auth",
+        "WalletV5.w9_signature_lockout",
+        "WalletV5.w10_live",
+        "WalletV5.w11_run_fixed",
+        "WalletV5.w12_exit_codes"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ]
+}

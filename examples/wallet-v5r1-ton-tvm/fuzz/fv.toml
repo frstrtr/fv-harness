@@ -1,0 +1,10 @@
+# Per-project settings read by fuzz/run_fuzz.sh.
+[ton-tvm]
+source = "@cache/wallet-contract-v5@88557ebc33047a95207f6e47ac8aadb102dff744/contracts/wallet_v5.fc"
+func_files = ["wallet_v5.fc"]
+expect_code_hash = "20834b7b72b112147e1b2fb457b84e74d1a30f04f737d4f62a668e9552d2b72f"   # wallet v5 r1
+profile = "mainnet-key107303851"
+now = 1795444548
+
+[fuzz]
+timeout = 30
