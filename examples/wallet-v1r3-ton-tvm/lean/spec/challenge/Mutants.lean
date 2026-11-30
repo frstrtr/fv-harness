@@ -156,7 +156,7 @@ def perform_mut1 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 1 of `perform` -/
+/-- `actionPhase` calling `perform_mut1` (mutant 1 of `perform`) -/
 def actionPhase_perform_mut1 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -170,7 +170,7 @@ def perform_mut2 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value - x.fee ≤ avail then some (avail - x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 2 of `perform` -/
+/-- `actionPhase` calling `perform_mut2` (mutant 2 of `perform`) -/
 def actionPhase_perform_mut2 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -184,7 +184,7 @@ def perform_mut3 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee < avail then some (avail - x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 3 of `perform` -/
+/-- `actionPhase` calling `perform_mut3` (mutant 3 of `perform`) -/
 def actionPhase_perform_mut3 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -198,7 +198,7 @@ def perform_mut4 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail + x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 4 of `perform` -/
+/-- `actionPhase` calling `perform_mut4` (mutant 4 of `perform`) -/
 def actionPhase_perform_mut4 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -212,7 +212,7 @@ def perform_mut5 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value + x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 5 of `perform` -/
+/-- `actionPhase` calling `perform_mut5` (mutant 5 of `perform`) -/
 def actionPhase_perform_mut5 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -226,7 +226,7 @@ def perform_mut6 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
   else if x.fee < x.value ∧ x.value ≤ avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 6 of `perform` -/
+/-- `actionPhase` calling `perform_mut6` (mutant 6 of `perform`) -/
 def actionPhase_perform_mut6 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -240,7 +240,7 @@ def perform_mut7 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value < avail then some (avail - x.value) else none
 
-/-- `actionPhase` calling mutant 7 of `perform` -/
+/-- `actionPhase` calling `perform_mut7` (mutant 7 of `perform`) -/
 def actionPhase_perform_mut7 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
@@ -254,7 +254,7 @@ def perform_mut8 (avail : Nat) (x : Send) : Option Nat :=
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
   else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail + x.value) else none
 
-/-- `actionPhase` calling mutant 8 of `perform` -/
+/-- `actionPhase` calling `perform_mut8` (mutant 8 of `perform`) -/
 def actionPhase_perform_mut8 (avail : Nat) : List Send → Nat
   | [] => 0
   | x :: xs =>
