@@ -107,8 +107,9 @@
 #                 that times out, a function call that aborts) with LC_ALL=C.UTF-8, CC=/nonexistent/cc and
 #                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
 #                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
-#                 (e) FV_PY set to config/'s own value followed by a newline and more: ERROR (exit 3) before any build,
-#                 naming FV_PY (a line-by-line comparison would see config/'s value and record no override). (f) With
+#                 (e) FV_SOLC_VERSION (a value config/ sets) given as config/'s own value, a newline and more: ERROR
+#                 (exit 3) before any build, naming it (a line-by-line comparison would see config/'s value and record
+#                 no override). (f) With
 #                 SSH_AUTH_SOCK set by the caller, an implementation that traps when it sees SSH_AUTH_SOCK or the
 #                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
 #                 override.
@@ -674,10 +675,10 @@ env LC_ALL=C.UTF-8 CC=/nonexistent/cc "$ROOT/fuzz/run_fuzz.sh" --fv-clean-child 
 { [ $rd -eq 3 ] && grep -q 'not the clean one' "$V124/spoof.out" && [ ! -e "$V124/spoof/fuzz.json" ]; } \
   || r124+="(d) exit=$rd [$(tail -1 "$V124/spoof.out" | cut -c1-120)]; "
 mkdir -p "$V124/nl-corpus"; cp -r "$CPP/corpus/." "$V124/nl-corpus/"   # (e)
-env FV_PY="$FV_PY"$'\n/../x' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+env FV_SOLC_VERSION="$FV_SOLC_VERSION"$'\n0.0.0' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
   --corpus "$V124/nl-corpus" --no-merge --out "$V124/nl" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/nl.out" 2>&1; re=$?
-{ [ $re -eq 3 ] && grep -q 'an FV_\* value holds a newline (FV_PY)' "$V124/nl.out" && [ ! -d "$V124/nl/build" ]; } \
-  || r124+="(e) exit=$re $(jq -c '{verdict, overrides: .env.overrides, fv_py: .env.values.FV_PY}' "$V124/nl/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/nl.out" | cut -c1-120)]; "
+{ [ $re -eq 3 ] && grep -q 'an FV_\* value holds a newline (FV_SOLC_VERSION)' "$V124/nl.out" && [ ! -d "$V124/nl/build" ]; } \
+  || r124+="(e) exit=$re $(jq -c '{verdict, overrides: .env.overrides, solc_version: .env.values.FV_SOLC_VERSION}' "$V124/nl/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/nl.out" | cut -c1-120)]; "
 V124F="$V124/ssh-fuzz"; mkdir -p "$V124F" "$V124/ssh-corpus"; cp -r "$CPP/." "$V124F/"; cp -r "$CPP/corpus/." "$V124/ssh-corpus/"   # (f)
 sed -i '1i #include <cstdlib>  // c124 (f)' "$V124F/binding.hpp"
 sed -i 's|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  if (std::getenv("SSH_AUTH_SOCK") \|\| std::getenv("RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)\n  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|' "$V124F/binding.hpp"
