@@ -159,7 +159,7 @@ elif [ "$c_ok" = 1 ]; then stage_set export FAIL   # the solution does not build
 else stage_set export ERROR; fi                     # the trusted challenge does not build
 
 if [ "$(stage_get export)" != PASS ]; then
-  for s in spec_sat comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
+  for s in spec_sat spec_mutation comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
   [ "$(stage_get export)" = FAIL ] && for s in comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" FAIL; done
   exit 0
 fi
@@ -190,6 +190,49 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
 else
   echo "SKIP: comparator.json has no spec_methods [\"sat\"] (a lock before v0.4.0): hypotheses not checked for vacuity" > "$RUN/stages/spec_sat.log"
   stage_set spec_sat SKIP
+fi
+
+# ---- spec_mutation (method (b)): every mutant of the model excluded by a statement ---------------------
+# scripts/spec_mutate.py regenerates the mutants of comparator.json mutation.functions from the locked model; the
+# locked spec/challenge/<module>.lean must be exactly that output, so no mutant can be dropped. Then
+# prover/FvMutCheck.lean requires, for each mutant, a proved kill whose type is the negation of a listed theorem with
+# the model function replaced by the mutant, or a declared equivalence with a reason (signed with the lock). Opt-in
+# as for spec_sat; without it, SKIP with the reason.
+if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "object")' "$cfg" > /dev/null 2>&1; then
+  check_trees spec_mutation trusted:1
+  SM="$RUN/spec_mutation"; mkdir -p "$SM"
+  mmod=$(jq -r .mutation.module "$cfg"); mns=$(jq -r .mutation.namespace "$cfg")
+  {
+    [[ "$mmod" =~ ^[A-Z][A-Za-z0-9_.]*$ ]] || { echo "SPEC-MUT-CONFIG bad mutation.module '$mmod'"; exit 4; }
+    python3 -I -B "$HERE/spec_mutate.py" "$RUN/trusted" > "$SM/generated.lean" || exit 3
+    if ! cmp -s "$SM/generated.lean" "$RUN/trusted/spec/challenge/${mmod//.//}.lean"; then
+      echo "SPEC-MUT-CONFIG the locked spec/challenge/${mmod//.//}.lean is not spec_mutate.py's output for this model (a mutant dropped or edited)"; exit 4
+    fi
+    if jq -e '[.mutation.equivalent // [] | .[] | select((.reason // "") | length < 10)] | length > 0' "$cfg" > /dev/null; then
+      echo "SPEC-MUT-CONFIG an equivalent mutant without a reason"; exit 4
+    fi
+    fns=$(for f in $(jq -r '.mutation.functions[]' "$cfg"); do
+            ms=$(sed -n "s/^def \(${f}_mut[0-9]*\)\b.*/$mns.\1/p" "$SM/generated.lean" | paste -sd, -)
+            printf '"%s.%s:%s", ' "$mns" "$f" "$ms"; done | sed 's/, $//')
+    eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
+    lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
+    sbx --ro "$HERE/../prover" --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" "$HERE/../prover/FvMutCheck.lean" || exit 3
+    { echo "import $chal_mod"; echo "import FvMutCheck"
+      echo "#eval FvMutCheck.main [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
+    } > "$SM/Run.lean"
+    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" "$SM/Run.lean"
+  } > "$RUN/stages/spec_mutation.log" 2>&1
+  rc=$?
+  if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
+  elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
+  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
+  else stage_set spec_mutation PASS; fi
+  sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
+  [ -z "$sc" ] || jq -nc --argjson k "$(echo "$sc" | awk '{print $2}')" --argjson e "$(echo "$sc" | awk '{print $3}')" \
+    --argjson t "$(echo "$sc" | awk '{print $4}')" '{killed: $k, equivalent: $e, total: $t}' > "$RUN/spec_mutation.json"
+else
+  echo "SKIP: comparator.json has no spec_methods [\"mutation\"] with a mutation section (a lock before v0.4.0): statements not checked against model mutants" > "$RUN/stages/spec_mutation.log"
+  stage_set spec_mutation SKIP
 fi
 
 # ---- comparator_export ------------------------------------------------------------------------

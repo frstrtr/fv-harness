@@ -36,6 +36,9 @@ print(json.dumps({
     "exports_sha256": exports,
     "provenance": prov.read_text().splitlines() if prov.is_file() else [],
     # The Lean toolchain tree the gate ran (scripts/tree_digest.sh): its digest, the host pin and whether they match.
+    # Method (b): the model mutants killed, declared equivalent, and generated (spec_mutation).
+    "spec_mutation": json.loads((run_p / "spec_mutation.json").read_text()) if (run_p / "spec_mutation.json").is_file() else None,
+    "spec_sat_trivial": (run_p / "spec_sat_trivial.txt").read_text().split() if (run_p / "spec_sat_trivial.txt").is_file() else [],
     "toolchain_tree": json.loads((run_p / "toolchain.json").read_text()) if (run_p / "toolchain.json").is_file() else None,
     "run_dir": str(run_p),
     # Test hooks (FV_TEST_HOOK_*) set during the run: controls only; CLOSE refuses a run with any.
