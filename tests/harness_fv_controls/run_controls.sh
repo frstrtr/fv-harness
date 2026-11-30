@@ -586,6 +586,16 @@ CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_m
 # shellcheck disable=SC2086
 collect classify "$OUT/classify.out" $rcc $CLS_IDS
 
+# TON-TVM wallets on the TON reference executor (docs/TON-TVM-REFERENCE.md): SKIP when it is not installed,
+# WRONG when ton-tvm is in FV_REQUIRE_LANGS. About 7 hours on 4 cores.
+TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers
+  c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3
+  c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c86_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1
+  c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
+"$ROOT/tests/harness_fv_controls/run_ton_controls.sh" "$OUT/ton" > "$OUT/ton.out" 2>&1; rct=$?
+# shellcheck disable=SC2086
+collect ton "$OUT/ton.out" $rct $TON_IDS
+
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"
 FV_LANG_CONTROLS="rust python evm tron-tvm" FV_REQUIRE_LANGS="rust python evm tron-tvm" FV_RUST_HOME="$D20/no-toolchain" FV_PY="$D20/no-python" FV_SOLC="$D20/no-solc" FV_TRON_TVM_HOME="$D20/no-tvm" "$ROOT/tests/harness_fv_controls/run_lang_controls.sh" "$D20/req" > "$D20/req.out" 2>&1; r1=$?

@@ -17,8 +17,8 @@
 #                       message ignored (only a malformed body, shape 2, shows it)
 #   c78_ton_tvm_pins    (a) a code that assembles to another hash than expect_code_hash: BLOCKED before
 #                       the oracle is built; (b) a config profile whose bytes differ from its record,
-#                       (c) another emulator sha256 pin, (d) another install-tree pin, (e) LD_PRELOAD
-#                       set: each ERROR
+#                       (c) another emulator sha256 pin, (d) another install-tree pin: each ERROR; (e) a caller's
+#                       LD_PRELOAD never reaches the run (the v0.3.4 environment guard): the normal DRAFT PASS
 #   c79_ton_tvm_refusals (a) a binding that answers every step from the oracle and never sends to the
 #                       emulator: ERROR (every implementation step must run on the reference), not PASS;
 #                       (b) a binding raising in make_op: ERROR naming the phase, the input kept as
@@ -107,7 +107,7 @@ code_hash() { # code_hash FIF: the code cell hash the pinned fift assembles FIF 
   local d; d=$(mktemp -d "$OUT/hash.XXXX")
   printf '"%s" include 2 boc+>B "%s" B>file\n' "$1" "$d/c.boc" > "$d/b.fif"
   bwrap --dev-bind / / --unshare-net -- "$TH/bin/fift" -I "$TH/lib" -s "$d/b.fif" > /dev/null 2>&1
-  "$PY" -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$d/c.boc" 2>/dev/null
+  "$PY" -B -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$d/c.boc" 2>/dev/null
 }
 patch_src() { # patch_src DIR NAME PYTHON-REPLACEMENTS: a patched copy of the release's wallet v3 source
   fresh "$1"; cp "$TH/smartcont/wallet-v3-code.fif" "$1/$2"; chmod u+w "$1/$2"
@@ -185,12 +185,18 @@ H="$OUT/c78b-harness"; hcopy "$H"; printf 'x' >> "$H/fuzz/ton-tvm/profiles/mainn
 H="$OUT/c78c-harness"; hcopy "$H"; sed -i "s/^FV_TON_TVM_EMULATOR_SHA256=.*/FV_TON_TVM_EMULATOR_SHA256=\"$Z\"/" "$H/config/pins.env"; hrun "$H" c78c_emulator_pin
 H="$OUT/c78d-harness"; hcopy "$H"; sed -i "s/^FV_TON_TVM_TREE_SHA256=.*/FV_TON_TVM_TREE_SHA256=\"$Z\"/" "$H/config/pins.env"; hrun "$H" c78d_tree_pin
 hrun "$ROOT" c78e_ld_preload LD_PRELOAD=/nonexistent.so
-for c in "b:is not the recorded one" "c:is not the pinned build" "d:is not the pinned one" "e:LD_PRELOAD is set"; do
+for c in "b:is not the recorded one" "c:is not the pinned build" "d:is not the pinned one"; do
   k=${c%%:*}; want=${c#*:}; j=$(ls "$OUT"/c78${k}_*/run/fuzz.json 2>/dev/null | head -1); rc=$(jq -r .exit "$j" 2>/dev/null)
   { [ "$rc" = 3 ] && jq -e --arg w "$want" '.detail | contains($w)' "$j" > /dev/null; } || r+="($k) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 done
+# (e) since v0.3.4 the caller's environment never reaches the run (fuzz/env-allowlist): an LD_PRELOAD the caller
+# sets changes nothing, the run is the normal draft PASS, with the pinned emulator observed in every process.
+je="$OUT/c78e_ld_preload/run/fuzz.json"; rce=$(jq -r .exit "$je" 2>/dev/null)
+{ [ "$rce" = 0 ] && jq -e '.verdict == "DRAFT PASS" and (.ton_tvm.processes.emulator_starts // 0) >= 1' "$je" > /dev/null \
+  && ! grep -q 'nonexistent.so' "$OUT/c78e_ld_preload/out" "$OUT/c78e_ld_preload/run/campaign.log" 2>/dev/null; } \
+  || r+="(e) exit=$rce [$(jq -r .detail "$je" 2>/dev/null | cut -c1-90)]; "
 if [ -z "$r" ]; then
-  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin, (e) LD_PRELOAD: each ERROR"
+  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed)"
 else
   echo "c78_ton_tvm_pins WRONG $r"; fails=1
 fi
@@ -247,7 +253,7 @@ tenv() { # the client's environment for a script run on the wallet v3 r2 code
 
 # --- c80: known answers on both executors ---
 K="$OUT/c80"; fresh "$K"
-env $(tenv) bwrap --dev-bind / / --unshare-net -- "$PY" -I "$ROOT/tests/harness_fv_controls/ton_known_answers.py" \
+env $(tenv) bwrap --dev-bind / / --unshare-net -- "$PY" -B -I "$ROOT/tests/harness_fv_controls/ton_known_answers.py" \
   "$TH/bin/fift" "$TH/lib" "$K" > "$OUT/c80.out" 2>&1; rc=$?
 if [ $rc -eq 0 ] && grep -q '^KNOWN-ANSWERS ok=20 bad=0$' "$OUT/c80.out"; then
   echo "c80_ton_tvm_known_answers OK 10 probes x 2 executors: $(grep -c '^OK  reference' "$OUT/c80.out") reference, $(grep -c '^OK  second' "$OUT/c80.out") second reading (tycho-vm) give the specified answers"
@@ -450,7 +456,7 @@ for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072b
          "wallet-v5r1-ton-tvm c87_ton_tvm_wallet_v5r1_clean 20834b7b72b112147e1b2fb457b84e74d1a30f04f737d4f62a668e9552d2b72f"; do
   set -- $w; cb="$OUT/$2/run/ton-tvm/code.boc"
   [ -f "$cb" ] || { r82+="($1) no code.boc from $2; "; continue; }
-  env $(sr_env "$cb" "$3") ${FV_SR_RED_CODE:+FV_SR_RED_CODE=$FV_SR_RED_CODE} bwrap --dev-bind / / --unshare-net -- "$PY" -I \
+  env $(sr_env "$cb" "$3") ${FV_SR_RED_CODE:+FV_SR_RED_CODE=$FV_SR_RED_CODE} bwrap --dev-bind / / --unshare-net -- "$PY" -B -I \
     "$ROOT/tests/harness_fv_controls/ton_second_reading_all.py" "$ROOT/examples/$1/fuzz/binding.py" 300 20261125 > "$OUT/c82-$1.out" 2>&1; rc=$?
   l=$(grep -m1 '^SECOND-READING' "$OUT/c82-$1.out")
   if [ $rc -eq 0 ] && [[ "$l" =~ agree=([0-9]+)\ disagree=0\ externals=([0-9]+)$ ]] && [ "${BASH_REMATCH[1]}" = "${BASH_REMATCH[2]}" ]; then s82+="$1 ${BASH_REMATCH[1]}/${BASH_REMATCH[2]}; "
