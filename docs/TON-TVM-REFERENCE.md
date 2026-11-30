@@ -1,7 +1,7 @@
 # TON-TVM reference executor (--lang ton-tvm): scope notes
 
-Draft, internal. The pins and the install are in `config/pins.env`; the controls are c76–c87
-(`tests/harness_fv_controls/run_ton_controls.sh`).
+The pins and the install are in `config/pins.env`; the controls are c76–c87
+(`tests/harness_fv_controls/run_ton_controls.sh`). Shipped in v0.4.0 with the six standard wallets as examples.
 
 ## What runs
 - The reference is ton's own `libemulator` from release v2026.10 (commit 857b8a57), run in process,
@@ -36,8 +36,11 @@ Draft, internal. The pins and the install are in `config/pins.env`; the controls
 - Gas is recorded, not compared.
 
 ## What the wallet slices cover, and what they do not
-- **Draft only.** Every wallet slice runs with `run_fuzz.sh --draft` against a manifest the control writes
-  itself (`spec_lock.sh lock`, unsigned): it validates the coupling but never counts, and no slice is CLOSED.
+- **Drafts in the controls, signed specs in the release.** In the controls each wallet slice runs with
+  `run_fuzz.sh --draft` against a manifest the control writes itself (`spec_lock.sh lock`, unsigned): it validates
+  the coupling but never counts. TO-CONFIRM-BEFORE-TAG: The six signed specs (`locks/wallet-*.sha256`,
+  `locks/highload-v3.sha256`, each with its `spec/coupling.pins`) are coupled and closed by the language rehearsal
+  (`tests/lang_rehearsal.sh`).
 - **Compared:** outcome (accepted or not), exit code, the action list (kind, mode, message cell hash, in
   order), the action phase's result, the whole stored c4 cell (its hash against the cell the model's state
   serialises to, so trailing bits or references are seen) and the decoded fields, and the get-methods.

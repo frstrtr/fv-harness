@@ -4,6 +4,7 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
+| v0.4.0 | not yet tagged | |
 | v0.3.4 | not yet tagged | |
 | v0.3.3 | 2026-11-27 | |
 | v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
@@ -15,6 +16,79 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.4.0
+
+- **TON-TVM contracts (`--lang ton-tvm`).** The six standard TON wallets ship as examples with signed specs:
+  wallet v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 (`examples/*-ton-tvm`). The reference executor is TON's
+  own emulator library from a pinned official release, run in process and offline, with a pinned mainnet config
+  profile, a fixed time and seed; it runs whole transactions (compute, action and bounce phases). An independent
+  TVM, pinned by source digest, gives a second reading in the controls (c80, c82): it confirms or contradicts what
+  the reference did, is never the reference, and no countable verdict or CLOSE uses it. The code is built from a pinned source (the release's Fift script, or a commit of a
+  read-only source cache with each FunC file hashed as read; FunC 0.2.0 for v4r2) and must hash to the published
+  code cell. `docs/LANGUAGES.md` and `docs/TON-TVM-REFERENCE.md` describe the setup, the pins and what runs; controls
+  c76–c87.
+- **Signed coupling pins.** A TON-TVM spec carries `spec/coupling.pins`, locked and signed with it: the binding,
+  classes and `fv.toml` of the fuzz directory, the code cell hash and its source, the compiler, the emulator, the
+  install tree, the config profile and the venv lock. COUPLE refuses (BLOCKED) a campaign that differs in any of
+  them, before the oracle is built, and CLOSE refuses a record without them (`scripts/coupling_pins.sh` prints the
+  file from what the campaign checks; control c78 (f)–(l)).
+- **Spec methods: the statements are checked, not only proved.** Each signed spec declares
+  `spec_methods ["sat", "mutation"]` in `comparator.json`, and the gate runs two stages on the trusted tree:
+  - **(a) `spec_sat`, vacuity and satisfiability** (`prover/FvSpecCheck.lean`): for every statement with
+    hypotheses, a proved companion `<name>_sat` shows that the hypotheses hold together on an instance, using only
+    permitted axioms. A statement that `decide` or `rfl` closes on its own is listed (`spec_sat_trivial`); that probe
+    is bounded and an exception in it never ends the run (control c129 (g)).
+  - **(b) `spec_mutation`, mutation disproofs** (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): every model
+    function with a mutation site is mutated, one site at a time, deterministically. A mutant replaces its function
+    in the WHOLE model: every function that reaches it through calls is copied to call the mutant, and only free
+    references are renamed (a parameter or local of the same name is left alone). Each mutant must be ruled out by
+    a kernel-checked counterexample to one listed statement about that globally mutated model, or be declared
+    equivalent with a reason (signed with the lock). The checker also verifies the generated text on the elaborated
+    terms: each copy is its original with the substitution applied, no model function outside the copies reaches a
+    mutated name, and the mutant does not reach what it replaces (BADCOPY otherwise). A function with mutation sites
+    that is not declared, or a declared one without any, FAILs; the functions with no site are recorded
+    (`zero_mutant_functions`). The locked `Mutants.lean` must be the generator's output byte for byte.
+  - **(c) falsify before prove**: open stubs are evaluated on samples before any Tier 2 dispatch; a refuted stub goes
+    back to DECOMPOSE with the kernel-checked counterexample (control c128).
+
+  A lock without the declaration (before v0.4.0) gets SKIP for both stages, recorded with the reason, and CLOSE then
+  refuses it without `--reduced-coverage`. Controls c129–c131, c133 (global substitution, binders, the copy check)
+  and c134 (coverage), each red first.
+- **The example and wallet specs were strengthened.** Applied to the nine shipped specs (conservation, risk-limit,
+  token-faucet and the six wallets), the methods showed that the earlier statements did not rule out several bug
+  classes: a valid external rejected, a refusal reported as success, an extension removing the wrong address, a
+  mis-counted action-phase balance, a cleanup at the wrong time, among others. Statements were added until every
+  mutant was ruled out (254 of 254, none declared equivalent), each proved in the reference solution. No
+  implementation was found wrong, and no model changed. TO-CONFIRM-BEFORE-TAG: The nine locks are signed again
+  (the six wallets by the owner's key, the three examples by the fixture key).
+- **Toolchain trees by digest.** The gate records the digest of the Lean toolchain tree it ran
+  (`scripts/tree_digest.sh`) and BLOCKS when the host pins another (`FV_LEAN_TC_TREE_SHA256`); the campaign records
+  the Lean and Python venv trees it built with (`env.trees`), and CLOSE refuses a record whose tree differs from the
+  host's pin (control c127).
+- **Pre-sign rehearsal.** Before the owner signs, `tests/presign_rehearsal.sh` runs the full acceptance suite on the
+  final specs in its own FV_ROOT copy, with the locks signed by a one-time key: made in a mode-700 directory there,
+  shredded right after signing (an EXIT trap, also on failure or a signal), trusted only through the copy's own pins
+  and `allowed_signers`. The gate and every campaign record the run's identifier (`rehearsal`), and CLOSE ends such a
+  task in REHEARSED, never CLOSED: its bundle starts with the `rehearsal` key and "REHEARSAL — NOT COUNTABLE", nothing
+  is legal from it, and a rehearsal record is refused by any CLOSE outside that rehearsal (and the reverse). The
+  rehearsal key must be unknown to the real harness. `scripts/evidence_guard.py` refuses rehearsal material in
+  evidence, a PR body or a release copy. The real pins and locks are unchanged by a rehearsal (control c132).
+- **Control keys.** A control that needs a signed lock of its own (c5d, c78 (k), c129) makes an ephemeral key in its
+  own temporary directory, signs, and shreds it (an EXIT trap on failure); it is trusted only through that control's
+  temporary pins file, and the run carries the recorded hook `FV_TEST_HOOK_EPHEMERAL_KEY`, so CLOSE refuses it. No
+  key is left afterwards, and the real pins are unchanged.
+- **Upgrading from v0.3.4:**
+  - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
+    `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and
+    the kills in the Challenge; see `examples/` for the pattern. Kills are named `kill_<f>_mut<K>`.
+  - `Mutants.lean` from a v0.4.0 development build before the global substitution must be regenerated, and its kills
+    re-checked: a kill whose statement links the mutated function to one of its callers may no longer hold.
+  - A TON-TVM spec needs `spec/coupling.pins`. A project that vendors `fuzz/ton-tvm/fv_ton_tvm.py` cites v0.4.0
+    (`fuzz/VENDORED.sha256`).
+- **Stated limits.** Mutation covers the generator's patterns (comparisons, Boolean operators, ±1, min/max, stored
+  constants and flags), one site at a time; a statement set that kills them all can still miss a change of another
+  kind. The second TON-TVM reading runs in controls only; a countable campaign rests on the reference alone.
 
 ## Changes in v0.3.4
 

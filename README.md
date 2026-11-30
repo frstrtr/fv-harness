@@ -25,6 +25,10 @@ The pipeline:
   proofs, the statement comparators find its theorem statements identical to the signed ones, and only three
   standard axioms are used. A solution that weakens or replaces a statement is refused. The stages, in order, are
   in "Gate stages" below.
+- **The statements.** A proof is only as good as what it proves, so the gate also checks the signed statements
+  (v0.4.0): their hypotheses must be satisfiable together (a proved `_sat` companion each), and every mutant of the
+  model, each mutation replacing a function everywhere it is used, must be ruled out by a kernel-checked
+  counterexample to one statement. A statement set that lets a mutant through FAILs the gate ("Gate stages").
 - **The code.** The fuzzer shows agreement on every input it ran, guided by coverage and by boundary values.
   "The implementation equals the model" is therefore evidence, not a theorem.
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against
@@ -52,10 +56,9 @@ The pipeline:
 | Python | Atheris | `examples/risk-limit-py` | shipped |
 | Solidity | an in-process EVM (revm), a pinned solc | `examples/risk-limit-evm` | shipped |
 | TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` | shipped |
-| TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | — | next release |
+| TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | `examples/wallet-v1r3-ton-tvm` … `examples/highload-v3-ton-tvm` | shipped (v0.4.0) |
 
-TON-TVM is not on `main` yet; it comes in the next release. Go, Java/Kotlin and JavaScript/TypeScript follow; they
-are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
+Go, Java/Kotlin and JavaScript/TypeScript follow; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 
@@ -79,7 +82,18 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.3.4 (not yet tagged)
+## Latest release: v0.4.0 (not yet tagged)
+
+- TON-TVM contracts: the six standard TON wallets, each with a signed spec and signed coupling pins (the binding, the
+  code and the TON toolchain under the owner's signature).
+- The gate checks the statements themselves: satisfiable hypotheses (`spec_sat`) and every model mutant ruled out
+  (`spec_mutation`, each mutant in place everywhere in the model). The nine shipped specs were strengthened: the
+  earlier statements did not rule out several bug classes. No implementation was found wrong; no model changed.
+- Toolchain trees (Lean, the Python venvs) are recorded by digest and pinned per host.
+- The owner signs only what has already run green: a pre-sign rehearsal with a one-time key, never countable.
+- Upgrading from v0.3.4: `CHANGELOG.md`.
+
+### v0.3.4
 
 - CLOSE closes what the gate audited and the campaign fuzzed: before any coverage decision it re-checks the signed
   lock, the lock digests, the audited solution and the fuzzed implementation and binding, then checks the recorded
@@ -106,8 +120,8 @@ All release notes, newest first: `CHANGELOG.md`.
 - `docs/HARDWARE.md`: machine profiles (minimum and recommended) and the prover models by GPU class. No GPU is needed for the gate.
 - `docs/LANGUAGES.md`: languages beyond C++. Rust, Python, Solidity/EVM and TRON-TVM contracts are
   shipped (`examples/risk-limit-rust`, `examples/risk-limit-py`, `examples/risk-limit-evm`,
-  `examples/token-faucet-tron-tvm`); TON-TVM contracts come in the next release, and Go, Java/Kotlin and
-  JavaScript/TypeScript follow. It also covers how each binds to the oracle.
+  `examples/token-faucet-tron-tvm`), and so are TON-TVM contracts (the six standard wallets, `examples/*-ton-tvm`);
+  Go, Java/Kotlin and JavaScript/TypeScript follow. It also covers how each binds to the oracle.
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`). Third-party tools and models are referenced, not
 vendored (`THIRD-PARTY.md`). Commit ids cited in reports refer to the development history from
@@ -173,10 +187,13 @@ A verified project is a Lake project with:
 | `netns` | The audit runs in a fresh network namespace (`sudo unshare --net`, then setpriv back to the user) | Network access during verification |
 | `config` | `comparator.json`'s `permitted_axioms` equal the harness policy (`propext, Quot.sound, Classical.choice`); otherwise ERROR and the audit stages SKIP | A widened axiom whitelist |
 | `comparator_native` | `lake comparator --paranoid`: Lake builds and exports in bwrap, compares statements structurally, checks the axiom whitelist, then runs leanchecker, leanchecker-paranoid, lean4lean, nanoda, con-leche and con-ron | Weakened or shadowed statements, axioms, kernel bugs |
+| `toolchain` | The digest of the Lean toolchain tree (`scripts/tree_digest.sh`) equals the host's pin (`FV_LEAN_TC_TREE_SHA256`), when set; shown only when it fails | Another Lean toolchain than the pinned one (BLOCKED) |
 | `export` | The gate's own bwrap builds. The challenge comes from a solution-free tree. Writes inert NDJSON exports | Solutions that do not build |
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
 | `con_leche`, `con_ron` | Bundled checkers on the solution export. PASS requires exit 0 and `accepted N declarations` | sorry, custom axioms, native_decide, kernel bugs |
 | `con_leche_compare` | con-leche master `--compare challenge solution` | Statement mismatch, shadowed definitions |
+| `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with hypotheses has a proved `<name>_sat` companion showing they hold together, with permitted axioms only; statements that `decide`/`rfl` close alone are listed. SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
+| `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model, is ruled out by a kernel-checked counterexample to one statement, or declared equivalent with a reason; every function with a mutation site is mutated; the copies are checked on the elaborated terms | Statements too weak to tell the model from a changed one |
 | `lock_copy` | The gate's copies of the lock, re-hashed once more before the verdict (earlier re-checks block at the step they guard); shown only when it fails | A lock copy changed during the run (BLOCKED) |
 
 Facts the policy rests on, verified on Lean v4.36.0:
@@ -253,11 +270,13 @@ key-admin scope, so it cannot add signing keys.
 - **Not defended against.** A process running as the same OS user that rewrites the harness itself, the toolchains,
   or the gate's run directory while the gate runs: the checks narrow that window but cannot close it. The complete
   fix is a separate gate user (planned).
+- **Bound by signature (v0.4.0).** For a TON-TVM spec, the binding, the code cell and the TON toolchain it couples
+  to are pinned in `spec/coupling.pins`, locked and signed with the spec. The Lean and Python toolchain trees are
+  recorded by digest and refused when they differ from the host's pin.
 - **Stated limits, planned for v0.3.5:**
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside);
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
-  - the toolchain trees (Lean, the Python venv);
   - a content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`) builds or runs code the
     closed commit does not hold, and still closes; content-named corpus files are bound by SHA-1, up to collisions.
 

@@ -13,7 +13,7 @@ The language controls c15–c29 (Rust, Python, EVM) report **SKIP** there, becau
 are not installed. Their evidence is a run on a gate host that has all three toolchains
 (`tests/harness_fv_controls/evidence/`). They are not CI-verified.
 
-`fuzz/run_fuzz.sh --lang cpp|rust|python|evm` selects the build. The replay, campaign, merge, reproducers,
+`fuzz/run_fuzz.sh --lang cpp|rust|python|evm|tron-tvm|ton-tvm` selects the build. The replay, campaign, merge, reproducers,
 verdict codes and the edge-case classification replay stay the same wherever the fuzzer speaks
 libFuzzer's command line.
 
@@ -38,6 +38,13 @@ an example whose drift variant (a one-unit error) must FAIL.
   TRON-TVM, built from source at a pinned release and run offline, and every implementation step must
   send a transaction to it. Example: `examples/token-faucet-tron-tvm`; details in
   `docs/TRON-TVM-REFERENCE.md`.
+- **TON-TVM contracts (v0.4.0):** the Python loop drives the binding; the contract runs on TON's own emulator
+  library from a pinned official release, in process and offline, with a pinned mainnet config, whole
+  transactions included (compute, action and bounce phases). The code is built from a pinned source and must hash
+  to the published code cell, and the binding, the code and the TON toolchain are pinned in the spec's signed
+  `spec/coupling.pins`. Examples: the six standard wallets, `examples/wallet-v1r3-ton-tvm` …
+  `examples/highload-v3-ton-tvm`; their drift controls patch the code and pin the patched hash (c77). Details in
+  `docs/TON-TVM-REFERENCE.md`.
 
 Planned: Go, Java/Kotlin and TypeScript/JavaScript (see the matrix and the recommended order below).
 
@@ -55,6 +62,7 @@ Checked at source on 2026-11-22.
 | Java / Kotlin | Jazzer (Apache-2.0) | JNA or the Panama FFI on `oracle_shared` | none for JVM code; native parts can use ASan | planned | needs a JVM; GC timing makes per-input timeouts noisier |
 | TypeScript / JavaScript | Jazzer.js (Apache-2.0) | N-API or an FFI module on `oracle_shared` | none for JS | planned | Number vs BigInt: 64-bit values must be BigInt end to end |
 | TRON-TVM contracts | the Python loop (Atheris); the contract runs on java-tron's own TRON-TVM, built from source at a pinned release and run offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (energy is its cost measure) | **shipped** (`examples/token-faucet-tron-tvm`) | a JVM reference executor: slower per call than an in-process EVM |
+| TON-TVM contracts | the Python loop (Atheris); the contract runs on TON's own emulator library (release v2026.10), in process and offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (gas is its cost measure, recorded and not compared) | **shipped** (v0.4.0; the six standard wallets, `examples/*-ton-tvm`) | balance, fees and gas are recorded, not compared; see the reference's limits |
 | Solidity / EVM | libFuzzer through cargo-fuzz; the contract runs in revm 43.0.3 (MIT), in process; solc 0.8.39 (GPL-3.0, used as a compiler) | the oracle is linked natively into the same process | ASan over the EVM and the binding; the contract itself has none (gas and energy are its cost measure) | **shipped** (`examples/risk-limit-evm`) | A different shape (see below) |
 
 ## Rust: setup, pins and measured results
@@ -243,6 +251,20 @@ tokens, rejected), compared as a whole: a missing, extra or reordered transfer i
 c49). The example is `examples/token-faucet-tron-tvm`, a capped TRC-10 faucet. A fast in-process TRON-TVM is planned, differential-tested against this
 reference.
 
+## TON Virtual Machine (TON-TVM): a reference executor
+
+`fuzz/run_fuzz.sh --lang ton-tvm` runs a TON contract on **TON's own emulator library** (`libemulator`) from a
+pinned official release (v2026.10), in process through `ctypes` and offline, with a pinned mainnet config profile
+(`fuzz/ton-tvm/profiles/`), a fixed time, logical time and seed. It runs whole transactions: the compute, action
+and bounce phases. Inputs come from the same Python loop as `--lang python`. The code comes from `[ton-tvm] source`
+in `fuzz/fv.toml`: a Fift file, a script of the pinned release, or FunC source read at a pinned commit from a
+read-only source cache; any code whose hash is not `expect_code_hash` (the published hash, for a standard wallet)
+is BLOCKED before the build. A signed TON-TVM spec carries `spec/coupling.pins` (`scripts/coupling_pins.sh` prints
+it): the binding, `classes.py` and `fv.toml`, the code hash and its source, the compiler, the emulator, the install
+tree, the config profile and the venv lock, each checked at COUPLE. An independent TVM (tycho-vm) gives a second
+reading in the controls only (c80, c82). See `docs/TON-TVM-REFERENCE.md` for the pins, the source forms, what the
+wallet slices cover and their limits; controls c76–c87.
+
 ## Recommended order
 
 1. **C++ / C**: shipped.
@@ -253,7 +275,8 @@ reference.
 4. **Solidity/EVM**: high value, but a different execution model (next section).
 5. **TRON-TVM contracts**: TRC-10 opcodes and TRON's energy rules, which an EVM does not have;
    shipped, with a reference executor.
-6. **Go**, then **Java/Kotlin**, then **TypeScript/JS**. Each needs a runner for a different engine
+6. **TON-TVM contracts**: the standard wallets on TON's own emulator; shipped in v0.4.0.
+7. **Go**, then **Java/Kotlin**, then **TypeScript/JS**. Each needs a runner for a different engine
    or a managed runtime.
 
 ## The shape of a binding in any language
