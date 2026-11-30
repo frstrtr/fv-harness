@@ -212,9 +212,9 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     if jq -e '[.mutation.equivalent // [] | .[] | select((.reason // "") | length < 10)] | length > 0' "$cfg" > /dev/null; then
       echo "SPEC-MUT-CONFIG an equivalent mutant without a reason"; exit 4
     fi
-    fns=$(for f in $(jq -r '.mutation.functions[]' "$cfg"); do
-            ms=$(sed -n "s/^def \(${f}_mut[0-9]*\)\b.*/$mns.\1/p" "$SM/generated.lean" | paste -sd, -)
-            printf '"%s.%s:%s", ' "$mns" "$f" "$ms"; done | sed 's/, $//')
+    # The generator's index: one "-- mutants: <function the statements mention> <mutant>,<mutant>,..." line each.
+    fns=$(sed -n 's/^-- mutants: \([^ ]*\) \([^ ]*\)$/"\1:\2"/p' "$SM/generated.lean" | paste -sd, -)
+    [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
     eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
