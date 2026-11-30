@@ -53,7 +53,7 @@ close() { # close KEY [ENV...] -> rc; the task in W/KEY/task (FV_ROOT/tasks is l
     cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"}, last_audit: $a, last_couple: $c, history: [],
     stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
   env -u FV_TEST_HOOK_REHEARSAL_KEY -u FV_REHEARSAL_REAL_HARNESS "$@" python3 -I "$ROOT/scripts/formal_task.py" close "$t" \
-    > "$W/$k/close.out" 2>&1; local rc=$?
+    --reduced-coverage "c132: the rehearsal guards (c1's gate may predate a stage)" > "$W/$k/close.out" 2>&1; local rc=$?
   # (a) only: the commands from REHEARSED, before the task leaves FV_ROOT/tasks
   if [ "$k" = a ]; then
     for c in status "audit" "set --budget 1" run; do
