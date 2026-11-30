@@ -637,6 +637,10 @@ collect ton "$OUT/ton.out" $rct $TON_IDS
 "$ROOT/tests/harness_fv_controls/c128_falsify.sh" "$OUT/c128" > "$OUT/c128.out" 2>&1; rc128=$?
 collect c128 "$OUT/c128.out" $rc128 c128_falsify
 
+# Controls 129-131: methods (a) spec_sat and (b) spec_mutation in the gate, red first; every shipped spec declares both.
+"$ROOT/tests/harness_fv_controls/c129_spec_methods.sh" "$OUT/c129" > "$OUT/c129.out" 2>&1; rc129=$?
+collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_methods_declared
+
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"
 FV_LANG_CONTROLS="rust python evm tron-tvm" FV_REQUIRE_LANGS="rust python evm tron-tvm" FV_RUST_HOME="$D20/no-toolchain" FV_PY="$D20/no-python" FV_SOLC="$D20/no-solc" FV_TRON_TVM_HOME="$D20/no-tvm" "$ROOT/tests/harness_fv_controls/run_lang_controls.sh" "$D20/req" > "$D20/req.out" 2>&1; r1=$?
