@@ -751,6 +751,8 @@ fi
 # refused; (d) a retention budget at or below the corpus it starts from (retain_runs = 10): refused as having
 # generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage.
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
+# A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copy committed.
+(cd "$D108/proj" && git init -q && git add -A && git -c user.name=c108 -c user.email=c108@localhost commit -qm c108)
 # A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution).
 L108=$(sha256sum < "$LOCK" | cut -d' ' -f1)
 jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}' > "$D108/audit/verdict.json"

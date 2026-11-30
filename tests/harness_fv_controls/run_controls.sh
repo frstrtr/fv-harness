@@ -323,6 +323,9 @@ fi
 #   project between the checks and the record: refused against the hashed manifest. (d) A hook path outside the
 #   project: ERROR, nothing written. (e) A fuzz record with an empty implementation record: refused. (f) A link planted
 #   in impl/ after COUPLE: refused. (h) A hook that would pass every check: still refused, the hook in the history.
+#   (i) A project in no git repository and with no .source-commit: refused (no tree can be recorded; it used to close
+#   with source "unknown"). (j) A repository git cannot read (a .git file naming a missing directory; the same path as
+#   "dubious ownership"): refused with git's own cause, never treated as no repository.
 r121=""; D121="$OUT/c121"; rm -rf "$D121"; mkdir -p "$D121"
 mk121() { # mk121 DIR: DIR/{lean (a copy of the c119 project), impl, fuzz}
   mkdir -p "$1"; cp -r "$P119" "$1/lean"; rm -rf "$1/lean/.git"; cp -r "$ROOT/fixtures/conservation_cpp/impl" "$1/impl"
@@ -371,8 +374,14 @@ refused121 121e $re121 3 "CLOSE refused: the fuzz record's source digests are no
 mk121 "$D121/f"; git121 "$D121/f"; couple121 "$D121/f" "$D121/f"; ln -s ledger.hpp "$D121/f/impl/alias.hpp"
 on121 "$D121/f" 121f; rf121=$?
 refused121 121f $rf121 3 'CLOSE refused: the implementation or binding directory now holds entries that are not regular files: impl: alias.hpp: a symbolic link'
+# (i) no repository, no .source-commit; (j) a repository git cannot read
+mk121 "$D121/i"; couple121 "$D121/i" "$D121/i"; on121 "$D121/i" 121i; ri121=$?
+refused121 121i $ri121 3 'is in no git repository and has no .source-commit, so no tree can be recorded'
+mk121 "$D121/j"; couple121 "$D121/j" "$D121/j"; echo "gitdir: $D121/j/no-such-gitdir" > "$D121/j/.git"
+on121 "$D121/j" 121j; rj121=$?
+refused121 121j $rj121 3 'CLOSE refused: git cannot read the repository at'
 if [ -z "$r121" ]; then
-  report c121_close_sources OK "CLOSE: (a) a worktree project (.git a file): CLOSED; (g) impl and fuzz in the project's repository: CLOSED, no source directory outside the tree; (b) a writer to impl/ after the source check: refused at impl/ledger.hpp; (c) a project outside git with a writer after the checks: refused against the hashed manifest; (d) a hook path outside the project: ERROR, nothing written; (e) an empty implementation record (no implementation directory): refused; (f) a link planted in impl/: refused; (h) a hooked run is never CLOSED"
+  report c121_close_sources OK "CLOSE: (i) no repository and no .source-commit: refused; (j) a repository git cannot read: refused with git's cause; (a) a worktree project (.git a file): CLOSED; (g) impl and fuzz in the project's repository: CLOSED, no source directory outside the tree; (b) a writer to impl/ after the source check: refused at impl/ledger.hpp; (c) a project outside git with a writer after the checks: refused against the hashed manifest; (d) a hook path outside the project: ERROR, nothing written; (e) an empty implementation record (no implementation directory): refused; (f) a link planted in impl/: refused; (h) a hooked run is never CLOSED"
 else
   report c121_close_sources WRONG "$r121"
 fi
