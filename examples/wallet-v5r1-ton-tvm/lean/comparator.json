@@ -13,11 +13,60 @@
         "WalletV5.w9_signature_lockout",
         "WalletV5.w10_live",
         "WalletV5.w11_run_fixed",
-        "WalletV5.w12_exit_codes"
+        "WalletV5.w12_exit_codes",
+        "WalletV5.w13_accept_iff",
+        "WalletV5.w14_internal_accepted",
+        "WalletV5.w15_signed_seqno",
+        "WalletV5.w16_signed_limit",
+        "WalletV5.w17_external_limit",
+        "WalletV5.w18_external_sends",
+        "WalletV5.w19_ext_remove",
+        "WalletV5.w20_setsig"
     ],
     "permitted_axioms": [
         "propext",
         "Quot.sound",
         "Classical.choice"
-    ]
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "WalletV5R1Spec.Model"
+        ],
+        "model_file": "spec/challenge/WalletV5R1Spec/Model.lean",
+        "namespace": "WalletV5",
+        "functions": [
+            {
+                "name": "checkC5",
+                "via": [
+                    "actions",
+                    "recvExternal"
+                ]
+            },
+            {
+                "name": "xstep",
+                "via": [
+                    "xrun",
+                    "actions",
+                    "recvExtension",
+                    "step"
+                ]
+            },
+            {
+                "name": "sverdict",
+                "via": "recvExternal"
+            },
+            {
+                "name": "signed",
+                "via": "recvExternal"
+            },
+            "recvExternal",
+            "recvSigned",
+            "recvExtension"
+        ]
+    }
 }

@@ -347,4 +347,75 @@ theorem w12_exit_codes (s : State) (now : Nat) (r : Req) :
   · have hv : sverdict s now r = some 132 := by unfold sverdict; simp [d, e]
     simp [recvExternal, a, b, c, hv]
 
+
+theorem sverdict_ok (s : State) (now : Nat) (r : Req) (hq : r.seqno = s.seqno) (hw : r.walletId = s.walletId)
+    (hv : now < r.validUntil) (hk : s.sigAllowed = true ∨ s.exts = []) : sverdict s now r = none := by
+  unfold sverdict
+  have h1 : ¬ (s.sigAllowed = false ∧ s.exts ≠ []) := by
+    rcases hk with hk | hk <;> simp [hk]
+  simp [h1, hq, hw, Nat.not_le.mpr hv]
+
+theorem w13_accept_iff (s : State) (now : Nat) (r : Req) :
+    (recvExternal s now r).accepted = true ↔
+      (r.prefixOk = true ∧ r.headOk = true ∧ r.sigOk = true ∧ r.seqno = s.seqno ∧ r.walletId = s.walletId ∧
+        now < r.validUntil ∧ (s.sigAllowed = true ∨ s.exts = [])) := by
+  constructor
+  · exact w1_auth s now r
+  · rintro ⟨p, hd, sg, hq, hw, hv, hk⟩
+    have hsv := sverdict_ok s now r hq hw hv hk
+    unfold recvExternal
+    simp only [p, hd, sg, hsv, Bool.true_eq_false, if_false]
+    split
+    · split <;> rfl
+    · rfl
+
+theorem w14_internal_accepted (s : State) (now : Nat) (r : Req) (sender : Nat) (a : Acts) :
+    (recvSigned s now r).accepted = true ∧ (recvExtension s sender a).accepted = true := by
+  constructor
+  · rcases signed_cases s now r with h | ⟨t, _, _, _, _, _, h⟩ <;> rw [h]
+  · rcases extension_cases s sender a with h | ⟨t, _, h⟩ <;> rw [h]
+
+theorem w15_signed_seqno (s : State) (now : Nat) (r : Req) (hh : r.headOk = true) (hg : r.sigOk = true)
+    (hs : r.seqno = s.seqno) (hw : r.walletId = s.walletId) (hv : now < r.validUntil) (ha : s.sigAllowed = true)
+    (hl : s.seqno + 1 < 2 ^ 32) (hc : r.acts = ⟨true, [], []⟩) : (recvSigned s now r).state.seqno = s.seqno + 1 := by
+  have hsv := sverdict_ok s now r hs hw hv (Or.inl ha)
+  unfold recvSigned
+  simp [hh, hg, hsv, hl, hc, actions, checkC5, xrun, signed]
+
+theorem w16_signed_limit (s : State) (now : Nat) (r : Req) (hl : s.seqno + 1 = 2 ^ 32) : (recvSigned s now r).state = s := by
+  have hn : ¬ s.seqno + 1 < 2 ^ 32 := by omega
+  rcases signed_cases s now r with h | ⟨t, _, _, _, _, hs, _⟩
+  · rw [h]
+  · exact absurd hs hn
+
+theorem w17_external_limit (s : State) (now : Nat) (r : Req) (h : (recvExternal s now r).accepted = true)
+    (hl : s.seqno + 1 = 2 ^ 32) : recvExternal s now r = ⟨5, true, [], s⟩ := by
+  rcases ext_cases s now r with ⟨a, _, _⟩ | ⟨_, _, _, _, ⟨hs, _⟩ | ⟨_, e⟩⟩
+  · simp [a] at h
+  · omega
+  · exact e
+
+theorem w18_external_sends (s : State) (now : Nat) (r : Req) (h : (recvExternal s now r).accepted = true)
+    (hl : s.seqno + 1 < 2 ^ 32) (hc : r.acts.c5ok = true) (hm : ∀ m ∈ r.acts.modes, 2 ≤ m % 4) (hx : r.acts.xs = []) :
+    (recvExternal s now r).exit = 0 ∧ (recvExternal s now r).sends = r.acts.modes := by
+  obtain ⟨p, hd, sg, hq, hw, hv, hk⟩ := w1_auth s now r h
+  have hsv := sverdict_ok s now r hq hw hv hk
+  have hany : r.acts.modes.any (fun m => decide (m % 4 < 2)) = false := by
+    rw [List.any_eq_false]; intro m hm'; have := hm m hm'; simp; omega
+  have hc5 : checkC5 r.acts true = none := by simp [checkC5, hc, hany]
+  have hact : actions (signed s) true false r.acts = .ok (signed s, r.acts.modes) := by
+    simp [actions, hc5, hx, xrun]
+  unfold recvExternal
+  simp [p, hd, sg, hsv, hl, hact]
+
+theorem w19_ext_remove (s : State) (sender a : Nat) (hs : sender ≠ 8) (he : sender ∈ s.exts) (ha : a ≠ 8)
+    (hr : a ∈ s.exts) (hk : s.sigAllowed = true) :
+    (step s (.extn sender ⟨true, [], [XAct.remove a]⟩)).exts = s.exts.filter (· ≠ a) := by
+  simp [step, recvExtension, hs, he, actions, checkC5, xrun, xstep, ha, hr, hk]
+
+theorem w20_setsig (s : State) (sender : Nat) (b : Bool) (hs : sender ≠ 8) (he : sender ∈ s.exts) (hb : b ≠ s.sigAllowed) :
+    (step s (.extn sender ⟨true, [], [XAct.setSig b]⟩)).sigAllowed = b := by
+  have hne : s.exts ≠ [] := List.ne_nil_of_mem he
+  simp [step, recvExtension, hs, he, actions, checkC5, xrun, xstep, hb, hne]
+
 end WalletV5
