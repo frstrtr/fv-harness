@@ -12,8 +12,10 @@ not count (WRONGTYPE). It must use only the permitted axioms (no sorryAx). A mut
 equivalent (comparator.json mutation.equivalent, signed with the lock) needs no kill.
 
 Output, one line per mutant, parsed by the gate:
-  SPEC-MUT <mutant> KILLED <theorem> | EQUIV | SURVIVES | WRONGTYPE | AXIOMS <list> | NOMUTANT
-then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS or NOMUTANT.
+  SPEC-MUT <mutant> KILLED <theorem> | EQUIV | SURVIVES | WRONGTYPE | AXIOMS <list> | NOMUTANT | BADCOPY <why>
+then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS, NOMUTANT or
+BADCOPY. BADCOPY: the generator's text did not give the globally mutated model (a copy that is not its original with
+the substitution, a caller not copied, a mutant that still reaches what it replaces), whatever local names it met.
 -/
 import Lean
 
@@ -21,15 +23,75 @@ open Lean Meta Elab Term
 
 namespace FvMutCheck
 
+/-- A name under the substitution map: a mapped function, or a name under one (its auxiliary definitions, such as
+`o.match_1`, become the copy's `l.match_1`). -/
+def mapName (m : List (Name × Name)) (n : Name) : Option Name :=
+  match m.lookup n with
+  | some l => some l
+  | none => m.findSome? fun (o, l) => if o.isPrefixOf n then some (n.replacePrefix o l) else none
+
 /-- Every constant in the substitution map replaced by its image (the mutant, and the copies of its callers). -/
 def substAll (m : List (Name × Name)) (e : Expr) : Expr :=
   e.replace fun x => match x with
-    | .const n ls => (m.lookup n).map (mkConst · ls)
+    | .const n ls => (mapName m n).map (mkConst · ls)
     | _ => none
 
-def checkOne (m : List (Name × Name)) (mt : Name) (thms : List Name) (equiv : List Name) (permitted : List Name) : TermElabM String := do
+/-- An auxiliary proof constant (`f._proof_1`, `f._auxLemma_1`, ...): Lean shares these between definitions too. -/
+def auxProof (n : Name) : Bool :=
+  n.components.any fun c => match c with
+    | .str _ s => s.startsWith "_proof" || s.startsWith "_auxLemma"
+    | _ => false
+
+/-- A term in the form two copies are compared in. Lean shares a matcher, or an auxiliary proof, between definitions
+whose matches or obligations are the same, so a copy may use its original's (or another copy's) `o.match_1` or
+`o._proof_1`: every matcher is replaced by its definition, and every auxiliary proof constant by one placeholder (proofs
+are irrelevant; the rest of the term fixes what they prove). -/
+def inlineMatchers (env : Environment) (e : Expr) : Expr :=
+  e.replace fun x => match x with
+    | .const n ls =>
+      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>
+        if ci.hasValue then some (ci.instantiateValueLevelParams! ls) else none
+      else if auxProof n then some (mkConst `FvMutCheck.auxProof)
+      else none
+    | _ => none
+
+/-- The model constants a constant reaches (its value, transitively), within the namespace `ns`. -/
+partial def reach (env : Environment) (ns : Name) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | c :: rest =>
+    if seen.contains c then reach env ns rest seen else
+    let used := match env.find? c with
+      | some ci => (ci.value?.map (fun (v : Expr) => v.getUsedConstants.toList)).getD []
+      | none => []
+    reach env ns (used.filter (ns.isPrefixOf ·) ++ rest) (seen.insert c)
+
+/-- The generator's copies, checked on the elaborated terms (whatever the text did with local names): each copy `l` of
+`o` is exactly `o`'s value with the substitution applied; no model function outside the map reaches a mapped name (a
+caller not copied); the mutant does not reach the names it replaces. `none` if all hold. -/
+def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) : MetaM (Option String) := do
+  let env ← getEnv
+  let dom := m.map (·.1)
+  let hits (c : Name) : Bool := dom.any (·.isPrefixOf c)
+  for (o, l) in m do
+    if l != mt then
+      match (env.find? o).bind (·.value?), (env.find? l).bind (·.value?) with
+      | some ov, some lv =>
+        unless substAll m (inlineMatchers env ov) == inlineMatchers env lv do
+          return some s!"COPY {l} is not {o} with the substitution"
+      | _, _ => return some s!"OPAQUE {o} or {l} has no value to compare"
+  for g in model do
+    unless dom.contains g do
+      let r := reach env ns [g] {}
+      if r.toList.any (fun c => c != g && hits c) then return some s!"CALLER {g} reaches a mapped name but is not copied"
+  let r := reach env ns [mt] {}
+  if r.toList.any hits then return some s!"MUTANT {mt} still reaches a name it replaces"
+  return none
+
+def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name) (permitted : List Name) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
+  if let some why ← copyCheck m mt ns model then return s!"SPEC-MUT {mt} BADCOPY {why}"
   if equiv.contains mt then return s!"SPEC-MUT {mt} EQUIV"
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
@@ -46,7 +108,7 @@ def checkOne (m : List (Name × Name)) (mt : Name) (thms : List Name) (equiv : L
 
 /-- `fns`: one string per mutant, "ns.fn_mutK@ns.fn>ns.fn_mutK,ns.g>ns.g_fn_mutK,..." (the mutant and its
 substitution map, from the generator's index). -/
-def main (fns : List String) (thms : List String) (equiv : List String) (permitted : List String) : TermElabM Unit := do
+def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String) : TermElabM Unit := do
   let ts := thms.map String.toName
   let eq := equiv.map String.toName
   let ps := permitted.map String.toName
@@ -61,7 +123,7 @@ def main (fns : List String) (thms : List String) (equiv : List String) (permitt
       if !(pairs.any (·.2 == mt.toName)) then   -- the map must put the mutant itself in place
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
-        let line ← checkOne pairs mt.toName ts eq ps
+        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line

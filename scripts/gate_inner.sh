@@ -235,14 +235,14 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     sbx --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" FvMutCheck.lean || exit 3
     { echo "import $chal_mod"; echo "import FvMutCheck"
-      echo "#eval FvMutCheck.main [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
+      echo "#eval FvMutCheck.main \"$mns\" [$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/.*/\"$mns.&\"/" | paste -sd, -)] [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
     } > "$SM/Run.lean"
     sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" Run.lean
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
-  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
+  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT|BADCOPY)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)

@@ -24,8 +24,14 @@
 #        statement about them links the two (twice n = inc (inc n)), with kills that replace inc there and not in twice:
 #        FAIL, both WRONGTYPE (about the globally mutated model, twice calls the mutant too, and the link holds);
 #        (b) those kills removed: FAIL, both SURVIVES; (c) a statement about twice alone (twice n = n + 2) with kills
-#        about the globally mutated model: PASS. Red: (a) through a harness copy whose generator substitutes the
-#        mutant only where the function is named (no callers): PASS, both KILLED.
+#        about the globally mutated model: PASS. Red: (a) generated and gated by a harness copy whose generator
+#        substitutes the mutant only where the function is named (no callers): PASS, both KILLED.
+#        (d) A model function `scaled (inc : Nat) (n : Nat) := twice n * inc` whose parameter shadows the model function
+#        inc: its copy keeps the binder `inc` and calls twice's copy; PASS. Red: a generator that renames every
+#        occurrence (no scopes) renames the binder.
+#        (e) The checker's copy check (BADCOPY), on output of deliberately wrong generators, each sealed with that output:
+#        (e1) a caller (scaled) not copied: FAIL BADCOPY CALLER; (e2) scaled's copy left calling the original twice:
+#        FAIL BADCOPY COPY. Red: both PASS through a checker without the copy check.
 #   c134 coverage: (a) the variant of c133 (c) records zero_mutant_functions ["twice"]; (b) a model function with
 #        mutation sites missing from mutation.functions: FAIL; (c) a declared function with no site: FAIL. Red: (b) and
 #        (c) through a harness copy without the coverage rule: PASS.
@@ -55,14 +61,14 @@ seal() { # seal NAME: lock and sign the variant with the control's key; pin it i
   printf 'c129 namespaces="fv-spec-lock" %s\n' "$PUB" > "$W/$n/sm-$n.allowed_signers"
   printf 'sm-%s %s c129 ephemeral control key\n' "$n" "$FP" >> "$W/pins.txt"
 }
-gate() { # gate NAME [HARNESS]: the gate on a sealed variant
-  local n="$1" h="${2:-$ROOT}" o="$W/$1/run${2:+-red}"
+gate() { # gate NAME [HARNESS [SUFFIX]]: the gate on a sealed variant (output run, run-red or run-SUFFIX)
+  local n="$1" h="${2:-$ROOT}" sfx="${3:-${2:+red}}"; local o="$W/$1/run${sfx:+-$sfx}"
   FV_TEST_HOOK_EPHEMERAL_KEY=c129 FV_SIGNER_PINS="$W/pins.txt" "$h/scripts/verify_proof.sh" --project "$W/$n/project" \
     --lock "$W/$n/sm-$n.sha256" --out "$o" > "$o.out" 2>&1
   echo $?
 }
-st() { cat "$W/$1/run${3:+-red}/stages/$2.status" 2>/dev/null || echo none; }
-lg() { cat "$W/$1/run${3:+-red}/stages/$2.log" 2>/dev/null; }
+st() { cat "$W/$1/run${3:+-$3}/stages/$2.status" 2>/dev/null || echo none; }
+lg() { cat "$W/$1/run${3:+-$3}/stages/$2.log" 2>/dev/null; }
 C="spec/challenge/Challenge.lean"; S="spec/solution/Solution.lean"
 add_thm() { # add_thm NAME THEOREM-NAME CHALLENGE-STATEMENT SOLUTION-PROOF
   local p="$W/$1/project"
@@ -84,13 +90,15 @@ twice_model() { # twice_model NAME: the variant's model gains inc and twice, mut
   sed -i 's|^end SM$|def inc (n : Nat) : Nat := n + 1\n\ndef twice (n : Nat) : Nat := inc (inc n)\n\nend SM|' "$p/spec/challenge/SM/Model.lean"
   jq '.mutation.functions += ["inc"]' "$p/comparator.json" > "$p/c.json" && mv "$p/c.json" "$p/comparator.json"
 }
-regen() { python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/$1/project" > "$W/$1/project/spec/challenge/Mutants.lean"; }
+regen() { python3 -I -B "${2:-$ROOT}/scripts/spec_mutate.py" "$W/$1/project" > "$W/$1/project/spec/challenge/Mutants.lean"; }   # regen NAME [HARNESS]
+scaled_model() { sed -i 's|^end SM$|def scaled (inc : Nat) (n : Nat) : Nat := twice n * inc\n\nend SM|' "$W/$1/project/spec/challenge/SM/Model.lean"; }
 # c133 (a): the link statement, kills replacing inc only where it is named (the kill text a non-global tool accepts)
 variant ga; twice_model ga; add_thm ga twice_def "twice_def (n : Nat) : twice n = inc (inc n)" "rfl"; regen ga
 for k in 1 2; do sed -i "s|^end SM\$|theorem kill_inc_mut$k : ¬ ∀ (n : Nat), twice n = inc_mut$k (inc_mut$k n) :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/ga/project/$C"; done
 variant gb; twice_model gb; add_thm gb twice_def "twice_def (n : Nat) : twice n = inc (inc n)" "rfl"; regen gb
 variant gc; twice_model gc; add_thm gc twice_val "twice_val (n : Nat) : twice n = n + 2" "unfold twice inc; omega"; regen gc
 for k in 1 2; do sed -i "s|^end SM\$|theorem kill_inc_mut$k : ¬ ∀ (n : Nat), twice_inc_mut$k n = n + 2 :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/gc/project/$C"; done
+variant gd; cp -r "$W/gc/project/." "$W/gd/project/"; scaled_model gd; regen gd
 # c134 (b): inc not declared; (c): a declared function with no site (twice)
 variant cb; twice_model cb; add_thm cb twice_val "twice_val (n : Nat) : twice n = n + 2" "unfold twice inc; omega"
 jq '.mutation.functions = ["bump"]' "$W/cb/project/comparator.json" > "$W/cb/c.json" && mv "$W/cb/c.json" "$W/cb/project/comparator.json"; regen cb
@@ -113,13 +121,12 @@ variant me; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/me/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": ""}]' "$W/me/project/comparator.json" > "$W/me/c.json" && mv "$W/me/c.json" "$W/me/project/comparator.json"
 variant mf; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/mf/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "control only: declared equivalent to test the mechanism"}]' "$W/mf/project/comparator.json" > "$W/mf/c.json" && mv "$W/mf/c.json" "$W/mf/project/comparator.json"
-for n in a b c d e f g mb mc md me mf ga gb gc cb cc; do seal "$n"; done
-shred_key; trap - EXIT
 
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-for h in "$HS" "$HM" "$HT" "$HG" "$HC"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -132,7 +139,22 @@ c = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)
 d = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; : c134 red'
 if s.count(a) == 1 and s.count(c) == 1: open(p, "w").write(s.replace(a, b).replace(c, d))
 PY
-redok=1; grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
+sed -i 's/^            if k == 0 and any(a <= m.start() < b for a, b in bound):$/            if False:   # c133 red: no scopes/' "$HU/scripts/spec_mutate.py"
+for h in "$HB1" "$HB1N"; do sed -i 's/^    return \[g for g in fns if g in out\]$/    return [g for g in fns if g in out and g != "scaled"]   # c133 red: a caller not copied/' "$h/scripts/spec_mutate.py"; done
+for h in "$HB2" "$HB2N"; do sed -i 's/^                body += \[f"\/-- `{c}` with `{fn}` replaced by mutant {k} (global substitution) -\/", rename(cblocks\[c\], names)\]$/                body += [f"\/-- `{c}` with `{fn}` replaced by mutant {k} (global substitution) -\/", rename(cblocks[c], {c: names[c]} if c == "scaled" else names)]   # c133 red: a wrong copy/' "$h/scripts/spec_mutate.py"; done
+for h in "$HB1N" "$HB2N"; do sed -i 's/^  if let some why ← copyCheck m mt ns model then return s!"SPEC-MUT {mt} BADCOPY {why}"$/  -- c133 red: no copy check/' "$h/prover/FvMutCheck.lean"; done
+redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0
+for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
+for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
+for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutCheck.lean" || redok=0; done
+# Variants whose mutants come from a red generator, sealed with that output (the gate compares the file with its own
+# generator's output, so each is gated through the harness that made it).
+for x in gar:ga:"$HG" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2"; do
+  n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
+done
+for n in a b c d e f g mb mc md me mf ga gb gc gd cb cc gar ge1 ge2; do seal "$n"; done
+shred_key; trap - EXIT
+grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 grep -q 'c133 red: no callers' "$HG/scripts/spec_mutate.py" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
 grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || redok=0; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || redok=0
 
@@ -182,12 +204,23 @@ x=$(gate ga); [ "$x" = 1 ] && [ "$(lg ga spec_mutation | grep -cE '^SPEC-MUT SM.
 x=$(gate gb); [ "$x" = 1 ] && [ "$(lg gb spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] SURVIVES$')" = 2 ] || r+="(b) exit=$x [$(lg gb spec_mutation | grep inc_mut | tr '\n' ' ')]; "
 x=$(gate gc); [ "$x" = 0 ] && [ "$(lg gc spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED SM.twice_val$')" = 2 ] || r+="(c) exit=$x [$(lg gc spec_mutation | grep -E 'inc_mut|CONFIG' | tr '\n' ' ')]; "
 grep -q '^-- mutant: SM.inc_mut1 SM.inc>SM.inc_mut1,SM.twice>SM.twice_inc_mut1$' "$W/gc/project/spec/challenge/Mutants.lean" || r+="(c) the index has no global map for inc_mut1; "
+MG="spec/challenge/Mutants.lean"
+x=$(gate gd); [ "$x" = 0 ] && grep -qx 'def scaled_inc_mut1 (inc : Nat) (n : Nat) : Nat := twice_inc_mut1 n \* inc' "$W/gd/project/$MG" \
+  && ! lg gd spec_mutation | grep -q BADCOPY || r+="(d) exit=$x [$(grep '^def scaled_inc_mut1' "$W/gd/project/$MG")] [$(lg gd spec_mutation | grep -E 'BADCOPY|CONFIG' | head -2 | tr '\n' ' ')]; "
+x=$(gate ge1 "$HB1"); [ "$x" = 1 ] && lg ge1 spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches a mapped name but is not copied' \
+  || r+="(e1) exit=$x [$(lg ge1 spec_mutation red | grep inc_mut1 | head -1)]; "
+x=$(gate ge2 "$HB2"); [ "$x" = 1 ] && lg ge2 spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY COPY SM.scaled_inc_mut1 is not SM.scaled with the substitution' \
+  || r+="(e2) exit=$x [$(lg ge2 spec_mutation red | grep inc_mut1 | head -1)]; "
 if [ $redok = 1 ]; then
-  x=$(gate ga "$HG"); [ "$x" = 0 ] && [ "$(lg ga spec_mutation red | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED')" = 2 ] \
-    || r+="(red a) a non-global generator: exit=$x [$(lg ga spec_mutation red | grep -E 'inc_mut|CONFIG' | tr '\n' ' ' | cut -c1-160)], expected PASS, both KILLED; "
+  x=$(gate gar "$HG"); [ "$x" = 0 ] && [ "$(lg gar spec_mutation red | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED')" = 2 ] \
+    || r+="(red a) a non-global generator: exit=$x [$(lg gar spec_mutation red | grep -E 'inc_mut|CONFIG' | tr '\n' ' ' | cut -c1-160)], expected PASS, both KILLED; "
+  grep -qx 'def scaled_inc_mut1 (inc_mut1 : Nat) (n : Nat) : Nat := twice_inc_mut1 n \* inc_mut1' "$W/gdu/project/$MG" \
+    || r+="(red d) the unscoped generator left the binder: [$(grep '^def scaled_inc_mut1' "$W/gdu/project/$MG")]; "
+  x=$(gate ge1 "$HB1N" nocheck); [ "$x" = 0 ] || r+="(red e1) without the copy check: exit=$x, expected PASS; "
+  x=$(gate ge2 "$HB2N" nocheck); [ "$x" = 0 ] || r+="(red e2) without the copy check: exit=$x, expected PASS; "
 else r+="(red) a red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; red: (a) PASS, both KILLED, with a generator that does not replace inc in its callers"
+  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY; red: (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check"
 else echo "c133_spec_mutation_global WRONG $r"; fi
 
 # c134: coverage

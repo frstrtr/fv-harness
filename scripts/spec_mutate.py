@@ -125,19 +125,87 @@ def ref_patterns(name: str) -> list[re.Pattern]:
     return pats
 
 
+OPEN, CLOSE = "([{⟨", ")]}⟩"
+
+
+def group_end(text: str, mask: list[bool], i: int) -> int:
+    """The end of the innermost bracket group around offset i (the block's end if there is none)."""
+    depth = 0
+    for j in range(i, len(text)):
+        if not mask[j]:
+            continue
+        if text[j] in OPEN:
+            depth += 1
+        elif text[j] in CLOSE:
+            if depth == 0:
+                return j
+            depth -= 1
+    return len(text)
+
+
+def bound_spans(block: str, name: str) -> list[tuple[int, int]]:
+    """Where the short name `name` is a LOCAL name in this definition block: from each binder that introduces it to the
+    end of its scope. Binders: the header's parameters (scope: the whole block), fun/λ, let/have, ∀/∃, for ... in, and
+    a match arm's pattern (scope: the end of the enclosing bracket group, or the block). Conservative: a scope may be
+    taken wider than Lean's; a global reference left unrenamed that way is caught by the checker (the copy must
+    elaborate to the original with the substitution applied, and every caller must be copied)."""
+    mask = code_mask(block)
+    w = re.compile(rf"(?<![\w.']){re.escape(name)}(?![\w'!?])")
+    spans = []
+    ends = [x for x in (block.find(":="), block.find("\n  |"), block.find("\n|")) if x >= 0]
+    hdr = min(ends) if ends else len(block)
+    # the header's parameters: ( ... : T ), { ... : T }, [ ... : T ], ⦃ ... ⦄ before the first ":="
+    for g in re.finditer(r"[({\[⦃]([^(){}\[\]⦃⦄:]*):", block[:hdr]):
+        if mask[g.start()] and w.search(g.group(1)):
+            return [(0, len(block))]
+    intro = re.compile(r"(?<![\w.'])(fun|λ|let|have|∀|∃|for)(?![\w'!?])|(?<![|])\|(?![|>])")
+    for m in intro.finditer(block):
+        if not mask[m.start()]:
+            continue
+        kw = m.group(1)
+        stop = {"fun": "=>", "λ": "=>", "let": ":=", "have": ":=", "∀": ",", "∃": ",", "for": " in ", None: "=>"}[kw]
+        e = block.find(stop, m.end())
+        if e < 0:
+            continue
+        if kw is None and "\n" in block[m.end():e]:
+            continue   # a match arm's pattern is on its line
+        pat = block[m.end():e]
+        if w.search(pat):
+            spans.append((m.start(), group_end(block, mask, m.start())))
+    return spans
+
+
+def free_refs(block: str, name: str, skip_def_name: bool = True) -> list[tuple[int, int, int]]:
+    """The free references (code, outside every local scope of the same short name) to model function `name` in a
+    block: (start, end, pattern index: 0 the name, 1 the dot form)."""
+    mask = code_mask(block)
+    short = name.rsplit(".", 1)[-1]
+    bound = bound_spans(block, short)
+    out = []
+    for k, pat in enumerate(ref_patterns(name)):
+        for m in pat.finditer(block):
+            if not all(mask[m.start():m.end()]):
+                continue
+            if k == 0 and any(a <= m.start() < b for a, b in bound):
+                continue
+            out.append((m.start(), m.end(), k))
+    return out
+
+
 def rename(block: str, names: dict[str, str]) -> str:
-    """Every reference (code only) to a name in `names` replaced by its new name; the longest names first."""
+    """Every free reference (code only) to a model function in `names` replaced by its new name (the definition's
+    own name included: it is a reference to the copy). Local names that shadow it are left alone."""
+    edits = []
+    taken = set()
     for old in sorted(names, key=len, reverse=True):
         new = names[old]
-        for k, pat in enumerate(ref_patterns(old)):
-            mask = code_mask(block)
-            rep = new if k == 0 else "." + new.rsplit(".", 1)[1]
-            out, last = [], 0
-            for m in pat.finditer(block):
-                if all(mask[m.start():m.end()]):
-                    out += [block[last:m.start()], rep]
-                    last = m.end()
-            block = "".join(out) + block[last:]
+        for a, b, k in free_refs(block, old):
+            if any(x in taken for x in range(a, b)):
+                continue
+            edits.append((a, b, new if k == 0 else "." + new.rsplit(".", 1)[1]))
+            taken.update(range(a, b))
+    for a, b, rep in sorted(edits, reverse=True):
+        block = block[:a] + rep + block[b:]
     return block
 
 
@@ -152,8 +220,7 @@ def callers(src: str, fns: list[str], f: str) -> list[str]:
     blocks = {g: src[slice(*def_block(src, g))] for g in fns}
     refs = {}
     for g, b in blocks.items():
-        mask = code_mask(b)
-        refs[g] = {h for h in fns if h != g and any(all(mask[m.start():m.end()]) for p in ref_patterns(h) for m in p.finditer(b))}
+        refs[g] = {h for h in fns if h != g and free_refs(b, h)}
     out, todo = set(), {f}
     while todo:
         x = todo.pop()
