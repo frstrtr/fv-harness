@@ -14,7 +14,8 @@
     formal_task.py run       TASK [--reduced-coverage REASON]  # discharge -> audit -> couple -> close until a stop
     formal_task.py status    TASK
 
-States: SPEC_LOCK, DECOMPOSE, DISCHARGE, AUDIT, COUPLE, CLOSED, plus the halts BLOCKED (trusted
+States: SPEC_LOCK, DECOMPOSE, DISCHARGE, AUDIT, COUPLE, CLOSED, plus REHEARSED (the pre-sign rehearsal's end
+in place of CLOSED: never a closure, nothing is legal from it; see rehearsal_check) and the halts BLOCKED (trusted
 files changed: the human must act), CPP_BUGFIX (the C++ disagrees with the oracle; spec/challenge
 is never touched) and ERROR. Each command checks that it is legal in the current state and
 appends to the task's history. Task directories live in $FV_ROOT/tasks/TASK.
@@ -327,8 +328,8 @@ def cmd_init(a):
 def cmd_set(a):
     """Change a task's escalation budget. Logged in the history; takes effect at the next dispatch."""
     t = Task(a.task); st = t.load()
-    if st["state"] == "CLOSED":
-        print("error: the task is CLOSED"); sys.exit(3)
+    if st["state"] in ("CLOSED", "REHEARSED"):
+        print(f"error: the task is {st['state']}"); sys.exit(3)
     old = {k: st.get(k) for k in ("budget", "max_attempts", "same_failure_wall", "falsify")}
     if a.budget is not None:
         st["budget"] = a.budget
@@ -709,6 +710,57 @@ def retention_seeds(ec: dict) -> int:
     return max(0, int(ec.get("inputs") or 0) - len((ec.get("retention") or {}).get("retained") or []))
 
 
+REHEARSAL_HOOK = "FV_TEST_HOOK_REHEARSAL_KEY"
+
+
+def ssh_fingerprints(path: pathlib.Path) -> set[str]:
+    """The SHA256 fingerprints of the keys in an allowed_signers file (principal [options] keytype key ...)."""
+    fps = set()
+    for line in path.read_text().splitlines():
+        f = line.split()
+        if not f or f[0].startswith("#"):
+            continue
+        key = next((" ".join(f[i:i + 2]) for i in range(len(f) - 1) if f[i].startswith(("ssh-", "ecdsa-", "sk-"))), None)
+        if key:
+            r = subprocess.run(["ssh-keygen", "-lf", "-"], input=key + "\n", capture_output=True, text=True)
+            if r.returncode == 0 and r.stdout.split()[1:2]:
+                fps.add(r.stdout.split()[1])
+    return fps
+
+
+def rehearsal_check(verdict: dict, fz: dict) -> tuple[str | None, str | None]:
+    """The pre-sign rehearsal (tests/presign_rehearsal.sh): (its identifier or None, a refusal or None).
+
+    Its runner alone sets FV_TEST_HOOK_REHEARSAL_KEY=ID; the gate and the campaign record ID ("rehearsal"). A record
+    with an identifier is closed only by a CLOSE whose own environment has the same one, and a CLOSE with one only
+    closes records made with it (both directions). The rehearsal's signer must be a key the real harness does not
+    know: its fingerprint in neither FV_REHEARSAL_REAL_HARNESS/config/signer_pins.txt nor any of its
+    locks/*.allowed_signers (the real harness is named by the runner and is not this one)."""
+    env = os.environ.get(REHEARSAL_HOOK)
+    rec = {"gate": verdict.get("rehearsal"), "campaign": fz.get("rehearsal")}
+    if env is None:
+        if any(rec.values()):
+            return None, f"a pre-sign rehearsal's record (gate {rec['gate']!r}, campaign {rec['campaign']!r}) outside that rehearsal"
+        return None, None
+    if not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", env):
+        return env, f"{REHEARSAL_HOOK} is not an identifier of 8-64 [A-Za-z0-9._-]"
+    if rec["gate"] != env or rec["campaign"] != env:
+        return env, f"the records were not made in this rehearsal ({env}): gate {rec['gate']!r}, campaign {rec['campaign']!r}"
+    real = os.environ.get("FV_REHEARSAL_REAL_HARNESS", "")
+    rp = pathlib.Path(real).resolve() if real else None
+    if not rp or not (rp / "config/signer_pins.txt").is_file() or rp == HARNESS.resolve():
+        return env, "FV_REHEARSAL_REAL_HARNESS must name the real harness (with config/signer_pins.txt), not this copy"
+    fp = (verdict.get("spec_lock_signer") or {}).get("fingerprint") or ""
+    if not fp.startswith("SHA256:"):
+        return env, "the rehearsal verdict names no signer fingerprint"
+    pinned = {f.split()[1] for f in (rp / "config/signer_pins.txt").read_text().splitlines()
+              if f.split()[1:2] and not f.startswith("#")}
+    allowed = set().union(*[ssh_fingerprints(x) for x in sorted((rp / "locks").glob("*.allowed_signers"))] or [set()])
+    if fp in pinned or fp in allowed:
+        return env, f"the rehearsal signer {fp} is a real key (pinned or allowed in {rp}); a rehearsal key must be one-time"
+    return env, None
+
+
 def cmd_close(a):
     t = Task(a.task); st = t.load(); guard(st, "close")
     proj = pathlib.Path(st["project"])
@@ -916,8 +968,16 @@ def cmd_close(a):
         p = audit / "stages" / f"{stage}.log"
         return [l for l in p.read_text().splitlines() if re.search(pat, l)] if p.is_file() else []
 
+    # The pre-sign rehearsal, after every other check (so a refusal for another reason reads as in any run).
+    rehearsal, why = rehearsal_check(verdict, fz)
+    if why:
+        t.move(st, "ERROR", f"CLOSE refused: {why}")
+        return 3
     signer = verdict.get("spec_lock_signer") or {}
     bundle = {
+        # A rehearsal's bundle says so before anything else: it is never a closure (state REHEARSED).
+        **({"rehearsal": {"hook": REHEARSAL_HOOK, "id": rehearsal, "signer_fingerprint": signer.get("fingerprint"),
+                          "countable": False}} if rehearsal else {}),
         # First on purpose: the operator compares this fingerprint with the one they stated.
         "spec_lock_signer": signer,
         **({"reduced_coverage": reduced} if reduced else {}),
@@ -969,7 +1029,8 @@ def cmd_close(a):
         t.move(st, "ERROR", f"CLOSE refused: test hooks {', '.join(close_hooks)} ran (controls only)", test_hooks=close_hooks)
         return 3
     (t.dir / "closure.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
-    md = [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "
+    md = ([f"REHEARSAL — NOT COUNTABLE ({REHEARSAL_HOOK}={rehearsal}; one-time key {signer.get('fingerprint', '-')}). "
+           "This is not a closure.", ""] if rehearsal else []) + [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "
           f"pinned {signer.get('pinned', '-')}, match={signer.get('match', '-')}). Compare with the fingerprint "
           "the operator stated; a report whose fingerprint differs is void.", "",
           *([f"REDUCED COVERAGE: {reduced['reason']} ({reduced['fuzz_record']})", ""] if reduced else []),
@@ -1034,6 +1095,9 @@ def cmd_close(a):
     md += ["", "## Timeline"] + [f"- {h['t']} {h.get('from', '')} -> {h.get('to', h.get('event', ''))}: {h.get('note', '')}"
                                   for h in st["history"]]
     (t.dir / "closure.md").write_text("\n".join(md) + "\n")
+    if rehearsal:
+        t.move(st, "REHEARSED", f"rehearsal bundle written (not a closure): {t.dir / 'closure.json'}")
+        return 0
     t.move(st, "CLOSED", f"closure bundle written: {t.dir / 'closure.json'}")
     return 0
 
@@ -1047,12 +1111,27 @@ def cmd_run(a):
             return rc
         st = Task(a.task).load()
     print(f"[{a.task}] stopped in {st['state']}")
+    if st["state"] == "REHEARSED":
+        return 0 if os.environ.get(REHEARSAL_HOOK) else 3
     return 0 if st["state"] == "CLOSED" else (NEEDS_TIER1 if st["state"] == "DECOMPOSE" else 3)
 
 
+def closure_refusal(t: Task, st: dict) -> str | None:
+    """Why this task's closure.json is not a closure, or None (CLOSED with a bundle that is not a rehearsal's)."""
+    cj = t.dir / "closure.json"
+    reh = cj.is_file() and "rehearsal" in json.loads(cj.read_text())
+    if st["state"] == "REHEARSED" or reh:
+        return "a pre-sign rehearsal (REHEARSAL — NOT COUNTABLE): never a closure"
+    if st["state"] != "CLOSED":
+        return f"state {st['state']}"
+    return None if cj.is_file() else "no closure.json"
+
+
 def cmd_status(a):
-    st = Task(a.task).load()
-    print(json.dumps({k: st[k] for k in ("task", "state", "stubs", "rounds")}, indent=2))
+    t = Task(a.task); st = t.load()
+    why = closure_refusal(t, st)
+    print(json.dumps({**{k: st[k] for k in ("task", "state", "stubs", "rounds")}, "closed": why is None,
+                      **({"not_closed": why} if why else {})}, indent=2))
     for h in st["history"][-5:]:
         print(f"  {h['t']} {h.get('from', '')} -> {h.get('to', h.get('event', ''))}: {h.get('note', '')}")
     return 0

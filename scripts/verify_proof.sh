@@ -96,7 +96,16 @@ finish() { # finish EXITCODE VERDICT
 #                                      comparator_native, export, comparator_export, or end: after the last step): edit REL, plant REL, make .lake,
 #                                      a link REL or a directory REL in RUN/TREE (TREE lock: the gate's lock copies)
 #                                      (a writer in the run between the checks)
-compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
+compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | grep -vx FV_TEST_HOOK_REHEARSAL_KEY | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
+# The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY=ID in its own environment: the
+# whole suite runs on locks signed by a one-time key. It is recorded on its own (verdict.json "rehearsal": ID), not in
+# test_hooks, so the suite's checks of test_hooks stay what they are; CLOSE then ends in REHEARSED, never CLOSED, and a
+# record with it is refused by any CLOSE run without the same ID in its own environment.
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY+x}" ]; then
+  [[ "$FV_TEST_HOOK_REHEARSAL_KEY" =~ ^[A-Za-z0-9._-]{8,64}$ ]] || { echo "BLOCKED: FV_TEST_HOOK_REHEARSAL_KEY is not an identifier of 8-64 [A-Za-z0-9._-]" > "$RUN/stages/rehearsal.log"
+    stage_set rehearsal BLOCKED; cat "$RUN/stages/rehearsal.log"; finish 2 BLOCKED; }
+  printf '%s\n' "$FV_TEST_HOOK_REHEARSAL_KEY" > "$RUN/rehearsal.txt"
+fi
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
 if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi

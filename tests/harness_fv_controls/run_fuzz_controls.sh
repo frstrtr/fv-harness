@@ -129,6 +129,10 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/tests/harness_fv_controls/lib_classes.sh"   # classes_ok: a clean run's classification ran to the end
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"
+# The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
+# that closes then ends in REHEARSED (never a closure), whose bundle starts with the rehearsal key (closure.json) and
+# two lines (closure.md). Any other run must end CLOSED.
+CLOSED_STATE=CLOSED; RH=0; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && { CLOSED_STATE=REHEARSED; RH=1; }
 FIX="$ROOT/fixtures/conservation"; LOCK="$ROOT/locks/conservation.sha256"
 CPP="$ROOT/fixtures/conservation_cpp/fuzz"
 fails=0
@@ -695,7 +699,9 @@ fi
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
 # A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution).
 L108=$(sha256sum < "$LOCK" | cut -d' ' -f1)
-jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}' > "$D108/audit/verdict.json"
+jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}   # in the rehearsal, as its gate records it:
+  + (if $ENV.FV_TEST_HOOK_REHEARSAL_KEY then {rehearsal: $ENV.FV_TEST_HOOK_REHEARSAL_KEY,
+       spec_lock_signer: {fingerprint: $ENV.FV_REHEARSAL_SIGNER_FP}} else {} end)' > "$D108/audit/verdict.json"
 (cd "$D108/proj" && find spec/solution -type f -name '*.lean' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$D108/audit/solution.manifest"
 mkdir -p "$D108/hooked"   # c1's clean record with a test hook added
 jq '.test_hooks = ["FV_TEST_HOOK_REPLAY_STATUS"]' "$OUT/c1_fuzz/run/fuzz.json" > "$D108/hooked/fuzz.json" 2>/dev/null
@@ -718,13 +724,13 @@ te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" --reduced-coverage "c108" >
 for tk in "$ta" "$tb" "$tc" "$td" "$te" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
 cj="$D108/$ta/closure.json"; cm="$D108/$ta/closure.md"
 refused() { jq -e --arg w "$2" '[.history[] | select(.event == "close refused" and (.note | contains($w)))] | length >= 1' "$D108/$1/state.json" > /dev/null; }
-if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_CLASSIFY=1" && [ "$ra2" = "0:CLOSED:closure" ] \
-   && [ "$(jq -r 'keys_unsorted[1]' "$cj" 2>/dev/null)" = reduced_coverage ] \
+if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_CLASSIFY=1" && [ "$ra2" = "0:$CLOSED_STATE:closure" ] \
+   && [ "$(jq -r --argjson k $((1 + RH)) 'keys_unsorted[$k]' "$cj" 2>/dev/null)" = reduced_coverage ] \
    && jq -e '.reduced_coverage.reason == "c108: a control" and (.reduced_coverage.fuzz_record | startswith("classification skipped: FV_NO_CLASSIFY=1"))' "$cj" > /dev/null \
-   && sed -n 3p "$cm" | grep -q '^REDUCED COVERAGE: c108: a control' \
+   && sed -n $((3 + 2 * RH))p "$cm" | grep -q '^REDUCED COVERAGE: c108: a control' \
    && sed -n '/^## Edge-case coverage/,/^## /p' "$cm" | grep -q '^- not classified: FV_NO_CLASSIFY=1' \
    && ! sed -n '/^## Edge-case coverage/,/^## /p' "$cm" | grep -q 'distinct corpus inputs' \
-   && [ "$rb1" = "11:CLOSE:none" ] && [ "$rb2" = "0:CLOSED:closure" ] \
+   && [ "$rb1" = "11:CLOSE:none" ] && [ "$rb2" = "0:$CLOSED_STATE:closure" ] \
    && jq -e '.reduced_coverage.reason == "c108: through run"' "$D108/$tb/closure.json" > /dev/null \
    && [ "$rc1" = "11:CLOSE:none" ] && refused "$tc" "class-guided retention incomplete: the generation stopped" \
    && [ $rcs -eq 0 ] && [ "$rd1" = "11:CLOSE:none" ] && refused "$td" "class-guided retention generated nothing: a budget of 10 executions" \

@@ -14,6 +14,13 @@ LOCK="$ROOT/locks/conservation.sha256"
 # The fixture signer's fingerprint as recorded out-of-band (what the orchestrator records for a real key).
 # CI compares against this constant, so a swapped key or pin file shows up as a failing control.
 RECORDED_FIXTURE_FP="SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw"
+# The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
+# that closes then ends in REHEARSED (never a closure), and the fixtures are signed by its one-time key, recorded
+# out-of-band by its runner. Any other run must end CLOSED, with the fixture key above.
+CLOSED_STATE=CLOSED
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then
+  CLOSED_STATE=REHEARSED; RECORDED_FIXTURE_FP="${FV_REHEARSAL_SIGNER_FP:?the rehearsal runner records its key}"
+fi
 VAR="$ROOT/tests/harness_fv_controls/variants"
 OUT="${1:-$FV_ROOT/runs/controls-$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
@@ -269,7 +276,7 @@ CLS119='{"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained
 mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
   mkdir -p "$1"; jq -n --arg d "$2" --argjson src "${4:-$SRC119}" --argjson cls "${3:-$CLS119}" \
     '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src, corpus: ($src.binding_dir + "/corpus"),
-      env: {overrides: []}}' > "$1/fuzz.json"; }
+      env: {overrides: []}, rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }   # as a campaign records it
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
 close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
@@ -289,7 +296,7 @@ close119 a "$OUT/c1_clean/run" "$(printf '0%.0s' $(seq 64))"; refused119 a $? 3 
 close119 f "$OUT/c1_clean/run" "$L119" "$D119/couple-other"; refused119 f $? 3 'CLOSE refused: the lock digests differ'
 close119 c "$D119/nomanifest" "$L119"; refused119 c $? 3 'has no solution manifest'
 close119 d "$OUT/c1_clean/run" "$L119"; rd=$?; T119d=$(ls -d "$D119"/c119d-* 2>/dev/null | head -1)
-{ [ $rd -eq 0 ] && [ "$(jq -r .state "$T119d/state.json" 2>/dev/null)" = CLOSED ] \
+{ [ $rd -eq 0 ] && [ "$(jq -r .state "$T119d/state.json" 2>/dev/null)" = "$CLOSED_STATE" ] \
   && [ "$(jq -c '.source_digests.solution' "$T119d/closure.json" 2>/dev/null)" = \
        "$(paste -d' ' <(cut -c67- "$OUT/c1_clean/run/solution.manifest") <(cut -c1-64 "$OUT/c1_clean/run/solution.manifest") | jq -Rnc '[inputs | split(" ") | {(.[0]): .[1]}] | add')" ] \
   && [ "$(jq -c '.source_digests.impl.files' "$T119d/closure.json" 2>/dev/null)" = "$(jq -c .impl <<< "$SRC119")" ] \
@@ -338,11 +345,11 @@ mk121 "$D121/a-main"; git121 "$D121/a-main/lean"; git -C "$D121/a-main/lean" wor
 [ -f "$D121/a/.git" ] || r121+="(a) setup: no .git file; "
 couple121 "$D121/a-main" "$D121/a-main"
 P119X="$D121/a" I119X="$D121/a-main/impl" F119X="$D121/a-main/fuzz" close119 121a "$OUT/c1_clean/run" "$L119" "$D121/a-main/couple"; ra=$?
-{ [ $ra -eq 0 ] && [ "$(st121 121a)" = CLOSED ]; } || r121+="(a) exit=$ra state=$(st121 121a) [$(tail -1 "$D119/121a.out" | cut -c1-110)]; "
+{ [ $ra -eq 0 ] && [ "$(st121 121a)" = "$CLOSED_STATE" ]; } || r121+="(a) exit=$ra state=$(st121 121a) [$(tail -1 "$D119/121a.out" | cut -c1-110)]; "
 # (g), (b), (h) the shipped layout
 mk121 "$D121/s"; git121 "$D121/s"; couple121 "$D121/s" "$D121/s"
 on121 "$D121/s" 121g; rg=$?; T121g=$(ls -d "$D119"/c119121g-* | head -1)
-{ [ $rg -eq 0 ] && [ "$(st121 121g)" = CLOSED ] && jq -e '.closed_tree.sources_outside_tree == []' "$T121g/closure.json" > /dev/null; } \
+{ [ $rg -eq 0 ] && [ "$(st121 121g)" = "$CLOSED_STATE" ] && jq -e '.closed_tree.sources_outside_tree == []' "$T121g/closure.json" > /dev/null; } \
   || r121+="(g) exit=$rg state=$(st121 121g) [$(tail -1 "$D119/121g.out" | cut -c1-110)]; "
 HOOK119I=ledger.hpp on121 "$D121/s" 121b; rb=$?
 refused121 121b $rb 3 'CLOSE refused: the recorded tree differs from the checked files (impl/ledger.hpp)' 
@@ -408,7 +415,7 @@ refused122 122h $? 3 'CLOSE refused: the recorded tree differs from the checked 
 mk122 d ''; printf 'c122 input' > "$D122/d/fuzz/corpus/$(printf 'c122 input' | sha1sum | cut -c1-40)"
 couple121 "$D122/d" "$D122/d"
 P119X="$D122/d/lean" I119X="$D122/d/impl" F119X="$D122/d/fuzz" close119 122d "$OUT/c1_clean/run" "$L119" "$D122/d/couple"; rd122=$?
-{ [ $rd122 -eq 0 ] && [ "$(jq -r .state "$(ls -d "$D119"/c119122d-*/state.json | head -1)")" = CLOSED ]; } || r122+="(d) exit=$rd122 [$(tail -1 "$D119/122d.out" | cut -c1-110)]; "
+{ [ $rd122 -eq 0 ] && [ "$(jq -r .state "$(ls -d "$D119"/c119122d-*/state.json | head -1)")" = "$CLOSED_STATE" ]; } || r122+="(d) exit=$rd122 [$(tail -1 "$D119/122d.out" | cut -c1-110)]; "
 mk121 "$D122/e"; mkdir -p "$D122/elsewhere"; echo 0123abc > "$D122/elsewhere/.source-commit"   # a root that holds none of it
 ln -s "$D122/elsewhere/.source-commit" "$D122/e/.source-commit"; couple121 "$D122/e" "$D122/e"
 P119X="$D122/e/lean" I119X="$D122/e/impl" F119X="$D122/e/fuzz" close119 122e "$OUT/c1_clean/run" "$L119" "$D122/e/couple"
@@ -640,6 +647,9 @@ collect c128 "$OUT/c128.out" $rc128 c128_falsify
 # Controls 129-131: methods (a) spec_sat and (b) spec_mutation in the gate, red first; every shipped spec declares both.
 "$ROOT/tests/harness_fv_controls/c129_spec_methods.sh" "$OUT/c129" > "$OUT/c129.out" 2>&1; rc129=$?
 collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_methods_declared
+# Control 132: the pre-sign rehearsal is never a closure (tests/harness_fv_controls/c132_rehearsal.sh, from c1's run).
+"$ROOT/tests/harness_fv_controls/c132_rehearsal.sh" "$OUT/c132" "$OUT/c1_clean" > "$OUT/c132.out" 2>&1; rc132=$?
+collect c132 "$OUT/c132.out" $rc132 c132_rehearsal
 
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"

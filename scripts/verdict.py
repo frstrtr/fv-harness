@@ -43,4 +43,6 @@ print(json.dumps({
     "run_dir": str(run_p),
     # Test hooks (FV_TEST_HOOK_*) set during the run: controls only; CLOSE refuses a run with any.
     "test_hooks": (run_p / "test_hooks.txt").read_text().split() if (run_p / "test_hooks.txt").is_file() else [],
+    # The pre-sign rehearsal's identifier (FV_TEST_HOOK_REHEARSAL_KEY), or null: never countable.
+    "rehearsal": (run_p / "rehearsal.txt").read_text().strip() if (run_p / "rehearsal.txt").is_file() else None,
 }, indent=2))

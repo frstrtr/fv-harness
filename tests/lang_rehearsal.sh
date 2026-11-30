@@ -16,6 +16,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/lang-rehearsal"; TASKS="$FV_ROOT/tasks"
+# The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
+# that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
+CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 langs=("$@"); [ ${#langs[@]} -gt 0 ] || langs=(cpp rust python evm tron-tvm)
 fails=0; rm -rf "${W:?}"; mkdir -p "$W" "$TASKS"
 # A run identifier first, so a reader can tell one run's log from another's.
@@ -27,37 +30,45 @@ for lang in "${langs[@]}"; do
     python) ex=risk-limit-py; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     evm) ex=risk-limit-evm; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=contract; bad=contract-drift; tgt=diff_risk; given=0 ;;
     tron-tvm) ex=token-faucet-tron-tvm; lean=token-faucet-tron-tvm/lean; lock=token-faucet; fz=fuzz; good=contract; bad=contract-drift; tgt=diff_faucet; given=0 ;;
+    # TON-TVM wallets (--lang ton-tvm): the signed spec with its coupling pins, CLOSED; no drift task here (the
+    # wallets' drifts are control c77's: a patched code whose hash is pinned in the control's own fv.toml).
+    ton-v1r3|ton-v2r2|ton-v3r2|ton-v4r2|ton-v5r1|ton-hl3)
+      w=${lang#ton-}; case "$w" in hl3) ex=highload-v3-ton-tvm; lock=highload-v3 ;; *) ex=wallet-$w-ton-tvm; lock=wallet-$w ;; esac
+      lean=$ex/lean; fz=fuzz; good=contract; bad=""; tgt=diff_wallet; given=0 ;;
     *) echo "WRONG unknown language $lang"; fails=1; continue ;;
   esac
+  fl=$lang; case "$lang" in ton-*) fl=ton-tvm ;; esac   # the --lang the task runs
   for kind in good bad; do
+    [ "$kind" = bad ] && [ -z "$bad" ] && continue
     T="lang-$lang-$kind"; D="$W/$T"; rm -rf "$TASKS/$T"; mkdir -p "$D"
     cp -r "$ROOT/examples/$lean" "$D/lean"; rm -rf "$D/lean/.lake"; cp -r "$ROOT/examples/$ex" "$D/ex"
     impl_args=(); [ "$kind" = bad ] && impl_args=(--impl-dir "$D/ex/$bad")
     [ "$kind" = good ] && [ "$given" = 1 ] && impl_args=(--impl-dir "$D/ex/$good")
     $FT init "$T" --project "$D/lean" --lock "$ROOT/locks/$lock.sha256" --cmake-dir "$D/ex/$fz" --target "$tgt" \
-      --lang "$lang" "${impl_args[@]}" --fuzz-time 10 > "$D/init.out" 2>&1 || { echo "WRONG $T: init failed: $(tail -2 "$D/init.out")"; fails=1; continue; }
+      --lang "$fl" "${impl_args[@]}" --fuzz-time 10 > "$D/init.out" 2>&1 || { echo "WRONG $T: init failed: $(tail -2 "$D/init.out")"; fails=1; continue; }
     for step in spec-lock "decompose --by rehearsal" discharge audit couple close; do
       $FT $step "$T" >> "$D/steps.out" 2>&1; rc=$?
       st=$(jq -r .state "$TASKS/$T/state.json")
-      [ "$st" = CPP_BUGFIX ] || [ "$st" = CLOSED ] || [ $rc -eq 0 ] || break
+      [ "$st" = CPP_BUGFIX ] || [ "$st" = "$CLOSED_STATE" ] || [ $rc -eq 0 ] || break
       [ "$st" = CPP_BUGFIX ] && break
     done
     st=$(jq -r .state "$TASKS/$T/state.json"); C="$TASKS/$T/closure.json"
     if [ "$kind" = good ]; then
       want_dir="$D/ex/$good"
-      if [ "$st" = CLOSED ] && jq -e --arg l "$lang" --arg d "$(cd "$want_dir" && pwd)" '.fuzz.lang == $l and .fuzz.verdict == "PASS"
+      if [ "$st" = "$CLOSED_STATE" ] && jq -e --arg l "$fl" --arg d "$(cd "$want_dir" && pwd)" '.fuzz.lang == $l and .fuzz.verdict == "PASS"
            and .source_digests.impl.lang == $l and .source_digests.impl.dir == $d and (.source_digests.impl.files | length) > 0
            and (if ($l == "evm") then (.fuzz.evm | type) == "object" elif ($l == "tron-tvm") then (.fuzz.tron_tvm | type) == "object"
+                elif ($l == "ton-tvm") then (.fuzz.ton_tvm | type) == "object" and (.fuzz.ton_tvm.coupling_pins.file_sha256 | type) == "string"
                 else .fuzz.evm == null and .fuzz.tron_tvm == null end)' "$C" > /dev/null \
-         && grep -q "language: \`$lang\`" "$TASKS/$T/closure.md"; then
-        echo "OK    $lang: CLOSED, closure fuzz.lang $lang, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$lang" = evm ] || [ "$lang" = tron-tvm ] && echo ", $lang pins recorded")"
+         && grep -q "language: \`$fl\`" "$TASKS/$T/closure.md"; then
+        echo "OK    $lang: $CLOSED_STATE, closure fuzz.lang $fl, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$fl" = evm ] || [ "$fl" = tron-tvm ] || [ "$fl" = ton-tvm ] && echo ", $fl pins recorded")"
       else
         echo "WRONG $lang: state $st $(jq -c '{lang: .fuzz.lang, verdict: .fuzz.verdict, impl: .source_digests.impl.dir}' "$C" 2>/dev/null) $(tail -3 "$D/steps.out" | tr '\n' ' ' | cut -c1-300)"; fails=1
       fi
     else
       B=$(ls "$TASKS/$T"/cpp-bugfix-*.json 2>/dev/null | head -1)
-      if [ "$st" = CPP_BUGFIX ] && [ -n "$B" ] && jq -e --arg l "$lang" '.lang == $l' "$B" > /dev/null \
-         && jq -e --arg l "$lang" '.lang == $l and .verdict == "FAIL"' "$(jq -r .last_couple "$TASKS/$T/state.json")/fuzz.json" > /dev/null; then
+      if [ "$st" = CPP_BUGFIX ] && [ -n "$B" ] && jq -e --arg l "$fl" '.lang == $l' "$B" > /dev/null \
+         && jq -e --arg l "$fl" '.lang == $l and .verdict == "FAIL"' "$(jq -r .last_couple "$TASKS/$T/state.json")/fuzz.json" > /dev/null; then
         echo "OK    $lang: drift ($bad) -> CPP_BUGFIX: $(jq -r .detail "$B" | cut -c1-120)"
       else
         echo "WRONG $lang: drift task state $st (want CPP_BUGFIX) $(tail -3 "$D/steps.out" | tr '\n' ' ' | cut -c1-300)"; fails=1

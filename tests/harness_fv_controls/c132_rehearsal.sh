@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# c132_rehearsal.sh OUTDIR C1DIR — control c132: the pre-sign rehearsal is never a closure (tests/presign_rehearsal.sh,
+# formal_task.py rehearsal_check, scripts/evidence_guard.py). C1DIR is run_controls.sh's c1_clean (project/, run/: a gate
+# PASS on the conservation fixture). From it, a git copy of the project, copies of the C++ implementation and binding, and
+# records as the gate and a campaign write them, with the rehearsal fields set per case (every CLOSE runs with the hook
+# removed from its environment and set only where the case says):
+#   (a) the hook ID in CLOSE's environment and in both records, a one-time signer the real harness does not know: exit 0,
+#       state REHEARSED (never CLOSED); closure.json's first key "rehearsal" (id, not countable), closure.md's first line
+#       "REHEARSAL — NOT COUNTABLE"; status says not closed; audit, set and run are refused from REHEARSED;
+#   (b) the same records, CLOSE without the hook: refused (a rehearsal record outside its rehearsal);
+#   (g) the hook in CLOSE's environment, the gate record without it; and another ID in the environment: each refused;
+#   (f) the signer pinned in the real harness's signer_pins.txt; the signer allowed in one of its locks/*.allowed_signers;
+#       FV_REHEARSAL_REAL_HARNESS unset; and naming this harness: each refused;
+#   (e) scripts/evidence_guard.py refuses (a)'s task directory (closure.json, closure.md, state.json) and passes a
+#       closure without the rehearsal key;
+#   (c)/(d) the runner (tests/presign_rehearsal.sh, a one-line probe suite): a run aborted (TERM) right after the key is
+#       made leaves no key file; a complete run reports the key shredded, no key file, the real trust files unchanged,
+#       no task CLOSED; the real config/signer_pins.txt and locks/* have the same sha256 before and after both runs.
+#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d) skipped (nested)".
+# No key is made by this control outside the runner: the fingerprints of (a)-(g) are strings and public keys.
+# Prints one line "c132_rehearsal OK|WRONG ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/scripts/lib.sh"
+OUT="$1"; C1="$2"; mkdir -p "$OUT"; W=$(mktemp -d "$OUT/c132.XXXX"); r=""
+LOCK="$ROOT/locks/conservation.sha256"; LD=$(sha256sum < "$LOCK" | cut -d' ' -f1)
+ID_A="c132-rehearsal-a"; ID_B="c132-rehearsal-b"
+FP_ONE="SHA256:c132OneTimeRehearsalKeyNotKnownToTheRealHarness0"
+FP_PIN="SHA256:c132PinnedInTheRealHarnessSignerPins000000000000"
+# The "real harness" of (f): its pins name FP_PIN; its allowed_signers hold this harness's conservation key.
+RH="$W/real"; mkdir -p "$RH/config" "$RH/locks"
+echo "conservation $FP_PIN c132 real pin" > "$RH/config/signer_pins.txt"
+cp "$ROOT/locks/conservation.allowed_signers" "$RH/locks/"
+FP_ALW=$(grep -v '^#' "$ROOT/locks/conservation.allowed_signers" | head -1 | awk '{for (i=1;i<NF;i++) if ($i ~ /^ssh-/) {print $i, $(i+1); exit}}' \
+         | ssh-keygen -lf - | awk '{print $2}')
+# The layout (as c119): a git copy of c1's project, the implementation and the binding, their source record.
+P="$W/project"; cp -r "$C1/project" "$P"; rm -rf "$P/.lake"
+(cd "$P" && git init -q && git add -A && git -c user.name=c132 -c user.email=c132@localhost commit -qm c132)
+cp -r "$ROOT/fixtures/conservation_cpp/impl" "$W/impl"; mkdir -p "$W/fuzz"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/." "$W/fuzz/"
+SRC=$(python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$W/impl" --binding-dir "$W/fuzz" --exclude "$W/fuzz/corpus")
+records() { # records KEY GATE_ID COUPLE_ID SIGNER_FP: W/KEY/audit (c1's run, rehearsal fields set) and W/KEY/couple
+  mkdir -p "$W/$1"; cp -r "$C1/run" "$W/$1/audit"
+  jq --arg g "$2" --arg f "$4" '.rehearsal = (if $g == "" then null else $g end) | .spec_lock_signer.fingerprint = $f' \
+    "$C1/run/verdict.json" > "$W/$1/audit/verdict.json"
+  mkdir -p "$W/$1/couple"; jq -n --arg d "$LD" --argjson src "$SRC" --arg c "$3" \
+    '{lang: "cpp", verdict: "PASS", lock_digest: $d, source_digests: $src, corpus: ($src.binding_dir + "/corpus"), env: {overrides: []},
+      classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}, rehearsal: (if $c == "" then null else $c end)}' \
+    > "$W/$1/couple/fuzz.json"; }
+close() { # close KEY [ENV...] -> rc; the task in W/KEY/task (FV_ROOT/tasks is left as found)
+  local k="$1" t="c132$1-$$"; shift; mkdir -p "$FV_ROOT/tasks/$t"
+  jq -n --arg t "$t" --arg a "$W/$k/audit" --arg c "$W/$k/couple" --arg p "$P" --arg l "$LOCK" --arg d "$LD" --arg cm "$W/fuzz" \
+    --arg im "$W/impl" '{task: $t, state: "CLOSE", project: $p, lock: $l, lock_digest: $d, lang: "cpp",
+    cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"}, last_audit: $a, last_couple: $c, history: [],
+    stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
+  env -u FV_TEST_HOOK_REHEARSAL_KEY -u FV_REHEARSAL_REAL_HARNESS "$@" python3 -I "$ROOT/scripts/formal_task.py" close "$t" \
+    > "$W/$k/close.out" 2>&1; local rc=$?
+  # (a) only: the commands from REHEARSED, before the task leaves FV_ROOT/tasks
+  if [ "$k" = a ]; then
+    for c in status "audit" "set --budget 1" run; do
+      env -u FV_TEST_HOOK_REHEARSAL_KEY python3 -I "$ROOT/scripts/formal_task.py" $c "$t" > "$W/a/${c%% *}.out" 2>&1
+      echo $? > "$W/a/${c%% *}.rc"
+    done
+  fi
+  mkdir -p "$W/$k/task"; cp -r "$FV_ROOT/tasks/$t/." "$W/$k/task/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $rc; }
+refused() { # refused KEY RC PATTERN
+  { [ "$2" -eq 3 ] && [ "$(jq -r .state "$W/$1/task/state.json")" = ERROR ] && grep -q -- "$3" "$W/$1/close.out"; } \
+    || r+="($1) exit=$2 state=$(jq -r .state "$W/$1/task/state.json" 2>/dev/null) [$(tail -1 "$W/$1/close.out" | cut -c1-120)]; "; }
+REAL=(FV_REHEARSAL_REAL_HARNESS="$RH")
+# (a)
+records a "$ID_A" "$ID_A" "$FP_ONE"; close a FV_TEST_HOOK_REHEARSAL_KEY="$ID_A" "${REAL[@]}"; ra=$?
+CJ="$W/a/task/closure.json"; CM="$W/a/task/closure.md"
+{ [ $ra -eq 0 ] && [ "$(jq -r .state "$W/a/task/state.json")" = REHEARSED ] \
+  && [ "$(jq -r 'keys_unsorted[0]' "$CJ")" = rehearsal ] \
+  && jq -e --arg i "$ID_A" --arg f "$FP_ONE" '.rehearsal == {hook: "FV_TEST_HOOK_REHEARSAL_KEY", id: $i, signer_fingerprint: $f, countable: false}' "$CJ" > /dev/null \
+  && head -1 "$CM" | grep -q "^REHEARSAL — NOT COUNTABLE (FV_TEST_HOOK_REHEARSAL_KEY=$ID_A" \
+  && ! grep -q '"to": "CLOSED"' "$W/a/task/state.json" \
+  && sed -n '/^{/,/^}/p' "$W/a/status.out" | jq -e '.closed == false and (.not_closed | contains("rehearsal"))' > /dev/null \
+  && [ "$(cat "$W/a/audit.rc")" = 3 ] && grep -q "not legal in state REHEARSED" "$W/a/audit.out" \
+  && [ "$(cat "$W/a/set.rc")" = 3 ] && grep -q "the task is REHEARSED" "$W/a/set.out" \
+  && [ "$(cat "$W/a/run.rc")" = 3 ]; } \
+  || r+="(a) exit=$ra state=$(jq -r .state "$W/a/task/state.json" 2>/dev/null) first=$(jq -r 'keys_unsorted[0]' "$CJ" 2>/dev/null) md=[$(head -1 "$CM" 2>/dev/null | cut -c1-40)] status=[$(tr -d '\n ' < "$W/a/status.out" | cut -c1-80)] audit=$(cat "$W/a/audit.rc" 2>/dev/null) set=$(cat "$W/a/set.rc" 2>/dev/null) run=$(cat "$W/a/run.rc" 2>/dev/null) [$(tail -1 "$W/a/close.out" | cut -c1-100)]; "
+# (b)
+records b "$ID_A" "$ID_A" "$FP_ONE"; close b "${REAL[@]}"; refused b $? "a pre-sign rehearsal's record (gate '$ID_A', campaign '$ID_A') outside that rehearsal"
+# (g)
+records g1 "" "$ID_A" "$FP_ONE"; close g1 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A" "${REAL[@]}"; refused g1 $? "the records were not made in this rehearsal ($ID_A): gate None"
+records g2 "$ID_A" "$ID_A" "$FP_ONE"; close g2 FV_TEST_HOOK_REHEARSAL_KEY="$ID_B" "${REAL[@]}"; refused g2 $? "the records were not made in this rehearsal ($ID_B)"
+# (f)
+records f1 "$ID_A" "$ID_A" "$FP_PIN"; close f1 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A" "${REAL[@]}"; refused f1 $? "the rehearsal signer $FP_PIN is a real key"
+records f2 "$ID_A" "$ID_A" "$FP_ALW"; close f2 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A" "${REAL[@]}"; refused f2 $? "the rehearsal signer $FP_ALW is a real key"
+records f3 "$ID_A" "$ID_A" "$FP_ONE"; close f3 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A"; refused f3 $? "FV_REHEARSAL_REAL_HARNESS must name the real harness"
+records f4 "$ID_A" "$ID_A" "$FP_ONE"; close f4 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A" FV_REHEARSAL_REAL_HARNESS="$ROOT"; refused f4 $? "FV_REHEARSAL_REAL_HARNESS must name the real harness"
+# (e)
+python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/a/task" > "$W/e1.out" 2>&1; re1=$?
+mkdir -p "$W/e2"; jq 'del(.rehearsal)' "$CJ" > "$W/e2/closure.json"; tail -n +3 "$CM" > "$W/e2/closure.md"
+python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/e2" > "$W/e2.out" 2>&1; re2=$?
+{ [ $re1 -eq 1 ] && grep -q "closure.json: JSON \"rehearsal\"" "$W/e1.out" && grep -q "closure.md: line 1: REHEARSAL — NOT COUNTABLE" "$W/e1.out" \
+  && grep -q "state.json: state REHEARSED" "$W/e1.out" && [ $re2 -eq 0 ]; } \
+  || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2; "
+# (c)/(d): the runner itself
+cd_note=""
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(d) skipped (nested: this rehearsal's runner reports them)"
+else
+  sums() { (cd "$ROOT" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
+  S0=$(sums); RDIR="$W/runner"; mkdir -p "$RDIR"
+  env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" FV_TEST_HOOK_REHEARSAL_PAUSE=120 \
+    "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe.sh > "$W/c.out" 2>&1 & pc=$!
+  for _ in $(seq 600); do grep -q "PRESIGN-REHEARSAL paused" "$W/c.out" 2>/dev/null && break; kill -0 $pc 2>/dev/null || break; sleep 0.5; done
+  paused=$(grep -c "PRESIGN-REHEARSAL paused" "$W/c.out"); kill -TERM $pc 2>/dev/null; wait $pc; rcc=$?
+  Rc=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/c.out" | head -1)
+  keys_c=$( [ -n "$Rc" ] && find "$Rc/root" -maxdepth 1 -name 'key.*' | wc -l)
+  env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe.sh \
+    > "$W/d.out" 2>&1; rcd=$?
+  Rd=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/d.out" | head -1)
+  keys_d=$( [ -n "$Rd" ] && find "$Rd/root" -maxdepth 1 -name 'key.*' | wc -l)
+  S1=$(sums)
+  { [ "$paused" = 1 ] && [ $rcc -ne 0 ] && [ -n "$Rc" ] && [ "$keys_c" = 0 ] && ! grep -q "locks signed" "$W/c.out"; } \
+    || r+="(c) aborted run: paused=$paused exit=$rcc root=${Rc:-none} key dirs left=${keys_c:-?}; "
+  { [ $rcd -eq 0 ] && [ "$keys_d" = 0 ] && grep -q "PRESIGN-REHEARSAL 9 locks signed; key shredded; no key file remains" "$W/d.out" \
+    && grep -q "^c132-probe OK" "$Rd/c132_probe.log" && grep -q "PRESIGN-REHEARSAL tasks: 0 REHEARSED, 0 CLOSED" "$W/d.out" \
+    && grep -q "PRESIGN-REHEARSAL real config/signer_pins.txt and locks/\*: unchanged" "$W/d.out" \
+    && grep -q "PRESIGN-REHEARSAL no key file remains under $Rd" "$W/d.out" && grep -q "PRESIGN-REHEARSAL DONE .* fails=0" "$W/d.out"; } \
+    || r+="(d) complete run exit=$rcd key dirs left=${keys_d:-?} [$(grep -E 'ABORT|WRONG|DONE' "$W/d.out" | tr '\n' ' ' | cut -c1-200)]; "
+  [ "$S0" = "$S1" ] || r+="(d) the real trust files changed: $(diff <(echo "$S0") <(echo "$S1") | head -3 | tr '\n' ' '); "
+  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files)"
+fi
+if [ -z "$r" ]; then
+  echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task, passes a closure; $cd_note"
+else
+  echo "c132_rehearsal WRONG $r(see $W)"; exit 1
+fi

@@ -277,7 +277,13 @@ RETAIN_JSON=null
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
-TEST_HOOKS_JSON=$(compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(. != ""))')
+TEST_HOOKS_JSON=$(compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | grep -vx FV_TEST_HOOK_REHEARSAL_KEY | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(. != ""))')
+# The pre-sign rehearsal's identifier (as in verify_proof.sh): recorded as fuzz.json "rehearsal", not in test_hooks.
+REHEARSAL_ID=""
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY+x}" ]; then
+  [[ "$FV_TEST_HOOK_REHEARSAL_KEY" =~ ^[A-Za-z0-9._-]{8,64}$ ]] || { echo "ERROR: FV_TEST_HOOK_REHEARSAL_KEY is not an identifier of 8-64 [A-Za-z0-9._-]" >&2; exit 3; }
+  REHEARSAL_ID=$FV_TEST_HOOK_REHEARSAL_KEY
+fi
 test_hook_replay_status() { # test_hook_replay_status PHASE
   [ "$lang" = tron-tvm ] && [ -n "${FV_TEST_HOOK_REPLAY_STATUS:-}" ] && [ "$FV_TEST_HOOK_REPLAY_STATUS" = "$1" ] || return 0
   jq -nc --arg c "$(jq -r -s '[.[] | select(.event == "ready") | .config][0] // ""' "$RUN/tron-tvm/status.jsonl" 2>/dev/null)" \
@@ -340,13 +346,13 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, workers:$workers, total_executions:$total, remote:$remote,
       vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" then null else $evm end),
-      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd, env:$env}' \
+      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config

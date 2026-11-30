@@ -1,0 +1,135 @@
+#!/bin/bash -p
+# presign_rehearsal.sh — the pre-sign rehearsal: the full acceptance suite (and its reds) on the final specs before the
+# owner signs them, with the 9 locks signed by a ONE-TIME rehearsal key, so that the owner signs only what has already
+# run green. NOTHING FROM A REHEARSAL IS COUNTABLE.
+#
+#   tests/presign_rehearsal.sh [SUITE_SCRIPT...]     on the gate host, from a clean deployment (or checkout) of the commit
+#
+# Conditions (all mandatory; each is checked by this runner or by the harness, and reported at the end):
+#   1. Its own FV_ROOT copy: R=$FV_ROOT/runs/presign-rehearsal.XXXXXX (mode 700). The harness is a fresh deployment of
+#      HEAD (git archive + scripts/deploy_manifest.sh) in R/root/harness; the toolchain trees are hard-linked
+#      read-only copies (cp -al, same inodes, so their pinned digests are unchanged); tasks, work, runs and the lock
+#      store are new and empty. Nothing outside R is written.
+#   2. The key is generated in a mktemp mode-700 directory inside R/root, and shredded by an EXIT trap (on success,
+#      failure or a signal) right after the 9 locks are signed; the runner then checks that no key file remains.
+#   3. It is trusted only via the copy's own config/signer_pins.txt and locks/*.allowed_signers, written in R. The real
+#      config/signer_pins.txt and locks/* (sha256 before and after) must be unchanged.
+#   4. The rehearsal key must be distinct: its fingerprint is in neither the real config/signer_pins.txt nor any real
+#      locks/*.allowed_signers, else the runner aborts before anything runs (and CLOSE refuses it again, guard (f)).
+#   5. FV_TEST_HOOK_REHEARSAL_KEY=ID is set in this runner's own environment only. The gate and every campaign record
+#      ID ("rehearsal" in verdict.json and fuzz.json); CLOSE then ends in REHEARSED, never CLOSED, writing a bundle
+#      whose first key is "rehearsal" and whose closure.md starts "REHEARSAL — NOT COUNTABLE". A record with ID is
+#      refused by any CLOSE without the same ID in its own environment, and the reverse (guards (b), (g)).
+#   6. The rehearsal's lock signatures and outputs never leave R. scripts/evidence_guard.py refuses rehearsal material
+#      in evidence, a PR body or a release copy (guard (e)). R is kept for reading; this runner never removes it.
+# Every log line this runner writes starts with "PRESIGN-REHEARSAL " (the evidence guard refuses such lines).
+# Controls only (c132): FV_REHEARSAL_DIR=DIR puts R under DIR (same file system as FV_ROOT, for the hard links);
+# FV_TEST_HOOK_REHEARSAL_PAUSE=S sleeps S seconds right after the key is made, before any signature (an abort there must
+# still leave no key).
+set -uo pipefail
+H="$(cd "$(dirname "$0")/.." && pwd)"   # the real harness (a deployment or a checkout)
+. "$H/scripts/lib.sh"
+say() { printf 'PRESIGN-REHEARSAL %s\n' "$*"; }
+die() { say "ABORT: $*"; exit 2; }
+LOCKS=(conservation:fixtures/conservation risk-limit:examples/risk-limit/lean
+       token-faucet:examples/token-faucet-tron-tvm/lean
+       wallet-v1r3:examples/wallet-v1r3-ton-tvm/lean wallet-v2r2:examples/wallet-v2r2-ton-tvm/lean
+       wallet-v3r2:examples/wallet-v3r2-ton-tvm/lean wallet-v4r2:examples/wallet-v4r2-ton-tvm/lean
+       wallet-v5r1:examples/wallet-v5r1-ton-tvm/lean highload-v3:examples/highload-v3-ton-tvm/lean)
+# Toolchain trees under FV_ROOT the suite reads (hard-linked); never keys/ or private/.
+LINK_DIRS=(${FV_REHEARSAL_LINK_DIRS:-bin elan src py uv rust evm tron-tvm ton go-1.27.4 jdk-21.0.13.1+2 kotlinc-2.4.21 node-24.22.3 sysroots})
+SUITE=("$@"); [ ${#SUITE[@]} -gt 0 ] || SUITE=(tests/harness_fv_controls/run_controls.sh tests/state_machine_rehearsal.sh
+  "tests/lang_rehearsal.sh cpp rust python evm tron-tvm ton-v1r3 ton-v2r2 ton-v3r2 ton-v4r2 ton-v5r1 ton-hl3"
+  tests/harness_fv_controls/run_fuzz_controls.sh tests/harness_fv_controls/run_lang_controls.sh
+  tests/harness_fv_controls/run_classify_controls.sh tests/harness_fv_controls/run_ton_controls.sh)
+
+# --- preconditions: a clean harness; the real trust files recorded -------------------------------------------------
+hrec=$(python3 -I -B "$H/scripts/formal_task.py" harness) || die "no harness record"
+commit=$(jq -r .commit <<< "$hrec"); [ "$(jq -r .dirty <<< "$hrec")" = false ] && [ -n "$commit" ] \
+  || die "the harness is not a clean deployment or checkout: $hrec"
+# hosts.env is read before pins.env's FV_ROOT default: one that sets FV_ROOT would send the suite to the real root.
+[ -f "$H/config/hosts.env" ] && grep -qE '^[[:space:]]*(export[[:space:]]+)?FV_ROOT=' "$H/config/hosts.env" \
+  && die "config/hosts.env sets FV_ROOT; the rehearsal needs its own"
+real_sums() { (cd "$H" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
+BEFORE=$(real_sums)
+for d in keys private; do case " ${LINK_DIRS[*]} " in *" $d "*) die "FV_REHEARSAL_LINK_DIRS names $d" ;; esac; done
+
+RD="${FV_REHEARSAL_DIR:-$FV_ROOT/runs}"; mkdir -p "$RD"
+R=$(mktemp -d "$RD/presign-rehearsal.XXXXXX") || die "mktemp"; chmod 700 "$R"
+ID="rh-$(date +%Y%m%dT%H%M%S)-$(basename "$R" | cut -d. -f2)"
+LOG="$R/rehearsal.log"; exec > >(tee -a "$LOG") 2>&1
+say "RUN $ID commit $commit root $R"
+say "real trust files before: $(sha256sum <<< "$BEFORE" | cut -c1-16) ($(wc -l <<< "$BEFORE") files)"
+
+# --- the FV_ROOT copy ----------------------------------------------------------------------------------------------
+RT="$R/root"; mkdir -p "$RT/harness" "$RT/tasks" "$RT/work" "$RT/runs" "$RT/run" "$RT/logs" "$RT/lock-store"
+if [ -f "$H/DEPLOYED_COMMIT" ]; then   # a deployment: exactly its manifest's files (clean, checked above)
+  (cd "$H" && cut -d' ' -f3- DEPLOYED_MANIFEST.sha256 | tr '\n' '\0' | xargs -0 cp --parents -p -t "$RT/harness" --) || die "copy"
+  cp -p "$H/DEPLOYED_COMMIT" "$H/DEPLOYED_MANIFEST.sha256" "$RT/harness/"
+else
+  git -C "$H" archive "$commit" | tar -x -C "$RT/harness" || die "git archive"
+  (cd "$RT/harness" && bash scripts/deploy_manifest.sh "$commit") | sed 's/^/PRESIGN-REHEARSAL /'
+fi
+[ "$(cd "$RT/harness" && python3 -I -B scripts/formal_task.py harness | jq -r .dirty)" = false ] || die "the copy is not clean"
+[ -f "$H/config/hosts.env" ] && cp "$H/config/hosts.env" "$RT/harness/config/hosts.env"   # site data, as a deployment
+for d in "${LINK_DIRS[@]}"; do
+  [ -e "$FV_ROOT/$d" ] || { say "link: no $FV_ROOT/$d (skipped)"; continue; }
+  cp -al "$FV_ROOT/$d" "$RT/$d" || die "cp -al $d"
+done
+
+# --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
+K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
+shred_key() { [ -d "$K" ] && { find "$K" -type f -exec shred -u -- {} + 2>/dev/null; rmdir "$K" 2>/dev/null; }; return 0; }
+trap 'shred_key' EXIT; trap 'shred_key; exit 130' INT TERM HUP
+ssh-keygen -q -t ed25519 -N "" -C "pre-sign rehearsal $ID (one-time)" -f "$K/key" || die "ssh-keygen"
+FP=$(ssh-keygen -lf "$K/key.pub" | awk '{print $2}'); PUB=$(cat "$K/key.pub")
+say "rehearsal key $FP (one-time, in $K)"
+if [[ "${FV_TEST_HOOK_REHEARSAL_PAUSE:-}" =~ ^[0-9]{1,4}$ ]]; then say "paused ${FV_TEST_HOOK_REHEARSAL_PAUSE}s (test hook)"; sleep "$FV_TEST_HOOK_REHEARSAL_PAUSE" & wait $!; fi
+# Guard (f) before anything runs: the key must be unknown to the real harness.
+grep -qF -- "$FP" "$H/config/signer_pins.txt" && die "the rehearsal key's fingerprint is in the real signer_pins.txt"
+for a in "$H"/locks/*.allowed_signers; do
+  while read -r f; do [ "$f" = "$FP" ] && die "the rehearsal key is allowed in the real $a"; done \
+    < <(grep -v '^#' "$a" | awk '{for (i=1;i<NF;i++) if ($i ~ /^(ssh-|ecdsa-|sk-)/) {print $i, $(i+1); break}}' \
+        | while read -r t k; do ssh-keygen -lf - <<< "$t $k" | awk '{print $2}'; done)
+done
+P="$RT/harness/config/signer_pins.txt"
+{ echo "# PRE-SIGN REHEARSAL $ID: one-time key, not countable (tests/presign_rehearsal.sh)"
+  for e in "${LOCKS[@]}"; do echo "${e%%:*} $FP rehearsal key $ID (one-time)"; done; } > "$P"
+for e in "${LOCKS[@]}"; do
+  n=${e%%:*}; p="$RT/harness/${e#*:}"; L="$RT/harness/locks/$n.sha256"
+  echo "rehearsal-$ID@fv-harness namespaces=\"fv-spec-lock\" $PUB" > "$RT/harness/locks/$n.allowed_signers"
+  "$RT/harness/scripts/spec_lock.sh" lock "$p" "$L" > /dev/null || die "lock $n"
+  "$RT/harness/scripts/spec_lock.sh" sign "$L" "$K/key" > /dev/null || die "sign $n"
+  "$RT/harness/scripts/spec_lock.sh" check "$p" "$L" | head -1 | grep -q "fingerprint=$FP .*match=yes" || die "check $n"
+done
+shred_key; [ -z "$(ls -A "$K" 2>/dev/null)" ] && [ ! -e "$K" ] || die "the key directory $K remains"
+say "9 locks signed; key shredded; no key file remains ($K gone)"
+
+# --- the suite, in the copy, under the hook ------------------------------------------------------------------------
+export FV_ROOT="$RT" FV_TEST_HOOK_REHEARSAL_KEY="$ID" FV_REHEARSAL_REAL_HARNESS="$H" FV_REHEARSAL_SIGNER_FP="$FP"
+fails=0
+for s in "${SUITE[@]}"; do
+  read -r -a cmd <<< "$s"; name=$(basename "${cmd[0]}" .sh); out="$RT/runs/suite-$name"
+  args=("${cmd[@]:1}"); case "${cmd[0]}" in tests/harness_fv_controls/run_*) args=("$out" "${args[@]}") ;; esac
+  say "== $name start $(date -Is)"
+  (cd "$RT/harness" && bash "${cmd[0]}" "${args[@]}") > "$R/$name.log" 2>&1; rc=$?
+  say "== $name exit $rc $(date -Is): $(grep -c '^\(OK\|[a-z0-9_]* *OK\)' "$R/$name.log") OK, $(grep -cE 'WRONG|^[a-z0-9_]+ +(WRONG|FAIL)' "$R/$name.log") WRONG"
+  [ $rc -eq 0 ] || fails=$((fails + 1))
+done
+unset FV_TEST_HOOK_REHEARSAL_KEY
+
+# --- after: no closure, real trust files unchanged, no key ---------------------------------------------------------
+closed=$(grep -l '"state": "CLOSED"' "$RT"/tasks/*/state.json 2>/dev/null | wc -l)
+rehearsed=$(grep -l '"state": "REHEARSED"' "$RT"/tasks/*/state.json 2>/dev/null | wc -l)
+say "tasks: $rehearsed REHEARSED, $closed CLOSED (must be 0)"
+[ "$closed" -eq 0 ] || { say "WRONG: a rehearsal task ended CLOSED"; fails=$((fails + 1)); }
+AFTER=$(real_sums)
+if [ "$BEFORE" = "$AFTER" ]; then say "real config/signer_pins.txt and locks/*: unchanged ($(wc -l <<< "$AFTER") files)"
+else say "WRONG: the real trust files changed: $(diff <(echo "$BEFORE") <(echo "$AFTER") | head -5 | tr '\n' ' ')"; fails=$((fails + 1)); fi
+# Everything in R but the hard-linked toolchains: no file named like a key, none holding a private key.
+prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
+left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)
+keyish=$(find "$R" "${prune[@]}" -type f -print0 2>/dev/null | xargs -0 -r grep -lI -- '-----BEGIN OPENSSH PRIVATE KEY-----' 2>/dev/null | head -3)
+if [ -z "$left$keyish" ]; then say "no key file remains under $R"; else say "WRONG: key material remains: $left $keyish"; fails=$((fails + 1)); fi
+say "DONE $ID fails=$fails (REHEARSAL — never evidence; R=$R)"
+exit $((fails > 0))

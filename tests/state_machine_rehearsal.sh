@@ -12,6 +12,9 @@ W="$FV_ROOT/work/rehearsal"; TASKS="$FV_ROOT/tasks"
 fails=0
 # A run identifier first, so a reader can tell one run's log from another's.
 echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty}')"
+# The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
+# that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
+CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 expect() { # expect WANT_RC WANT_STATE TASK LABEL CMD...
   local want_rc="$1" want_state="$2" task="$3" label="$4"; shift 4
   "$@" > "$TASKS/.rehearsal-$label.out" 2>&1; local rc=$?
@@ -57,7 +60,7 @@ check "budget wall after 2 of 2 attempts (samples failed differently)" \
    and .tier2_stats.walls_budget == 2 and .tier2_stats.dispatches == 6' $T
 expect 0 DISCHARGE $T decompose-3 $FT decompose $T --by rehearsal
 pid=$(mock 8099); sleep 1
-expect 0 CLOSED $T run-to-close $FT run $T
+expect 0 "$CLOSED_STATE" $T run-to-close $FT run $T
 kill "$pid"; wait "$pid" 2>/dev/null
 [ -s "$TASKS/$T/closure.json" ] && [ -s "$TASKS/$T/closure.md" ] && echo "OK    closure bundle present" || { echo "WRONG closure bundle missing"; fails=1; }
 jq -e '.tier2.stats.closed == 2 and .tier2.stats.walls_same_failure == 2 and .tier2.stats.walls_budget == 2' \
@@ -96,7 +99,7 @@ for mode in git archive; do
     echo "WRONG $mode exclusions: c0=$c0 c1=$c1 c2=$c2 excluded=$ex"; fails=1
   fi
 done
-expect 3 CLOSED $T illegal-transition $FT audit $T
+expect 3 "$CLOSED_STATE" $T illegal-transition $FT audit $T
 
 T=rehearse-tamper
 cp "$ROOT/tests/dry_run/skeleton/Solution.lean" "$W/spec/solution/"
