@@ -1,7 +1,36 @@
 {
     "challenge_module": "Challenge",
     "solution_module": "Solution",
-    "theorem_names": ["Risk.step_limit", "Risk.accept_iff", "Risk.step_preserves",
-                      "Risk.run_preserves", "Risk.step_fits"],
-    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"]
+    "theorem_names": [
+        "Risk.step_limit",
+        "Risk.accept_iff",
+        "Risk.step_preserves",
+        "Risk.run_preserves",
+        "Risk.step_fits",
+        "Risk.other_last",
+        "Risk.submit_adds",
+        "Risk.cancel_open",
+        "Risk.fill_moves",
+        "Risk.reduce_pos"
+    ],
+    "permitted_axioms": [
+        "propext",
+        "Quot.sound",
+        "Classical.choice"
+    ],
+    "spec_methods": [
+        "sat",
+        "mutation"
+    ],
+    "mutation": {
+        "module": "Mutants",
+        "imports": [
+            "RiskSpec.Model"
+        ],
+        "model_file": "spec/challenge/RiskSpec/Model.lean",
+        "namespace": "Risk",
+        "functions": [
+            "step"
+        ]
+    }
 }

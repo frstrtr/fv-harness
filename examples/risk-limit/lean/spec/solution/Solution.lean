@@ -40,4 +40,24 @@ theorem step_fits (s : State) (op q : Nat) (h : Inv s) (hl : s.limit < 2 ^ 64) :
   unfold Inv at h'
   omega
 
+theorem other_last (s : State) (op q : Nat) (h : op % 4 ≠ 0) : (step s op q).last = 0 := by
+  unfold step
+  split
+  · omega
+  all_goals rfl
+
+theorem submit_adds (s : State) (q : Nat) (h : s.pos + s.openQty + q ≤ s.limit) :
+    (step s 0 q).openQty = s.openQty + q := by
+  simp [step, h]
+
+theorem cancel_open (s : State) (q : Nat) : (step s 1 q).openQty = s.openQty - min q s.openQty := by
+  simp [step]
+
+theorem fill_moves (s : State) (q : Nat) :
+    (step s 2 q).openQty = s.openQty - min q s.openQty ∧ (step s 2 q).pos = s.pos + min q s.openQty := by
+  simp [step]
+
+theorem reduce_pos (s : State) (q : Nat) : (step s 3 q).pos = s.pos - min q s.pos := by
+  simp [step]
+
 end Risk

@@ -6,6 +6,7 @@ defaultTargets = ["RiskSpec", "Challenge"]
 [[lean_lib]]
 name = "RiskSpec"
 srcDir = "spec/challenge"
+roots = ["RiskSpec", "Mutants"]
 
 [[lean_lib]]
 name = "Challenge"
