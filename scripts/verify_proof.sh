@@ -296,5 +296,9 @@ AUDIT=(lint comparator_native export comparator_export con_leche con_ron con_lec
 [ "$(stage_get staged)" = PASS ] || { cat "$RUN/stages/staged.log" 2>/dev/null; finish 2 BLOCKED; }
 if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
+if any FAIL spec_sat spec_mutation; then finish 1 FAIL; fi
+for s in spec_sat spec_mutation; do   # PASS, or SKIP for a lock before v0.4.0 (recorded; CLOSE refuses it)
+  case "$(stage_get "$s")" in PASS|SKIP) ;; *) finish 3 ERROR ;; esac
+done
 for s in "${AUDIT[@]}"; do [ "$(stage_get "$s")" = PASS ] || finish 3 ERROR; done
 finish 0 PASS

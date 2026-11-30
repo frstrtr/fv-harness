@@ -878,6 +878,11 @@ def cmd_close(a):
     ec = fz.get("classes") or {}
     rt = ec.get("retention") or {}
     gaps = []
+    # Spec methods (v0.4.0): a lock before v0.4.0 gets spec_sat / spec_mutation SKIP at the gate; it closes only with
+    # --reduced-coverage, like a fuzz record without a complete classification.
+    for stage in ("spec_sat", "spec_mutation"):
+        if (verdict.get("stages") or {}).get(stage) != "PASS":
+            gaps.append(f"gate stage {stage}: {(verdict.get('stages') or {}).get(stage, 'not run (a gate before v0.4.0)')}")
     if not ec:
         gaps.append("no classification record")
     else:

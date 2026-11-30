@@ -159,11 +159,38 @@ elif [ "$c_ok" = 1 ]; then stage_set export FAIL   # the solution does not build
 else stage_set export ERROR; fi                     # the trusted challenge does not build
 
 if [ "$(stage_get export)" != PASS ]; then
-  for s in comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
+  for s in spec_sat comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
   [ "$(stage_get export)" = FAIL ] && for s in comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" FAIL; done
   exit 0
 fi
 C="$RUN/exports/challenge.ndjson"; S="$RUN/exports/solution.ndjson"
+
+# ---- spec_sat (method (a)): no vacuous hypotheses ------------------------------------------------
+# Every listed theorem with hypotheses needs a proved spec-side companion <name>_sat whose type is its hypotheses
+# holding together on an instance (prover/FvSpecCheck.lean, run against the built solution-free tree). A spec opts in
+# with comparator.json "spec_methods" (v0.4.0 locks); an older lock gets SKIP with the reason, which CLOSE refuses
+# without --reduced-coverage. A statement that decide or rfl closes is listed TRIVIAL (labels only).
+if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
+  check_trees spec_sat trusted:1
+  SS="$RUN/spec_sat"; mkdir -p "$SS"
+  {
+    lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
+    sbx --ro "$HERE/../prover" --rw "$SS" --chdir "$SS" -- "$LEAN_TC/bin/lean" -o "$SS/FvSpecCheck.olean" "$HERE/../prover/FvSpecCheck.lean" || exit 3
+    { echo "import $chal_mod"; echo "import FvSpecCheck"
+      echo "#eval FvSpecCheck.main [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
+    } > "$SS/Run.lean"
+    sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env LEAN_PATH "$lp:$SS" -- "$LEAN_TC/bin/lean" "$SS/Run.lean"
+  } > "$RUN/stages/spec_sat.log" 2>&1
+  rc=$?
+  n=$(jq '.theorem_names | length' "$cfg")
+  if [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
+  elif grep -qE '^SPEC-SAT [^ ]+ (MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM)' "$RUN/stages/spec_sat.log"; then stage_set spec_sat FAIL
+  else stage_set spec_sat PASS; fi
+  grep -E '^SPEC-SAT [^ ]+ .*TRIVIAL' "$RUN/stages/spec_sat.log" | awk '{print $2}' > "$RUN/spec_sat_trivial.txt"
+else
+  echo "SKIP: comparator.json has no spec_methods [\"sat\"] (a lock before v0.4.0): hypotheses not checked for vacuity" > "$RUN/stages/spec_sat.log"
+  stage_set spec_sat SKIP
+fi
 
 # ---- comparator_export ------------------------------------------------------------------------
 check_trees comparator_export trusted:1
