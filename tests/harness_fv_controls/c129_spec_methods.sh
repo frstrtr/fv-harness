@@ -151,7 +151,7 @@ for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mu
 for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutCheck.lean" || redok=0; done
 # Variants whose mutants come from a red generator, sealed with that output (the gate compares the file with its own
 # generator's output, so each is gated through the harness that made it).
-for x in gar:ga:"$HG" gac:gc:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2"; do
+for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
 for n in a b c d e f g mb mc md me mf ga gb gc gd cb cc gar gac ge1 ge2; do seal "$n"; done
