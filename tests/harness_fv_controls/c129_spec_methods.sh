@@ -130,7 +130,7 @@ for h in "$HS" "$HM" "$HT" "$HG" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do m
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
-sed -i 's/^            names = {fn: mname, \*\*{c: f"{c}_{tag}" for c in cl}}$/            names = {fn: mname}   # c133 red: no callers/' "$HG/scripts/spec_mutate.py"
+sed -i 's/^        cl = callers(src, allf, fn)$/        cl = []   # c133 red: no callers/' "$HG/scripts/spec_mutate.py"
 python3 -I -B - "$HC/scripts/gate_inner.sh" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 a = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; exit 4'
