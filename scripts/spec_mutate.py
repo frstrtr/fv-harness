@@ -107,6 +107,8 @@ def sites(body: str, hdr_end: int):
                     continue
             if old == "<" and body[i:i + 1] == "<" and body[i + 1:i + 2] == "=":
                 continue
+            if old in ("||", "&&") and (body[i + 2:i + 3] == old[0] or body[i - 1:i] == old[0]):
+                continue   # part of the bitwise ||| or &&&, not a Boolean or / and
             out.append((i, pid, old, new))
     out.sort()
     return out
