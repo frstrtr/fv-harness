@@ -55,7 +55,10 @@ def inlineMatchers (env : Environment) (e : Expr) : Expr :=
       else none
     | _ => none
 
-/-- The model constants a constant reaches (its value, transitively), within the namespace `ns`. -/
+/-- The constants of the namespace `ns` a constant reaches: its value's constants, and theirs, transitively. Compiler
+auxiliaries (matchers, `_sparseCasesOn`, `_f`, `_sunfold`, where-helpers, ...) are followed by value like any other
+constant, never judged by their name: Lean shares some of them between definitions whose matches have the same shape
+(`g.match_1` may be `f.match_1`), so a name under a mapped function is not a call of it. -/
 partial def reach (env : Environment) (ns : Name) (todo : List Name) (seen : NameSet) : NameSet :=
   match todo with
   | [] => seen
@@ -72,7 +75,8 @@ caller not copied); the mutant does not reach the names it replaces. `none` if a
 def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) : MetaM (Option String) := do
   let env ← getEnv
   let dom := m.map (·.1)
-  let hits (c : Name) : Bool := dom.any (·.isPrefixOf c)
+  -- only a mapped model function itself counts as reached (exact names); auxiliaries are followed by `reach`
+  let hits (c : Name) : Bool := dom.contains c
   for (o, l) in m do
     if l != mt then
       match (env.find? o).bind (·.value?), (env.find? l).bind (·.value?) with
@@ -83,9 +87,10 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
   for g in model do
     unless dom.contains g do
       let r := reach env ns [g] {}
-      if r.toList.any (fun c => c != g && hits c) then return some s!"CALLER {g} reaches a mapped name but is not copied"
+      if let some c := r.toList.find? (fun c => c != g && hits c) then
+        return some s!"CALLER {g} reaches {c} but is not copied"
   let r := reach env ns [mt] {}
-  if r.toList.any hits then return some s!"MUTANT {mt} still reaches a name it replaces"
+  if let some c := r.toList.find? hits then return some s!"MUTANT {mt} still reaches {c}, which it replaces"
   return none
 
 def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name) (permitted : List Name) : TermElabM String := do
