@@ -1,0 +1,9 @@
+{
+    "challenge_module": "Challenge",
+    "solution_module": "Solution",
+    "theorem_names": ["SM.bump_le", "SM.bump_grows", "SM.bump_stays"],
+    "permitted_axioms": ["propext", "Quot.sound", "Classical.choice"],
+    "spec_methods": ["sat", "mutation"],
+    "mutation": {"module": "Mutants", "imports": ["SM.Model"], "model_file": "spec/challenge/SM/Model.lean",
+                 "namespace": "SM", "functions": ["bump"]}
+}

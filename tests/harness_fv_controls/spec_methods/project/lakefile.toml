@@ -1,0 +1,18 @@
+name = "fv_spec_methods"
+version = "0.1.0"
+defaultTargets = ["SMSpec", "Challenge"]
+
+# The spec-methods control spec (controls c129, c130 only): a model, statements, their _sat companions, the model's
+# mutants (generated) and the kills.
+[[lean_lib]]
+name = "SMSpec"
+srcDir = "spec/challenge"
+roots = ["SM.Model", "Mutants"]
+
+[[lean_lib]]
+name = "Challenge"
+srcDir = "spec/challenge"
+
+[[lean_lib]]
+name = "Solution"
+srcDir = "spec/solution"
