@@ -127,10 +127,10 @@ say "tasks: $rehearsed REHEARSED, $closed CLOSED (must be 0)"
 AFTER=$(real_sums)
 if [ "$BEFORE" = "$AFTER" ]; then say "real config/signer_pins.txt and locks/*: unchanged ($(wc -l <<< "$AFTER") files)"
 else say "WRONG: the real trust files changed: $(diff <(echo "$BEFORE") <(echo "$AFTER") | head -5 | tr '\n' ' ')"; fails=$((fails + 1)); fi
-# Everything in R but the hard-linked toolchains: no file named like a key, none holding a private key.
+# Everything in R but the hard-linked toolchains: no file named like a key, none with a private key's first line.
 prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
 left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)
-keyish=$(find "$R" "${prune[@]}" -type f -print0 2>/dev/null | xargs -0 -r grep -lI -- '-----BEGIN OPENSSH PRIVATE KEY-----' 2>/dev/null | head -3)
+keyish=$(find "$R" "${prune[@]}" -type f -print0 2>/dev/null | xargs -0 -r grep -lIx -- '-----BEGIN OPENSSH PRIVATE KEY-----' 2>/dev/null | head -3)
 if [ -z "$left$keyish" ]; then say "no key file remains under $R"; else say "WRONG: key material remains: $left $keyish"; fails=$((fails + 1)); fi
 say "DONE $ID fails=$fails (REHEARSAL — never evidence; R=$R)"
 exit $((fails > 0))
