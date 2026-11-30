@@ -1,4 +1,7 @@
 #!/bin/bash -p
+# First, before any read or function call: bash -p still imports TMOUT (every read without -t then times out at once)
+# and FUNCNEST (a function call past that depth aborts the command), and either could cut the environment check short.
+unset -v TMOUT FUNCNEST
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
 #   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm]
@@ -139,30 +142,42 @@ set -uo pipefail
 # is an override (.env.overrides), and CLOSE refuses such a record.
 FV_CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The shebang's -p (privileged mode) makes bash ignore BASH_ENV, ENV, SHELLOPTS and functions in the environment, so
-# nothing the caller exports runs before this check; every command below is a builtin or an absolute path. Run the
-# script directly (or as /bin/bash -p), never as `bash run_fuzz.sh`.
+# nothing the caller exports runs before the re-exec; every command below is a builtin or an absolute path. Run the
+# script directly (or as /bin/bash -p), never as `bash run_fuzz.sh`. The re-exec is unconditional: the caller's
+# process only builds the kept list and runs the script again under env -i (with the internal first argument
+# --fv-clean-child); the clean child then checks its own environment with external programs (/usr/bin/env and
+# /usr/bin/python3 -I -S), so nothing a shell variable can do to bash's own builtins decides whether it is clean.
 FV_SELF_DIR=${BASH_SOURCE[0]%/*}; [ "$FV_SELF_DIR" != "${BASH_SOURCE[0]}" ] || FV_SELF_DIR=.
 FV_ALLOW=(); while IFS= read -r l; do case "$l" in ''|'#'*) ;; *) FV_ALLOW+=("$l") ;; esac; done < "$FV_SELF_DIR/env-allowlist"
 fv_allowed() { local a; for a in "${FV_ALLOW[@]}"; do case "$a" in *'*') [[ "$1" == "${a%'*'}"* ]] && return 0 ;; *) [ "$1" = "$a" ] && return 0 ;; esac; done; return 1; }
-fv_env_clean() { # true iff the environment is already the allowlisted one
-  local kv n
-  [[ $- == *p* ]] || return 1
-  while IFS= read -r -d '' kv; do
-    n=${kv%%=*}
-    fv_allowed "$n" && continue
-    case "$n" in
-      PWD|OLDPWD|SHLVL|_) ;;
-      PATH) [ "${kv#PATH=}" = "$FV_CLEAN_PATH" ] || return 1 ;;
-      LC_ALL) [ "${kv#LC_ALL=}" = C.UTF-8 ] || return 1 ;;
-      *) return 1 ;;
-    esac
-  done < <(/usr/bin/env -0)
-  [ "${LC_ALL:-}" = C.UTF-8 ]
-}
-if ! fv_env_clean; then
+if [ "${1:-}" != --fv-clean-child ]; then
   fv_keep=()
   while IFS= read -r -d '' kv; do fv_allowed "${kv%%=*}" && fv_keep+=("$kv"); done < <(/usr/bin/env -0)
-  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" "$@"
+  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" --fv-clean-child "$@"
+fi
+shift
+# The clean child: every name allowlisted (or bash's own PWD, OLDPWD, SHLVL, _), PATH the system one, LC_ALL=C.UTF-8;
+# else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here).
+if ! /usr/bin/env -0 | /usr/bin/python3 -I -S -c '
+import sys
+allow = [l.strip() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
+bad = []; seen = set()
+for kv in sys.stdin.buffer.read().split(b"\0"):
+    if not kv:
+        continue
+    n, _, v = kv.decode("utf-8", "surrogateescape").partition("=")
+    seen.add(n)
+    if n in ("PWD", "OLDPWD", "SHLVL", "_") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
+        continue
+    if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
+        continue
+    bad.append(n)
+if bad or "LC_ALL" not in seen or "PATH" not in seen:
+    sys.stderr.write("run_fuzz.sh: ERROR: the environment is not the clean one (%s)\n"
+                     % ("%d name(s) outside the allowlist" % len(bad) if bad else "no PATH or LC_ALL"))
+    sys.exit(1)
+' "$FV_SELF_DIR/env-allowlist" "$FV_CLEAN_PATH"; then
+  exit 3
 fi
 # The FV_* variables the caller passed, by name and value (compared with config/ below).
 FV_INHERITED=$(/usr/bin/env -0 | tr '\0' '\n' | grep -E '^FV_[A-Z0-9_]*=' || true)

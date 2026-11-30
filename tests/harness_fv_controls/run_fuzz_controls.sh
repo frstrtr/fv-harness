@@ -103,7 +103,10 @@
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
 #                 used the system compiler (PASS), fuzz.json records the clean PATH, and the caller's FV_PY is an
-#                 override in the record.
+#                 override in the record. (b) TMOUT=0.000001 and (c) FUNCNEST=1 (bash -p still imports both: a read
+#                 that times out, a function call that aborts) with LC_ALL=C.UTF-8, CC=/nonexistent/cc and
+#                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
+#                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -650,8 +653,23 @@ ran=$(cd "$V124" && ls env-shim-ran bash-shim-ran bash-env-ran env-function-ran 
 { [ $r -eq 0 ] && [ -z "$ran" ] && jq -e '.verdict == "PASS" and .env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     and (.env.overrides | index("FV_PY")) and (.env.values | has("V124_FN_MARK") | not)' "$j" > /dev/null; } \
   || r124+="exit=$r ran=[${ran% }] $(jq -c '{verdict, detail: (.detail | .[0:90]), path: .env.path, overrides: .env.overrides}' "$j" 2>/dev/null); "
+for k in tmout funcnest; do   # (b), (c)
+  mkdir -p "$V124/$k-corpus"; cp -r "$CPP/corpus/." "$V124/$k-corpus/"
+  case $k in tmout) kv=TMOUT=0.000001 ;; funcnest) kv=FUNCNEST=1 ;; esac
+  env "$kv" LC_ALL=C.UTF-8 CC=/nonexistent/cc CXX=/nonexistent/c++ ASAN_OPTIONS=detect_leaks=0:halt_on_error=0 \
+    "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+    --corpus "$V124/$k-corpus" --no-merge --out "$V124/$k" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" \
+    > "$V124/$k.out" 2>&1; rk=$?
+  { [ $rk -eq 0 ] && jq -e '.verdict == "PASS" and .env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' \
+      "$V124/$k/fuzz.json" > /dev/null; } \
+    || r124+="($k) exit=$rk $(jq -c '{verdict, detail: (.detail | .[0:90]), path: .env.path}' "$V124/$k/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/$k.out" | cut -c1-100)]; "
+done
+env LC_ALL=C.UTF-8 CC=/nonexistent/cc "$ROOT/fuzz/run_fuzz.sh" --fv-clean-child --lean-project "$FIX" --lock "$LOCK" \
+  --cmake-dir "$CPP" --target diff_transfer --no-merge --out "$V124/spoof" --runs 1 > "$V124/spoof.out" 2>&1; rd=$?   # (d)
+{ [ $rd -eq 3 ] && grep -q 'not the clean one' "$V124/spoof.out" && [ ! -e "$V124/spoof/fuzz.json" ]; } \
+  || r124+="(d) exit=$rd [$(tail -1 "$V124/spoof.out" | cut -c1-120)]; "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
