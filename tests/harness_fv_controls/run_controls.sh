@@ -483,21 +483,26 @@ else
 fi
 
 # Control 126: the disk guard (scripts/disk_guard.sh), driven by a fake free-space probe (FV_TEST_HOOK_FREE_KB[_FILE]).
-# (a) start: 20 GiB free is refused, 40 GiB passes; (b) watch: a running process tree is stopped, and the run marked not
-# countable, when free space drops below the 10 GiB floor; (c) the gate does not start below the floor (ERROR, hook
-# recorded); (d) the control suite itself refuses to start below 30 GiB (no control runs). (e) In the gate, below the floor
+# The probe values follow the configured floors (FV_DISK_START_GB, FV_DISK_FLOOR_GB: config, 30 and 10 on a gate host,
+# 6 and 2 on the hosted CI runner). (a) start: one GiB below the start floor is refused, ten above passes; (b) watch: a
+# running process tree is left alone five GiB above the floor, then stopped, and the run marked not countable, when free
+# space drops one GiB below it; (c) the gate does not start below the floor (ERROR, hook recorded); (d) the control
+# suite itself refuses to start below the start floor (no control runs). (e) In the gate, below the floor
 # right after a step that FAILs: ERROR wins over FAIL, the step named in the disk log.
 r126=""; D126="$OUT/c126"; rm -rf "$D126"; mkdir -p "$D126"; DG="$ROOT/scripts/disk_guard.sh"
-FV_TEST_HOOK_FREE_KB=$((20 * 1048576)) "$DG" start > "$D126/a40.out" 2>&1; ra40=$?
-FV_TEST_HOOK_FREE_KB=$((40 * 1048576)) "$DG" start > "$D126/a60.out" 2>&1; ra60=$?
-{ [ $ra40 -eq 2 ] && grep -q 'below 30 GiB' "$D126/a40.out" && [ $ra60 -eq 0 ]; } || r126+="(a) 20G exit=$ra40 40G exit=$ra60; "
-echo $((20 * 1048576)) > "$D126/free"
+SG126=$FV_DISK_START_GB; FG126=$FV_DISK_FLOOR_GB   # config/pins.env (and a site's config/hosts.env)
+[[ "$SG126" =~ ^[1-9][0-9]*$ ]] && [[ "$FG126" =~ ^[1-9][0-9]*$ ]] || r126+="setup: floors start=$SG126 floor=$FG126 are not whole numbers from 1; "
+FV_TEST_HOOK_FREE_KB=$(( (SG126 - 1) * 1048576 )) "$DG" start > "$D126/a-below.out" 2>&1; ra40=$?
+FV_TEST_HOOK_FREE_KB=$(( (SG126 + 10) * 1048576 )) "$DG" start > "$D126/a-above.out" 2>&1; ra60=$?
+{ [ $ra40 -eq 2 ] && grep -q "below $SG126 GiB" "$D126/a-below.out" && [ $ra60 -eq 0 ]; } \
+  || r126+="(a) $((SG126 - 1))G exit=$ra40 $((SG126 + 10))G exit=$ra60 (start floor $SG126); "
+echo $(( (FG126 + 5) * 1048576 )) > "$D126/free"
 bash -c 'sleep 300 & sleep 300; wait' & tree=$!; sleep 1; kid=$(pgrep -P $tree | head -1)
 FV_TEST_HOOK_FREE_KB_FILE="$D126/free" FV_DISK_INTERVAL_S=1 "$DG" watch $tree "$D126/NOT-COUNTABLE" & wpid=$!
-sleep 2; [ -e "$D126/NOT-COUNTABLE" ] && r126+="(b) marked at 20 GiB free; "
-echo $((5 * 1048576)) > "$D126/free"; for _ in $(seq 1 20); do kill -0 $wpid 2>/dev/null || break; sleep 1; done
+sleep 2; [ -e "$D126/NOT-COUNTABLE" ] && r126+="(b) marked at $((FG126 + 5)) GiB free (floor $FG126); "
+echo $(( (FG126 - 1) * 1048576 )) > "$D126/free"; for _ in $(seq 1 20); do kill -0 $wpid 2>/dev/null || break; sleep 1; done
 wait $wpid 2>/dev/null; rw=$?
-{ [ $rw -eq 2 ] && grep -q '^not countable: disk guard: 5 GiB free' "$D126/NOT-COUNTABLE" && ! kill -0 $tree 2>/dev/null \
+{ [ $rw -eq 2 ] && grep -q "^not countable: disk guard: $((FG126 - 1)) GiB free" "$D126/NOT-COUNTABLE" && ! kill -0 $tree 2>/dev/null \
   && { [ -z "$kid" ] || ! kill -0 "$kid" 2>/dev/null; }; } || { r126+="(b) watch exit=$rw marker=[$(cat "$D126/NOT-COUNTABLE" 2>/dev/null)]; "; kill $tree $kid 2>/dev/null; }
 p126=$(new_project c126)
 FV_TEST_HOOK_FREE_KB=1 "$ROOT/scripts/verify_proof.sh" --project "$p126" --lock "$LOCK" --out "$D126/gate" > "$D126/gate.out" 2>&1; rc126=$?
@@ -517,7 +522,7 @@ FV_TEST_HOOK_FREE_KB=1 timeout 60 bash "$ROOT/tests/harness_fv_controls/run_cont
 { [ $rs -eq 3 ] && grep -q '^disk_guard  *REFUSED' "$D126/suite/summary.txt" && [ "$(wc -l < "$D126/suite/summary.txt")" -eq 1 ]; } \
   || r126+="(d) suite exit=$rs [$(head -2 "$D126/suite/summary.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-120)]; "
 if [ -z "$r126" ]; then
-  report c126_disk_guard OK "(e) in the gate, below the floor after a FAILing step: ERROR wins, the step named; (a) 20 GiB free: refused to start, 40 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 30 GiB: refused, no control run"
+  report c126_disk_guard OK "(e) in the gate, below the floor after a FAILing step: ERROR wins, the step named; (a) start floor $SG126 GiB: one below refused, ten above starts; (b) floor $FG126 GiB: five above left alone, one below during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below the start floor: refused, no control run"
 else
   report c126_disk_guard WRONG "$r126"
 fi

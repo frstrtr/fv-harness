@@ -99,8 +99,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   hosted CI runner does with 6 and 2); a caller value config/ would not give is recorded (`settings_overrides`) and
   CLOSE refuses it. The gate refuses to start below the floor and checks again before and after every step, the con-*
   checkers included (stage `disk`); a disk ERROR wins over any FAIL, so a run whose writes may fail is never a verdict
-  (`scripts/disk_guard.sh`; control c126 (e) for the in-gate path). Not seen: a disk that fills and frees itself again
-  between two checks. c88 stops
+  (`scripts/disk_guard.sh`; control c126 (e) for the in-gate path; c126 takes its probe values from the configured
+  floors). Not seen: a disk that fills and frees itself again between two checks. The hosted CI job removes four
+  preinstalled toolchain directories it never uses before the install (its runner had 8.3 GiB free, and the suite
+  stopped at the 2 GiB floor), logs `df` before and after the suite, and uploads the not-countable marker. c88 stops
   the gpg-agent it starts.
 - **Threat model.** v0.3.4 binds the record against changes, after COUPLE, to the project, the implementation, the
   binding and the corpus; against the caller's environment (only an allowlist reaches the run; the caller's FV_*
