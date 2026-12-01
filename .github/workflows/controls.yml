@@ -31,11 +31,13 @@ jobs:
 
       - name: Free disk space on the hosted runner (its own ephemeral VM)
         # GitHub's hosted runner is a fresh, ephemeral VM, not one of our hosts. Its image ships toolchains this job
-        # never uses; on 2026-12-01 the suite stopped at its 2 GiB floor (8.3 GiB free before A2, internal CI). Exactly
-        # these four directories are measured and removed, and the result shown; a missing one fails this step.
+        # never uses; on 2026-12-01 the suite stopped at its 2 GiB floor (8.3 GiB free before A2, internal CI). Of
+        # exactly these four directories, each one present is measured and removed (a failed removal fails this
+        # step), an absent one is named; the image changes over time (/opt/ghc was absent on 2026-12-01).
         run: |
-          sudo du -sh /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          for p in /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; do
+            if [ -e "$p" ]; then sudo du -sh "$p"; sudo rm -rf "$p"; else echo "absent on this image: $p"; fi
+          done
           df -h /
 
       - name: "A1: distribution packages, libFuzzer and sanitizers"

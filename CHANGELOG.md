@@ -100,9 +100,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   CLOSE refuses it. The gate refuses to start below the floor and checks again before and after every step, the con-*
   checkers included (stage `disk`); a disk ERROR wins over any FAIL, so a run whose writes may fail is never a verdict
   (`scripts/disk_guard.sh`; control c126 (e) for the in-gate path; c126 takes its probe values from the configured
-  floors). Not seen: a disk that fills and frees itself again between two checks. The hosted CI job removes four
-  preinstalled toolchain directories it never uses before the install (its runner had 8.3 GiB free, and the suite
-  stopped at the 2 GiB floor), logs `df` before and after the suite, and uploads the not-countable marker. c88 stops
+  floors). Not seen: a disk that fills and frees itself again between two checks. Before the install, the hosted CI job
+  removes the preinstalled toolchain directories it never uses that are present on the image (dotnet, android, ghc,
+  CodeQL; ghc was absent on 2026-12-01), logs `df` before and after the suite, and uploads the not-countable marker.
+  Measured on 2026-12-01: the runner's image had 13 GiB free, the three present directories held about 19.7 GiB, and
+  after the install 8.3 GiB was left without that removal, where the suite stopped at the 2 GiB floor. On the reference
+  gate host a full run's peak was 8.5 GiB on disk (zfs, lz4), about 20 GB apparent. c88 stops
   the gpg-agent it starts.
 - **Threat model.** v0.3.4 binds the record against changes, after COUPLE, to the project, the implementation, the
   binding and the corpus; against the caller's environment (only an allowlist reaches the run; the caller's FV_*
