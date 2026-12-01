@@ -310,6 +310,7 @@ close119 b "$OUT/c1_clean/run" "$L119"; refused119 b $? 3 "CLOSE refused: the so
 restore119
 printf '\n// edited after COUPLE\n' >> "$D119/impl/ledger.hpp"
 close119 i "$OUT/c1_clean/run" "$L119"; refused119 i $? 3 "CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: impl/ledger.hpp"
+restore119   # (i)'s edit undone: (k) and (l) start from the unchanged layout
 # (k) CLOSE's re-check of the signature under the caller's exported shell function ssh-keygen that claims a good
 # signature: the lock's .sig is corrupted, and the re-check (spec_lock.sh, run under env -i by bash -p) must still
 # refuse. (l) A gate verdict made with a caller pins file (FV_SIGNER_PINS, here config/'s own pins): recorded, refused.
