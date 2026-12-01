@@ -72,10 +72,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   lock link, the `--git-base` diff gate or the lock copy.
 - The `FV_TEST_HOOK_INNER` hook gains `link`, `dir`, `relock`, `relink`, the tree `lock` and the step `end`
   (controls c118 (g)-(k)).
-- **Disk guard.** A full control run (`run_controls.sh`) starts only with 30 GiB free on the filesystem of FV_ROOT
-  (`FV_DISK_START_GB`), and is stopped, marked not countable in `OUT/NOT-COUNTABLE`, if free space falls below 10 GiB
-  (`FV_DISK_FLOOR_GB`) while it runs; the gate refuses to start below the floor and checks again before every step
-  (stage `disk`). A run whose writes may fail is never a verdict (`scripts/disk_guard.sh`; control c126). c88 stops
+- **Disk guard.** A full control run (`run_controls.sh`) starts only with `FV_DISK_START_GB` free on the filesystem of
+  FV_ROOT, and is stopped, marked not countable in `OUT/NOT-COUNTABLE`, if free space falls below `FV_DISK_FLOOR_GB`
+  while it runs. Both are config (`config/pins.env`: 30 and 10 GiB; a site sets its own in `config/hosts.env`, as the
+  hosted CI runner does with 6 and 2); a caller value config/ would not give is recorded (`settings_overrides`) and
+  CLOSE refuses it. The gate refuses to start below the floor and checks again before and after every step, the con-*
+  checkers included (stage `disk`); a disk ERROR wins over any FAIL, so a run whose writes may fail is never a verdict
+  (`scripts/disk_guard.sh`; control c126 (e) for the in-gate path). Not seen: a disk that fills and frees itself again
+  between two checks. c88 stops
   the gpg-agent it starts.
 - **Threat model.** v0.3.4 binds the record against changes, after COUPLE, to the project, the implementation, the
   binding and the corpus; against the caller's environment (only an allowlist reaches the run; the caller's FV_*

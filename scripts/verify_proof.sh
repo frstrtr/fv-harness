@@ -102,7 +102,14 @@ finish() { # finish EXITCODE VERDICT
 compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
 # Caller settings that change what the gate trusts (another pins file, another lock store): recorded by name in
 # verdict.json (settings_overrides); CLOSE refuses such a verdict. formal_task.py never passes them.
-for v in FV_SIGNER_PINS FV_LOCK_STORE; do [ -z "${!v:-}" ] || echo "$v"; done > "$RUN/settings_overrides.txt"
+# The disk floors are config (config/pins.env, a site's config/hosts.env): a caller value that config/ would not give is
+# recorded the same way.
+fv_cfg_disk=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH=/usr/bin:/bin /bin/bash -p -c \
+  '. "$1"; echo "$FV_DISK_START_GB $FV_DISK_FLOOR_GB"' _ "$HERE/../config/pins.env" 2>/dev/null)
+{ for v in FV_SIGNER_PINS FV_LOCK_STORE; do [ -z "${!v:-}" ] || echo "$v"; done
+  [ "${FV_DISK_START_GB:-} ${FV_DISK_FLOOR_GB:-}" = "$fv_cfg_disk" ] || for v in FV_DISK_START_GB FV_DISK_FLOOR_GB; do
+    [ "${!v:-}" = "$(cut -d' ' -f$([ $v = FV_DISK_START_GB ] && echo 1 || echo 2) <<< "$fv_cfg_disk")" ] || echo "$v"; done
+} > "$RUN/settings_overrides.txt"
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
 if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi
@@ -277,6 +284,7 @@ if sudo -n true 2>/dev/null; then
   sudo -n unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
     env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" \
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
+    FV_DISK_FLOOR_GB="$FV_DISK_FLOOR_GB" ${FV_TEST_HOOK_FREE_KB:+FV_TEST_HOOK_FREE_KB="$FV_TEST_HOOK_FREE_KB"} ${FV_TEST_HOOK_FREE_KB_FILE:+FV_TEST_HOOK_FREE_KB_FILE="$FV_TEST_HOOK_FREE_KB_FILE"} \
     FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \
     bash "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
 else
@@ -288,6 +296,9 @@ fi
 any() { local want="$1"; shift; for s in "$@"; do [ "$(stage_get "$s")" = "$want" ] && return 0; done; return 1; }
 AUDIT=(lint comparator_native export comparator_export con_leche con_ron con_leche_compare)
 [ "$(stage_get staged)" = PASS ] || { cat "$RUN/stages/staged.log" 2>/dev/null; finish 2 BLOCKED; }
+# Free space fell below the floor before or after a step: no verdict, whatever a stage said (a FAIL may be a write that
+# failed). It wins over FAIL; only BLOCKED (a changed tree) comes first.
+if [ "$(stage_get disk)" = ERROR ]; then cat "$RUN/stages/disk.log" 2>/dev/null; finish 3 ERROR; fi
 if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
 for s in "${AUDIT[@]}"; do [ "$(stage_get "$s")" = PASS ] || finish 3 ERROR; done

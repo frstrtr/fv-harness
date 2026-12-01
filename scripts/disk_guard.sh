@@ -10,7 +10,9 @@
 set -uo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 free_kb() {
-  if [ -n "${FV_TEST_HOOK_FREE_KB_FILE:-}" ]; then cat "$FV_TEST_HOOK_FREE_KB_FILE" 2>/dev/null || echo 0
+  if [ -n "${FV_TEST_HOOK_FREE_KB_FILE:-}" ]; then   # one value per check: the first line, consumed while others follow
+    head -1 "$FV_TEST_HOOK_FREE_KB_FILE" 2>/dev/null || echo 0
+    [ "$(wc -l < "$FV_TEST_HOOK_FREE_KB_FILE" 2>/dev/null || echo 0)" -le 1 ] || sed -i 1d "$FV_TEST_HOOK_FREE_KB_FILE"
   elif [ -n "${FV_TEST_HOOK_FREE_KB:-}" ]; then echo "$FV_TEST_HOOK_FREE_KB"
   else df -Pk "$FV_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi
 }

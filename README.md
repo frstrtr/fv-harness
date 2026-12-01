@@ -165,7 +165,7 @@ A verified project is a Lake project with:
 
 | Stage | Check | Catches |
 |---|---|---|
-| `disk` | Free space on the filesystem of FV_ROOT is at or above the floor (`FV_DISK_FLOOR_GB`, 10 GiB), at the start and again before every step; shown only when it fails | A run whose writes may fail (ERROR, never a verdict) |
+| `disk` | Free space on the filesystem of FV_ROOT is at or above the floor (`FV_DISK_FLOOR_GB`, config, 10 GiB by default), at the start and again before and after every step, the con-* checkers included; shown only when it fails. A disk ERROR wins over any FAIL (a failed write can look like a failed check). Not seen: a disk that fills and frees itself again between two checks | A run whose writes may fail (ERROR, never a verdict) |
 | `lock` | `LOCK.sig` verifies, its signer matches the pinned fingerprint, and the trusted files equal the manifest (optional `--git-base` diff gate). Failure means BLOCKED and nothing is audited | Edits to the challenge or build config; a lock rewritten without the operator's key |
 | `held_out` | The locked files, copied once into a read-only content-addressed store and verified against the manifest; every tree is staged from there | A writer changing the trusted files after the check |
 | `staged` | Every staged tree (its locked and staged solution files) re-hashed right before the builds and before every step that reads it, and the gate's solution copy before each staging; no unlisted file, no `.lake` before the first build | A writer in the run directory between the gate's steps |

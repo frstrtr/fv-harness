@@ -74,12 +74,25 @@ jobs:
       - name: "A1: passwordless sudo for the audit's network namespace"
         run: sudo -n true && echo sudo-ok
 
+      - name: "Site config for the hosted runner: disk floors"
+        # A hosted ubuntu-24.04 runner had 8 GiB free on the filesystem of FV_ROOT after A1 (internal CI run of
+        # 2026-12-01); the gate-host defaults (30 GiB to start a full run, a 10 GiB floor) would refuse here. Config,
+        # not a caller override: written to config/hosts.env, which config/pins.env reads.
+        run: printf 'FV_DISK_START_GB=6\nFV_DISK_FLOOR_GB=2\n' >> config/hosts.env
+
+      - name: Disk space (before A2)
+        run: df -h / /mnt "$RUNNER_TEMP" || true
+
       - name: "A2: acceptance control suite"
         run: tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls"
 
       - name: "A2: end-to-end example (risk-limit)"
         if: success() || failure()
         run: examples/risk-limit/run.sh "$FV_ROOT/runs/risk-limit"
+
+      - name: Disk space (after A2)
+        if: always()
+        run: df -h / /mnt "$RUNNER_TEMP" || true
 
       - name: Upload summaries
         if: always()

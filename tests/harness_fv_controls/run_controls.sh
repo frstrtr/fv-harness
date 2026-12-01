@@ -485,7 +485,8 @@ fi
 # Control 126: the disk guard (scripts/disk_guard.sh), driven by a fake free-space probe (FV_TEST_HOOK_FREE_KB[_FILE]).
 # (a) start: 20 GiB free is refused, 40 GiB passes; (b) watch: a running process tree is stopped, and the run marked not
 # countable, when free space drops below the 10 GiB floor; (c) the gate does not start below the floor (ERROR, hook
-# recorded); (d) the control suite itself refuses to start below 30 GiB (no control runs).
+# recorded); (d) the control suite itself refuses to start below 30 GiB (no control runs). (e) In the gate, below the floor
+# right after a step that FAILs: ERROR wins over FAIL, the step named in the disk log.
 r126=""; D126="$OUT/c126"; rm -rf "$D126"; mkdir -p "$D126"; DG="$ROOT/scripts/disk_guard.sh"
 FV_TEST_HOOK_FREE_KB=$((20 * 1048576)) "$DG" start > "$D126/a40.out" 2>&1; ra40=$?
 FV_TEST_HOOK_FREE_KB=$((40 * 1048576)) "$DG" start > "$D126/a60.out" 2>&1; ra60=$?
@@ -503,11 +504,20 @@ FV_TEST_HOOK_FREE_KB=1 "$ROOT/scripts/verify_proof.sh" --project "$p126" --lock 
 { [ $rc126 -eq 3 ] && [ "$(cat "$D126/gate/stages/disk.status" 2>/dev/null)" = ERROR ] \
   && jq -e '.verdict == "ERROR" and (.test_hooks | index("FV_TEST_HOOK_FREE_KB"))' "$D126/gate/verdict.json" > /dev/null; } \
   || r126+="(c) exit=$rc126 disk=$(cat "$D126/gate/stages/disk.status" 2>/dev/null) $(jq -c '{verdict, test_hooks}' "$D126/gate/verdict.json" 2>/dev/null); "
+# (e) In the gate: free space falls below the floor right after a step that FAILs (c2's sorry variant; the probe file
+# gives enough for the first three checks, then 1 KiB): ERROR, not FAIL; the step stays FAIL and the disk log names it.
+p126e=$(new_project c126e c2_sorry); printf '%s\n' 99999999999 99999999999 99999999999 1 > "$D126/free-e"
+FV_TEST_HOOK_FREE_KB_FILE="$D126/free-e" "$ROOT/scripts/verify_proof.sh" --project "$p126e" --lock "$LOCK" --out "$D126/gate-e" \
+  > "$D126/gate-e.out" 2>&1; re126=$?
+{ [ $re126 -eq 3 ] && [ "$(cat "$D126/gate-e/stages/disk.status" 2>/dev/null)" = ERROR ] \
+  && [ "$(cat "$D126/gate-e/stages/comparator_native.status" 2>/dev/null)" = FAIL ] \
+  && grep -q '(after comparator_native)' "$D126/gate-e/stages/disk.log" && jq -e '.verdict == "ERROR"' "$D126/gate-e/verdict.json" > /dev/null; } \
+  || r126+="(e) exit=$re126 disk=$(cat "$D126/gate-e/stages/disk.status" 2>/dev/null) native=$(cat "$D126/gate-e/stages/comparator_native.status" 2>/dev/null) $(jq -c '{verdict}' "$D126/gate-e/verdict.json" 2>/dev/null) [$(tr '\n' ' ' < "$D126/gate-e/stages/disk.log" 2>/dev/null | cut -c1-120)]; "
 FV_TEST_HOOK_FREE_KB=1 timeout 60 bash "$ROOT/tests/harness_fv_controls/run_controls.sh" "$D126/suite" > "$D126/suite.out" 2>&1; rs=$?
 { [ $rs -eq 3 ] && grep -q '^disk_guard  *REFUSED' "$D126/suite/summary.txt" && [ "$(wc -l < "$D126/suite/summary.txt")" -eq 1 ]; } \
   || r126+="(d) suite exit=$rs [$(head -2 "$D126/suite/summary.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-120)]; "
 if [ -z "$r126" ]; then
-  report c126_disk_guard OK "(a) 20 GiB free: refused to start, 40 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 30 GiB: refused, no control run"
+  report c126_disk_guard OK "(e) in the gate, below the floor after a FAILing step: ERROR wins, the step named; (a) 20 GiB free: refused to start, 40 GiB: starts; (b) below the 10 GiB floor during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below 30 GiB: refused, no control run"
 else
   report c126_disk_guard WRONG "$r126"
 fi
