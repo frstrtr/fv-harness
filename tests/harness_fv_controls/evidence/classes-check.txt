@@ -7,6 +7,8 @@ NO	PASS	c121/c/couple/fuzz.json	classes: 0 classes
 NO	PASS	c121/d/couple/fuzz.json	classes: 0 classes
 NO	PASS	c121/e/couple/fuzz.json	classes: 0 classes
 NO	PASS	c121/f/couple/fuzz.json	classes: 0 classes
+NO	PASS	c121/i/couple/fuzz.json	classes: 0 classes
+NO	PASS	c121/j/couple/fuzz.json	classes: 0 classes
 NO	PASS	c121/s/couple/fuzz.json	classes: 0 classes
 NO	PASS	c122/a/couple/fuzz.json	classes: 0 classes
 NO	PASS	c122/b/couple/fuzz.json	classes: 0 classes
@@ -15,6 +17,8 @@ NO	PASS	c122/d/couple/fuzz.json	classes: 0 classes
 NO	PASS	c122/e/couple/fuzz.json	classes: 0 classes
 NO	PASS	c122/f/couple/fuzz.json	classes: 0 classes
 NO	PASS	c122/h/couple/fuzz.json	classes: 0 classes
+NO	PASS	c125/a.couple/fuzz.json	classes: 0 classes
+NO	PASS	c125/b.couple/fuzz.json	classes: 0 classes
 OK	PASS	classify/c68_gap_rust/run/fuzz.json	classes: 18 classes
 OK	PASS	classify/c69_gap_py/run/fuzz.json	classes: 22 classes
 OK	PASS	classify/c70_gap_evm/run/fuzz.json	classes: 21 classes
@@ -35,7 +39,7 @@ NO	PASS	classify/c75f_describe_raises/run/fuzz.json	classes: error the classific
 OK	PASS	fuzz/c108/hooked/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108_small/run/fuzz.json	classes: 36 classes
 OK	FAIL	fuzz/c10_leak_class/run/fuzz.json	classes: 5 classes
-NO	FAIL	fuzz/c112 out/a run/fuzz.json	classes: error retention: the generation exited 77: ==2949083== ERROR: libFuzzer: deadly signal
+NO	FAIL	fuzz/c112 out/a run/fuzz.json	classes: error retention: the generation exited 77: ==1302553== ERROR: libFuzzer: deadly signal
 OK	PASS	fuzz/c112b/run/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c113/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/c116asan/run/fuzz.json	classes: no record
@@ -49,10 +53,16 @@ NO	ERROR	fuzz/c120/b/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c120/c/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c120/d/run/fuzz.json	classes: skipped
 NO	ERROR	fuzz/c120/e/run/fuzz.json	classes: skipped
+NO	BLOCKED	fuzz/c120/f/run/fuzz.json	classes: no record
 OK	FAIL	fuzz/c123/a/run/fuzz.json	classes: 5 classes
 NO	PASS	fuzz/c123/b/run/fuzz.json	classes: skipped
 NO	PASS	fuzz/c123/c/run/fuzz.json	classes: skipped
 NO	PASS	fuzz/c123/d/run/fuzz.json	classes: skipped
+OK	PASS	fuzz/c124/funcnest/fuzz.json	classes: 36 classes
+NO	ERROR	fuzz/c124/g/fuzz.json	classes: no record
+NO	PASS	fuzz/c124/run/fuzz.json	classes: skipped
+OK	PASS	fuzz/c124/ssh/fuzz.json	classes: 36 classes
+OK	PASS	fuzz/c124/tmout/fuzz.json	classes: 36 classes
 OK	FAIL	fuzz/c12_growth/run/fuzz.json	classes: 5 classes
 OK	FAIL	fuzz/c13_classify_env/run/fuzz.json	classes: 5 classes
 NO	ERROR	fuzz/c14_zero_limits/malloc_limit_mb/run/fuzz.json	classes: no record
@@ -91,9 +101,9 @@ NO	ERROR	fuzz/c65/f/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c65/g/run/fuzz.json	classes: no record
 OK	FAIL	fuzz/c6_cpp_drift/run/fuzz.json	classes: 5 classes
 OK	FAIL	fuzz/c7_lsan_leak/run/fuzz.json	classes: 5 classes
-NO	FAIL	fuzz/c89_retain_artifact/run/fuzz.json	classes: error retention: the generation exited 77: ==2948172== ERROR: libFuzzer: deadly signal
+NO	FAIL	fuzz/c89_retain_artifact/run/fuzz.json	classes: error retention: the generation exited 77: ==1301607== ERROR: libFuzzer: deadly signal
 NO	FAIL	fuzz/c8_vendored_tamper/run/fuzz.json	classes: no record
-NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1316 of 200000 executions (time guard): not reproducible
+NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1182 of 200000 executions (time guard): not reproducible
 NO	PASS	fuzz/c90b_no_classify/run/fuzz.json	classes: skipped
 OK	PASS	fuzz/c9_edge_not_exercised/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/multihost/c43_killed/run/fuzz.json	classes: no record

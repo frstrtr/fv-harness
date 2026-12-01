@@ -1,20 +1,39 @@
-# Evidence: one full control run on the release head
+# Evidence: one full control run on the release code
 
 `summary.txt` holds the one-line verdict of each acceptance control, `rehearsal.log` the task
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
 implementation language. They come from `tests/harness_fv_controls/run_controls.sh`,
 `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run once on one gate host (Ubuntu,
-4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
+4 cores reserved, 2 h 54 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on this release's code (66cbfd8), deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads
-clean (`"dirty": false`); the later commits change only documentation and this directory.
-Both rehearsal logs start with their run identifier and the harness commit.
+The run was on 9930185, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
+(`"dirty": false`) before and after the run. The release head differs from 9930185 only in this directory and in two
+files, the hosted CI job's workflow and the change log:
+
+    $ git diff --stat 9930185 d0c1f70
+     .github/workflows/controls.yml | 14 +++++++++-----
+     CHANGELOG.md                   |  9 ++++++---
+     2 files changed, 15 insertions(+), 8 deletions(-)
+
+(the commit after d0c1f70 changes only this directory). The suite reads none of them: at 9930185 and at d0c1f70,
+`git grep -l -E 'CHANGELOG|controls\.yml|\.github' -- tests scripts fuzz prover config examples` finds no file, and
+`git grep -l evidence` there names only a comment in `scripts/disk_guard.sh`. Both rehearsal logs start with their run
+identifier and the harness commit.
+
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 8491 MiB above the
+start (1045 samples; `df` on zfs with lz4, so compressed bytes; about 20 GB in apparent size). On the hosted CI runner
+(ext4), where most language toolchains are absent, the suite took about 13 GiB (27 GiB free before it, 14 GiB after).
+
+Every commit named in this directory is in the release history. Some reds of v0.3.4 ran on commits of an earlier draft
+of this branch whose code (every file but `*.md` and this directory) is identical to that of the commit named here;
+they are named by the commit in this history.
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
 record has a complete classification except the controls whose subject is a classification or retention error or a
-skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d), whose subject is the source
-record or the environment), and the fuzz records c115 (f), c119, c121 and c122 write by hand (no classes) to test CLOSE.
+skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d) and c124's first run, whose subject is the
+source record or the environment; c124's caller sets `FV_NO_CLASSIFY=1`, recorded), and the fuzz records c115 (f),
+c119, c121, c122 and c125 write by hand (no classes) to test CLOSE.
 
 `clang18-and-red.txt`: c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
@@ -23,7 +42,7 @@ an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and 
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
 
-Result: 100 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+Result: 103 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
 The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
 naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
 
@@ -53,9 +72,25 @@ Each was first run against the code without its feature, where it misbehaved (`r
   `clang++` shim on PATH and an exported function still FAILs as a leak, the shim never runs, the environment is
   recorded; a linked `--impl-dir` and no `--impl-dir` build the physical directory the record names; 3000 binding files
   are recorded; c36 (k): the caller's `JAVA_TOOL_OPTIONS` never reaches the JVM;
-- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`, sections 2, 5 and 6;
-  section 6 ran on 1542852, whose `run_fuzz.sh` is this release's);
-- c108's synthetic audit carries the lock digest and the solution manifest.
+- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`, sections 2, 5, 6
+  and 7; section 7 ran on 9930185, whose `run_fuzz.sh` is this release's);
+- c108's synthetic audit carries the lock digest and the solution manifest; c108's and the language rehearsal's
+  projects are git repositories, since CLOSE refuses a tree it cannot record;
+- c124, the environment guard: an exported function named `env`, a `BASH_ENV` file and `env` / `bash` shims on PATH
+  never run, and the caller's `CC` and `ASAN_OPTIONS` reach no build; (b) `TMOUT` and (c) `FUNCNEST` set by the caller
+  still lead to the clean re-exec; (d) the internal first argument given by a caller is ERROR; (e) an `FV_*` value
+  holding a newline is ERROR before any build; (f) the caller's ssh agent socket reaches no implementation and (g) still
+  reaches the ssh worker commands;
+- c125, git's view of the history: a replace ref, `GIT_DIR` naming another repository, and the gate's `--git-base` on a
+  repository with a replace ref;
+- c126, the disk guard, with probe values taken from the configured floors: a full run does not start below the start
+  floor; below the floor during a run the process tree is stopped and the run marked not countable; the gate does not
+  start below the floor; the suite does not start below the start floor; (e) in the gate, below the floor after a
+  FAILing step, ERROR wins and names the step;
+- c119 (k) a corrupted signature under an exported `ssh-keygen` function is BLOCKED at CLOSE, and (l) a verdict made
+  with a caller's pins file is refused; c120 (f) a writer between the lock check and the oracle copy is BLOCKED before
+  any build; c121 (i) a project with no repository and no `.source-commit`, and (j) a repository git cannot read, are
+  refused at CLOSE.
 
 ## Controls added in v0.3.3
 
