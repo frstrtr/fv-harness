@@ -85,8 +85,11 @@ your project".
   lock, the lock digests, the audited solution and the fuzzed implementation and binding, then checks the recorded
   tree against them blob by blob. This fixes v0.3.3's known limitation.
 - Nothing that can run is left out of the record or the tree, and the caller's environment reaches neither the
-  build nor the verdict: an allowlist, every FV_* value and toolchain path recorded, any override refused at CLOSE.
-- CLOSE and the gate's `--git-base` diff ignore git replace objects and the caller's git environment.
+  campaign's builds nor its verdict: an allowlist after an unconditional clean re-exec, every FV_* value recorded and
+  compared with config/ (FV_ROOT excepted; the toolchain paths are recorded, not compared), any override refused at
+  CLOSE. The gate and the lock check run under a clean environment when formal_task.py launches them.
+- CLOSE and the gate's `--git-base` diff ignore git replace objects, the caller's GIT_* variables and the global and
+  system git configuration; a tree CLOSE cannot record is refused.
 - A disk guard stops a full run, marked not countable, before its writes can fail.
 - What it defends against and what it does not: "Threat model" below. Upgrading from v0.3.3: `CHANGELOG.md`.
 
@@ -247,9 +250,11 @@ key-admin scope, so it cannot add signing keys.
 ## Threat model
 
 - **Bound to the record.** Changes after COUPLE to the project, the implementation, the binding and the corpus. The
-  caller's environment: only an allowlist reaches the run; the caller's FV_* settings are kept, but every value and
-  every resolved toolchain path is recorded, each one is compared with a clean evaluation of `config/`, and CLOSE
-  refuses a record with any override. Git object replacement and the caller's git environment.
+  caller's environment: only an allowlist reaches the run; the caller's FV_* settings are kept and every value is
+  recorded; each is compared with a clean evaluation of `config/` except FV_ROOT, FV_CPUSET, FV_JOBS, FV_NICE, FV_REQUIRE_LANGS, FV_NO_CLASSIFY (judged on
+  its own), the guard settings and the test hooks, and CLOSE refuses a record with any override. The resolved toolchain paths are recorded,
+  not compared: a caller who sets FV_ROOT relocates the toolchains without an override (stated limit below). Git
+  object replacement, the caller's GIT_* variables and the global and system git configuration.
 - **Not defended against.** A process running as the same OS user that rewrites the harness itself, the toolchains,
   or the gate's run directory while the gate runs: the checks narrow that window but cannot close it. The complete
   fix is a separate gate user (planned).
@@ -257,7 +262,9 @@ key-admin scope, so it cannot add signing keys.
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside);
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
-  - the toolchain trees (Lean, the Python venv);
+  - the toolchain trees (Lean, the Python venv), which FV_ROOT (not compared) selects;
+  - a repository's own git configuration (`core.fsmonitor`, filter drivers) and the user's git attribute and ignore
+    files, which still apply to CLOSE's git;
   - a content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`) builds or runs code the
     closed commit does not hold, and still closes; content-named corpus files are bound by SHA-1, up to collisions.
 

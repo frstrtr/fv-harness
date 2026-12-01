@@ -58,7 +58,8 @@ unset -v TMOUT FUNCNEST
 #    own VM tests run). Executor failures are ERROR (exit 87 of the client: driver will not start,
 #    refuses the profile, runs without --debug, dies, errs) and never kept as reproducers; deployed
 #    code other than the compiler's is BLOCKED (exit 88). A PASS needs the TRON-TVM observed to have run
-#    (docs/TRON-TVM-REFERENCE.md). JAVA_TOOL_OPTIONS / _JAVA_OPTIONS / JDK_JAVA_OPTIONS are refused.
+#    (docs/TRON-TVM-REFERENCE.md). JAVA_TOOL_OPTIONS / _JAVA_OPTIONS / JDK_JAVA_OPTIONS never reach it: the
+#    clean re-exec drops them (not on the allowlist), and any that reappears is ERROR.
 #    fuzz.json "tron_tvm" records the compiler, java-tron commit, classpath and JDK manifests, driver and
 #    client sha256, both bytecodes (and the metadata-stripped runtime), and, as observed in the fuzz
 #    processes, the network, the driver's config and the cpu-time limit. OUT_OF_TIME is not covered.
