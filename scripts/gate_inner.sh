@@ -41,7 +41,7 @@ check_tree() { # check_tree TREE BUILT(0|1) STEP
   # Anything the staging did not put there, of any type (a file, a link, a directory, a fifo), outside .lake.
   extra=$(cd "$d" && find . -mindepth 1 ! -path ./.lake ! -path "./.lake/*" -printf '%P\n' | LC_ALL=C sort \
           | comm -23 - <(listed_entries "$1"))
-  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has entries the staging did not put there before $3: $(echo $extra | cut -c1-200)"; return 1; }
+  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has entries the staging did not put there before $3: $(printf '%s ' "$extra" | tr '\n' ' ' | cut -c1-200)"; return 1; }
   [ "$2" = 1 ] || [ ! -e "$d/.lake" ] || { echo "BLOCKED: staged tree $1 has a .lake before its first build ($3)"; return 1; }
 }
 inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verify_proof.sh records it): a writer in the run

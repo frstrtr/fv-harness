@@ -14,7 +14,8 @@ free_kb() {
   elif [ -n "${FV_TEST_HOOK_FREE_KB:-}" ]; then echo "$FV_TEST_HOOK_FREE_KB"
   else df -Pk "$FV_ROOT" 2>/dev/null | awk 'NR == 2 { print $4 }'; fi
 }
-need() { # need GIB: exit 0 iff at least GIB GiB are free
+need() { # need GIB: exit 0 iff at least GIB GiB are free (GIB a whole number, else the guard refuses: never disabled)
+  [[ "$1" =~ ^[0-9]{1,6}$ ]] || { echo "disk guard: the floor '$1' GiB is not a whole number"; return 2; }
   local f; f=$(free_kb); [[ "$f" =~ ^[0-9]+$ ]] || { echo "disk guard: cannot read the free space of $FV_ROOT"; return 2; }
   [ "$f" -ge $(( $1 * 1048576 )) ] || { echo "disk guard: $(( f / 1048576 )) GiB free on the filesystem of $FV_ROOT, below $1 GiB"; return 2; }
 }
@@ -24,13 +25,15 @@ case "${1:-}" in
   check) need "${FV_DISK_FLOOR_GB:-10}" ;;
   watch)
     pid="${2:?}"; mark="${3:?}"
+    iv="${FV_DISK_INTERVAL_S:-30}"
+    [[ "$iv" =~ ^[1-9][0-9]{0,4}$ ]] || { echo "not countable: disk guard: the interval '$iv' s is not a whole number from 1" > "$mark"; exit 2; }
     while kill -0 "$pid" 2>/dev/null; do
       if ! why=$(need "${FV_DISK_FLOOR_GB:-10}"); then
         echo "not countable: $why (stopped at $(date -Is))" > "$mark"
         pids="$(tree_pids "$pid") $pid"; kill -TERM $pids 2>/dev/null; sleep 5; kill -KILL $pids 2>/dev/null
         exit 2
       fi
-      sleep "${FV_DISK_INTERVAL_S:-30}"
+      sleep "$iv"
     done ;;
   *) echo "usage: $0 start | check | watch PID MARKER" >&2; exit 3 ;;
 esac
