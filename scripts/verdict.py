@@ -38,4 +38,6 @@ print(json.dumps({
     "run_dir": str(run_p),
     # Test hooks (FV_TEST_HOOK_*) set during the run: controls only; CLOSE refuses a run with any.
     "test_hooks": (run_p / "test_hooks.txt").read_text().split() if (run_p / "test_hooks.txt").is_file() else [],
+    # Caller settings that change what the gate trusts (FV_SIGNER_PINS, FV_LOCK_STORE), by name; CLOSE refuses any.
+    "settings_overrides": (run_p / "settings_overrides.txt").read_text().split() if (run_p / "settings_overrides.txt").is_file() else [],
 }, indent=2))

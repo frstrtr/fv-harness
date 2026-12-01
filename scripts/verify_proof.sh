@@ -1,4 +1,7 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# -p: bash ignores BASH_ENV, ENV, SHELLOPTS and exported functions (an exported `sha256sum` or `ssh-keygen` function
+# would otherwise shadow the tool); TMOUT and FUNCNEST, which -p still imports, are unset before anything reads.
+unset -v TMOUT FUNCNEST
 # verify_proof.sh — the isolated verification gate (Module 4).
 #
 #   verify_proof.sh --project DIR --lock LOCKFILE [--expect-fingerprint SHA256:...] [--out RUNDIR] [--git-base REV]
@@ -97,6 +100,9 @@ finish() { # finish EXITCODE VERDICT
 #                                      a link REL or a directory REL in RUN/TREE (TREE lock: the gate's lock copies)
 #                                      (a writer in the run between the checks)
 compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | LC_ALL=C sort > "$RUN/test_hooks.txt" || true
+# Caller settings that change what the gate trusts (another pins file, another lock store): recorded by name in
+# verdict.json (settings_overrides); CLOSE refuses such a verdict. formal_task.py never passes them.
+for v in FV_SIGNER_PINS FV_LOCK_STORE; do [ -z "${!v:-}" ] || echo "$v"; done > "$RUN/settings_overrides.txt"
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
 if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi

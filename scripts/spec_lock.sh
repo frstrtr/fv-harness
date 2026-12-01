@@ -1,4 +1,7 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# -p: bash ignores BASH_ENV, ENV, SHELLOPTS and exported functions (an exported `sha256sum` or `ssh-keygen` function
+# would otherwise shadow the tool); TMOUT and FUNCNEST, which -p still imports, are unset before anything reads.
+unset -v TMOUT FUNCNEST
 # spec_lock.sh — record, sign or verify the SPEC_LOCK of a project's trusted files.
 #
 #   spec_lock.sh lock  PROJECT LOCKFILE   write the manifest (LOCKFILE = locks/<name>.sha256)

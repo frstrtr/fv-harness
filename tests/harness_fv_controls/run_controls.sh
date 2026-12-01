@@ -257,7 +257,9 @@ fi
 # implementation edited after COUPLE: each refused (ERROR). (e) A challenge file edited after COUPLE: BLOCKED. (h) The
 # same with a fuzz record of reduced coverage: BLOCKED for the tampering, before any coverage decision. (g) A writer
 # between the checks and the tree record (a test hook): refused, the recorded tree not the checked one. (d) Unchanged:
-# CLOSED, the closure recording the audited solution and the fuzzed sources.
+# CLOSED, the closure recording the audited solution and the fuzzed sources. (k) A corrupted signature with an
+# exported ssh-keygen function that fakes a good one: still refused (BLOCKED). (l) A verdict made with a caller pins file:
+# refused, the setting recorded in the verdict.
 r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); D119="$OUT/c119"; P119="$D119/project"; rm -rf "$D119"; mkdir -p "$D119"
 cp -r "$OUT/c1_clean/project" "$P119"; rm -rf "$P119/.lake"
 (cd "$P119" && git init -q && git add -A && git -c user.name=c119 -c user.email=c119@localhost commit -qm c119)
@@ -274,7 +276,7 @@ mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf '
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
 close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
-  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "${P119X:-$P119}" --arg l "$LOCK" --arg d "$3" \
+  jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "${P119X:-$P119}" --arg l "${L119X:-$LOCK}" --arg d "$3" \
     --arg cm "${F119X:-$D119/fuzz}" --arg im "${I119X:-$D119/impl}" '{task: $t, state: "CLOSE",
     project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
@@ -308,9 +310,26 @@ close119 b "$OUT/c1_clean/run" "$L119"; refused119 b $? 3 "CLOSE refused: the so
 restore119
 printf '\n// edited after COUPLE\n' >> "$D119/impl/ledger.hpp"
 close119 i "$OUT/c1_clean/run" "$L119"; refused119 i $? 3 "CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: impl/ledger.hpp"
+# (k) CLOSE's re-check of the signature under the caller's exported shell function ssh-keygen that claims a good
+# signature: the lock's .sig is corrupted, and the re-check (spec_lock.sh, run under env -i by bash -p) must still
+# refuse. (l) A gate verdict made with a caller pins file (FV_SIGNER_PINS, here config/'s own pins): recorded, refused.
+mkdir -p "$D119/badsig"; cp "$LOCK" "$LOCK.sig" "${LOCK%.sha256}.allowed_signers" "$D119/badsig/"
+python3 -I -c 'import sys; p = sys.argv[1]; b = bytearray(open(p, "rb").read()); i = b.index(b"\n") + 10; b[i] = ord("A") if b[i] != ord("A") else ord("B"); open(p, "wb").write(bytes(b))' "$D119/badsig/$(basename "$LOCK").sig"
+(
+  ssh-keygen() { case "$*" in *find-principals*) echo fixture-only@fv-harness ;;
+    *"-Y verify"*) echo "Good \"fv-spec-lock\" signature for fixture-only@fv-harness with ED25519 key $RECORDED_FIXTURE_FP"; return 0 ;;
+    *) command ssh-keygen "$@" ;; esac; }
+  export -f ssh-keygen; export RECORDED_FIXTURE_FP
+  L119X="$D119/badsig/$(basename "$LOCK")" close119 k "$OUT/c1_clean/run" "$L119"
+); refused119 k $? 11 "CLOSE refused: the project's trusted files do not match the signed lock now"
+FV_SIGNER_PINS="$ROOT/config/signer_pins.txt" "$ROOT/scripts/verify_proof.sh" --project "$P119" --lock "$LOCK" --out "$D119/pinsrun" \
+  > "$D119/pinsrun.out" 2>&1
+jq -e '.verdict == "PASS" and .settings_overrides == ["FV_SIGNER_PINS"]' "$D119/pinsrun/verdict.json" > /dev/null \
+  || r119+="(l) gate with FV_SIGNER_PINS: $(jq -c '{verdict, settings_overrides}' "$D119/pinsrun/verdict.json" 2>/dev/null); "
+close119 l "$D119/pinsrun" "$L119"; refused119 l $? 3 'CLOSE refused: the gate ran with caller settings FV_SIGNER_PINS'
 restore119
 if [ -z "$r119" ]; then
-  report c119_close_audited OK "CLOSE refuses (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
+  report c119_close_audited OK "CLOSE refuses (k) a corrupted signature even under an exported ssh-keygen function (BLOCKED), (l) a verdict made with a caller pins file; (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
 else
   report c119_close_audited WRONG "$r119"
 fi
