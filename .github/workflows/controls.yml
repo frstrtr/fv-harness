@@ -95,7 +95,9 @@ jobs:
         run: df -h / /mnt "$RUNNER_TEMP" || true
 
       - name: "A2: acceptance control suite"
-        run: tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls" 2>&1 | tee "$FV_ROOT/runs/controls.out"
+        run: |
+          mkdir -p "$FV_ROOT/runs"
+          tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls" 2>&1 | tee "$FV_ROOT/runs/controls.out"
 
       - name: "A2: end-to-end example (risk-limit)"
         if: success() || failure()
