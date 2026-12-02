@@ -310,11 +310,14 @@ fi
 echo "trusted, full, native: every locked file matches the lock" > "$RUN/stages/staged.log"; stage_set staged PASS
 mkdir -p "$RUN/exports"
 echo "$FV_PERMITTED_AXIOMS" > "$RUN/permitted_axioms.expected"
+# The audit's temporary files (Lake's, the checkers') go to the run's own directory, never the host's /tmp: a fresh
+# mode-700 RUN/tmp, passed as TMPDIR to gate_inner.sh (v0.3.4 and earlier: Lake left transient 0600 files in /tmp).
+mkdir -m 700 "$RUN/tmp" || { echo "cannot create $RUN/tmp" > "$RUN/stages/netns.log"; stage_set netns ERROR; finish 3 ERROR; }
 
 # ---- audit stages in a fresh network namespace ----------------------------------------------
 if sudo -n true 2>/dev/null; then
   sudo -n unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
-    env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" \
+    env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" TMPDIR="$RUN/tmp" \
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
     FV_DISK_FLOOR_GB="$FV_DISK_FLOOR_GB" ${FV_TEST_HOOK_FREE_KB:+FV_TEST_HOOK_FREE_KB="$FV_TEST_HOOK_FREE_KB"} ${FV_TEST_HOOK_FREE_KB_FILE:+FV_TEST_HOOK_FREE_KB_FILE="$FV_TEST_HOOK_FREE_KB_FILE"} \
     FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \

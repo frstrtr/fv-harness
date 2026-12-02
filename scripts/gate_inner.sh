@@ -12,6 +12,10 @@ LAKE="$LEAN_TC/bin/lake"
 export PATH="$LEAN_TC/bin:/usr/bin:/bin"
 cfg="$RUN/trusted/comparator.json"
 
+# The environment the audit runs with (env -i in verify_proof.sh), recorded: TMPDIR must be the run's own RUN/tmp.
+/usr/bin/env | LC_ALL=C sort > "$RUN/stages/inner.env"
+[ "${TMPDIR:-}" = "$RUN/tmp" ] && [ -d "$TMPDIR" ] && [ ! -L "$TMPDIR" ] || die "TMPDIR is not the run's own $RUN/tmp"
+
 # ---- netns: prove there is no network but loopback ------------------------------------------
 ifaces=$(tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | tr '\n' ' ')
 echo "interfaces: $ifaces" > "$RUN/stages/netns.log"

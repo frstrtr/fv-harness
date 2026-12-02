@@ -613,6 +613,44 @@ else
   report c135_gate_child_env WRONG "$r135"
 fi
 
+# Control 136: the audit's temporary files stay in the run (RUN/tmp, mode 700), never in the host's /tmp. (a) the gate on
+# the clean fixture: PASS; RUN/tmp is a mode-700 directory, empty afterwards; the recorded inner environment
+# (stages/inner.env) has TMPDIR=RUN/tmp. (b) the native comparator step again, exactly as the gate ran it (its
+# environment from stages/inner.env, in the run's staged native tree), under strace: no file or directory created
+# directly under /tmp (the comparator's sandbox has its own /tmp, holding only /tmp/home), and at least one created in
+# RUN/tmp. Red (v0.4.0 before the fix): no inner.env and no RUN/tmp, and (b) with the gate's env -i list (HOME, USER,
+# PATH) Lake creates /tmp/tmp.* files.
+r136=""; D136="$OUT/c136"; rm -rf "$D136"; mkdir -p "$D136"; p136=$(new_project c136a)
+"$ROOT/scripts/verify_proof.sh" --project "$p136" --lock "$LOCK" --out "$D136/run" > "$D136/gate.out" 2>&1; ra136=$?
+R136="$D136/run"
+m136=$(stat -c %a "$R136/tmp" 2>/dev/null); left136=$(ls -A "$R136/tmp" 2>/dev/null | head -3 | tr '\n' ' ')
+{ [ $ra136 -eq 0 ] && [ -d "$R136/tmp" ] && [ ! -L "$R136/tmp" ] && [ "$m136" = 700 ] && [ -z "$left136" ] \
+  && grep -qxF "TMPDIR=$R136/tmp" "$R136/stages/inner.env" 2>/dev/null; } \
+  || r136+="(a) exit=$ra136 tmp=${m136:-missing} left=[${left136% }] inner.env TMPDIR=[$(grep '^TMPDIR=' "$R136/stages/inner.env" 2>/dev/null | cut -c8-)]; "
+if ! command -v strace > /dev/null; then
+  r136+="(b) strace is not installed; "
+elif [ ! -d "$R136/native" ]; then
+  r136+="(b) no staged native tree in the run; "
+else
+  if [ -s "$R136/stages/inner.env" ]; then mapfile -t env136 < <(grep -E '^[A-Za-z_][A-Za-z0-9_]*=' "$R136/stages/inner.env")
+  else env136=(HOME="$HOME" USER="$USER" PATH="$LEAN_TC/bin:/usr/bin:/bin"); fi
+  rm -rf "$R136/native/.lake"
+  ( cd "$R136/native" && /usr/bin/env -i "${env136[@]}" strace -f -qq -o "$D136/trace" \
+      -e trace=open,openat,openat2,creat,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat \
+      "$LEAN_TC/bin/lake" comparator --paranoid --config comparator.json ) > "$D136/replay.out" 2>&1; rb136=$?
+  # Created directly under /tmp: an O_CREAT open, a mkdir, or the target of a rename/link/symlink, other than /tmp/home.
+  host136=$(grep -E 'O_CREAT|mkdir|rename|link\(' "$D136/trace" | grep -oE '"/tmp/[^/"]+"' | tr -d '"' | grep -vx /tmp/home \
+    | LC_ALL=C sort -u | head -5 | tr '\n' ' ')
+  inrun136=$(grep -E 'O_CREAT|mkdir' "$D136/trace" | grep -cF "\"$R136/tmp/")
+  { [ $rb136 -eq 0 ] && [ -z "$host136" ] && [ "$inrun136" -ge 1 ]; } \
+    || r136+="(b) exit=$rb136 created in /tmp: [${host136% }]; created in RUN/tmp: $inrun136; "
+fi
+if [ -z "$r136" ]; then
+  report c136_gate_tmpdir OK "(a) the clean fixture: PASS, RUN/tmp mode 700 and empty afterwards, inner.env TMPDIR=RUN/tmp; (b) the native comparator step replayed with the gate's recorded environment under strace: nothing created in /tmp outside the comparator's sandbox, $inrun136 created in RUN/tmp"
+else
+  report c136_gate_tmpdir WRONG "$r136"
+fi
+
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a
 # private copy of the lock files (the agent can write the harness repo too: same OS user).
 tampered_lock() { # tampered_lock ID -> project path; LOCKDIR=$OUT/ID/locks holds a re-made manifest

@@ -78,6 +78,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   own temporary directory, signs, and shreds it (an EXIT trap on failure); it is trusted only through that control's
   temporary pins file, and the run carries the recorded hook `FV_TEST_HOOK_EPHEMERAL_KEY`, so CLOSE refuses it. No
   key is left afterwards, and the real pins are unchanged.
+- **The gate's temporary files stay in the run.** The audit runs with `TMPDIR` set to a fresh mode-700 `RUN/tmp`, and
+  the environment it runs with is recorded (`stages/inner.env`). v0.3.4 and earlier: lake comparator left transient
+  0600 temp files in the host /tmp (control c136).
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and
