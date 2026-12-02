@@ -1019,6 +1019,13 @@ if [ -n "$runs" ]; then
     else rem[$w]=0; over[$w]=0; topup_ok=0; fi
   done
   mkdir -p "$RUN/workers"
+  # One worker: its first batch wrote campaign.log, and the top-up logs are appended there. Its batches.tsv line then
+  # points to a copy of that first log (workers/w0.b0.log), so merge.py reads batch 0's own stats, not the last batch's.
+  if [ "$single" -eq 1 ] && [ "$topup_ok" -eq 1 ] && [ "${rem[0]}" -gt 0 ]; then
+    cp "$RUN/campaign.log" "$RUN/workers/w0.b0.log"
+    printf '0\t0\t0\t-\tdone\t%s\t%s\n' "$(awk -F'\t' 'NR == 1 { print $6 }' "$RUN/batches.tsv")" "$RUN/workers/w0.b0.log" > "$RUN/batches.tsv.new"
+    mv "$RUN/batches.tsv.new" "$RUN/batches.tsv"
+  fi
   for ((b = 1; b <= TOPUP_MAX && topup_ok == 1; b++)); do
     todo=(); for ((w = 0; w < jobs; w++)); do [ "${rem[$w]}" -gt 0 ] && todo+=("$w"); done
     [ ${#todo[@]} -gt 0 ] || break
