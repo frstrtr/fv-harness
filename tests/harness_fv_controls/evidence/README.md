@@ -4,17 +4,17 @@
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
 implementation language. They come from `tests/harness_fv_controls/run_controls.sh`,
 `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run once on one gate host (Ubuntu,
-4 cores reserved, 2 h 56 min, of which the control suite took 2 h 29 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
+4 cores reserved, 3 h 2 min, of which the control suite took 2 h 35 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on 1d14d7b, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
-(`"dirty": false`) before and after the run. The release head differs from 1d14d7b only in this directory and in
-`CHANGELOG.md` (the v0.3.4 tag date), which the suite does not read: at 1d14d7b, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
+The run was on 68d0ac2, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
+(`"dirty": false`) before and after the run. The release head differs from 68d0ac2 only in this directory and in
+`CHANGELOG.md`, which the suite does not read: at 68d0ac2, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
 ':!tests/harness_fv_controls/evidence'` names only `scripts/disk_guard.sh`, whose match is a comment. Both rehearsal
 logs start with their run identifier and the harness commit.
 
-Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 8589 MiB above the
-start (1056 samples; `df` on zfs with lz4, so compressed bytes; the v0.3.4 run's peak, 8491 MiB, was about 20 GB in
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 9164 MiB above the
+start (1089 samples; `df` on zfs with lz4, so compressed bytes; the v0.3.4 run's peak, 8491 MiB, was about 20 GB in
 apparent size). On the hosted CI runner
 (ext4), where most language toolchains are absent, the suite took about 13 GiB (27 GiB free before it, 14 GiB after,
 measured on 2d05bf0).
@@ -59,18 +59,32 @@ naming its language and implementation, and its drift implementation reached CPP
 
 ## Controls added and changed in v0.3.5
 
-Each was first run against the code without its fix, where it misbehaved (`red-v035.txt`):
+c137 and c138 were first run against the code without their fix, where they misbehaved (`red-v035.txt`). c40, c66
+and c67 only gained a bound: c40's red was made by removing its SIGINT, and c66 and c67 have no red of their own.
 - c138_topup, the top-up of a local `--runs` campaign: (a) four workers that each add an input to the shared corpus
   before libFuzzer lists it, (b) one worker whose every campaign process adds one. On v0.3.4 both end ERROR, not
   countable (39984 of 40000; 19999 of 20000). With the top-up, each first batch falls short of its share and the
   campaign reaches PASS through further batches. The first version of (b) (a leak-check re-run) never made the case
   happen and was replaced. The one-worker case also found a defect in the first top-up: batch 0's stats were read
-  from the last batch's log (fixed before the run below).
-- c137_worker_stop: on the v0.3.4 worker, a batch starts after `guard.stop` and nobody signals it. With the fix, the
-  worker ends BLOCKED "stop requested" with no new batch. The guard's loop is set to 20 s
-  (`FV_GUARD_CPU_WINDOW=20`), so the control can act while the guard sleeps; no test hook is used.
-- c40, c66, c67 wait at most 60 s for the worker after `guard.stop`. On v0.3.4, c40 waited on a batch nobody
-  signalled until the 300 s cap of the red. With the bound, the same case is WRONG after 60 s.
+  from the last batch's log. (c) `--runs` with `--time`: v0.3.5's first top-up ran on with no time limit after a
+  batch 0 that stopped on time. Now it ends ERROR, not countable, with no top-up.
+- c137_worker_stop: (a) on the v0.3.4 worker, a batch starts after `guard.stop` and nobody signals it. With the fix,
+  the worker ends BLOCKED "stop requested" with no new batch. The guard's loop is set to 20 s
+  (`FV_GUARD_CPU_WINDOW=20`) so the control can act while the guard sleeps. (b) and (c) use a bundle whose worker
+  processes sleep 8 s before libFuzzer's SIGINT handler exists, where one SIGINT is lost. (b) is the worker's own
+  stop (test hook `FV_TEST_HOOK_WORKER_STOP_AT_START`, recorded in the worker's `worker-env.json` and in the record's
+  `test_hooks`), so c137 uses a test hook. (c) is the controls' `stop_worker`. Both now end within seconds because
+  SIGINT is sent again every second. (b)'s red ran at 9ea4693, with the hook present and the worker sending one
+  SIGINT. (c)'s red is `CTL_RED_SINGLE_SIGINT=1`, which tests the controls' own sender; (c) passes on the old worker.
+- c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`, sending SIGINT again every second. On v0.3.4,
+  c40 waited on a batch nobody signalled until the red's 300 s cap; with the bound, the same case is WRONG after 60 s.
+
+Note on three commit messages of this release. All three call CI run 46805747279, whose job was cancelled at the 2 h
+limit inside c40, "public CI"; it was an internal CI run. c2c088a also calls the race c137 tests "the race behind
+the c40 stall", and ff177fa says c40 waited on a batch the SIGINT never reached. Neither cause is established: c40
+stops only after a RESUME and a running batch, both candidate mechanisms are bounded by 600 s, and the stall lasted
+more than an hour. The commits are not rewritten; the CHANGELOG says only that c40 is now bounded and that CI uploads
+its logs.
 
 ## Controls added in v0.3.4
 

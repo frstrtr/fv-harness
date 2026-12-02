@@ -16,10 +16,11 @@ c138_topup WRONG (b) exit=3 {"verdict":"ERROR","detail":"not countable: 11 post-
 # The green on 8ce932b's code (deployed c2c088a, runs/v035-d14.UiJ2):
 c138_topup OK (a) workers adding to the shared corpus, (b) one worker whose every batch replays one input more: each first batch short of its share, then PASS by top-up batches (40016 in 8 batches;20000 in 2 batches); wall time 30 s
 #
-# D14 (b), the bounded wait after guard.stop in c40, c66, c67 (runs/v035-d14.UiJ2). Red: c4d3d00's c40 with the SIGINT
+# The bound after guard.stop in c40, c66, c67 (runs/v035-d14.UiJ2). Red: c4d3d00's c40 with the SIGINT
 # after guard.stop removed (a batch nobody signals, as one started after guard.stop would be), on the c39 bundle of the
-# v0.3.4 evidence run, capped by timeout 300. It never printed "RED: worker ended": exit 124 after 300 s.
-<fv_root>/runs/v035-d14.UiJ2/c40_red.sh: line 51: <fv_root>/runs/v035-d14.UiJ2/c40-red/bundle/out/pids: No such file or directory
+# v0.3.4 evidence run, capped by timeout 300 (the red is made by removing the SIGINT; c66 and c67 have no red of their own).
+# It printed "RED: no SIGINT" and never "RED: worker ended"; the runner logged:
+== c40 red exit 124 after 300 s 2026-12-02T12:21:06+04:00
 RED: no SIGINT 1796199475
 # The same case on c2c088a's c40 (CTL_RED_NO_SIGINT=1 skips the SIGINT): WRONG after the 60 s bound, 171 s in all.
 c40_guards WRONG worker did not end within 60 s of guard.stop (18 batch logs; pids 3169495 0 3169498 1 ); | start gate: no NTP -> refused; unparsable head -> refused; stale head -> refused; stale head + fresh decoy timestamp elsewhere -> refused; fresh head, NTP -> start;  | stale head: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; endpoint fails: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; NTP lost: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; inference busy: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; inference PID vanished: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; MemAvailable low: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; load high: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2];  | C2: no RESUME during 10 s of high load after the chain recovered (7 -> 7), RESUME once cleared | decoy stopped=0 alive=1 | ours stopped=0 | cmds=[llama-server -m fake.gguf ||] | reasons: chain: head age 101s, head advanced 0 blocks in 2s (need 5);|chain: chain node unreachable (no answer);|chain: NTP not synchronised;|inference busy: 300%;|inference busy: 201% (a PID vanished);|host: load 1.00, MemAvailable 1000000 kB;|host: load 99.0, MemAvailable 90000000 kB;|chain: NTP not synchronised;|
@@ -30,3 +31,24 @@ c40_guards WRONG worker did not end within 60 s of guard.stop (18 batch logs; pi
 # then creates guard.stop and removes OUT/paused right after the next one. The worker starts batch 1, which nobody
 # signals; the control kills it after 60 s.
 c137_worker_stop WRONG worker did not end within 60 s of guard.stop (w0.b0.log w0.b1.log ); a batch started after guard.stop (1 batch-1 log(s): INFO: Running with entropic power schedule (0xFF, 100). INFO: Seed: 1000004 INFO: Loaded 1 modules   (100 inline 8-bit c); worker exit=124 after 60s []; (2 guard readings)
+
+#
+# After the review of 9c53b54 (M1, M2). runs/v035-m1red.jRk7.
+# M1, a SIGINT lost while a fuzzer starts (a background job of a non-interactive shell ignores SIGINT until libFuzzer
+# installs its handler). c137 on 9ea4693: (b) and (c) run on a bundle built from variants/c137_slow_start, whose worker
+# processes sleep 8 s before main. fv_worker.sh there still sends one SIGINT. (b) the worker's own stop path (test hook
+# FV_TEST_HOOK_WORKER_STOP_AT_START): the batch runs on and the control kills the worker at 60 s. (c) passes here,
+# because the control's stop_worker already re-sends.
+c137_worker_stop WRONG (a) guard.stop while the guard slept (its loop 20 s; the worker had seen OUT/paused go): BLOCKED after 1s, no batch 1 (3 guard readings); (b) WRONG exit=124 after 61s [] batch logs: w0.b0.log hooks=["test_hooks": ["FV_TEST_HOOK_WORKER_STOP_AT_START"]]; (c) stop_worker 1 s into batch 0's 8 s start: the worker ended after 8s, batch 0 exit 72, no batch 1 []
+# The same control with CTL_RED_SINGLE_SIGINT=1 (one SIGINT, as stop_worker sent before 6222c47): (c) runs on. This red
+# tests the controls' own sender; on the old worker (c) passes when the control re-sends (above).
+c137_worker_stop WRONG (a) guard.stop while the guard slept (its loop 20 s; the worker had seen OUT/paused go): BLOCKED after 1s, no batch 1 (3 guard readings); (b) WRONG exit=124 after 61s [] batch logs: w0.b0.log hooks=["test_hooks": ["FV_TEST_HOOK_WORKER_STOP_AT_START"]]; (c) WRONG worker did not end within 60 s of guard.stop, killed; batch 0 exit=[]; batch logs: w0.b0.log 
+# M2, --runs with --time (c138 (c), --runs 100000000 --time 5, one worker), with the new c138 trim on 1d14d7b's
+# deployment (the code of 9c53b54). Batch 0 stopped on time; the first top-up then ran with no time limit until the
+# control's timeout 150 (exit 124). (a) and (b) fail here only the new assert topup_batches >= 1 (no such field in
+# 9c53b54's fuzz.json); their totals and batches are as before.
+c138_topup WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":40016} batches=[[9996,8],[9996,8],[9996,8],[9996,8]]; (b) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":20000} batches=[[19999,1]]; (c) --runs 100000000 --time 5: exit=124 after 150s, 1 batch(es) ;  wall time 180 s
+# The runners logged:
+== guards exit 1 after 499 s 2026-12-02T16:08:47+04:00
+== c137 single-SIGINT exit 1 after 165 s 2026-12-02T16:11:32+04:00
+== m2 red exit 1 2026-12-02T16:14:32+04:00

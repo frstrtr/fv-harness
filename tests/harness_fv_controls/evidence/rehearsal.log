@@ -1,4 +1,4 @@
-RUN 20261202T150553-3504517 harness {"commit":"1d14d7b69afade1ac4377e66a738b34bf6c3b2a3","dirty":false}
+RUN 20261202T185740-4082578 harness {"commit":"68d0ac2135bd78e7fb4b3ca9c5e98a927d8b20a4","dirty":false}
 OK    content tree equals the commit's tree before any change (3e35b92cdcc1)
 OK    spec-lock: exit 0, state DECOMPOSE
 OK    decompose-1: exit 0, state DISCHARGE
@@ -12,7 +12,7 @@ OK    decompose-3: exit 0, state DISCHARGE
 OK    run-to-close: exit 0, state CLOSED
 OK    closure bundle present
 OK    closure records the Tier-2 escalation counters
-OK    closure names the closed tree (948f325ab898), its content tree (348bf5ae5b0f, differs: Solution.lean written after the commit) and the harness commit (1d14d7b69afade1ac4377e66a738b34bf6c3b2a3)
+OK    closure names the closed tree (e22ac9ac0b6e), its content tree (348bf5ae5b0f, differs: Solution.lean written after the commit) and the harness commit (68d0ac2135bd78e7fb4b3ca9c5e98a927d8b20a4)
 OK    harness record: clean deployment = clean; a changed file = DIRTY (fuzz/run_fuzz.sh); an added file = deployment data
 OK    git: the project's .lake is excluded (["p/.lake"]), a source build/ directory is not (content changes with it)
 OK    archive: the project's .lake is excluded (["p/.lake"]), a source build/ directory is not (content changes with it)
