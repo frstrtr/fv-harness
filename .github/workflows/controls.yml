@@ -128,6 +128,8 @@ jobs:
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c38_*/run/workers/*.log
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run/batches.tsv
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run/merge.json
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run/workers/*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run_fuzz.out
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/*.out
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/*.out
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/batches.tsv
@@ -143,6 +145,10 @@ jobs:
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/pids
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/start-check
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/w*.b*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/*/bundle/out/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/*/bundle/out/pids
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/*/bundle/out/worker-env.json
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/*/bundle/out/w*.b*.log
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*.out
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/batches.tsv
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/pauses.jsonl

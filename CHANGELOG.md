@@ -25,20 +25,30 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   share `new_corpus`, so a worker that lists it later replays the units the others added (any other replay overrun,
   such as libFuzzer's leak check running an input again, is handled the same way). Each top-up recounts
   the corpus and adds the replay overrun of the worker's last batch, uses seed `seed0 + W + 1000003 * B`, and adds
-  one `batches.tsv` line; a worker runs at most 10 top-up batches. The rule "post-replay total >= R" is unchanged.
+  one `batches.tsv` line; a worker runs at most 10 top-up batches. With `--time` as well, each top-up gets the
+  campaign's remaining time as its `-max_total_time`, and none starts once that time is spent, as on the remote
+  runner. A batch 0 that stopped on time therefore still ends ERROR, not countable, as in v0.3.4. The rule
+  "post-replay total >= R" is unchanged. `fuzz.json` records `topup_batches` (the number of top-up batches) and
+  `topup_cap_reached`. With one worker and top-ups, it also lists that worker's batches under `workers`. A run that
+  misses R names the cap or the spent `--time` in its detail. `stats` stays the raw libFuzzer stat lines of
+  `campaign.log`, which then hold every batch's; the per-batch figures are in `merge.json` and `batches.tsv`.
   v0.3.4 and earlier: such a campaign could end ERROR (not countable) when a worker's corpus replay was longer than
   counted. Public CI on v0.3.4 had c38_jobs at 39999 of 40000 (control c138).
-- **No worker batch starts once `guard.stop` exists.** `fv_worker.sh` checks `guard.stop` right before a batch, as it
-  checks `guard.block`. It checks again once the batch is listed in `out/pids`. If `guard.stop` exists, it signals
-  that batch and ends `BLOCKED: stop requested`. Before, the guard saw `guard.stop` only once per loop and removed
-  `out/paused` as it ended. A worker waiting on a pause could then start a batch that nobody signalled, which ran to
-  its `-max_total_time` (control c137). v0.3.4 and earlier: this left c40 waiting until the public CI job limit
-  (run 46805747279).
-- **The guard controls are bounded.** c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`. After that
-  they kill its process tree and report WRONG "worker did not end within 60 s of guard.stop", never waiting without a
-  bound. CI also uploads the logs of c38 and c138 (`batches.tsv`, `merge.json`, worker logs) and of c40, c66, c67
-  and c137 (each control's output; the worker's `batches.tsv`, `pauses.jsonl`, `guard.log`, `pids`, start check
-  and batch logs), so a stall leaves evidence.
+- **A stop ends the worker without a new batch, and the batch it finds is signalled until it ends.** `fv_worker.sh`
+  checks `guard.stop` right before a batch, as it checks `guard.block`, and again once the batch is listed in
+  `out/pids`. If `guard.stop` exists at that point, the worker sends SIGINT to the batch again every second until the
+  batch ends, then ends `BLOCKED: stop requested`. The repeat is needed because a fuzzer started in the background
+  ignores SIGINT until libFuzzer installs its handler. A `guard.stop` that appears while a batch runs also ends the
+  worker BLOCKED after that batch. Only a process outside the worker creates `guard.stop` while batches run (the
+  controls do), so no gate run behaved differently. The case this closes: the guard sees `guard.stop` only once per
+  loop and removes `out/paused` as it ends, and a worker waiting on a pause could then start a batch that nobody
+  signalled (control c137, also with a SIGINT sent while the fuzzer starts).
+- **The guard controls are bounded.** c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`, sending
+  SIGINT again every second. After that they kill its process tree and report WRONG "worker did not end within 60 s
+  of guard.stop", never waiting without a bound. An internal CI run on v0.3.4 (46805747279) was cancelled at the 2 h
+  job limit inside c40; the cause of that stall is not established. CI now uploads the logs of c38 and c138
+  (`batches.tsv`, `merge.json`, worker logs) and of c40, c66, c67 and c137 (each control's output; the worker's
+  `batches.tsv`, `pauses.jsonl`, `guard.log`, `pids`, start check and batch logs), so a stall leaves evidence.
 
 ## Changes in v0.3.4
 
