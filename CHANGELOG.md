@@ -78,7 +78,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **The gate and the lock check run under a clean environment from `formal_task.py`.** `verify_proof.sh`,
   `spec_lock.sh` and every bash script the gate runs (`solution_lint.sh`, `gate_inner.sh`, `disk_guard.sh`) are
   `#!/bin/bash -p` (no BASH_ENV, ENV, SHELLOPTS or exported functions; TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix
-  mode off; c127). On a direct run the gate still takes its tools (sha256sum, ssh-keygen, git, python3, jq, sudo) from
+  mode off; c135). On a direct run the gate still takes its tools (sha256sum, ssh-keygen, git, python3, jq, sudo) from
   the caller's PATH; formal_task runs it with the system PATH. AUDIT, the
   lock checks and CLOSE's signature re-check launch them under `env -i` with HOME, USER, LOGNAME, TERM and the FV_*
   settings, minus FV_SIGNER_PINS and FV_LOCK_STORE, and the system PATH. A gate run made directly with either of those,

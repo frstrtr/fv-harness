@@ -552,21 +552,21 @@ else
   report c126_disk_guard WRONG "$r126"
 fi
 
-# Control 127: every bash script the gate runs is bash -p, so a caller's BASH_ENV file and exported functions reach none
+# Control 135: every bash script the gate runs is bash -p, so a caller's BASH_ENV file and exported functions reach none
 # of them on a direct run: a BASH_ENV file that ends solution_lint.sh with exit 0 (leaving a marker) and an exported
 # function named grep (leaving a marker) are set, with the c2_sorry solution. Expected: FAIL, lint=FAIL, no marker.
 # Red (solution_lint.sh under #!/usr/bin/env bash): lint=PASS, the BASH_ENV marker written.
-r127=""; D127="$OUT/c127"; p127=$(new_project c127 c2_sorry)
-printf '[ "${0##*/}" = solution_lint.sh ] && { : > %q; exit 0; }\n' "$D127/bash-env-ran" > "$D127/bash_env"
-( grep() { : > "$C127_FN"; return 1; }; export -f grep; export C127_FN="$D127/fn-ran" BASH_ENV="$D127/bash_env"
-  "$ROOT/scripts/verify_proof.sh" --project "$p127" --lock "$LOCK" --out "$D127/run" > "$D127/gate.out" 2>&1 ); rc127=$?
-ran127=$(cd "$D127" && ls bash-env-ran fn-ran 2>/dev/null | tr '\n' ' ')
-{ [ $rc127 -eq 1 ] && [ "$(cat "$D127/run/stages/lint.status" 2>/dev/null)" = FAIL ] && [ -z "$ran127" ]; } \
-  || r127+="exit=$rc127 lint=$(cat "$D127/run/stages/lint.status" 2>/dev/null) ran=[${ran127% }]; "
-if [ -z "$r127" ]; then
-  report c127_gate_child_env OK "a caller's BASH_ENV file and an exported grep function reach no script of the gate: the sorry solution fails the lint (lint=FAIL, FAIL), neither ran"
+r135=""; D135="$OUT/c135"; p135=$(new_project c135 c2_sorry)
+printf '[ "${0##*/}" = solution_lint.sh ] && { : > %q; exit 0; }\n' "$D135/bash-env-ran" > "$D135/bash_env"
+( grep() { : > "$C135_FN"; return 1; }; export -f grep; export C135_FN="$D135/fn-ran" BASH_ENV="$D135/bash_env"
+  "$ROOT/scripts/verify_proof.sh" --project "$p135" --lock "$LOCK" --out "$D135/run" > "$D135/gate.out" 2>&1 ); rc135=$?
+ran135=$(cd "$D135" && ls bash-env-ran fn-ran 2>/dev/null | tr '\n' ' ')
+{ [ $rc135 -eq 1 ] && [ "$(cat "$D135/run/stages/lint.status" 2>/dev/null)" = FAIL ] && [ -z "$ran135" ]; } \
+  || r135+="exit=$rc135 lint=$(cat "$D135/run/stages/lint.status" 2>/dev/null) ran=[${ran135% }]; "
+if [ -z "$r135" ]; then
+  report c135_gate_child_env OK "a caller's BASH_ENV file and an exported grep function reach no script of the gate: the sorry solution fails the lint (lint=FAIL, FAIL), neither ran"
 else
-  report c127_gate_child_env WRONG "$r127"
+  report c135_gate_child_env WRONG "$r135"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a
