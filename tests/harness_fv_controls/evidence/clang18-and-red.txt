@@ -5,7 +5,7 @@ Ubuntu clang version 18.1.3 (1ubuntu1)
 c89_retain_artifact WRONG exit=3 {"verdict":"ERROR","detail":"the retention generation stopped on an input that was not captured (exit 139: ==4084== ERROR: libFuzzer: deadly signal), so it was never compared","ret":{"error":null,"generation_artifacts":null},"err":null}
 c112_retain_paths WRONG (a) exit=3 [the retention generation stopped on an input that was not captured (exit 139: ==4440== ERROR: libFuz] ga=null; (b) first exit=3, second exit=0 {"verdict":"PASS","detail":"no mismatch","ga":[],"n":24,"replayed":24}; 
 c116_retain_uncaptured OK the generation stopped with no artifact left: ERROR (the retention generation stopped on an input that was not captured (exit 139: ==5450== ERROR: libFuzzer: deadl), hook recorded
-# 2. this release (cfcec03; fuzz/run_fuzz.sh records and re-checks the source digests): c89 and c112 FAIL as on the
+# 2. an earlier state of this release (d38df97; fuzz/run_fuzz.sh records and re-checks the source digests): c89 and c112 FAIL as on the
 #    gate host (the verdict binary dies in its crash handler too, so the replay's inputs are kept as candidates), c116
 #    ERROR for a trap, an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and the target
 #    calling exit()
@@ -17,17 +17,33 @@ c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (
 # 3. the reds of c115, c116 (b)-(e), c117, c118 and c74: red-v033.txt
 # 4. c116 (a)'s red: the fail-closed rule removed, the hook kept (gate host)
 c116_retain_uncaptured WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_RETAIN_NO_ARTIFACT"]}
-# 5. c4bbbfe (the source record by scripts/source_digests.py, Python with -B): c89 and c112 FAIL as on the
+# 5. 1ae4431 (the source record by scripts/source_digests.py, Python with -B): c89 and c112 FAIL as on the
 #    gate host, c116 ERROR for every stop with nothing captured
 == image ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 Ubuntu clang version 18.1.3 (1ubuntu1)
 c89_retain_artifact OK the generation stopped on [retain-artifact-current-ec7d4d9a0dc6d0b120b0a10a5d7e55d282424969]; the verdict binary replayed it: FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) failed: fuzzer: ERROR: libFuzzer: deadly (no), reproducer kept
 c112_retain_paths OK (a) --out with a space: the generation's stop replayed, FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) fail); (b) a reused --out: the earlier run's stop neither listed nor replayed, PASS, 24 retained inputs replayed
 c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() (the retention generation stopped on an input that was not captured (exit 139: ==7241== ERR); hook recorded
-# 6. this release's fuzz/run_fuzz.sh (1542852; 66cbfd8 changes only fuzz/VENDORED.sha256, a control and documentation),
-#    the clean environment included: c89 and c112 FAIL as on the gate host, c116 ERROR for every stop with nothing captured
+# 6. 8f2a968's fuzz/run_fuzz.sh (95652a4 changes only fuzz/VENDORED.sha256, a control and documentation), the clean
+#    environment included, before the guard of 8dcc473 and the review fixes: c89 and c112 FAIL as on the gate host, c116 ERROR for every stop with nothing captured
 == image ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
 Ubuntu clang version 18.1.3 (1ubuntu1)
 c89_retain_artifact OK the generation stopped on [retain-artifact-current-97270200cd052bec2ebd37e227c5e98b950e39e1]; the verdict binary replayed it: FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) failed: fuzzer: ERROR: libFuzzer: deadly (no), reproducer kept
 c112_retain_paths OK (a) --out with a space: the generation's stop replayed, FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) fail); (b) a reused --out: the earlier run's stop neither listed nor replayed, PASS, 23 retained inputs replayed
 c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() (the retention generation stopped on an input that was not captured (exit 139: ==7463== ERR); hook recorded
+# 7. 9930185's fuzz/run_fuzz.sh (before the fixes after the second review; the clean re-exec, the environment
+#    check, the ssh agent rule and the oracle-copy check included): c89 and c112 FAIL as on the gate host, c116 ERROR for
+#    every stop with nothing captured
+== image ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+Ubuntu clang version 18.1.3 (1ubuntu1)
+c89_retain_artifact OK the generation stopped on [retain-artifact-current-4892d23e18e60c11accf8f048652e3c4537aa7b2]; the verdict binary replayed it: FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) failed: fuzzer: ERROR: libFuzzer: deadly (no), reproducer kept
+c112_retain_paths OK (a) --out with a space: the generation's stop replayed, FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) fail); (b) a reused --out: the earlier run's stop neither listed nor replayed, PASS, 24 retained inputs replayed
+c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() (the retention generation stopped on an input that was not captured (exit 139: ==7606== ERR); hook recorded
+# 8. this release's fuzz/run_fuzz.sh (89838a2, the code of the full run above; the clean re-exec, the environment
+#    check with the FV_* name rule, the ssh agent rule and the oracle-copy check included): c89 and c112 FAIL as on the
+#    gate host, c116 ERROR for every stop with nothing captured
+== image ubuntu@sha256:562111b88caa79c71391c0c4d3c2114a7d5c35915c20561fd893cb1e07929e6b
+Ubuntu clang version 18.1.3 (1ubuntu1)
+c89_retain_artifact OK the generation stopped on [retain-artifact-current-a680b50cb1c2b737b6bf0475e56fc9f72032db68]; the verdict binary replayed it: FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) failed: fuzzer: ERROR: libFuzzer: deadly (no), reproducer kept
+c112_retain_paths OK (a) --out with a space: the generation's stop replayed, FAIL (retention replay (class-guided inputs, seed 1, 200000 executions) fail); (b) a reused --out: the earlier run's stop neither listed nor replayed, PASS, 23 retained inputs replayed
+c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() (the retention generation stopped on an input that was not captured (exit 139: ==7610== ERR); hook recorded

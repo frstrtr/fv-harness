@@ -23,7 +23,7 @@
 |---|---|---|
 | CPU | 2 cores (x86-64) | 8+ cores |
 | RAM | 8 GB | 16 GB |
-| Free disk | 6 GB | 20 GB (several projects, run directories, corpora) |
+| Free disk (filesystem of FV_ROOT) | 10 GiB for gate runs (the disk floor), 30 GiB to start a full control run (it writes about 20 GB) | more for several projects, run directories and corpora; the floors are config (`FV_DISK_FLOOR_GB`, `FV_DISK_START_GB` in `config/pins.env`, a site's own in `config/hosts.env`; the hosted CI runner uses 2 and 6) |
 | OS | Ubuntu 24.04 or 26.04 | same |
 | Privileges | passwordless `sudo` for the gate account (the audit runs in a fresh network namespace); on 24.04, one AppArmor profile for `bwrap` (`docs/USAGE.md` A1) | a dedicated gate account; agents and developers do not get that sudo rule |
 

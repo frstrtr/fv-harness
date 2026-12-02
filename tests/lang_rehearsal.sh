@@ -42,6 +42,9 @@ for lang in "${langs[@]}"; do
     [ "$kind" = bad ] && [ -z "$bad" ] && continue
     T="lang-$lang-$kind"; D="$W/$T"; rm -rf "$TASKS/$T"; mkdir -p "$D"
     cp -r "$ROOT/examples/$lean" "$D/lean"; rm -rf "$D/lean/.lake"; cp -r "$ROOT/examples/$ex" "$D/ex"
+    # A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copies committed.
+    (cd "$D" && git init -q && git add -A && git -c user.name=rehearsal -c user.email=rehearsal@localhost commit -qm "$T") \
+      || { echo "WRONG $T: cannot commit the copies"; fails=1; continue; }
     impl_args=(); [ "$kind" = bad ] && impl_args=(--impl-dir "$D/ex/$bad")
     [ "$kind" = good ] && [ "$given" = 1 ] && impl_args=(--impl-dir "$D/ex/$good")
     $FT init "$T" --project "$D/lean" --lock "$ROOT/locks/$lock.sha256" --cmake-dir "$D/ex/$fz" --target "$tgt" \

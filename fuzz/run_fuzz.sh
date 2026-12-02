@@ -1,4 +1,8 @@
 #!/bin/bash -p
+# First, before any read or function call: bash -p still imports TMOUT (every read without -t then times out at once)
+# and FUNCNEST (a function call past that depth aborts the command), and either could cut the environment check short;
+# POSIXLY_CORRECT (posix mode) is dropped too.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
 #   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm]
@@ -55,7 +59,8 @@
 #    own VM tests run). Executor failures are ERROR (exit 87 of the client: driver will not start,
 #    refuses the profile, runs without --debug, dies, errs) and never kept as reproducers; deployed
 #    code other than the compiler's is BLOCKED (exit 88). A PASS needs the TRON-TVM observed to have run
-#    (docs/TRON-TVM-REFERENCE.md). JAVA_TOOL_OPTIONS / _JAVA_OPTIONS / JDK_JAVA_OPTIONS are refused.
+#    (docs/TRON-TVM-REFERENCE.md). JAVA_TOOL_OPTIONS / _JAVA_OPTIONS / JDK_JAVA_OPTIONS never reach it: the
+#    clean re-exec drops them (not on the allowlist), and any that reappears is ERROR.
 #    fuzz.json "tron_tvm" records the compiler, java-tron commit, classpath and JDK manifests, driver and
 #    client sha256, both bytecodes (and the metadata-stripped runtime), and, as observed in the fuzz
 #    processes, the network, the driver's config and the cpu-time limit. OUT_OF_TIME is not covered.
@@ -132,38 +137,72 @@ set -uo pipefail
 # detect_leaks=0), LD_PRELOAD, CC, CFLAGS, CPATH, LIBRARY_PATH, CMAKE_*, RUSTFLAGS, an exported shell function or a
 # PATH entry the agent can write (~/.local/bin, ~/.cargo/bin) would change what is built or how it is judged without
 # appearing in the record. So the script runs itself again with only the names in fuzz/env-allowlist (FV_*, HOME,
-# USER, LOGNAME, TERM, SSH_AUTH_SOCK), the system PATH of root-owned directories and LC_ALL=C.UTF-8 (sorting that
+# USER, LOGNAME, TERM), the system PATH and LC_ALL=C.UTF-8 (sorting that
 # matters says LC_ALL=C itself). Every toolchain is reached by an absolute path from an FV_* setting (LEAN_TC,
 # FV_RUST_HOME, FV_PY, the solc and TRON-TVM pins), never through PATH. fuzz.json .env records the PATH, every FV_*
 # value, the resolved toolchain paths and the tool versions; an FV_* value the caller set that config/ would not give
 # is an override (.env.overrides), and CLOSE refuses such a record.
 FV_CLEAN_PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The shebang's -p (privileged mode) makes bash ignore BASH_ENV, ENV, SHELLOPTS and functions in the environment, so
-# nothing the caller exports runs before this check; every command below is a builtin or an absolute path. Run the
-# script directly (or as /bin/bash -p), never as `bash run_fuzz.sh`.
+# nothing the caller exports runs before the re-exec; every command below is a builtin or an absolute path. Run the
+# script directly (or as /bin/bash -p), never as `bash run_fuzz.sh`. The re-exec is unconditional: the caller's
+# process only builds the kept list and runs the script again under env -i (with the internal first argument
+# --fv-clean-child); the clean child then checks its own environment with external programs (/usr/bin/env and
+# /usr/bin/python3 -I -S), so nothing a shell variable can do to bash's own builtins decides whether it is clean.
 FV_SELF_DIR=${BASH_SOURCE[0]%/*}; [ "$FV_SELF_DIR" != "${BASH_SOURCE[0]}" ] || FV_SELF_DIR=.
 FV_ALLOW=(); while IFS= read -r l; do case "$l" in ''|'#'*) ;; *) FV_ALLOW+=("$l") ;; esac; done < "$FV_SELF_DIR/env-allowlist"
 fv_allowed() { local a; for a in "${FV_ALLOW[@]}"; do case "$a" in *'*') [[ "$1" == "${a%'*'}"* ]] && return 0 ;; *) [ "$1" = "$a" ] && return 0 ;; esac; done; return 1; }
-fv_env_clean() { # true iff the environment is already the allowlisted one
-  local kv n
-  [[ $- == *p* ]] || return 1
-  while IFS= read -r -d '' kv; do
-    n=${kv%%=*}
-    fv_allowed "$n" && continue
-    case "$n" in
-      PWD|OLDPWD|SHLVL|_) ;;
-      PATH) [ "${kv#PATH=}" = "$FV_CLEAN_PATH" ] || return 1 ;;
-      LC_ALL) [ "${kv#LC_ALL=}" = C.UTF-8 ] || return 1 ;;
-      *) return 1 ;;
-    esac
-  done < <(/usr/bin/env -0)
-  [ "${LC_ALL:-}" = C.UTF-8 ]
-}
-if ! fv_env_clean; then
+if [ "${1:-}" != --fv-clean-child ]; then
   fv_keep=()
   while IFS= read -r -d '' kv; do fv_allowed "${kv%%=*}" && fv_keep+=("$kv"); done < <(/usr/bin/env -0)
-  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" "$@"
+  # An ssh agent's socket is for the ssh worker path only: carried under a private name, unexported in the child.
+  [ -z "${SSH_AUTH_SOCK:-}" ] || fv_keep+=("RUN_FUZZ_SSH_AUTH_SOCK=$SSH_AUTH_SOCK")
+  exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" --fv-clean-child "$@"
 fi
+shift
+# The check needs /usr/bin/python3 (a listed dependency): without it, ERROR (fail closed), never a skipped check.
+[ -x /usr/bin/python3 ] || { echo "run_fuzz.sh: ERROR: /usr/bin/python3 is missing; the environment check needs it" >&2; exit 3; }
+# The clean child: every name allowlisted (or bash's own PWD, OLDPWD, SHLVL, _), PATH the system one, LC_ALL=C.UTF-8;
+# else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here). An FV_*
+# value holding a newline is ERROR too: the comparison with config/ and the record below go line by line, so such a
+# value could hide an override and record only its first line. So is an FV_* name outside [A-Z0-9_] (FV_lower,
+# FV_A-B): it would reach every child, and the record (names matching ^FV_[A-Z0-9_]*$) could not hold it.
+if ! /usr/bin/env -0 | /usr/bin/python3 -I -S -c '
+import sys
+allow = [l.strip() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
+import re
+bad = []; nl = []; badname = []; seen = set()
+for kv in sys.stdin.buffer.read().split(b"\0"):
+    if not kv:
+        continue
+    n, _, v = kv.decode("utf-8", "surrogateescape").partition("=")
+    seen.add(n)
+    if n.startswith("FV_") and "\n" in v:
+        nl.append(n)
+    if n.startswith("FV_") and not re.fullmatch(r"FV_[A-Z0-9_]+", n):
+        badname.append(n)
+    if n in ("PWD", "OLDPWD", "SHLVL", "_", "RUN_FUZZ_SSH_AUTH_SOCK") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
+        continue
+    if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
+        continue
+    bad.append(n)
+if nl:
+    sys.stderr.write("run_fuzz.sh: ERROR: an FV_* value holds a newline (%s)\n" % " ".join(sorted(nl)))
+    sys.exit(1)
+if badname:
+    sys.stderr.write("run_fuzz.sh: ERROR: %d FV_* name(s) outside [A-Z0-9_]: the record cannot hold them; unset them\n" % len(badname))
+    sys.exit(1)
+if bad or "LC_ALL" not in seen or "PATH" not in seen:
+    sys.stderr.write("run_fuzz.sh: ERROR: the environment is not the clean one (%s)\n"
+                     % ("%d name(s) outside the allowlist" % len(bad) if bad else "no PATH or LC_ALL"))
+    sys.exit(1)
+' "$FV_SELF_DIR/env-allowlist" "$FV_CLEAN_PATH"; then
+  exit 3
+fi
+# The agent socket (if any) leaves the environment at once: no build, campaign or implementation process inherits
+# it; only the ssh commands of the worker path get it (fv_ssh).
+fv_ssh_sock=${RUN_FUZZ_SSH_AUTH_SOCK:-}; unset RUN_FUZZ_SSH_AUTH_SOCK
+fv_ssh() { if [ -n "$fv_ssh_sock" ]; then SSH_AUTH_SOCK="$fv_ssh_sock" /usr/bin/ssh "$@"; else /usr/bin/ssh "$@"; fi; }
 # The FV_* variables the caller passed, by name and value (compared with config/ below).
 FV_INHERITED=$(/usr/bin/env -0 | tr '\0' '\n' | grep -E '^FV_[A-Z0-9_]*=' || true)
 # Controls only (recorded in test_hooks like every FV_TEST_HOOK_*): a directory of tool shims put first on PATH.
@@ -215,7 +254,7 @@ FV_OVERRIDES=$(while IFS= read -r kv; do
   done <<< "$FV_INHERITED" | LC_ALL=C sort -u | tr '\n' ' ')
 ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | LC_ALL=C sort | tr '\n' ' ')" \
   --arg vals "$(for v in $(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | grep -vxE 'FV_(CFG_VIEW|INHERITED|OVERRIDES|ALLOW)'); do printf '%s=%s\n' "$v" "${!v}"; done)" \
-  --arg ovr "$FV_OVERRIDES" --arg ssh "${SSH_AUTH_SOCK:+set}" --arg leantc "$LEAN_TC" \
+  --arg ovr "$FV_OVERRIDES" --arg ssh "${fv_ssh_sock:+set}" --arg leantc "$LEAN_TC" \
   --arg clang "$(clang --version 2>/dev/null | head -1)" --arg cmake "$(cmake --version 2>/dev/null | head -1)" \
   --arg py3 "$(python3 --version 2>&1)" --arg lean "$("$LEAN_TC/bin/lean" --version 2>/dev/null)" \
   '{path: $path, fv_variables: ($fv | split(" ") | map(select(. != ""))),
@@ -274,6 +313,9 @@ RETAIN_JSON=null
 #   FV_TEST_HOOK_REPLAY_STATUS=retention|merge  (--lang tron-tvm) after that replay, append one forged "ready"
 #     observation (a driver that saw an interface other than lo), as a driver started in that replay would write
 #     it; the driver checks that follow that replay must then refuse the run.
+#   FV_TEST_HOOK_ORACLE_EDIT=REL  right after the lock check, append a line to the project's locked file REL (a regular
+#     file, else ERROR; whether it lies inside the project is not checked): a writer between the check and the oracle
+#     copy, which must be BLOCKED.
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
@@ -337,7 +379,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
-    --arg lock "$(sha256sum "$lock" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
+    --arg lock "$(sha256sum "${lockc:-$lock}" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
     --arg mm "$(cat "$RUN/campaign.log" "$RUN/merge.log" 2>/dev/null | grep -m1 'diff-oracle: MISMATCH')" \
     --arg art "$(ls "$RUN"/artifacts/ 2>/dev/null | head -1)" \
     --arg stats "$(grep -E '^(stat::number_of_executed_units|stat::average_exec_per_sec|stat::new_units_added)' "$RUN/campaign.log" 2>/dev/null | tr '\n' ' ')" \
@@ -377,11 +419,20 @@ verdict() { # verdict EXIT VERDICT DETAIL
 # 0b. The Lean toolchain the oracle is built with, by tree digest (FV_LEAN_TC_TREE_SHA256 in config/hosts.env).
 env_tree lean "$LEAN_TC" "${FV_LEAN_TC_TREE_SHA256:-}"
 
-# 1. Lock and trusted oracle copy.
+# 1. Lock and trusted oracle copy. The lock (with its signature and allowed signers) is copied once into the run; the
+# check reads the copies, the oracle copy is made from the copied lock and checked against it (sha256sum --check:
+# a writer between the check and the copy is BLOCKED), and fuzz.json records the copy's sha256 (lock_digest).
+lockd=$(mktemp -d "$RUN/lock.XXXXXX") || verdict 3 ERROR "cannot make the lock copy directory in $RUN"
+for f in "$lock" "$lock.sig" "${lock%.sha256}.allowed_signers"; do
+  [ -e "$f" ] || [ -L "$f" ] || continue
+  [ -f "$f" ] && [ ! -L "$f" ] || verdict 2 BLOCKED "$f is not a regular file; oracle not built"
+  cp -- "$f" "$lockd/" || verdict 3 ERROR "cannot copy $f into the run"
+done
+lockc="$lockd/$(basename "$lock")"
 if [ "$draft" -eq 1 ]; then
-  "$HERE/../scripts/spec_lock.sh" check-content "$proj" "$lock" >> "$LOG" 2>&1 \
+  "$HERE/../scripts/spec_lock.sh" check-content "$proj" "$lockc" >> "$LOG" 2>&1 \
     || verdict 2 BLOCKED "draft spec project differs from its unsigned manifest; oracle not built"
-elif ! "$HERE/../scripts/spec_lock.sh" check "$proj" "$lock" >> "$LOG" 2>&1; then
+elif ! "$HERE/../scripts/spec_lock.sh" check "$proj" "$lockc" >> "$LOG" 2>&1; then
   verdict 2 BLOCKED "spec project differs from its lock; oracle not built"
 fi
 # 1b. Vendored harness files in the fuzz directory.
@@ -391,8 +442,15 @@ if [ $vrc -ne 0 ]; then
   verdict 1 FAIL "vendored harness file differs from the harness copy at its cited commit: $(jq -r 'to_entries[] | select(.value.match | not) | "\(.key) (commit \(.value.cited_commit | if . == "" then "none" else . end))"' <<< "$VENDORED_JSON" | tr '\n' ' ')"
 fi
 
+if [ -n "${FV_TEST_HOOK_ORACLE_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the lock check
+  he="$proj/$FV_TEST_HOOK_ORACLE_EDIT"
+  [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_ORACLE_EDIT names no regular file in the project"
+  echo "-- edited after the lock check (test hook)" >> "$he"
+fi
 mkdir -p "$RUN/oracle_project"
-(cd "$proj" && cut -d' ' -f3- "$lock" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
+(cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
+(cd "$RUN/oracle_project" && sha256sum --check --quiet --strict "$lockc") >> "$LOG" 2>&1 \
+  || verdict 2 BLOCKED "the oracle copy differs from the lock it was checked against; oracle not built"
 
 # 2. Build.
 cfg=(-S "$cmake_dir" -B "$RUN/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
@@ -807,7 +865,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     # missing or unknown key, or a copy that differs from the lock: BLOCKED, before the oracle is built.
     COUPLING_JSON=null
     cpin="$RUN/oracle_project/spec/coupling.pins"
-    cpin_lock=$(awk '$2 == "spec/coupling.pins" { print $1 }' "$lock")
+    cpin_lock=$(awk '$2 == "spec/coupling.pins" { print $1 }' "$lockc")
     if [ -n "$cpin_lock" ]; then
       [ -f "$cpin" ] && [ ! -L "$cpin" ] && [ "$(sha256sum < "$cpin" | cut -d' ' -f1)" = "$cpin_lock" ] \
         || verdict 2 BLOCKED "spec/coupling.pins: the copy differs from the lock; not coupled"
@@ -1084,7 +1142,7 @@ remote_cleanup() {
   [ "$unit_started" = 1 ] && c+="systemctl --user stop $(q "$unit.scope") 2>/dev/null; "
   [ "$rd_owned" = 1 ] && c+="rm -rf -- $(q "$RD"); "
   [ -z "$c" ] || "${SSH[@]}" "$c" < /dev/null > /dev/null 2>&1
-  ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
+  fv_ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
 }
 if [ -n "$rname" ]; then
   dv="FV_WORKER_SSH_$rname"; read -r -a dest <<< "${!dv:-}"
@@ -1098,8 +1156,8 @@ if [ -n "$rname" ]; then
   [ "$memb" -ge "$need" ] || verdict 3 ERROR "MemoryMax $memb B is below $rk x rss_limit_mb $RSS_MB + margin ($need B); lower K or raise FV_WORKER_MEMMAX"
   maxsec="${FV_WORKER_MAX_SEC:-$([ -n "$secs" ] && echo $(( secs * 3 + 3600 )) || echo 172800)}"
   [[ "$maxsec" =~ ^[0-9]+$ ]] || verdict 3 ERROR "FV_WORKER_MAX_SEC '$maxsec' is not a number"
-  ctl="$RUN/ssh-ctl"; SSH=(ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
-  ssh -o ControlMaster=yes -o ControlPath="$ctl" -o ControlPersist=no -o BatchMode=yes -o ConnectTimeout=20 -fN "${dest[@]}" \
+  ctl="$RUN/ssh-ctl"; SSH=(fv_ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
+  fv_ssh -o ControlMaster=yes -o ControlPath="$ctl" -o ControlPersist=no -o BatchMode=yes -o ConnectTimeout=20 -fN "${dest[@]}" \
     || { ctl=""; verdict 3 ERROR "cannot open the ssh connection to worker $rname"; }
   trap 'remote_cleanup; kill_local' EXIT; trap 'exit 130' INT TERM HUP
   rhome=$("${SSH[@]}" 'printf %s "$HOME"' < /dev/null)

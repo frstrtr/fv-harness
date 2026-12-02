@@ -1,4 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# -p: bash ignores BASH_ENV, ENV, SHELLOPTS and exported functions (an exported `sha256sum` or `ssh-keygen` function
+# would otherwise shadow the tool); TMOUT, FUNCNEST and POSIXLY_CORRECT, which -p still imports, are unset (and posix
+# mode left) before anything reads. Every bash script the gate runs starts the same way. A direct run still uses the
+# caller's PATH; formal_task runs the gate with the system PATH.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # spec_lock.sh — record, sign or verify the SPEC_LOCK of a project's trusted files.
 #
 #   spec_lock.sh lock  PROJECT LOCKFILE   write the manifest (LOCKFILE = locks/<name>.sha256)

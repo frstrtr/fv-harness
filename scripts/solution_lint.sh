@@ -1,4 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# bash -p (no BASH_ENV, ENV, SHELLOPTS or exported functions); TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix mode off.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # solution_lint.sh PROJECT — policy lint over spec/solution/ (defence in depth; the kernels and
 # comparator are the real judges). Exit 0 clean, 1 violations.
 #

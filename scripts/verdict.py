@@ -45,4 +45,6 @@ print(json.dumps({
     "test_hooks": (run_p / "test_hooks.txt").read_text().split() if (run_p / "test_hooks.txt").is_file() else [],
     # The pre-sign rehearsal's identifier (FV_TEST_HOOK_REHEARSAL_KEY), or null: never countable.
     "rehearsal": (run_p / "rehearsal.txt").read_text().strip() if (run_p / "rehearsal.txt").is_file() else None,
+    # Caller settings that change what the gate trusts (FV_SIGNER_PINS, FV_LOCK_STORE), by name; CLOSE refuses any.
+    "settings_overrides": (run_p / "settings_overrides.txt").read_text().split() if (run_p / "settings_overrides.txt").is_file() else [],
 }, indent=2))

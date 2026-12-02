@@ -1,14 +1,16 @@
-# v0.3.4 reds: each new control run against the code without its feature (gate host, cores 12-15), the test hooks
-# kept. WRONG is the expected result here.
-# RE (5ffb6f4): gate_inner.sh without the lock-copy re-check and comparing regular files only (as in v0.3.3),
+# v0.3.4 reds: each new control run against the code without its feature (gate host, cores 12-15 unless named), the
+# test hooks kept. WRONG is the expected result here. A commit named below is in the release history; where a red ran
+# on a commit of an earlier draft of this branch, the commit named has the identical code (every file but *.md and
+# tests/harness_fv_controls/evidence).
+# RE (fe22d21): gate_inner.sh without the lock-copy re-check and comparing regular files only (as in v0.3.3),
 # verify_proof.sh without the re-check before the verdict, formal_task.py as at 6720a8e (CLOSE not comparing with the
 # audit): c118 (g)-(j), c119
 c118_inner_rechecks    WRONG  (g) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (h) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (i) exit=2 staged=BLOCKED [BLOCKED: staged tree trusted differs from the lock or its staging before audit]; (j) exit=0 lock_copy=; 
 c119_close_audited     WRONG  (a) exit=1 [KeyError: 'cmake_dir']; (c) exit=1 [KeyError: 'cmake_dir']; (b) exit=1 [KeyError: 'cmake_dir']; 
 # c118 (i) above is the earlier single edit of the lock copy: BLOCKED by the tree re-hash, a later layer. It is now a
-# consistent double edit (681a5d5); its red on 681a5d5, with the same RE patches:
+# consistent double edit (7a4d228); its red on 7a4d228, with the same RE patches:
 c118_inner_rechecks    WRONG  (g) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (h) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (i) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; (j) exit=0 lock_copy=; 
-# c115 (d) isolated (681a5d5 with only the (d) red: the lock checked in place, lock.manifest still the link to the
+# c115 (d) isolated (7a4d228 with only the (d) red: the lock checked in place, lock.manifest still the link to the
 # gate's copy). The genuine lock passes the check, the forged copy names the edited challenge, and the edited
 # challenge is audited and passes:
 c115_gate_held_out     WRONG  (d) exit=0 lock=PASS trusted=staged; 
@@ -21,19 +23,19 @@ c115_gate_held_out     WRONG  (d) exit=0 lock=PASS trusted=staged;
 # the genuine G back. The gate's copy was the forged F (b18b7174…), lock.manifest was G (64e0f8f7…), and the held-out
 # step compared the edited project with G. The two reds interacted; nothing changed during the run. On the release
 # code lock.manifest is the link to the copy, so that path does not exist.
-# RX (4a32f23): gate_inner.sh reading the manifest through the run's lock.manifest link, the copies checked but not the
-# link; formal_task.py as at 5a6bda7 (CLOSE without the signed-lock check and without the fuzz record's lock digest):
+# RX (725f518): gate_inner.sh reading the manifest through the run's lock.manifest link, the copies checked but not the
+# link; formal_task.py as at 7502280 (CLOSE without the signed-lock check and without the fuzz record's lock digest):
 # c118 (k), c119 (e), (f). c119 (a)'s refusal there comes from the earlier check, worded differently.
 c118_inner_rechecks    WRONG  (k) exit=0 staged=PASS [every staged tree matches the lock and its staging (last check: before comparator_export)]; 
 c119_close_audited     WRONG  (a) exit=3 [[c119a-565648] CLOSE -> ERROR: CLOSE refused: the gate audited the lock with digest '64e0f8f79ee7b9a]; (f) exit=0 [[c119f-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119f-565648/cl]; (e) exit=0 [[c119e-565648] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119e-565648/cl]; 
-# RY (cfcec03): formal_task.py without the recorded-tree check, with the integrity checks after the coverage decision (as
+# RY (d38df97): formal_task.py without the recorded-tree check, with the integrity checks after the coverage decision (as
 # before), and without the source comparison, the CLOSE test hook kept: c119 (g), (h), (i).
 c119_close_audited     WRONG  (g) exit=0 [[c119g-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119g-1052253/closure.js]; (h) exit=11 [[c119h-1052253] CLOSE refused: reduced coverage (no classification record); the task stays in CLOSE: close it ]; (i) exit=0 [[c119i-1052253] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119i-1052253/closure.js]; 
 # The source record and CLOSE over the sources (c120, c121). Reds on the gate host, cores 12-15, test hooks kept. WRONG is the expected result.
-# RA: the release candidate d6b60f4 itself, with the new controls (c120 on d6b60f4's run_fuzz.sh; its c121 fails on the record format, not shown):
+# RA: the release candidate ab0437f itself, with the new controls (c120 on ab0437f's run_fuzz.sh; its c121 fails on the record format, not shown):
 c120_source_record WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","impl":["cached.pyc","ledger.hpp"]}; (b) exit=0 {"verdict":"PASS","detail":"no mismatch"}; (c) exit=3 {"verdict":"ERROR","detail":"fuzzer build failed (see <fv_root>/runs/v034f-v034RA-trimfz5.c5U1/out/c120/c/run/fuzz.log)"}; (d) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; (e) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; 
 # (c) above is ERROR for another reason: the C++ build fails without the implementation directory. The new rule stops before any build.
-# RB/RD: the new record format with d6b60f4's rules (names pruned at any depth, links skipped, a missing directory recorded as
+# RB/RD: the new record format with ab0437f's rules (names pruned at any depth, links skipped, a missing directory recorded as
 # {}, .git/.lake excluded at any depth as directories only, no completeness or link refusal at CLOSE, the tree check over
 # the project only and only for git, hooks unconfined, a hooked CLOSE closing, SRC_CHECKED inherited):
 c120_source_record WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","impl":["cached.pyc","ledger.hpp"]}; (b) exit=0 {"verdict":"PASS","detail":"no mismatch"}; (c) exit=3 {"verdict":"ERROR","detail":"fuzzer build failed (see <fv_root>/runs/v034f-v034RB-trimfz5.iSyw/out/c120/c/run/fuzz.log)"}; (e) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; 
@@ -41,20 +43,76 @@ c121_close_sources     WRONG  (a) exit=11 state=BLOCKED [[c119121a-1902475] CLOS
 # RC: the re-check before the verdict removed (c120 (d), (e)):
 c120_source_record WRONG (d) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; (e) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_SRC_EDIT"]}; 
 # Nothing that can run left out of the tree (c122), the clean environment (c123, c36 (k)). Reds on the gate host, cores 12-15.
-# RF: c4bbbfe with the new controls (ignored files allowed by the tree check, the corpus left out whole, the caller's
+# RF: 1ae4431 with the new controls (ignored files allowed by the tree check, the corpus left out whole, the caller's
 # environment inherited, the impl dir as given, the record passed to jq as an argument):
 c122_close_whole_tree  WRONG  (122a) exit=0 [[c119122a-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122a-2341588/clos]; (122b) exit=0 [[c119122b-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122b-2341588/clos]; (122f) exit=0 [[c119122f-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122f-2341588/clos]; (c) corpus/x.h not in the source record; (122c) exit=0 [[c119122c-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122c-2341588/clos]; (122h) exit=0 [[c119122h-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122h-2341588/clos]; (122e) exit=0 [[c119122e-2341588] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119122e-2341588/clos]; 
 c120_source_record WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","impl":["build/build","build/x.cpp","cached.pyc","ledger.hpp"]}; 
 c123_clean_env WRONG (a) exit=1 shim=ran {"verdict":"FAIL","detail":"regression replay failed on the persisted corpus: LEAK: Direct leak of 32 byte(s","path":null}; (b) verdict=ERROR built= record=null; (c) verdict=PASS built=<fv_root>/runs/v034g-v034RF-trimfz7.GJ1v/out/c123/c/fuzz/../impl record=<fv_root>/runs/v034g-v034RF-trimfz7.GJ1v/out/c123/c/impl; (d) exit=3 {"verdict":"ERROR","detail":"fuzz.json could not be written completely"}; 
-# c120 (a) above: the corpus seeds are not in the record (c4bbbfe left the whole corpus out). c123 (a): the leak is
+# c120 (a) above: the corpus seeds are not in the record (1ae4431 left the whole corpus out). c123 (a): the leak is
 # still reported (the harness's own LSAN/libFuzzer settings win over ASAN_OPTIONS here), but the caller's clang++
 # shim built the fuzzer and nothing records the environment; (b) the linked --impl-dir is refused as a link.
 # RG: this release without the clean re-exec and without the JVM-variable refusal (c36 (k)):
 c36k WRONG exit=0 picked-up=6 [no mismatch]
-# RF for c36 (k) (c4bbbfe refused the variable instead):
+# RF for c36 (k) (1ae4431 refused the variable instead):
 c36k WRONG exit=3 picked-up=none [JAVA_TOOL_OPTIONS is set in the environment ('-Xint'): it would change the reference executor; unset it]
-# The environment guard (c124) and git rewrites (c125). Reds on 66cbfd8 with the new controls (gate host, cores 12-15):
+# The environment guard (c124) and git rewrites (c125). Reds on 95652a4 with the new controls (gate host, cores 12-15):
 # the shebang #!/usr/bin/env bash (a bash or env shim on PATH runs first), env -0 by PATH, BASH_ENV and imported
 # functions honoured; CLOSE's git calls with the caller's GIT_* and replace objects.
 c125_git_rewrites      WRONG  (125a) exit=0 [[c119125a-3362523] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119125a-3362523/clos]; (b) exit=0 commit=d593812de450 equal=true (X 283f7bd9df7b); (c) exit=0 [OK: git diff gate vs HEAD clean outside spec/solution]; 
 c124_env_guard WRONG exit=0 ran=[bash-env-ran bash-shim-ran env-shim-ran] {"verdict":"PASS","detail":"no mismatch","path":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin","overrides":null}; 
+# Fixes made after an independent review of the release candidate, and c126 with the configured floors. Each red is
+# the commit before the fix, or that commit with only the fix's check taken out, run with the new control cases.
+# The environment guard skipped when the caller sets TMOUT or FUNCNEST (fixed in 5b149b1; c124 (b)-(d)): red on
+# 44640ec, cores 8-11.
+c124_env_guard WRONG (tmout) exit=0 {"verdict":"PASS","detail":"no mismatch","path":"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin"} [[02:39:09] fuzz verdict PASS (exit 0): no mismatch]; (funcnest) exit=1  [<harness>/fuzz/run_fuzz.sh: line 756: BIN: unbound variable]; (d) exit=3 [error: unknown argument --fv-clean-child]; 
+# A newline in an FV_* value hiding an override from the record (fixed in 20a12a5; c124 (e)), and the caller's ssh
+# agent socket reaching the implementation under test (fixed in 060d895; c124 (f)): red on 5b149b1, cores 8-11.
+c124_env_guard WRONG (e) exit=0 {"verdict":"PASS","overrides":[],"solc_version":"0.8.39"} [[02:44:04] fuzz verdict PASS (exit 0): no mismatch]; (f) exit=1 {"verdict":"FAIL","detail":"regression replay failed on the persisted corpus: fuzzer: ERROR: libFuzzer: deadly","ssh_agent":true,"overrides":[]}; 
+# c124 (g), the ssh worker commands still get the agent: red on 34625cc with the socket dropped in fuzz/run_fuzz.sh,
+# cores 8-11 ((f) PASS there as well, so only (g) is the red).
+c124_env_guard WRONG (f) exit=0 {"verdict":"PASS","detail":"no mismatch","ssh_agent":false,"overrides":[]}; (g) exit=3 proxy-saw=[unset] {"verdict":"ERROR","detail":"cannot open the ssh connection to worker C124","ssh_agent":false}; 
+# The oracle copy not checked against the lock it was checked with (fixed in e0442c3; c120 (f)): red on e0442c3 with
+# that check taken out, cores 8-11.
+c120_source_record WRONG (f) exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":["FV_TEST_HOOK_ORACLE_EDIT"]}; 
+# CLOSE closing with the closed tree "unknown" when git cannot read the project or there is none (fixed in b34aea2;
+# c121 (i), (j)): red on 34625cc, cores 8-11.
+c121_close_sources     WRONG  (121i) exit=0 [[c119121i-1009386] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119121i-1009386/clos]; (121j) exit=0 [[c119121j-1009386] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119121j-1009386/clos]; 
+#   The same rule on 0a18b8d's own suite: its closures with the source "unknown" (c108 and the language rehearsal,
+#   whose projects were not git repositories; both now git-init their copies). First column: the closed tree's source.
+#     unknown f71d25646b591d2b ./c108/c108-a-248754/closure.json
+#     unknown 3e6ce27646525e2a ./c108/c108-b-248754/closure.json
+#     unknown 6a31f48f01682e79 ./tasks/lang-cpp-good/closure.json
+#     unknown 264f3450987bfbe3 ./tasks/lang-evm-good/closure.json
+#     unknown 684229cfd5662cae ./tasks/lang-python-good/closure.json
+#     unknown 5083820844dd27e3 ./tasks/lang-rust-good/closure.json
+#     unknown c682ac7814d1c8a0 ./tasks/lang-tron-tvm-good/closure.json
+# The audit and CLOSE's signature re-check run under the caller's environment, functions and pins file (fixed in
+# f7ad559; c119 (k), (l), in the order of e842e4f): red on b34aea2.
+c119_close_audited     WRONG  (k) exit=0 [[c119k-1027783] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119k-1027783/closure.js]; (l) gate with FV_SIGNER_PINS: {"verdict":"PASS","settings_overrides":null}; (l) exit=0 [[c119l-1027783] CLOSE -> CLOSED: closure bundle written: <fv_root>/tasks/c119l-1027783/closure.js]; 
+# A disk ERROR in the gate not winning over a FAIL (fixed in 1d68100; c126 (e)): red on 1d68100 with verify_proof.sh's
+# disk check taken out.
+c126_disk_guard        WRONG  (e) exit=1 disk=ERROR native=FAIL {"verdict":"FAIL"} [disk guard: 0 GiB free on the filesystem of <fv_root>, below 10 GiB (after comparator_native) ]; 
+# c126 itself (b25f9ec, 319e001): red on 0a18b8d with scripts/disk_guard.sh replaced by a stub that always passes.
+c126_disk_guard        WRONG  (a) 20G exit=0 40G exit=0; (b) watch exit=0 marker=[]; (c) exit=3 disk= {"verdict":"ERROR","test_hooks":["FV_TEST_HOOK_FREE_KB"]}; (d) suite exit=124 [c1_clean               WRONG  exit 3 (want 0); netns=ERROR (want PASS); config=MISSING (want PASS); comparator_native=MI]; 
+# c126 with the probe values from the configured floors (9930185): red is 036cafa's c126 under the hosted runner's
+# floors (6 and 2 GiB; its (a) and (b) assumed 30 and 10). The green ran under 6/2 and under 30/10.
+c126_disk_guard        WRONG  (a) 20G exit=0 40G exit=0; (b) watch exit=0 marker=[]; 
+# Fixes made after a second independent review of the release candidate. Reds on 2d05bf0 (cores 12-15) with the new
+# control cases; the greens are in summary.txt.
+# The gate's --git-base diff gate failing open: git's failure gave an empty change list and "OK ... clean" (fixed in
+# afbe67b; c125 (d) a base naming no commit, (e) a base git reads as an option, (f) no repository, (g) a clean
+# repository). (f) was BLOCKED there, but for the wrong reason: git's error text was taken for a replace ref. (g)'s
+# "written=yes" is (e)'s file, still present; the check now applies to (e) only.
+c125_git_rewrites      WRONG  (d) exit=0 written=no [OK: git diff gate vs no-such-commit clean outside spec/solution]; (e) exit=0 written=yes [OK: git diff gate vs --output=<fv_root>/runs/r2b-red-c125.SKG5/out/c125/e-written clean]; (f) exit=2 written=yes [BLOCKED: git diff gate: the repository rewrites its history (fatal: not a git repository (or any par]; (g) exit=0 written=yes [OK: git diff gate vs HEAD clean outside spec/solution]; 
+# FV_* names outside [A-Z0-9_] (FV_lower, FV_A-B) reaching every child with no record of them (fixed in afbe67b;
+# c124 (h) a direct run, (i) formal_task's COUPLE command):
+c124_env_guard WRONG (h) exit=0 {"verdict":"PASS","values":[],"overrides":[]} [[04:37:02] fuzz verdict PASS (exit 0): no mismatch]; (i) exit=0 argv=31 {"verdict":"PASS","overrides":[]} [[04:37:16] fuzz verdict PASS (exit 0): no mismatch]; 
+# The disk guard taking a floor of 0 (the check switched off) or 010 (read as octal 8) (fixed in afbe67b; c126 (f)):
+c126_disk_guard        WRONG  (f) floor 0 exit=0 []; (f) floor 010 exit=0 []; 
+# A caller's BASH_ENV file and exported functions reaching the gate's child scripts on a direct run (solution_lint.sh
+# was #!/usr/bin/env bash; fixed in afbe67b; c135, named c127 when this red ran):
+c127_gate_child_env    WRONG  exit=1 lint=PASS ran=[bash-env-ran]; 
+# The control suite not checking the disk at its end (fixed in afbe67b): a suite with only c114, the free-space hook
+# giving enough at the start and in the watcher's first check and 1 KiB at the end, ended with exit 0 and no marker
+# (with the fix: exit 3, "not countable: ... (at the end of the suite)"):
+#   [04:39:03] 0 control(s) misbehaved, 0 skipped (toolchain absent); summary <fv_root>/runs/r2c-red-end.8swq/out/summary.txt

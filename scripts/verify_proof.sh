@@ -1,4 +1,9 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# -p: bash ignores BASH_ENV, ENV, SHELLOPTS and exported functions (an exported `sha256sum` or `ssh-keygen` function
+# would otherwise shadow the tool); TMOUT, FUNCNEST and POSIXLY_CORRECT, which -p still imports, are unset (and posix
+# mode left) before anything reads. Every bash script the gate runs starts the same way. A direct run still uses the
+# caller's PATH; formal_task runs the gate with the system PATH.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # verify_proof.sh — the isolated verification gate (Module 4).
 #
 #   verify_proof.sh --project DIR --lock LOCKFILE [--expect-fingerprint SHA256:...] [--out RUNDIR] [--git-base REV]
@@ -106,6 +111,16 @@ if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY+x}" ]; then
     stage_set rehearsal BLOCKED; cat "$RUN/stages/rehearsal.log"; finish 2 BLOCKED; }
   printf '%s\n' "$FV_TEST_HOOK_REHEARSAL_KEY" > "$RUN/rehearsal.txt"
 fi
+# Caller settings that change what the gate trusts (another pins file, another lock store): recorded by name in
+# verdict.json (settings_overrides); CLOSE refuses such a verdict. formal_task.py never passes them.
+# The disk floors are config (config/pins.env, a site's config/hosts.env): a caller value that config/ would not give is
+# recorded the same way.
+fv_cfg_disk=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH=/usr/bin:/bin /bin/bash -p -c \
+  '. "$1"; echo "$FV_DISK_START_GB $FV_DISK_FLOOR_GB"' _ "$HERE/../config/pins.env" 2>/dev/null)
+{ for v in FV_SIGNER_PINS FV_LOCK_STORE; do [ -z "${!v:-}" ] || echo "$v"; done
+  [ "${FV_DISK_START_GB:-} ${FV_DISK_FLOOR_GB:-}" = "$fv_cfg_disk" ] || for v in FV_DISK_START_GB FV_DISK_FLOOR_GB; do
+    [ "${!v:-}" = "$(cut -d' ' -f$([ $v = FV_DISK_START_GB ] && echo 1 || echo 2) <<< "$fv_cfg_disk")" ] || echo "$v"; done
+} > "$RUN/settings_overrides.txt"
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).
 if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then stage_set disk ERROR; cat "$RUN/stages/disk.log"; finish 3 ERROR; fi
@@ -164,14 +179,23 @@ expect=(); [ -n "$expect_fp" ] && expect=(--expect-fingerprint "$expect_fp")
     # system configuration, and ignoring replace objects; a repository with replace refs or grafts is BLOCKED.
     gitc() { /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 \
                GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$proj" "$@"; }
-    rewr=$(gitc for-each-ref --format='%(refname)' refs/replace/ 2>&1 | head -1)
-    gp=$(gitc rev-parse --git-path info/grafts 2>/dev/null); case "$gp" in /*) ;; ?*) gp="$proj/$gp" ;; esac
-    changed=$(gitc diff --name-only "$git_base" -- . ":(exclude)$FV_SOLUTION_REL" ; \
-              gitc ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL")
-    if [ -n "$rewr" ] || { [ -n "$gp" ] && [ -e "$gp" ]; }; then
-      echo "BLOCKED: git diff gate: the repository rewrites its history (${rewr:-info/grafts})"; rc=2
-    elif [ -n "$changed" ]; then echo "BLOCKED: git diff gate vs $git_base:"; echo "$changed"; rc=2
-    else echo "OK: git diff gate vs $git_base clean outside $FV_SOLUTION_REL"; fi
+    # Fails closed: every git call's exit status is checked (a failed diff would otherwise read as "no change"), and
+    # the base is resolved to a commit first, after --end-of-options (a base starting with "-" is never an option).
+    if ! gp=$(gitc rev-parse --git-path info/grafts) || ! rewr=$(gitc for-each-ref --format='%(refname)' refs/replace/); then
+      echo "BLOCKED: git diff gate: git cannot read the repository at $proj"; rc=2
+    elif ! base_c=$(gitc rev-parse --verify --quiet --end-of-options "$git_base^{commit}"); then
+      echo "BLOCKED: git diff gate: --git-base '$git_base' names no commit in $proj"; rc=2
+    else
+      case "$gp" in /*) ;; ?*) gp="$proj/$gp" ;; esac
+      if [ -n "$rewr" ] || { [ -n "$gp" ] && [ -e "$gp" ]; }; then
+        r1=${rewr%%$'\n'*}; echo "BLOCKED: git diff gate: the repository rewrites its history (${r1:-info/grafts})"; rc=2
+      elif ! d=$(gitc diff --name-only --end-of-options "$base_c" -- . ":(exclude)$FV_SOLUTION_REL") \
+           || ! u=$(gitc ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL"); then
+        echo "BLOCKED: git diff gate: git failed comparing with $git_base ($base_c)"; rc=2
+      elif [ -n "$d$u" ]; then
+        echo "BLOCKED: git diff gate vs $git_base (commit $base_c):"; [ -z "$d" ] || echo "$d"; [ -z "$u" ] || echo "$u"; rc=2
+      else echo "OK: git diff gate vs $git_base clean outside $FV_SOLUTION_REL (commit $base_c)"; fi
+    fi
   fi
   exit "$rc"
 ) > "$RUN/stages/lock.log" 2>&1 && lock_rc=0 || lock_rc=$?
@@ -292,8 +316,9 @@ if sudo -n true 2>/dev/null; then
   sudo -n unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
     env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" \
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
+    FV_DISK_FLOOR_GB="$FV_DISK_FLOOR_GB" ${FV_TEST_HOOK_FREE_KB:+FV_TEST_HOOK_FREE_KB="$FV_TEST_HOOK_FREE_KB"} ${FV_TEST_HOOK_FREE_KB_FILE:+FV_TEST_HOOK_FREE_KB_FILE="$FV_TEST_HOOK_FREE_KB_FILE"} \
     FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \
-    bash "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
+    /bin/bash -p "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
 else
   echo "cannot create a network namespace (sudo -n unavailable)" > "$RUN/inner.log"
   stage_set netns ERROR
@@ -303,6 +328,9 @@ fi
 any() { local want="$1"; shift; for s in "$@"; do [ "$(stage_get "$s")" = "$want" ] && return 0; done; return 1; }
 AUDIT=(lint comparator_native export comparator_export con_leche con_ron con_leche_compare)
 [ "$(stage_get staged)" = PASS ] || { cat "$RUN/stages/staged.log" 2>/dev/null; finish 2 BLOCKED; }
+# Free space fell below the floor before or after a step: no verdict, whatever a stage said (a FAIL may be a write that
+# failed). It wins over FAIL; only BLOCKED (a changed tree) comes first.
+if [ "$(stage_get disk)" = ERROR ]; then cat "$RUN/stages/disk.log" 2>/dev/null; finish 3 ERROR; fi
 if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
 if any FAIL spec_sat spec_mutation; then finish 1 FAIL; fi

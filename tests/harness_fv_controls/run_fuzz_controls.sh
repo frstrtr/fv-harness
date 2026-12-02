@@ -87,7 +87,8 @@
 #   c116_retain_uncaptured  a generation that stops on an input it could not leave behind (a test hook: its artifact
 #                 directory unwritable, the recording off) is ERROR "not captured", never PASS: (a) a trap,
 #                 (b) an AddressSanitizer report, (c) a LeakSanitizer report.
-#   c120_source_record  the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
+#   c120_source_record  (f) the oracle copy is checked against the lock: a writer between the lock check and the copy
+#                 is BLOCKED before any build. And the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
 #                 subdirectory of the implementation, a .pyc file and a file named build, and a source in a target/
 #                 subdirectory of the binding, are all recorded, and of the corpus only the files not named by their
 #                 content (the seeds); (b) a symbolic link in the implementation: ERROR
@@ -103,7 +104,21 @@
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
 #                 used the system compiler (PASS), fuzz.json records the clean PATH, and the caller's FV_PY is an
-#                 override in the record.
+#                 override in the record. (b) TMOUT=0.000001 and (c) FUNCNEST=1 (bash -p still imports both: a read
+#                 that times out, a function call that aborts) with LC_ALL=C.UTF-8, CC=/nonexistent/cc and
+#                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
+#                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
+#                 (h) FV_* names outside [A-Z0-9_] (FV_lower, FV_A-B), which the record cannot hold: ERROR (exit 3)
+#                 before any build, naming the count; (i) the same through formal_task's COUPLE command
+#                 (fuzz_env_cmd): ERROR. Red: PASS, neither name in the record.
+#                 (e) FV_SOLC_VERSION (a value config/ sets) given as config/'s own value, a newline and more: ERROR
+#                 (exit 3) before any build, naming it (a line-by-line comparison would see config/'s value and record
+#                 no override). (f) With
+#                 SSH_AUTH_SOCK set by the caller, an implementation that traps when it sees SSH_AUTH_SOCK or the
+#                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
+#                 override. (g) The ssh worker path still gets the socket: --remote ssh:C124:1 whose ssh arguments
+#                 (FV_WORKER_SSH_C124: -F /dev/null and a ProxyCommand that records the SSH_AUTH_SOCK it sees, then
+#                 fails; a worker target that any bundle meets) make the worker connection fail (ERROR), and the ProxyCommand saw the caller's socket.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
 #                 is recorded (no classification, no retention), never silent.
 #   c113_hook_hosts_env  a test hook set in config/hosts.env without export is recorded in fuzz.json test_hooks.
@@ -587,8 +602,17 @@ for k in d e; do
   { [ $rk -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("changed during the campaign")) and .test_hooks == ["FV_TEST_HOOK_SRC_EDIT"]' \
       "$V120/$k/run/fuzz.json" > /dev/null; } || r120+="($k) exit=$rk $(jq -c '{verdict, detail, test_hooks}' "$V120/$k/run/fuzz.json" 2>/dev/null | cut -c1-160); "
 done
+# (f) The oracle copy is checked against the lock it was checked with: a writer between the lock check and the copy
+# (FV_TEST_HOOK_ORACLE_EDIT on a copy of the fixture project) is BLOCKED before any build, and the hook is recorded.
+mk120 f; cp -r "$FIX" "$V120/f/proj"; rm -rf "$V120/f/proj/.lake"
+env FV_TEST_HOOK_ORACLE_EDIT=spec/challenge/Challenge.lean "$ROOT/fuzz/run_fuzz.sh" --lean-project "$V120/f/proj" --lock "$LOCK" \
+  --cmake-dir "$V120/f/fuzz" --target diff_transfer --corpus "$V120/f/fuzz/corpus" --no-merge --out "$V120/f/run" --runs 1 \
+  --impl-dir "$V120/f/impl" > "$V120/f/run_fuzz.out" 2>&1; rf=$?
+{ [ $rf -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("the oracle copy differs from the lock"))
+     and (.test_hooks | index("FV_TEST_HOOK_ORACLE_EDIT"))' "$V120/f/run/fuzz.json" > /dev/null && [ ! -d "$V120/f/run/build" ]; } \
+  || r120+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:100]), test_hooks}' "$V120/f/run/fuzz.json" 2>/dev/null); "
 if [ -z "$r120" ]; then
-  echo "c120_source_record OK (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
+  echo "c120_source_record OK (f) a writer between the lock check and the oracle copy: BLOCKED before any build; (a) sources under build/ and target/, a .pyc and a file named build recorded, the corpus left out; (b) a link: ERROR before the build; (c) no implementation directory: ERROR; (d) a writer after the build: ERROR at the re-check, hook recorded; (e) the same with SRC_CHECKED=1 inherited: ERROR"
 else
   echo "c120_source_record WRONG $r120"; fails=1
 fi
@@ -654,8 +678,57 @@ ran=$(cd "$V124" && ls env-shim-ran bash-shim-ran bash-env-ran env-function-ran 
 { [ $r -eq 0 ] && [ -z "$ran" ] && jq -e '.verdict == "PASS" and .env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
     and (.env.overrides | index("FV_PY")) and (.env.values | has("V124_FN_MARK") | not)' "$j" > /dev/null; } \
   || r124+="exit=$r ran=[${ran% }] $(jq -c '{verdict, detail: (.detail | .[0:90]), path: .env.path, overrides: .env.overrides}' "$j" 2>/dev/null); "
+for k in tmout funcnest; do   # (b), (c)
+  mkdir -p "$V124/$k-corpus"; cp -r "$CPP/corpus/." "$V124/$k-corpus/"
+  case $k in tmout) kv=TMOUT=0.000001 ;; funcnest) kv=FUNCNEST=1 ;; esac
+  env "$kv" LC_ALL=C.UTF-8 CC=/nonexistent/cc CXX=/nonexistent/c++ ASAN_OPTIONS=detect_leaks=0:halt_on_error=0 \
+    "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+    --corpus "$V124/$k-corpus" --no-merge --out "$V124/$k" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" \
+    > "$V124/$k.out" 2>&1; rk=$?
+  { [ $rk -eq 0 ] && jq -e '.verdict == "PASS" and .env.path == "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"' \
+      "$V124/$k/fuzz.json" > /dev/null; } \
+    || r124+="($k) exit=$rk $(jq -c '{verdict, detail: (.detail | .[0:90]), path: .env.path}' "$V124/$k/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/$k.out" | cut -c1-100)]; "
+done
+env LC_ALL=C.UTF-8 CC=/nonexistent/cc "$ROOT/fuzz/run_fuzz.sh" --fv-clean-child --lean-project "$FIX" --lock "$LOCK" \
+  --cmake-dir "$CPP" --target diff_transfer --no-merge --out "$V124/spoof" --runs 1 > "$V124/spoof.out" 2>&1; rd=$?   # (d)
+{ [ $rd -eq 3 ] && grep -q 'not the clean one' "$V124/spoof.out" && [ ! -e "$V124/spoof/fuzz.json" ]; } \
+  || r124+="(d) exit=$rd [$(tail -1 "$V124/spoof.out" | cut -c1-120)]; "
+mkdir -p "$V124/nl-corpus"; cp -r "$CPP/corpus/." "$V124/nl-corpus/"   # (e)
+env FV_SOLC_VERSION="$FV_SOLC_VERSION"$'\n0.0.0' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/nl-corpus" --no-merge --out "$V124/nl" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/nl.out" 2>&1; re=$?
+{ [ $re -eq 3 ] && grep -q 'an FV_\* value holds a newline (FV_SOLC_VERSION)' "$V124/nl.out" && [ ! -d "$V124/nl/build" ]; } \
+  || r124+="(e) exit=$re $(jq -c '{verdict, overrides: .env.overrides, solc_version: .env.values.FV_SOLC_VERSION}' "$V124/nl/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/nl.out" | cut -c1-120)]; "
+V124F="$V124/ssh-fuzz"; mkdir -p "$V124F" "$V124/ssh-corpus"; cp -r "$CPP/." "$V124F/"; cp -r "$CPP/corpus/." "$V124/ssh-corpus/"   # (f)
+sed -i '1i #include <cstdlib>  // c124 (f)' "$V124F/binding.hpp"
+sed -i 's|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  if (std::getenv("SSH_AUTH_SOCK") \|\| std::getenv("RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)\n  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|' "$V124F/binding.hpp"
+grep -q 'RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)' "$V124F/binding.hpp" || r124+="(f) setup: binding line not found; "
+env SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V124F" --target diff_transfer \
+  --corpus "$V124/ssh-corpus" --no-merge --out "$V124/ssh" --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/ssh.out" 2>&1; rf=$?
+{ [ $rf -eq 0 ] && jq -e '.verdict == "PASS" and .env.ssh_agent == true and .env.overrides == []' "$V124/ssh/fuzz.json" > /dev/null; } \
+  || r124+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent, overrides: .env.overrides}' "$V124/ssh/fuzz.json" 2>/dev/null); "
+mkdir -p "$V124/g-corpus"; cp -r "$CPP/corpus/." "$V124/g-corpus/"   # (g)
+printf '#!/bin/sh\nprintf "%%s" "${SSH_AUTH_SOCK:-unset}" > %q\nexit 1\n' "$V124/g-proxy-saw" > "$V124/g-proxy"; chmod +x "$V124/g-proxy"
+env SSH_AUTH_SOCK="$V124/agent.sock" FV_WORKER_SSH_C124="-F /dev/null -o ProxyCommand=$V124/g-proxy c124-worker" \
+  FV_WORKER_GLIBC_MAX_C124=99.0 FV_WORKER_GLIBCXX_MAX_C124=99.0 \
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$V124/g-corpus" \
+  --no-merge --out "$V124/g" --runs 100 --remote ssh:C124:1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/g.out" 2>&1; rg=$?
+{ [ $rg -eq 3 ] && [ "$(cat "$V124/g-proxy-saw" 2>/dev/null)" = "$V124/agent.sock" ] \
+    && jq -e '.env.ssh_agent == true and (.detail | contains("cannot open the ssh connection"))' "$V124/g/fuzz.json" > /dev/null; } \
+  || r124+="(g) exit=$rg proxy-saw=[$(cat "$V124/g-proxy-saw" 2>/dev/null)] $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent}' "$V124/g/fuzz.json" 2>/dev/null); "
+mkdir -p "$V124/h-corpus"; cp -r "$CPP/corpus/." "$V124/h-corpus/"   # (h)
+env FV_lower=1 'FV_A-B=2' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/h-corpus" --no-merge --out "$V124/h" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/h.out" 2>&1; rh=$?
+{ [ $rh -eq 3 ] && grep -q 'FV_\* name(s) outside \[A-Z0-9_\]' "$V124/h.out" && [ ! -d "$V124/h/build" ]; } \
+  || r124+="(h) exit=$rh $(jq -c '{verdict, values: (.env.values | keys | map(select(test("^FV_(lower|A)")))), overrides: .env.overrides}' "$V124/h/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/h.out" | cut -c1-120)]; "
+mkdir -p "$V124/i-corpus"; cp -r "$CPP/corpus/." "$V124/i-corpus/"   # (i)
+mapfile -d '' c124i < <(env FV_lower=1 'FV_A-B=2' /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import formal_task as f; sys.stdout.write("\0".join(f.fuzz_env_cmd(sys.argv[2:])) + "\0")' \
+  "$ROOT/scripts" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/i-corpus" --no-merge --out "$V124/i" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl")
+"${c124i[@]}" > "$V124/i.out" 2>&1; ri=$?
+{ [ ${#c124i[@]} -gt 5 ] && [ $ri -eq 3 ] && grep -q 'FV_\* name(s) outside \[A-Z0-9_\]' "$V124/i.out" && [ ! -d "$V124/i/build" ]; } \
+  || r124+="(i) exit=$ri argv=${#c124i[@]} $(jq -c '{verdict, overrides: .env.overrides}' "$V124/i/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/i.out" | cut -c1-120)]; "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override; (g) the ssh worker command still gets it; (h) FV_* names outside [A-Z0-9_]: ERROR before any build, (i) also through formal_task's COUPLE command"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
@@ -697,6 +770,8 @@ fi
 # refused; (d) a retention budget at or below the corpus it starts from (retain_runs = 10): refused as having
 # generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage.
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
+# A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copy committed.
+(cd "$D108/proj" && git init -q && git add -A && git -c user.name=c108 -c user.email=c108@localhost commit -qm c108)
 # A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution).
 L108=$(sha256sum < "$LOCK" | cut -d' ' -f1)
 jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}   # in the rehearsal, as its gate records it:

@@ -263,7 +263,21 @@ def fuzz_env_cmd(cmd: list[str]) -> list[str]:
     def ok(n: str) -> bool:
         return any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow)
     keep = [f"{k}={v}" for k, v in sorted(os.environ.items()) if ok(k)]
+    if os.environ.get("SSH_AUTH_SOCK"):   # for the ssh worker path only: run_fuzz.sh keeps it from every other child
+        keep.append(f"SSH_AUTH_SOCK={os.environ['SSH_AUTH_SOCK']}")
     return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+
+
+def trusted_cmd(cmd: list[str]) -> list[str]:
+    """A harness script of the trusted side (the gate, the lock check) under /usr/bin/env -i: only HOME, USER, LOGNAME,
+    TERM and the FV_* settings, minus FV_SIGNER_PINS and FV_LOCK_STORE (the countable path uses config/'s pins and the
+    default lock store), the system PATH and LC_ALL=C.UTF-8, run by /bin/bash -p (no BASH_ENV, no exported functions)."""
+    keep = [f"{k}={v}" for k, v in sorted(os.environ.items())
+            if (k in ("HOME", "USER", "LOGNAME", "TERM") or k.startswith("FV_")) and k not in ("FV_SIGNER_PINS", "FV_LOCK_STORE")]
+    return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+
+
+GIT = "/usr/bin/git"   # CLOSE's git by absolute path, never the caller's PATH
 
 
 def git_env() -> dict:
@@ -280,7 +294,9 @@ def git(*args: str, env: dict | None = None, **kw) -> subprocess.CompletedProces
     e = git_env()
     if env:
         e.update(env)
-    return subprocess.run(["git", *args], env=e, **kw)
+    if not os.access(GIT, os.X_OK):
+        sys.exit(f"error: {GIT} is missing: CLOSE needs git to record the tree")
+    return subprocess.run([GIT, *args], env=e, **kw)
 
 
 def git_rewrites(root: pathlib.Path) -> str:
@@ -369,7 +385,7 @@ def spec_lock_cause(out: str, rc: int) -> str:
 def cmd_spec_lock(a):
     t = Task(a.task); st = t.load(); guard(st, "spec-lock")
     log = t.dir / "spec_lock.log"
-    rc = run_logged([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]], log)
+    rc = run_logged(trusted_cmd([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]]), log)
     if rc != 0:
         t.move(st, "BLOCKED", "spec lock " + spec_lock_cause(log.read_text() if log.is_file() else "", rc), log=str(log))
         return NEEDS_HUMAN
@@ -384,7 +400,7 @@ def cmd_spec_lock(a):
 def cmd_decompose(a):
     t = Task(a.task); st = t.load(); guard(st, "decompose")
     proj = pathlib.Path(st["project"])
-    rc = subprocess.run([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]],
+    rc = subprocess.run(trusted_cmd([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], st["lock"]]),
                         capture_output=True, text=True).returncode
     if rc != 0:
         t.move(st, "BLOCKED", "trusted files changed during DECOMPOSE")
@@ -532,8 +548,8 @@ def cmd_audit(a):
     run = t.dir / f"audit-{n}"
     while os.path.lexists(run):   # the gate needs a fresh run directory (an earlier attempt may have left one, or a link)
         n += 1; run = t.dir / f"audit-{n}"
-    rc = run_logged([str(HARNESS / "scripts/verify_proof.sh"), "--project", st["project"], "--lock", st["lock"],
-                     "--out", str(run)], t.dir / f"audit-{n}.log")
+    rc = run_logged(trusted_cmd([str(HARNESS / "scripts/verify_proof.sh"), "--project", st["project"], "--lock", st["lock"],
+                                 "--out", str(run)]), t.dir / f"audit-{n}.log")
     verdict = json.loads((run / "verdict.json").read_text()) if (run / "verdict.json").is_file() else {}
     st["last_audit"] = str(run)
     if rc == 0:
@@ -620,9 +636,19 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
     excluded:      only the run's own generated directories, by exact path (the project's .lake, and any
                    further directories the caller names); a source directory that merely happens to be
                    called build or .lake elsewhere is NOT excluded.
-    tracked_changes: whether tracked files differ from HEAD (git only)."""
+    tracked_changes: whether tracked files differ from HEAD (git only).
+    A tree that cannot be recorded is never closed: git refusing a repository the project is in (for example "dubious
+    ownership": CLOSE's git reads no global configuration, so safe.directory does not apply), or a project in no git
+    repository and with no .source-commit, gives a "refused: ..." source, which CLOSE refuses with that cause."""
     gen = [g.resolve() for g in ([proj / ".lake"] + list(generated or [])) if g.exists()]
     top = git("-C", str(proj), "rev-parse", "--show-toplevel", capture_output=True, text=True)
+    refused = lambda why: {"commit": None, "source": f"refused: {why}", "content_tree": None, "content_kind": None,
+                           "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
+    if top.returncode != 0:
+        inside = next((d for d in [proj, *proj.parents] if (d / ".git").exists()), None)
+        if inside is not None:   # a repository is there, but git will not read it: never treated as "no git"
+            err = " ".join((top.stderr or "").split())[:200] or f"exit {top.returncode}"
+            return refused(f"git cannot read the repository at {inside} ({err})")
     if top.returncode == 0:
         root = pathlib.Path(top.stdout.strip()).resolve()
         rw = git_rewrites(root)
@@ -666,8 +692,7 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
             return {"commit": f.read_text().strip(), "source": str(f), "content_tree": h.hexdigest(),
                     "content_kind": "sha256 of a sorted sha256 manifest", "commit_tree": None,
                     "content_equals_commit": None, "tracked_changes": None, "excluded": rel, "manifest": man}
-    return {"commit": None, "source": "unknown", "content_tree": None, "content_kind": None,
-            "commit_tree": None, "content_equals_commit": None, "tracked_changes": None, "excluded": []}
+    return refused(f"{proj} is in no git repository and has no .source-commit, so no tree can be recorded")
 
 
 def harness_state() -> dict:
@@ -784,6 +809,10 @@ def cmd_close(a):
     if bad_tc:
         t.move(st, "ERROR", f"CLOSE refused: a toolchain tree differs from the host's pin: {', '.join(bad_tc)}")
         return 3
+    so = verdict.get("settings_overrides") or []
+    if so:  # another pins file or lock store: what the gate trusted was not config/'s
+        t.move(st, "ERROR", f"CLOSE refused: the gate ran with caller settings {', '.join(so)}")
+        return 3
     gth = verdict.get("test_hooks") or []
     if gth:  # the same for the gate: a hook edits trusted files to test the held-out copy
         t.move(st, "ERROR", f"CLOSE refused: the gate ran with test hooks {', '.join(gth)}")
@@ -843,7 +872,7 @@ def cmd_close(a):
         for side in (lock_p.with_name(lock_p.name + ".sig"), lock_p.with_name(lock_p.name.removesuffix(".sha256") + ".allowed_signers")):
             if side.is_file():
                 (pathlib.Path(td) / side.name).write_bytes(side.read_bytes())
-        chk = subprocess.run([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], str(tl)],
+        chk = subprocess.run(trusted_cmd([str(HARNESS / "scripts/spec_lock.sh"), "check", st["project"], str(tl)]),
                              capture_output=True, text=True)
     locked = {line[66:]: line[:64] for line in lock_bytes.decode(errors="replace").splitlines() if len(line) > 66}
     trusted = {k: v for k, v in snap.items() if not k.startswith(SOLUTION_REL + "/")}

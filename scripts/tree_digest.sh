@@ -1,4 +1,6 @@
 #!/bin/bash -p
+# bash -p (no BASH_ENV, ENV, SHELLOPTS or exported functions); TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix mode off.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # tree_digest.sh DIR — one sha256 over a toolchain tree: every regular file's sha256 with its path, then every entry
 # that is neither a file nor a directory (a link with its target, a fifo, a device), paths relative to DIR, sorted
 # bytewise. The same digest the pilot gate's verify_deps.sh pins for its Lean toolchain. DIR itself must be a

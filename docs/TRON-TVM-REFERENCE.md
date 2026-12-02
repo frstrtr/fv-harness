@@ -40,7 +40,8 @@ what it covers, and what it does not.
   its first transaction. A PASS needs at least one driver start, `debug=true` in every one, at least
   one process with a transaction, executed contract code in `tron-tvm/coverage.pcs`, and only `lo` in
   every process; otherwise the run is ERROR (a binding that never calls the TRON-TVM cannot pass).
-  `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` in the environment are refused.
+  `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS` from the caller never reach the run: `run_fuzz.sh`'s clean
+  re-exec drops them (they are not on its allowlist), and one that reappears inside the run is ERROR.
 - **Recorded.** `fuzz.json` → `tron_tvm` records:
   - the java-tron commit; the sha256 of the classpath manifest (every jar, and every class and
     resource directory of java-tron's build by its file manifest, `tron-tvm/classpath.manifest`); the JDK
@@ -175,7 +176,7 @@ The reference therefore loads a **pinned profile**: a network's `wallet/getchain
 | c33 | TRC-10 opcodes against fixed answers: CALLTOKENID, CALLTOKENVALUE, TOKENBALANCE, CALLTOKEN |
 | c34 | The capped faucet example on the reference: PASS through the corpus-merge path, with the pins and the observed facts recorded |
 | c35 | The faucet's cap test off by one: FAIL |
-| c36 | The driver or client refuses a node without `--debug`, an unknown or missing profile parameter, a profile that differs from its record, and another TRON solc; through `run_fuzz.sh`: a refused profile or no `--debug` is ERROR, deployed code that is not the compiler's is BLOCKED, a driver killed mid-run is ERROR with nothing kept, a binding that never calls the TRON-TVM is ERROR, `JAVA_TOOL_OPTIONS` is ERROR |
+| c36 | The driver or client refuses a node without `--debug`, an unknown or missing profile parameter, a profile that differs from its record, and another TRON solc; through `run_fuzz.sh`: a refused profile or no `--debug` is ERROR, deployed code that is not the compiler's is BLOCKED, a driver killed mid-run is ERROR with nothing kept, a binding that never calls the TRON-TVM is ERROR; `JAVA_TOOL_OPTIONS` set by the caller does not reach the run (PASS, (k)) |
 | c37 | Vendored copies of the client and driver are pinned like the other harness files |
 | c41 | A branch the generator cannot reach is reported NOT EXERCISED |
 | c51 | With no `IMPL_MODULE` the binding is instrumented: the faucet campaign adds corpus units within 3,000 executions |

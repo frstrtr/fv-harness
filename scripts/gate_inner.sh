@@ -1,4 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# bash -p (no BASH_ENV, ENV, SHELLOPTS or exported functions); TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix mode off.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # gate_inner.sh — audit stages of verify_proof.sh. Runs inside a fresh network namespace as the
 # invoking user, with RUN pointing at the prepared run directory. Not meant to be run by hand.
 set -uo pipefail
@@ -41,7 +43,7 @@ check_tree() { # check_tree TREE BUILT(0|1) STEP
   # Anything the staging did not put there, of any type (a file, a link, a directory, a fifo), outside .lake.
   extra=$(cd "$d" && find . -mindepth 1 ! -path ./.lake ! -path "./.lake/*" -printf '%P\n' | LC_ALL=C sort \
           | comm -23 - <(listed_entries "$1"))
-  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has entries the staging did not put there before $3: $(echo $extra | cut -c1-200)"; return 1; }
+  [ -z "$extra" ] || { echo "BLOCKED: staged tree $1 has entries the staging did not put there before $3: $(printf '%s ' "$extra" | tr '\n' ' ' | cut -c1-200)"; return 1; }
   [ "$2" = 1 ] || [ ! -e "$d/.lake" ] || { echo "BLOCKED: staged tree $1 has a .lake before its first build ($3)"; return 1; }
 }
 inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verify_proof.sh records it): a writer in the run
@@ -70,12 +72,16 @@ inner_hook() { # FV_TEST_HOOK_INNER=STEP:ACTION:TREE[:REL] (controls only; verif
       awk -v r="$rel" -v h="$h" '{ p = substr($0, 67); if (p == r) print h "  " p; else print }' "$m" > "$m.new" && cat "$m.new" > "$m" && rm -f "$m.new" ;;
   esac
 }
+disk_ok() { # disk_ok WHEN: free space at or above the floor, else disk ERROR (verify_proof.sh: no verdict) and stop
+  if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then
+    echo "($1)" >> "$RUN/stages/disk.log"
+    stage_set disk ERROR; for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
+      [ -e "$RUN/stages/$s.status" ] || stage_set "$s" SKIP; done; exit 0; fi
+}
 check_trees() { # check_trees STEP TREE:BUILT ...
   local step="$1" tb; shift
   inner_hook "$step"
-  if ! "$HERE/disk_guard.sh" check > "$RUN/stages/disk.log" 2>&1; then   # free space below the floor: no verdict
-    stage_set disk ERROR; for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
-      [ -e "$RUN/stages/$s.status" ] || stage_set "$s" SKIP; done; exit 0; fi
+  disk_ok "before $step"
   for tb in "$@"; do
     if ! check_tree "${tb%%:*}" "${tb#*:}" "$step" > "$RUN/stages/staged.log" 2>&1; then stage_set staged BLOCKED; exit 0; fi
   done
@@ -134,6 +140,7 @@ comparator_status() { # Lake: 0 judged okay, 1 judged not okay, 2 could not run
   else echo ERROR; fi
 }
 stage_set comparator_native "$(comparator_status $rc "$RUN/stages/comparator_native.log")"
+disk_ok "after comparator_native"
 
 # ---- export: sandboxed builds and inert exports ---------------------------------------------
 build_export() { # build_export TREE MODULE OUT.ndjson
@@ -157,6 +164,7 @@ check_trees export trusted:0 full:0
 if [ "$c_ok" = 1 ] && [ "$s_ok" = 1 ]; then stage_set export PASS
 elif [ "$c_ok" = 1 ]; then stage_set export FAIL   # the solution does not build: a verdict
 else stage_set export ERROR; fi                     # the trusted challenge does not build
+disk_ok "after export"
 
 if [ "$(stage_get export)" != PASS ]; then
   for s in spec_sat spec_mutation comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
@@ -262,10 +270,12 @@ check_trees comparator_export trusted:1
 rc=$?
 echo "exit=$rc" >> "$RUN/stages/comparator_export.log"
 stage_set comparator_export "$(comparator_status $rc "$RUN/stages/comparator_export.log")"
+disk_ok "after comparator_export"
 
 # ---- independent kernels ----------------------------------------------------------------------
 kernel() { # kernel STAGE PREFIX BIN ARGS...
   local stage="$1" prefix="$2"; shift 2
+  disk_ok "before $stage"
   sbx --ro "$RUN/exports" --ro "$1" -- "$@" > "$RUN/stages/$stage.log" 2>&1
   local rc=$?
   echo "exit=$rc" >> "$RUN/stages/$stage.log"
@@ -273,6 +283,7 @@ kernel() { # kernel STAGE PREFIX BIN ARGS...
     stage_set "$stage" PASS
   elif [ $rc -le 2 ]; then stage_set "$stage" FAIL   # 1 rejected, 2 declined
   else stage_set "$stage" ERROR; fi                  # 3 usage/malformed/internal, or a crash
+  disk_ok "after $stage"
 }
 kernel con_leche con-leche "$LEAN_TC/bin/con-leche" --jobs="$FV_JOBS" "$S"
 kernel con_ron con-ron "$LEAN_TC/bin/con-ron" --jobs="$FV_JOBS" "$S"

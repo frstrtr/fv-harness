@@ -29,6 +29,17 @@ jobs:
       - name: FV_ROOT under the runner's temp directory
         run: echo "FV_ROOT=$RUNNER_TEMP/fv-harness" >> "$GITHUB_ENV"
 
+      - name: Free disk space on the hosted runner (its own ephemeral VM)
+        # GitHub's hosted runner is a fresh, ephemeral VM, not one of our hosts. Its image ships toolchains this job
+        # never uses; on 2026-12-01 the suite stopped at its 2 GiB floor (8.3 GiB free before A2, internal CI). Of
+        # exactly these four directories, each one present is measured and removed (a failed removal fails this
+        # step), an absent one is named; the image changes over time (/opt/ghc was absent on 2026-12-01).
+        run: |
+          for p in /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL; do
+            if [ -e "$p" ]; then sudo du -sh "$p"; sudo rm -rf "$p"; else echo "absent on this image: $p"; fi
+          done
+          df -h /
+
       - name: "A1: distribution packages, libFuzzer and sanitizers"
         run: |
           sudo apt-get update
@@ -74,12 +85,27 @@ jobs:
       - name: "A1: passwordless sudo for the audit's network namespace"
         run: sudo -n true && echo sudo-ok
 
+      - name: "Site config for the hosted runner: disk floors"
+        # A hosted ubuntu-24.04 runner had 8 GiB free on the filesystem of FV_ROOT after A1 (internal CI run of
+        # 2026-12-01); the gate-host defaults (30 GiB to start a full run, a 10 GiB floor) would refuse here. Config,
+        # not a caller override: written to config/hosts.env, which config/pins.env reads.
+        run: printf 'FV_DISK_START_GB=6\nFV_DISK_FLOOR_GB=2\n' >> config/hosts.env
+
+      - name: Disk space (before A2)
+        run: df -h / /mnt "$RUNNER_TEMP" || true
+
       - name: "A2: acceptance control suite"
-        run: tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls"
+        run: |
+          mkdir -p "$FV_ROOT/runs"
+          tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls" 2>&1 | tee "$FV_ROOT/runs/controls.out"
 
       - name: "A2: end-to-end example (risk-limit)"
         if: success() || failure()
         run: examples/risk-limit/run.sh "$FV_ROOT/runs/risk-limit"
+
+      - name: Disk space (after A2)
+        if: always()
+        run: df -h / /mnt "$RUNNER_TEMP" || true
 
       - name: Upload summaries
         if: always()
@@ -89,6 +115,8 @@ jobs:
           if-no-files-found: warn
           path: |
             ${{ runner.temp }}/fv-harness/runs/controls/summary.txt
+            ${{ runner.temp }}/fv-harness/runs/controls/NOT-COUNTABLE
+            ${{ runner.temp }}/fv-harness/runs/controls.out
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz.out
             ${{ runner.temp }}/fv-harness/runs/controls/*/gate.out
             ${{ runner.temp }}/fv-harness/runs/controls/*/run/verdict.json

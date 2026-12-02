@@ -1,20 +1,49 @@
-# Evidence: one full control run on the release head
+# Evidence: one full control run on the release code
 
 `summary.txt` holds the one-line verdict of each acceptance control, `rehearsal.log` the task
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
 implementation language. They come from `tests/harness_fv_controls/run_controls.sh`,
 `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run once on one gate host (Ubuntu,
-4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
+4 cores reserved, 2 h 53 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on this release's code (66cbfd8), deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads
-clean (`"dirty": false`); the later commits change only documentation and this directory.
-Both rehearsal logs start with their run identifier and the harness commit.
+The run was on 89838a2, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
+(`"dirty": false`) before and after the run. The release head differs from 89838a2 only in this directory, which the
+suite does not read: at 89838a2, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
+':!tests/harness_fv_controls/evidence'` names only `scripts/disk_guard.sh`, whose match is a comment. Both rehearsal
+logs start with their run identifier and the harness commit.
+
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 8491 MiB above the
+start (1039 samples; `df` on zfs with lz4, so compressed bytes; about 20 GB in apparent size). On the hosted CI runner
+(ext4), where most language toolchains are absent, the suite took about 13 GiB (27 GiB free before it, 14 GiB after,
+measured on 2d05bf0).
+
+Every commit this directory cites for a run is in the release history; the draft commits in the table and the
+paragraph below are named only to map them. Some reds of v0.3.4 ran on commits of an earlier draft of this branch
+whose code (every file but `*.md` and this directory) is identical to that of the commit named here; they are named by
+the commit in this history:
+
+| draft commit (not in this history) | named here as |
+|---|---|
+| 5ffb6f4 | fe22d21 |
+| 681a5d5 | 7a4d228 |
+| 4a32f23 | 725f518 |
+| 5a6bda7 | 7502280 |
+| cfcec03 | d38df97 |
+| d6b60f4 | ab0437f |
+| c4bbbfe | 1ae4431 |
+| 66cbfd8 | 95652a4 |
+| 1542852 | 8f2a968 |
+
+Five commit messages of this history still name draft commits (the history is not rewritten): 2b2d96c names 66cbfd8,
+d67d5b5 names c4bbbfe, ab0437f names cfcec03, 57072ae names 4a32f23, and 7502280 names 5ffb6f4 and 681a5d5. Read
+each through the table above.
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
 record has a complete classification except the controls whose subject is a classification or retention error or a
-skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d), whose subject is the source
-record or the environment), and the fuzz records c115 (f), c119, c121 and c122 write by hand (no classes) to test CLOSE.
+skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d) and c124's first run, whose subject is the
+source record or the environment; c124's caller sets `FV_NO_CLASSIFY=1`, recorded), and the fuzz records c115 (f),
+c119, c121, c122 and c125 write by hand (no classes) to test CLOSE.
 
 `clang18-and-red.txt`: c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
@@ -23,7 +52,7 @@ an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and 
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
 
-Result: 100 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+Result: 104 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
 The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
 naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
 
@@ -53,9 +82,28 @@ Each was first run against the code without its feature, where it misbehaved (`r
   `clang++` shim on PATH and an exported function still FAILs as a leak, the shim never runs, the environment is
   recorded; a linked `--impl-dir` and no `--impl-dir` build the physical directory the record names; 3000 binding files
   are recorded; c36 (k): the caller's `JAVA_TOOL_OPTIONS` never reaches the JVM;
-- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`, sections 2, 5 and 6;
-  section 6 ran on 1542852, whose `run_fuzz.sh` is this release's);
-- c108's synthetic audit carries the lock digest and the solution manifest.
+- c89, c112 and c116 again on a clang 18 host, as `fuzz/run_fuzz.sh` changed (`clang18-and-red.txt`, sections 2, 5, 6
+  7 and 8; section 8 ran on 89838a2, whose `run_fuzz.sh` is this release's);
+- c108's synthetic audit carries the lock digest and the solution manifest; c108's and the language rehearsal's
+  projects are git repositories, since CLOSE refuses a tree it cannot record;
+- c124, the environment guard: an exported function named `env`, a `BASH_ENV` file and `env` / `bash` shims on PATH
+  never run, and the caller's `CC` and `ASAN_OPTIONS` reach no build; (b) `TMOUT` and (c) `FUNCNEST` set by the caller
+  still lead to the clean re-exec; (d) the internal first argument given by a caller is ERROR; (e) an `FV_*` value
+  holding a newline is ERROR before any build; (f) the caller's ssh agent socket reaches no implementation and (g) still
+  reaches the ssh worker commands; (h) `FV_*` names outside `[A-Z0-9_]` are ERROR before any build, (i) also on
+  formal_task's COUPLE path;
+- c125, git's view of the history: a replace ref, `GIT_DIR` naming another repository, and the gate's `--git-base` on a
+  repository with a replace ref; the `--git-base` diff gate fails closed for (d) a base naming no commit, (e) a base git
+  would read as an option and (f) a project that is no repository, and (g) passes a clean repository;
+- c126, the disk guard, with probe values taken from the configured floors: a full run does not start below the start
+  floor; below the floor during a run the process tree is stopped and the run marked not countable; the gate does not
+  start below the floor; the suite does not start below the start floor; (e) in the gate, below the floor after a
+  FAILing step, ERROR wins and names the step; (f) a floor of 0 or 010 is refused;
+- c135: a caller's `BASH_ENV` file and an exported function reach no bash script of a direct gate run;
+- c119 (k) a corrupted signature under an exported `ssh-keygen` function is BLOCKED at CLOSE, and (l) a verdict made
+  with a caller's pins file is refused; c120 (f) a writer between the lock check and the oracle copy is BLOCKED before
+  any build; c121 (i) a project with no repository and no `.source-commit`, and (j) a repository git cannot read, are
+  refused at CLOSE.
 
 ## Controls added in v0.3.3
 
