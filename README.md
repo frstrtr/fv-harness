@@ -89,7 +89,8 @@ your project".
   compared with config/ (FV_ROOT excepted; the toolchain paths are recorded, not compared), any override refused at
   CLOSE. The gate and the lock check run under a clean environment when formal_task.py launches them.
 - CLOSE and the gate's `--git-base` diff ignore git replace objects, the caller's GIT_* variables and the global and
-  system git configuration; a tree CLOSE cannot record is refused.
+  system git configuration; a tree CLOSE cannot record is refused, and the diff gate fails closed (a base that names no
+  commit, or any git failure, is BLOCKED).
 - A disk guard stops a full run, marked not countable, before its writes can fail.
 - What it defends against and what it does not: "Threat model" below. Upgrading from v0.3.3: `CHANGELOG.md`.
 
@@ -262,13 +263,19 @@ key-admin scope, so it cannot add signing keys.
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside);
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
-  - the toolchain trees (Lean, the Python venv), which FV_ROOT (not compared) selects;
+  - the toolchain trees (Lean, the Python venv), which FV_ROOT (not compared) selects; the gate records neither FV_ROOT
+    nor the paths of the checkers it selects (Lean, con-leche, con-ron), only their hashes in `verdict.json`
+    (`provenance`), which nothing compares with a pin;
   - a repository's own git configuration (`core.fsmonitor`, filter drivers) and the user's git attribute and ignore
-    files, which still apply to CLOSE's git;
+    files, which still apply to CLOSE's git and to the gate's `--git-base` diff gate;
+  - a direct gate run takes its tools (sha256sum, ssh-keygen, git, python3, jq, sudo) from the caller's PATH; every bash
+    script of the gate is `bash -p` (no BASH_ENV or exported functions; TMOUT, FUNCNEST and POSIXLY_CORRECT unset), and
+    formal_task runs the gate with the system PATH;
   - a content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`) builds or runs code the
     closed commit does not hold, and still closes; content-named corpus files are bound by SHA-1, up to collisions.
 
-  The compiler, cmake and system libraries under /usr are root-owned; their versions are recorded.
+  The compiler, cmake and system libraries come from the system PATH and /usr; their versions are recorded, their
+  ownership is not checked.
 
 ## Oracle bridge and differential fuzzer (Module 5)
 

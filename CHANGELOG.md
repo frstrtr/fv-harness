@@ -57,13 +57,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   named `mismatch-<sha1>` and `binding-error-<sha1>` (were FNV-1a), and a reproducer that joins the persisted corpus
   is named `<prefix>-<sha1>` there (the C++ and Rust oracles' `mismatch-<fnv1a>` included).
 - **The caller's environment reaches neither the build nor the verdict.** `fuzz/run_fuzz.sh` always runs itself again
-  with only FV_*, HOME, USER, LOGNAME and TERM, the system `PATH` of root-owned directories
+  with only FV_*, HOME, USER, LOGNAME and TERM, the system `PATH`
   (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`) and `LC_ALL=C.UTF-8`: ASAN_OPTIONS, LD_PRELOAD, CC,
   CFLAGS, CPATH, CMAKE_*, RUSTFLAGS, JAVA_TOOL_OPTIONS, an exported shell function or a writable PATH entry no longer
   reach the build or the run (c123, c124, c36 (k)). The re-exec is unconditional, TMOUT and FUNCNEST (which `bash -p`
   still imports) are unset first, and the clean child checks its own environment with `/usr/bin/env` and
   `/usr/bin/python3` (anything outside the allowlist is ERROR; c124 (b)-(d)). An FV_* value holding a newline is ERROR
-  before anything is compared (c124 (e)). An ssh agent's socket reaches only the ssh commands of the worker path, under
+  before anything is compared (c124 (e)), and so is an FV_* name outside `[A-Z0-9_]` (`FV_lower`, `FV_A-B`), which the
+  record cannot hold, also on formal_task's COUPLE path (c124 (h), (i)). POSIXLY_CORRECT is unset with TMOUT and
+  FUNCNEST, and posix mode left. An ssh agent's socket reaches only the ssh commands of the worker path, under
   a private name across the re-exec, never a build or the implementation (c124 (f), (g)). The pinned toolchains (Lean,
   Rust, the Python venv, solc, the TRON-TVM build) are reached through config/; the compiler (clang) and cmake come
   from that system PATH, their versions recorded. `fuzz.json .env` records the PATH, every FV_* value, the resolved
@@ -73,15 +75,18 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   signers are copied once into the run; the check reads the copies, the oracle copy is checked against the copied lock
   with `sha256sum --check` (BLOCKED before any build on a difference), and `fuzz.json` records the copy's sha256
   (c120 (f)).
-- **The gate and the lock check run under a clean environment from `formal_task.py`.** `verify_proof.sh` and
-  `spec_lock.sh` are `#!/bin/bash -p` (no BASH_ENV, no exported functions; TMOUT and FUNCNEST unset), and AUDIT, the
+- **The gate and the lock check run under a clean environment from `formal_task.py`.** `verify_proof.sh`,
+  `spec_lock.sh` and every bash script the gate runs (`solution_lint.sh`, `gate_inner.sh`, `disk_guard.sh`) are
+  `#!/bin/bash -p` (no BASH_ENV, ENV, SHELLOPTS or exported functions; TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix
+  mode off; c127). On a direct run the gate still takes its tools (sha256sum, ssh-keygen, git, python3, jq, sudo) from
+  the caller's PATH; formal_task runs it with the system PATH. AUDIT, the
   lock checks and CLOSE's signature re-check launch them under `env -i` with HOME, USER, LOGNAME, TERM and the FV_*
   settings, minus FV_SIGNER_PINS and FV_LOCK_STORE, and the system PATH. A gate run made directly with either of those,
   or with disk floors config/ would not give, records it (`verdict.json` `settings_overrides`), and CLOSE refuses it
   (c119 (k), (l)). CLOSE runs git as `/usr/bin/git`.
 - **A project whose `.git` is a file** (a git worktree or submodule) closes: CLOSE leaves out `.git` and `.lake` at
   the project root, file or directory, exactly as `spec_lock.sh` does (c121 (a)).
-- **The lock copies are checked at every later read.** `gate_inner.sh` re-hashes them before every step that reads a tree, and
+- **The lock copies are re-checked before every step that reads a tree.** `gate_inner.sh` re-hashes them before every step that reads a tree, and
   `verify_proof.sh` once more before the verdict (stage `lock_copy`, BLOCKED on a difference, and on a missing or
   emptied record). Every reader uses the gate's copy itself, never the run's `lock.manifest` link, and the hash of
   the copies' record is kept in the gate's process (passed to `gate_inner.sh` in its environment), not only in the
@@ -98,7 +103,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   while it runs. Both are config (`config/pins.env`: 30 and 10 GiB; a site sets its own in `config/hosts.env`, as the
   hosted CI runner does with 6 and 2); a caller value config/ would not give is recorded (`settings_overrides`) and
   CLOSE refuses it. The gate refuses to start below the floor and checks again before and after every step, the con-*
-  checkers included (stage `disk`); a disk ERROR wins over any FAIL, so a run whose writes may fail is never a verdict
+  checkers included (stage `disk`). A floor of 0 or one with a leading zero is refused (it would switch the check off or
+  be read as octal; c126 (f)), and the watcher's interval is 1 to 600 s. The control suite clears a marker left in a
+  reused OUT, checks the floor once more at its end and exits 3 (not countable) if a marker is present. A disk ERROR wins over any FAIL, so a run whose writes may fail is never a verdict
   (`scripts/disk_guard.sh`; control c126 (e) for the in-gate path; c126 takes its probe values from the configured
   floors). Not seen: a disk that fills and frees itself again between two checks. Before the install, the hosted CI job
   removes the preinstalled toolchain directories it never uses that are present on the image (dotnet, android, ghc,
@@ -123,13 +130,18 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   `include!` of an outside file, a Python import from outside), the Cargo registry and Cargo/rustup configuration
   outside the recorded directories, and the toolchain trees (Lean, the Python venv) are not yet bound to the record:
   FV_ROOT and HOME, which are not compared, select the Lean toolchain, the venv and the Rust home, so a caller who sets
-  FV_ROOT relocates them without an override (their paths are recorded). A repository's own git configuration
-  (`core.fsmonitor`, filter drivers) and the user's git attribute and ignore files still apply to CLOSE's git.
-  The compiler, cmake and system libraries under /usr are root-owned; their versions are recorded. Content-named
+  FV_ROOT relocates them without an override (`fuzz.json` records their paths). The gate records neither FV_ROOT nor
+  the paths of the checkers it selects (Lean, con-leche, con-ron): `verdict.json` holds their hashes (`provenance`),
+  which nothing compares with a pin. A repository's own git configuration (`core.fsmonitor`, filter drivers) and the
+  user's git attribute and ignore files still apply to CLOSE's git and to the gate's `--git-base` diff gate.
+  The compiler, cmake and system libraries come from the system PATH and /usr; their versions are recorded, their
+  ownership is not checked. Content-named
   corpus files are bound by SHA-1, up to collisions.
-- **Test hooks, for controls only.** Each is recorded, and a run with one never counts. Each is checked: a hook that
-  names a file must name a regular file inside its directory, `FV_TEST_HOOK_TOOL_DIR` a directory, the free-space
-  hooks a number or a file of numbers (`FV_TEST_HOOK_FREE_KB_FILE` gives one value per check); anything else is ERROR.
+- **Test hooks, for controls only.** Each is recorded, and a run with one never counts. `FV_TEST_HOOK_SRC_EDIT`,
+  `FV_TEST_HOOK_CLOSE_EDIT` and `FV_TEST_HOOK_CLOSE_EDIT_IMPL` must name a regular file inside their directory, and
+  `FV_TEST_HOOK_ORACLE_EDIT` a regular file (whether it lies inside the project is not checked), else ERROR; the
+  free-space hooks must be whole numbers, which `disk_guard.sh` checks (`FV_TEST_HOOK_FREE_KB_FILE` gives one value per
+  check). `FV_TEST_HOOK_TOOL_DIR` and the gate's hooks are not checked.
   - `run_fuzz.sh`: `FV_TEST_HOOK_SRC_EDIT=REL` appends an empty line to the implementation file REL after the build,
     so the re-check before the verdict must see it (ERROR, `test_hooks` in `fuzz.json`; c120 (d), (e)).
     `FV_TEST_HOOK_ORACLE_EDIT=REL` appends a line to the project's locked file REL right after the lock check (c120 (f)).
@@ -137,7 +149,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - `formal_task.py close`: `FV_TEST_HOOK_CLOSE_EDIT=REL` (a project file) and `FV_TEST_HOOK_CLOSE_EDIT_IMPL=REL` (an
     implementation file) append an empty line between the checks and the tree record. CLOSE then refuses, either at
     the tree check or, if no check covers the file, because the hook ran (ERROR, the hook in the task history;
-    c119 (g), c121 (b)-(d), (h)).
+    c119 (g), c121 (b)-(d), (h)). A CLOSE that stops earlier, at the reduced-coverage refusal (exit 11), records that
+    refusal, not the hook.
 - **Upgrading from v0.3.3:** CLOSE needs the audit's `solution.manifest` (written since v0.3.3) and the fuzz record's
   `source_digests` (written since v0.3.4): a task audited or coupled by an older harness is re-audited or re-coupled
   before CLOSE.
@@ -158,7 +171,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     put site settings in config/hosts.env. An ssh agent still reaches the ssh worker path, and only that path
     (`env.ssh_agent` records whether one was present).
   - CLOSE and the `--git-base` diff gate ignore the caller's GIT_* variables and the global and system git
-    configuration, ignore replace objects, and refuse a repository with replace refs or grafts.
+    configuration, ignore replace objects, and refuse a repository with replace refs or grafts. The diff gate fails
+    closed: a base that names no commit, a base git would read as an option, a project git cannot read, and any
+    failed git call are BLOCKED (c125 (d)-(g)); the repository's own git configuration still applies to it.
   - A project CLOSE closes must be in a git repository git can read, or under a `.source-commit` archive.
   - The disk floors (`FV_DISK_START_GB`, `FV_DISK_FLOOR_GB`) are config: a host with less room sets them in
     config/hosts.env, not in the caller's environment.
