@@ -87,6 +87,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **The gate's temporary files stay in the run.** The audit runs with `TMPDIR` set to a fresh mode-700 `RUN/tmp`, and
   the environment it runs with is recorded (`stages/inner.env`). v0.3.4 and earlier: lake comparator left transient
   0600 temp files in the host /tmp (control c136).
+- **The campaign's temporary files stay in the run.** `fuzz/run_fuzz.sh` makes a fresh mode-700 `RUN/tmp` and exports
+  it as `TMPDIR` to every child (the builds, Lake, the fuzz processes, libFuzzer's merge), and records it in
+  `fuzz.json` `.env.tmpdir`. v0.3.5 and earlier: COUPLE's children used the host /tmp; libFuzzer's merge control
+  file, which lists the corpus paths, was written there (control c139).
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and

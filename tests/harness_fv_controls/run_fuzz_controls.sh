@@ -43,6 +43,9 @@
 #                 countable. (c) --runs 100000000 --time 5, one worker: batch 0 stops on time, short; no top-up
 #                 may run (ERROR, not countable, the detail naming --time, one batch); the run is bounded by
 #                 timeout 150 here (red: v0.3.5's first top-up ran on without a time limit). Its wall time is logged.
+#   c139_fuzz_tmpdir  a campaign with a merge: libFuzzer's merge control file is in the run's own RUN/tmp (mode
+#                 700, exported as TMPDIR to every child, empty afterwards), never the host's /tmp; fuzz.json records
+#                 .env.tmpdir. Red (v0.3.5 and earlier): the control file in /tmp.
 #   c39_remote_bundle  workers from a hash-pinned bundle (--remote local:K): (a) correct implementation,
 #                 1 local + 2 bundle workers: PASS, total executions include the bundle workers, fuzz.json
 #                 records the bundle sha256 and the worker's glibc / libstdc++; (b) a drift only in bundle
@@ -410,6 +413,24 @@ if [ -z "$r138" ]; then
   echo "c138_topup OK (a) workers adding to the shared corpus, (b) one worker whose every batch replays one input more: each first batch short of its share, then PASS by top-up batches ($(for id in c138_grow c138_each; do jq -r '"\(.total_executions) in \([.workers[] | .batches | length] | add) batches"' "$OUT/$id/run/merge.json"; done | paste -sd';' -)), distinct batch logs; (c) --runs with --time 5: ERROR after ${tt}s [$(jq -r .detail "$OUT/c138_time/run/fuzz.json" | cut -c1-90)], 1 batch, no top-up; wall time ${w138} s"
 else
   echo "c138_topup WRONG $r138 wall time ${w138} s"; fails=1
+fi
+
+# Control 139: the campaign's temporary files stay in the run. A campaign with a merge into its persisted corpus (no
+# --no-merge): libFuzzer's merge control file, the one temporary file whose path a log names ("MERGE-INNER: using the
+# control file ..."), must be in RUN/tmp, which is mode 700 and empty afterwards, and fuzz.json records .env.tmpdir.
+# Red (v0.3.5 and earlier): /tmp/libFuzzerTemp.Merge<pid>.txt, no .env.tmpdir.
+D139="$OUT/c139_fuzz_tmpdir"; rm -rf "$D139"; mkdir -p "$D139"; cp -r "$CPP/corpus" "$D139/corpus"
+"$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$D139/corpus" --out "$D139/run" --runs 5000 > "$D139/run_fuzz.out" 2>&1; rc139=$?
+j139="$D139/run/fuzz.json"; R139=$(cd "$D139/run" 2>/dev/null && pwd)
+cf139=$(sed -n "s/^MERGE-INNER: using the control file '\(.*\)'\$/\1/p" "$D139/run/merge.log" 2>/dev/null | head -1)
+m139=$(stat -c %a "$D139/run/tmp" 2>/dev/null)
+left139=$(find "$D139/run/tmp" -mindepth 1 2>/dev/null | head -3 | tr '\n' ' ')
+if [ $rc139 -eq 0 ] && jq -e --arg t "$R139/tmp" '.verdict == "PASS" and .env.tmpdir == $t' "$j139" > /dev/null \
+   && [ -n "$cf139" ] && [ "${cf139#"$R139/tmp/"}" != "$cf139" ] && [ "$m139" = 700 ] && [ -z "$left139" ]; then
+  echo "c139_fuzz_tmpdir OK a campaign with a merge: PASS, libFuzzer's merge control file in RUN/tmp ($(basename "$cf139")), RUN/tmp mode 700 and empty afterwards, fuzz.json .env.tmpdir = RUN/tmp"
+else
+  echo "c139_fuzz_tmpdir WRONG exit=$rc139 merge control file [${cf139:-none}] RUN/tmp mode [${m139:-none}] left [${left139}] $(jq -c '{verdict, detail, tmpdir: .env.tmpdir}' "$j139" 2>/dev/null)"; fails=1
 fi
 
 X39="${OUT:?}/c39"; mkdir -p "$X39"

@@ -348,6 +348,12 @@ rm -f "$RUN/fuzz.json" "$RUN/fuzz.json.tmp" "$RUN/campaign.log" "$RUN/merge.log"
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
 kill_local() { local p; for p in $(jobs -pr); do kill_tree "$p"; done; }
 trap kill_local EXIT; trap 'exit 130' INT TERM HUP
+# The campaign's temporary files (libFuzzer's merge control file, which lists the corpus paths; the builds', Lake's)
+# go to the run's own directory, never the host's /tmp: a fresh mode-700 RUN/tmp, exported as TMPDIR to every child
+# (v0.3.5 and earlier: COUPLE's children used the host /tmp). Recorded in fuzz.json .env.tmpdir (control c139).
+rm -rf -- "$RUN/tmp" && mkdir -m 700 -- "$RUN/tmp" && [ ! -L "$RUN/tmp" ] || die "cannot create $RUN/tmp"
+export TMPDIR="$RUN/tmp"
+ENV_JSON=$(jq -c --arg t "$TMPDIR" '.tmpdir = $t' <<< "$ENV_JSON")
 LOG="$RUN/fuzz.log"; : > "$LOG"
 if [ -n "$rname" ] && ! [[ "fv-$(basename "$RUN")" =~ ^[A-Za-z0-9._-]+$ ]]; then  # checked before anything is built
   jq -n --arg d "run name 'fv-$(basename "$RUN")' has characters other than A-Z a-z 0-9 . _ -" '{verdict: "ERROR", exit: 3, detail: $d}' > "$RUN/fuzz.json"
