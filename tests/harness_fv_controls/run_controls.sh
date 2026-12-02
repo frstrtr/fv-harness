@@ -19,7 +19,10 @@ OUT="${1:-$FV_ROOT/runs/controls-$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 SUM="$OUT/summary.txt"; : > "$SUM"
 # Disk guard: a full run starts only with FV_DISK_START_GB free (default 30 GiB), and is stopped, marked not countable in
-# OUT/NOT-COUNTABLE, if free space falls below FV_DISK_FLOOR_GB (default 10 GiB) while it runs.
+# OUT/NOT-COUNTABLE, if free space falls below FV_DISK_FLOOR_GB (default 10 GiB) while it runs. A marker left in a
+# reused OUT by an earlier run is cleared first; at the end the watcher is stopped, the floor checked once more, and a
+# marker present then makes the suite exit 3 (not countable), whatever the controls said.
+rm -f "$OUT/NOT-COUNTABLE"
 if ! why=$("$ROOT/scripts/disk_guard.sh" start); then printf '%-22s %-6s %s\n' disk_guard REFUSED "$why" | tee -a "$SUM"; exit 3; fi
 "$ROOT/scripts/disk_guard.sh" watch $$ "$OUT/NOT-COUNTABLE" & DISK_WATCH=$!
 trap 'kill "$DISK_WATCH" 2>/dev/null' EXIT
@@ -453,7 +456,11 @@ fi
 # (a) `git replace X Y`: CLOSE refuses the repository (red: CLOSED with content_equals_commit true, X's tree reported
 # as the work tree's). (b) No replace ref, CLOSE run with GIT_DIR naming a copy whose HEAD is Y: the closure names the
 # project's own HEAD X, its content differing from the commit (red: Y, content equal). (c) The gate with --git-base
-# HEAD on a project repository with a replace ref: BLOCKED at the lock stage (red: PASS).
+# HEAD on a project repository with a replace ref: BLOCKED at the lock stage (red: PASS). The gate's --git-base fails
+# closed: (d) a base that names no commit, (e) a base that git would read as an option (--output=FILE), and (f) a
+# project that is no git repository are each BLOCKED at the lock stage, nothing written by git (red: git's failure gave
+# an empty change list, "OK ... clean", PASS; (e) wrote the diff to FILE); (g) a clean repository with --git-base HEAD
+# passes the diff gate.
 r125=""; D125="$OUT/c125"; rm -rf "$D125"; mkdir -p "$D125"
 refused125() { { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r125+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
 gitc125() { git -C "$1" -c user.name=c125 -c user.email=c125@localhost "${@:2}"; }
@@ -476,8 +483,21 @@ git -C "$P125" checkout -q "$B125" -- spec/challenge/Challenge.lean   # the work
 "$ROOT/scripts/verify_proof.sh" --project "$P125" --lock "$LOCK" --git-base HEAD --out "$D125/gate" > "$D125/gate.out" 2>&1; rc125=$?
 { [ $rc125 -eq 2 ] && grep -q 'rewrites its history' "$D125/gate/stages/lock.log"; } \
   || r125+="(c) exit=$rc125 [$(grep -m1 -E 'BLOCKED|OK: git diff' "$D125/gate/stages/lock.log" 2>/dev/null | cut -c1-100)]; "
+cp -r "$P119" "$D125/clean"; cp -r "$P119" "$D125/nogit"; rm -rf "$D125/nogit/.git"
+for k in d e f g; do   # (d)-(g)
+  case $k in d) pj="$D125/clean"; gb=no-such-commit ;; e) pj="$D125/clean"; gb="--output=$D125/e-written" ;;
+             f) pj="$D125/nogit"; gb=HEAD ;; g) pj="$D125/clean"; gb=HEAD ;; esac
+  "$ROOT/scripts/verify_proof.sh" --project "$pj" --lock "$LOCK" --git-base "$gb" --out "$D125/gate-$k" > "$D125/gate-$k.out" 2>&1; rk=$?
+  case $k in
+    d) want='^BLOCKED: git diff gate: --git-base .* names no commit' ;; e) want='^BLOCKED: git diff gate: --git-base .* names no commit' ;;
+    f) want='^BLOCKED: git diff gate: git cannot read the repository' ;; g) want='^OK: git diff gate vs HEAD clean' ;;
+  esac
+  wrc=2; [ $k = g ] && wrc=0
+  { [ $rk -eq $wrc ] && grep -qE "$want" "$D125/gate-$k/stages/lock.log" && { [ $k != e ] || [ ! -e "$D125/e-written" ]; }; } \
+    || r125+="($k) exit=$rk written=$([ -e "$D125/e-written" ] && echo yes || echo no) [$(grep -m1 -E 'BLOCKED|OK: git diff' "$D125/gate-$k/stages/lock.log" 2>/dev/null | cut -c1-100)]; "
+done
 if [ -z "$r125" ]; then
-  report c125_git_rewrites OK "(a) a replace ref making HEAD's tree the work tree's: CLOSE refuses the repository; (b) GIT_DIR naming another repository: the closure names the project's own HEAD; (c) the gate's --git-base on a repository with a replace ref: BLOCKED"
+  report c125_git_rewrites OK "(a) a replace ref making HEAD's tree the work tree's: CLOSE refuses the repository; (b) GIT_DIR naming another repository: the closure names the project's own HEAD; (c) the gate's --git-base on a repository with a replace ref: BLOCKED; --git-base (d) naming no commit, (e) read as an option, (f) on no repository: BLOCKED, nothing written; (g) a clean repository: OK"
 else
   report c125_git_rewrites WRONG "$r125"
 fi
@@ -488,7 +508,8 @@ fi
 # running process tree is left alone five GiB above the floor, then stopped, and the run marked not countable, when free
 # space drops one GiB below it; (c) the gate does not start below the floor (ERROR, hook recorded); (d) the control
 # suite itself refuses to start below the start floor (no control runs). (e) In the gate, below the floor
-# right after a step that FAILs: ERROR wins over FAIL, the step named in the disk log.
+# right after a step that FAILs: ERROR wins over FAIL, the step named in the disk log. (f) A floor of 0 (which would
+# switch the check off) and 010 (a leading zero, octal 8 in bash arithmetic) are refused, with 10 GiB free.
 r126=""; D126="$OUT/c126"; rm -rf "$D126"; mkdir -p "$D126"; DG="$ROOT/scripts/disk_guard.sh"
 SG126=$FV_DISK_START_GB; FG126=$FV_DISK_FLOOR_GB   # config/pins.env (and a site's config/hosts.env)
 [[ "$SG126" =~ ^[1-9][0-9]*$ ]] && [[ "$FG126" =~ ^[1-9][0-9]*$ ]] || r126+="setup: floors start=$SG126 floor=$FG126 are not whole numbers from 1; "
@@ -521,10 +542,31 @@ FV_TEST_HOOK_FREE_KB_FILE="$D126/free-e" "$ROOT/scripts/verify_proof.sh" --proje
 FV_TEST_HOOK_FREE_KB=1 timeout 60 bash "$ROOT/tests/harness_fv_controls/run_controls.sh" "$D126/suite" > "$D126/suite.out" 2>&1; rs=$?
 { [ $rs -eq 3 ] && grep -q '^disk_guard  *REFUSED' "$D126/suite/summary.txt" && [ "$(wc -l < "$D126/suite/summary.txt")" -eq 1 ]; } \
   || r126+="(d) suite exit=$rs [$(head -2 "$D126/suite/summary.txt" 2>/dev/null | tr '\n' ' ' | cut -c1-120)]; "
+for fv in 0 010; do   # (f)
+  FV_DISK_FLOOR_GB=$fv FV_TEST_HOOK_FREE_KB=$((10 * 1048576)) "$DG" check > "$D126/f-$fv.out" 2>&1; rf=$?
+  { [ $rf -eq 2 ] && grep -q 'is not a whole number from 1' "$D126/f-$fv.out"; } || r126+="(f) floor $fv exit=$rf [$(head -1 "$D126/f-$fv.out" | cut -c1-80)]; "
+done
 if [ -z "$r126" ]; then
-  report c126_disk_guard OK "(e) in the gate, below the floor after a FAILing step: ERROR wins, the step named; (a) start floor $SG126 GiB: one below refused, ten above starts; (b) floor $FG126 GiB: five above left alone, one below during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below the start floor: refused, no control run"
+  report c126_disk_guard OK "(e) in the gate, below the floor after a FAILing step: ERROR wins, the step named; (a) start floor $SG126 GiB: one below refused, ten above starts; (b) floor $FG126 GiB: five above left alone, one below during a run: the process tree stopped, marked not countable; (c) the gate below the floor: ERROR, hook recorded; (d) the suite below the start floor: refused, no control run; (f) a floor of 0 or 010: refused"
 else
   report c126_disk_guard WRONG "$r126"
+fi
+
+# Control 127: every bash script the gate runs is bash -p, so a caller's BASH_ENV file and exported functions reach none
+# of them on a direct run: a BASH_ENV file that ends solution_lint.sh with exit 0 (leaving a marker) and an exported
+# function named grep (leaving a marker) are set, with the c2_sorry solution. Expected: FAIL, lint=FAIL, no marker.
+# Red (solution_lint.sh under #!/usr/bin/env bash): lint=PASS, the BASH_ENV marker written.
+r127=""; D127="$OUT/c127"; p127=$(new_project c127 c2_sorry)
+printf '[ "${0##*/}" = solution_lint.sh ] && { : > %q; exit 0; }\n' "$D127/bash-env-ran" > "$D127/bash_env"
+( grep() { : > "$C127_FN"; return 1; }; export -f grep; export C127_FN="$D127/fn-ran" BASH_ENV="$D127/bash_env"
+  "$ROOT/scripts/verify_proof.sh" --project "$p127" --lock "$LOCK" --out "$D127/run" > "$D127/gate.out" 2>&1 ); rc127=$?
+ran127=$(cd "$D127" && ls bash-env-ran fn-ran 2>/dev/null | tr '\n' ' ')
+{ [ $rc127 -eq 1 ] && [ "$(cat "$D127/run/stages/lint.status" 2>/dev/null)" = FAIL ] && [ -z "$ran127" ]; } \
+  || r127+="exit=$rc127 lint=$(cat "$D127/run/stages/lint.status" 2>/dev/null) ran=[${ran127% }]; "
+if [ -z "$r127" ]; then
+  report c127_gate_child_env OK "a caller's BASH_ENV file and an exported grep function reach no script of the gate: the sorry solution fails the lint (lint=FAIL, FAIL), neither ran"
+else
+  report c127_gate_child_env WRONG "$r127"
 fi
 
 # Controls 5c/5d: the agent edits the challenge AND rewrites the lock. Each run starts from a
@@ -671,5 +713,8 @@ else
   report c114_no_stray_files WRONG "new in the harness root: [${new_root% }]; in the caller's directory: [${new_cwd% }]"
 fi
 
+kill "$DISK_WATCH" 2>/dev/null; wait "$DISK_WATCH" 2>/dev/null; trap - EXIT
+why=$("$ROOT/scripts/disk_guard.sh" check) || echo "not countable: $why (at the end of the suite)" >> "$OUT/NOT-COUNTABLE"
 note "$fails control(s) misbehaved, $skipped skipped (toolchain absent); summary $SUM"
+if [ -e "$OUT/NOT-COUNTABLE" ]; then note "NOT COUNTABLE: $(head -1 "$OUT/NOT-COUNTABLE")"; exit 3; fi
 exit $((fails > 0))

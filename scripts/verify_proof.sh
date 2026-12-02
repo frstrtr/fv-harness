@@ -1,7 +1,9 @@
 #!/bin/bash -p
 # -p: bash ignores BASH_ENV, ENV, SHELLOPTS and exported functions (an exported `sha256sum` or `ssh-keygen` function
-# would otherwise shadow the tool); TMOUT and FUNCNEST, which -p still imports, are unset before anything reads.
-unset -v TMOUT FUNCNEST
+# would otherwise shadow the tool); TMOUT, FUNCNEST and POSIXLY_CORRECT, which -p still imports, are unset (and posix
+# mode left) before anything reads. Every bash script the gate runs starts the same way. A direct run still uses the
+# caller's PATH; formal_task runs the gate with the system PATH.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # verify_proof.sh — the isolated verification gate (Module 4).
 #
 #   verify_proof.sh --project DIR --lock LOCKFILE [--expect-fingerprint SHA256:...] [--out RUNDIR] [--git-base REV]
@@ -156,14 +158,23 @@ expect=(); [ -n "$expect_fp" ] && expect=(--expect-fingerprint "$expect_fp")
     # system configuration, and ignoring replace objects; a repository with replace refs or grafts is BLOCKED.
     gitc() { /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 \
                GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 git -C "$proj" "$@"; }
-    rewr=$(gitc for-each-ref --format='%(refname)' refs/replace/ 2>&1 | head -1)
-    gp=$(gitc rev-parse --git-path info/grafts 2>/dev/null); case "$gp" in /*) ;; ?*) gp="$proj/$gp" ;; esac
-    changed=$(gitc diff --name-only "$git_base" -- . ":(exclude)$FV_SOLUTION_REL" ; \
-              gitc ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL")
-    if [ -n "$rewr" ] || { [ -n "$gp" ] && [ -e "$gp" ]; }; then
-      echo "BLOCKED: git diff gate: the repository rewrites its history (${rewr:-info/grafts})"; rc=2
-    elif [ -n "$changed" ]; then echo "BLOCKED: git diff gate vs $git_base:"; echo "$changed"; rc=2
-    else echo "OK: git diff gate vs $git_base clean outside $FV_SOLUTION_REL"; fi
+    # Fails closed: every git call's exit status is checked (a failed diff would otherwise read as "no change"), and
+    # the base is resolved to a commit first, after --end-of-options (a base starting with "-" is never an option).
+    if ! gp=$(gitc rev-parse --git-path info/grafts) || ! rewr=$(gitc for-each-ref --format='%(refname)' refs/replace/); then
+      echo "BLOCKED: git diff gate: git cannot read the repository at $proj"; rc=2
+    elif ! base_c=$(gitc rev-parse --verify --quiet --end-of-options "$git_base^{commit}"); then
+      echo "BLOCKED: git diff gate: --git-base '$git_base' names no commit in $proj"; rc=2
+    else
+      case "$gp" in /*) ;; ?*) gp="$proj/$gp" ;; esac
+      if [ -n "$rewr" ] || { [ -n "$gp" ] && [ -e "$gp" ]; }; then
+        r1=${rewr%%$'\n'*}; echo "BLOCKED: git diff gate: the repository rewrites its history (${r1:-info/grafts})"; rc=2
+      elif ! d=$(gitc diff --name-only --end-of-options "$base_c" -- . ":(exclude)$FV_SOLUTION_REL") \
+           || ! u=$(gitc ls-files --others --exclude-standard -- . ":(exclude)$FV_SOLUTION_REL"); then
+        echo "BLOCKED: git diff gate: git failed comparing with $git_base ($base_c)"; rc=2
+      elif [ -n "$d$u" ]; then
+        echo "BLOCKED: git diff gate vs $git_base (commit $base_c):"; [ -z "$d" ] || echo "$d"; [ -z "$u" ] || echo "$u"; rc=2
+      else echo "OK: git diff gate vs $git_base clean outside $FV_SOLUTION_REL (commit $base_c)"; fi
+    fi
   fi
   exit "$rc"
 ) > "$RUN/stages/lock.log" 2>&1 && lock_rc=0 || lock_rc=$?
@@ -286,7 +297,7 @@ if sudo -n true 2>/dev/null; then
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
     FV_DISK_FLOOR_GB="$FV_DISK_FLOOR_GB" ${FV_TEST_HOOK_FREE_KB:+FV_TEST_HOOK_FREE_KB="$FV_TEST_HOOK_FREE_KB"} ${FV_TEST_HOOK_FREE_KB_FILE:+FV_TEST_HOOK_FREE_KB_FILE="$FV_TEST_HOOK_FREE_KB_FILE"} \
     FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \
-    bash "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
+    /bin/bash -p "$HERE/gate_inner.sh" > "$RUN/inner.log" 2>&1 || true
 else
   echo "cannot create a network namespace (sudo -n unavailable)" > "$RUN/inner.log"
   stage_set netns ERROR

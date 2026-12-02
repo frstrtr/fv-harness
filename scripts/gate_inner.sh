@@ -1,4 +1,6 @@
-#!/usr/bin/env bash
+#!/bin/bash -p
+# bash -p (no BASH_ENV, ENV, SHELLOPTS or exported functions); TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix mode off.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # gate_inner.sh — audit stages of verify_proof.sh. Runs inside a fresh network namespace as the
 # invoking user, with RUN pointing at the prepared run directory. Not meant to be run by hand.
 set -uo pipefail

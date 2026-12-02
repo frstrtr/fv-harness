@@ -108,6 +108,9 @@
 #                 that times out, a function call that aborts) with LC_ALL=C.UTF-8, CC=/nonexistent/cc and
 #                 ASAN_OPTIONS: still re-executed, PASS with the clean PATH. (d) The internal first argument
 #                 --fv-clean-child passed by the caller with its own environment: ERROR (exit 3), "not the clean one".
+#                 (h) FV_* names outside [A-Z0-9_] (FV_lower, FV_A-B), which the record cannot hold: ERROR (exit 3)
+#                 before any build, naming the count; (i) the same through formal_task's COUPLE command
+#                 (fuzz_env_cmd): ERROR. Red: PASS, neither name in the record.
 #                 (e) FV_SOLC_VERSION (a value config/ sets) given as config/'s own value, a newline and more: ERROR
 #                 (exit 3) before any build, naming it (a line-by-line comparison would see config/'s value and record
 #                 no override). (f) With
@@ -708,8 +711,20 @@ env SSH_AUTH_SOCK="$V124/agent.sock" FV_WORKER_SSH_C124="-F /dev/null -o ProxyCo
 { [ $rg -eq 3 ] && [ "$(cat "$V124/g-proxy-saw" 2>/dev/null)" = "$V124/agent.sock" ] \
     && jq -e '.env.ssh_agent == true and (.detail | contains("cannot open the ssh connection"))' "$V124/g/fuzz.json" > /dev/null; } \
   || r124+="(g) exit=$rg proxy-saw=[$(cat "$V124/g-proxy-saw" 2>/dev/null)] $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent}' "$V124/g/fuzz.json" 2>/dev/null); "
+mkdir -p "$V124/h-corpus"; cp -r "$CPP/corpus/." "$V124/h-corpus/"   # (h)
+env FV_lower=1 'FV_A-B=2' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/h-corpus" --no-merge --out "$V124/h" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/h.out" 2>&1; rh=$?
+{ [ $rh -eq 3 ] && grep -q 'FV_\* name(s) outside \[A-Z0-9_\]' "$V124/h.out" && [ ! -d "$V124/h/build" ]; } \
+  || r124+="(h) exit=$rh $(jq -c '{verdict, values: (.env.values | keys | map(select(test("^FV_(lower|A)")))), overrides: .env.overrides}' "$V124/h/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/h.out" | cut -c1-120)]; "
+mkdir -p "$V124/i-corpus"; cp -r "$CPP/corpus/." "$V124/i-corpus/"   # (i)
+mapfile -d '' c124i < <(env FV_lower=1 'FV_A-B=2' /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import formal_task as f; sys.stdout.write("\0".join(f.fuzz_env_cmd(sys.argv[2:])) + "\0")' \
+  "$ROOT/scripts" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$V124/i-corpus" --no-merge --out "$V124/i" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl")
+"${c124i[@]}" > "$V124/i.out" 2>&1; ri=$?
+{ [ ${#c124i[@]} -gt 5 ] && [ $ri -eq 3 ] && grep -q 'FV_\* name(s) outside \[A-Z0-9_\]' "$V124/i.out" && [ ! -d "$V124/i/build" ]; } \
+  || r124+="(i) exit=$ri argv=${#c124i[@]} $(jq -c '{verdict, overrides: .env.overrides}' "$V124/i/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/i.out" | cut -c1-120)]; "
 if [ -z "$r124" ]; then
-  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override; (g) the ssh worker command still gets it"
+  echo "c124_env_guard OK an exported env function, a BASH_ENV file and env/bash shims on PATH never ran; CC and ASAN_OPTIONS did not reach the build (PASS with the system compiler); the clean PATH recorded and the caller's FV_PY an override; (b) TMOUT and (c) FUNCNEST: still re-executed, PASS; (d) --fv-clean-child from a caller: ERROR, not the clean one; (e) an FV_* value with a newline: ERROR before any build; (f) the caller's ssh agent socket reaches no implementation (PASS), recorded, not an override; (g) the ssh worker command still gets it; (h) FV_* names outside [A-Z0-9_]: ERROR before any build, (i) also through formal_task's COUPLE command"
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi

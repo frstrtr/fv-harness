@@ -1,7 +1,8 @@
 #!/bin/bash -p
 # First, before any read or function call: bash -p still imports TMOUT (every read without -t then times out at once)
-# and FUNCNEST (a function call past that depth aborts the command), and either could cut the environment check short.
-unset -v TMOUT FUNCNEST
+# and FUNCNEST (a function call past that depth aborts the command), and either could cut the environment check short;
+# POSIXLY_CORRECT (posix mode) is dropped too.
+unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
 #   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm]
@@ -136,7 +137,7 @@ set -uo pipefail
 # detect_leaks=0), LD_PRELOAD, CC, CFLAGS, CPATH, LIBRARY_PATH, CMAKE_*, RUSTFLAGS, an exported shell function or a
 # PATH entry the agent can write (~/.local/bin, ~/.cargo/bin) would change what is built or how it is judged without
 # appearing in the record. So the script runs itself again with only the names in fuzz/env-allowlist (FV_*, HOME,
-# USER, LOGNAME, TERM), the system PATH of root-owned directories and LC_ALL=C.UTF-8 (sorting that
+# USER, LOGNAME, TERM), the system PATH and LC_ALL=C.UTF-8 (sorting that
 # matters says LC_ALL=C itself). Every toolchain is reached by an absolute path from an FV_* setting (LEAN_TC,
 # FV_RUST_HOME, FV_PY, the solc and TRON-TVM pins), never through PATH. fuzz.json .env records the PATH, every FV_*
 # value, the resolved toolchain paths and the tool versions; an FV_* value the caller set that config/ would not give
@@ -164,11 +165,13 @@ shift
 # The clean child: every name allowlisted (or bash's own PWD, OLDPWD, SHLVL, _), PATH the system one, LC_ALL=C.UTF-8;
 # else ERROR (--fv-clean-child is internal: a caller who passes it with another environment is refused here). An FV_*
 # value holding a newline is ERROR too: the comparison with config/ and the record below go line by line, so such a
-# value could hide an override and record only its first line.
+# value could hide an override and record only its first line. So is an FV_* name outside [A-Z0-9_] (FV_lower,
+# FV_A-B): it would reach every child, and the record (names matching ^FV_[A-Z0-9_]*$) could not hold it.
 if ! /usr/bin/env -0 | /usr/bin/python3 -I -S -c '
 import sys
 allow = [l.strip() for l in open(sys.argv[1]) if l.strip() and not l.startswith("#")]
-bad = []; nl = []; seen = set()
+import re
+bad = []; nl = []; badname = []; seen = set()
 for kv in sys.stdin.buffer.read().split(b"\0"):
     if not kv:
         continue
@@ -176,6 +179,8 @@ for kv in sys.stdin.buffer.read().split(b"\0"):
     seen.add(n)
     if n.startswith("FV_") and "\n" in v:
         nl.append(n)
+    if n.startswith("FV_") and not re.fullmatch(r"FV_[A-Z0-9_]+", n):
+        badname.append(n)
     if n in ("PWD", "OLDPWD", "SHLVL", "_", "RUN_FUZZ_SSH_AUTH_SOCK") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
         continue
     if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
@@ -183,6 +188,9 @@ for kv in sys.stdin.buffer.read().split(b"\0"):
     bad.append(n)
 if nl:
     sys.stderr.write("run_fuzz.sh: ERROR: an FV_* value holds a newline (%s)\n" % " ".join(sorted(nl)))
+    sys.exit(1)
+if badname:
+    sys.stderr.write("run_fuzz.sh: ERROR: %d FV_* name(s) outside [A-Z0-9_]: the record cannot hold them; unset them\n" % len(badname))
     sys.exit(1)
 if bad or "LC_ALL" not in seen or "PATH" not in seen:
     sys.stderr.write("run_fuzz.sh: ERROR: the environment is not the clean one (%s)\n"
@@ -297,7 +305,8 @@ RETAIN_JSON=null
 #     observation (a driver that saw an interface other than lo), as a driver started in that replay would write
 #     it; the driver checks that follow that replay must then refuse the run.
 #   FV_TEST_HOOK_ORACLE_EDIT=REL  right after the lock check, append a line to the project's locked file REL (a regular
-#     file inside the project, else ERROR): a writer between the check and the oracle copy, which must be BLOCKED.
+#     file, else ERROR; whether it lies inside the project is not checked): a writer between the check and the oracle
+#     copy, which must be BLOCKED.
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
