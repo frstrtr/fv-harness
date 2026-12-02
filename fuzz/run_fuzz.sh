@@ -377,11 +377,11 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
-      jobs:$jobs, workers:$workers, total_executions:$total, remote:$remote,
+      jobs:$jobs, workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
       vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -975,7 +975,7 @@ elif [ -n "$remote" ]; then
     > "$RUN/remote.log" 2>&1 &
   rpid=$!
 fi
-mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_corpus" "$corpus")
+mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_corpus" "$corpus"); camp_t0=$(date +%s)
 if [ "$jobs" -eq 1 ] && [ -z "$remote" ]; then
   limit=(); [ -n "$secs" ] && limit+=(-max_total_time="$secs"); [ -n "$runs" ] && limit+=(-runs="$(( runs + extra ))")
   $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
@@ -1005,7 +1005,7 @@ fi
 # seed0 + W + 1000003 * B, one batches.tsv line per batch; at most TOPUP_MAX batches after the first. A batch that
 # failed, or ended without final stats or an INITED line, ends the top-up (merge.py decides). merge.py still requires
 # a post-replay total >= R.
-TOPUP_MAX=10
+TOPUP_MAX=10; topups=0; topup_cap=false; topup_time=false
 if [ -n "$runs" ]; then
   batch_stats() { # batch_stats LOG -> "POST_REPLAY INITED" (as merge.py reads them), or nothing
     local ex ini
@@ -1013,7 +1013,7 @@ if [ -n "$runs" ]; then
     ini=$(grep -m1 -oE '^#[0-9]+[[:space:]]+INITED[[:space:]]+cov:' "$1" 2>/dev/null | grep -oE '^#[0-9]+' | tr -d '#')
     [[ "$ex" =~ ^[0-9]+$ ]] && [[ "$ini" =~ ^[0-9]+$ ]] && [ "$ex" -ge "$ini" ] && echo "$(( ex - ini )) $ini"
   }
-  share=$([ "$single" -eq 1 ] && echo "$runs" || echo "$per"); rem=(); over=(); topup_ok=1; topups=0
+  share=$([ "$single" -eq 1 ] && echo "$runs" || echo "$per"); rem=(); over=(); topup_ok=1
   for ((w = 0; w < jobs; w++)); do
     lg=$([ "$single" -eq 1 ] && echo "$RUN/campaign.log" || echo "$RUN/workers/w$w.log")
     ex0=$(awk -F'\t' -v w="$w" '$1 == w && $2 == 0 && $3 == 0 { print $6 }' "$RUN/batches.tsv")
@@ -1025,16 +1025,21 @@ if [ -n "$runs" ]; then
   # One worker: its first batch wrote campaign.log, and the top-up logs are appended there. Its batches.tsv line then
   # points to a copy of that first log (workers/w0.b0.log), so merge.py reads batch 0's own stats, not the last batch's.
   if [ "$single" -eq 1 ] && [ "$topup_ok" -eq 1 ] && [ "${rem[0]}" -gt 0 ]; then
-    cp "$RUN/campaign.log" "$RUN/workers/w0.b0.log"
-    printf '0\t0\t0\t-\tdone\t%s\t%s\n' "$(awk -F'\t' 'NR == 1 { print $6 }' "$RUN/batches.tsv")" "$RUN/workers/w0.b0.log" > "$RUN/batches.tsv.new"
-    mv "$RUN/batches.tsv.new" "$RUN/batches.tsv"
+    { cp "$RUN/campaign.log" "$RUN/workers/w0.b0.log" \
+      && printf '0\t0\t0\t-\tdone\t%s\t%s\n' "$(awk -F'\t' 'NR == 1 { print $6 }' "$RUN/batches.tsv")" "$RUN/workers/w0.b0.log" > "$RUN/batches.tsv.new" \
+      && mv "$RUN/batches.tsv.new" "$RUN/batches.tsv"; } || verdict 3 ERROR "could not keep batch 0's log apart for the top-up (workers/w0.b0.log)"
   fi
+  # With --time as well, a top-up gets the campaign's remaining time as its -max_total_time, and none starts once it
+  # is spent (as the remote runner, fuzz/worker/fv_worker.sh): a batch 0 that stopped on time ends ERROR, not countable.
+  # One worker: its top-ups run without FV_FUZZ_WORKER, as its batch 0 did.
   for ((b = 1; b <= TOPUP_MAX && topup_ok == 1; b++)); do
     todo=(); for ((w = 0; w < jobs; w++)); do [ "${rem[$w]}" -gt 0 ] && todo+=("$w"); done
     [ ${#todo[@]} -gt 0 ] || break
+    tl=(); if [ -n "$secs" ]; then left=$(( secs - ($(date +%s) - camp_t0) )); [ "$left" -gt 0 ] || { topup_time=true; break; }; tl=(-max_total_time="$left"); fi
     extra=$(replay_units "$RUN/new_corpus" "$corpus"); pids=(); topups=$((topups + ${#todo[@]}))
     for w in "${todo[@]}"; do
-      $CAP_BIN env FV_FUZZ_WORKER="$w" "$BIN" -runs="$(( rem[w] + extra + over[w] ))" "${LIMITS[@]}" "${LENS[@]}" \
+      wenv=(); [ "$single" -eq 1 ] || wenv=(FV_FUZZ_WORKER="$w")
+      $CAP_BIN env "${wenv[@]}" "$BIN" -runs="$(( rem[w] + extra + over[w] ))" "${tl[@]}" "${LIMITS[@]}" "${LENS[@]}" \
         -seed=$(( seed0 + w + 1000003 * b )) -print_final_stats=1 -artifact_prefix="$RUN/artifacts/w$w-b$b-" \
         "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.b$b.log" 2>&1 &
       pids+=($!)
@@ -1048,6 +1053,9 @@ if [ -n "$runs" ]; then
       if [ "$e" -eq 0 ] && [ -n "$d" ]; then rem[$w]=$(( rem[w] - d )); over[$w]=$(( ini > extra ? ini - extra : 0 )); else topup_ok=0; fi
     done
   done
+  if [ "$topup_ok" -eq 1 ] && [ "$b" -gt "$TOPUP_MAX" ]; then
+    for ((w = 0; w < jobs; w++)); do [ "${rem[$w]}" -le 0 ] || topup_cap=true; done
+  fi
 fi
 if [ -n "$remote" ]; then
   # Wait for the remote side, at most its run-time cap plus 10 minutes.
@@ -1104,7 +1112,7 @@ elapsed=$(echo "$(date +%s.%N) - $t0" | bc)
 MERGE=$(python3 -I "$HERE/worker/merge.py" --list "$RUN/batches.tsv" ${runs:+--runs "$runs"}) || verdict 3 ERROR "merge.py failed"
 echo "$MERGE" > "$RUN/merge.json"
 TOTAL_EXEC=$(jq -r .total_executions <<< "$MERGE")
-[ "$single" -eq 1 ] || WORKERS_JSON=$(jq -c '[.workers[] | {worker, remote, executions, batches: [.batches[] | {batch, seed, ended, exit, executed, inited, post_replay}]}]' <<< "$MERGE")
+[ "$single" -eq 1 ] && [ "$topups" -eq 0 ] || WORKERS_JSON=$(jq -c '[.workers[] | {worker, remote, executions, batches: [.batches[] | {batch, seed, ended, exit, executed, inited, post_replay}]}]' <<< "$MERGE")
 classify_line_in "$RUN/campaign.log" && verdict 3 ERROR "the campaign ran a classify build, which never compares"
 mrc=$(jq -r .rc <<< "$MERGE")
 if [ "$mrc" = 1 ]; then
@@ -1116,7 +1124,7 @@ if [ "$mrc" = 1 ]; then
   [ "$single" -eq 1 ] || [ -z "$kind" ] || kind="$kind (worker $fw of $((jobs + rk))$([ "$fw" -ge "$jobs" ] && echo ", remote"))"
   if [ -n "$kind" ]; then verdict 1 FAIL "$kind"; else verdict 3 ERROR "fuzzer exited $rc"; fi
 elif [ "$mrc" != 0 ]; then
-  verdict 3 ERROR "$(jq -r .reason <<< "$MERGE")"
+  verdict 3 ERROR "$(jq -r .reason <<< "$MERGE")$([ "$topup_cap" = true ] && echo " (the top-up stopped at its cap of $TOPUP_MAX batches)")$([ "$topup_time" = true ] && echo " (--time $secs s spent before the share was done)")"
 fi
 # A PASS is cross-checked against what the batches left: a saved failing input (any artifact but a slow
 # unit) means a failure that no exit status reported (e.g. a pause signal during its report): FAIL.
