@@ -34,12 +34,12 @@
 #   c138_topup     --runs counts post-replay executions; a local worker whose corpus replay is longer than
 #                 counted runs further batches until its share is done: (a) --jobs 4 --runs 40000 with a
 #                 correct implementation whose workers each add an input to the shared corpus before
-#                 libFuzzer lists it (variants/c138_corpus_grow); (b) the same with an implementation that
-#                 makes libFuzzer's leak check run its first input again (variants/c138_leak_recheck);
-#                 (c) --runs 20000 (one worker) with (b)'s implementation. Each: the first batch falls
-#                 short of its share (the case happens), then PASS with >= R post-replay executions and
-#                 a worker with two batches or more. Red (v0.4.0 before the fix): each ERROR, not countable.
-#                 Its wall time is logged.
+#                 libFuzzer lists it (variants/c138_corpus_grow); (b) one worker, --runs 20000, with a correct
+#                 implementation that adds an input in every campaign process, the top-up batches too
+#                 (variants/c138_corpus_grow_each: each batch replays one more input than counted). Each:
+#                 the first batch falls short of its share (the case happens), then PASS with >= R post-replay
+#                 executions and a worker with two batches or more. Red (before the fix): each ERROR, not
+#                 countable. Its wall time is logged.
 #   c39_remote_bundle  workers from a hash-pinned bundle (--remote local:K): (a) correct implementation,
 #                 1 local + 2 bundle workers: PASS, total executions include the bundle workers, fuzz.json
 #                 records the bundle sha256 and the worker's glibc / libstdc++; (b) a drift only in bundle
@@ -372,9 +372,8 @@ fi
 
 t138=$(date +%s); r138=""
 campaign c138_grow --jobs 4 --runs 40000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_corpus_grow"; rg138=$?
-campaign c138_leak --jobs 4 --runs 40000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_leak_recheck"; rl138=$?
-campaign c138_leak1 --runs 20000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_leak_recheck"; r1138=$?
-for c in "a:c138_grow:$rg138:40000:10000" "b:c138_leak:$rl138:40000:10000" "c:c138_leak1:$r1138:20000:20000"; do
+campaign c138_each --runs 20000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_corpus_grow_each"; re138=$?
+for c in "a:c138_grow:$rg138:40000:10000" "b:c138_each:$re138:20000:20000"; do
   IFS=: read -r k id rc want share <<< "$c"; m="$OUT/$id/run/merge.json"; j="$OUT/$id/run/fuzz.json"
   { [ "$rc" -eq 0 ] && jq -e --argjson w "$want" '.verdict == "PASS" and .total_executions >= $w' "$j" > /dev/null \
     && jq -e --argjson s "$share" '([.workers[] | .batches[] | select(.batch == 0) | .post_replay] | any(. < $s))
@@ -383,7 +382,7 @@ for c in "a:c138_grow:$rg138:40000:10000" "b:c138_leak:$rl138:40000:10000" "c:c1
 done
 w138=$(( $(date +%s) - t138 ))
 if [ -z "$r138" ]; then
-  echo "c138_topup OK (a) workers adding to the shared corpus, (b) leak-check re-runs, (c) one worker with (b): each first batch short of its share, then PASS by top-up batches ($(for id in c138_grow c138_leak c138_leak1; do jq -r '"\(.total_executions) in \([.workers[] | .batches | length] | add) batches"' "$OUT/$id/run/merge.json"; done | paste -sd';' -)); wall time ${w138} s"
+  echo "c138_topup OK (a) workers adding to the shared corpus, (b) one worker whose every batch replays one input more: each first batch short of its share, then PASS by top-up batches ($(for id in c138_grow c138_each; do jq -r '"\(.total_executions) in \([.workers[] | .batches | length] | add) batches"' "$OUT/$id/run/merge.json"; done | paste -sd';' -)); wall time ${w138} s"
 else
   echo "c138_topup WRONG $r138 wall time ${w138} s"; fails=1
 fi

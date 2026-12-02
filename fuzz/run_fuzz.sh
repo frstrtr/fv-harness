@@ -994,9 +994,9 @@ else
   done
 fi
 # --runs: top-up batches for the local workers. A worker's corpus replay can be longer than `extra` counted: the
-# workers share new_corpus, so one that lists it later also replays the units the others added, and libFuzzer's leak
-# check runs an input again when it saw more mallocs than frees. That leaves the worker's post-replay executions short
-# of its share. Each local worker then runs further batches, as the remote runner does (fuzz/worker/fv_worker.sh),
+# workers share new_corpus, so one that lists it later also replays the units the others added (any other replay
+# overrun, such as libFuzzer's leak check running an input again, is handled the same way). That leaves the worker's
+# post-replay executions short of its share. Each local worker then runs further batches, as the remote runner does (fuzz/worker/fv_worker.sh),
 # until its share is done: the corpus recounted, -runs = what is left + the recounted replay + the replay overrun its
 # last batch showed (INITED minus the replay counted; more executions than asked are harmless), the seed
 # seed0 + W + 1000003 * B, one batches.tsv line per batch; at most TOPUP_MAX batches after the first. A batch that

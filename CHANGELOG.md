@@ -21,8 +21,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - **A local `--jobs`/`--runs` campaign tops up.** `--runs R` counts post-replay executions. A local worker whose
   corpus replay was longer than counted now runs further batches until its share is done, as the remote runner
-  already did. The replay can run long for two reasons: the workers share `new_corpus`, so a worker that lists it
-  later replays the units the others added; and libFuzzer's leak check runs an input again. Each top-up recounts
+  already did. The replay runs long when the corpus grows between the count and a worker's listing: the workers
+  share `new_corpus`, so a worker that lists it later replays the units the others added (any other replay overrun,
+  such as libFuzzer's leak check running an input again, is handled the same way). Each top-up recounts
   the corpus and adds the replay overrun of the worker's last batch, uses seed `seed0 + W + 1000003 * B`, and adds
   one `batches.tsv` line; a worker runs at most 10 top-up batches. The rule "post-replay total >= R" is unchanged.
   v0.3.4 and earlier: such a campaign could end ERROR (not countable) when a worker's corpus replay was longer than
