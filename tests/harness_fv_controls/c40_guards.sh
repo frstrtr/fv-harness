@@ -64,14 +64,18 @@ wait_event() { # wait_event PAUSE|RESUME N [SECONDS]
 }
 for i in $(seq 1 30); do [ -s "$O/pids" ] && break; tick 1; done; tick 4
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
-# stop_worker: touch guard.stop and SIGINT the listed fuzzers (CTL_RED_NO_SIGINT=1 skips the SIGINT: a red that leaves a
-# batch running, as a batch started after guard.stop would be), then at most 60 s for the worker to end; otherwise its
-# process tree is killed and the control is WRONG (stuck says why), never an unbounded wait.
+# stop_worker: touch guard.stop and SIGINT the listed fuzzers, again every second (a fuzzer still starting ignores
+# SIGINT until libFuzzer installs its handler; each is checked against its start time in OUT/pids), for at most 60 s;
+# then the worker's process tree is killed and the control is WRONG (stuck says why), never an unbounded wait.
+# CTL_RED_NO_SIGINT=1 sends no SIGINT: a red that leaves a batch running, as a batch nobody signals would be.
 stuck=""
+resignal() { local p w st; while read -r p w st; do
+  [ -n "${st:-}" ] && [ "$(awk '{print $22}' "/proc/$p/stat" 2>/dev/null)" = "$st" ] && kill -INT "$p" 2>/dev/null
+  done < "$O/pids" 2>/dev/null; }
 stop_worker() {
   touch "$O/guard.stop"
-  [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"
-  local i; for ((i = 0; i < 60; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done
+  [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || resignal
+  local i; for ((i = 0; i < 60; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || resignal; done
   if kill -0 "$wpid" 2>/dev/null; then
     stuck+="worker did not end within 60 s of guard.stop ($(ls "$O"/w*.b*.log 2>/dev/null | wc -l) batch logs; pids $(cut -d' ' -f1-2 "$O/pids" 2>/dev/null | tr '\n' ' ' | cut -c1-80)); "
     kill_tree "$wpid"; wait "$wpid" 2>/dev/null; return 1

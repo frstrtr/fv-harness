@@ -124,6 +124,18 @@ while :; do
   # the copy above or will signal what it lists now).
   stop_now=0; [ -e "$O/guard.stop" ] && stop_now=1
   if [ -e "$O/paused" ] || [ $stop_now -eq 1 ]; then while read -r pid _ _; do kill -INT "$pid" 2>/dev/null; done < "$O/pids.batch"; fi
+  # A fuzzer started in the background ignores SIGINT until libFuzzer installs its handler, so a SIGINT sent while it
+  # starts is lost. On a stop, SIGINT is sent again every second to each listed fuzzer that is still the process
+  # started here (its start time), until the batch has ended (the guard does the same while paused).
+  rsig=""
+  if [ $stop_now -eq 1 ]; then
+    ( while sleep 1; do
+        while read -r pid _ st; do
+          [ "$(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null)" = "$st" ] && kill -INT "$pid" 2>/dev/null
+        done < "$O/pids.batch"
+      done ) &
+    rsig=$!
+  fi
   while read -r pid w st; do
     wait "$pid"; e=$?
     ended=done; [ -e "$O/paused" ] && ended=paused
@@ -139,8 +151,10 @@ while :; do
       else failed=1; fi
     fi
   done < "$O/pids.batch"
+  [ -z "$rsig" ] || { kill "$rsig" 2>/dev/null; wait "$rsig" 2>/dev/null; }
   : > "$O/pids"
   [ $stop_now -eq 0 ] || { echo "BLOCKED: stop requested (guard.stop) while batch $batch started; batches stopped after $((batch + 1))"; exit 2; }
+  [ ! -e "$O/guard.stop" ] || { echo "BLOCKED: stop requested (guard.stop) during batch $batch; batches stopped after $((batch + 1))"; exit 2; }
   [ -n "$secs" ] && left_secs=$(( left_secs - ($(date +%s) - t0) ))
   batch=$((batch + 1))
 done
