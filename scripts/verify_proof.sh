@@ -113,13 +113,21 @@ if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY+x}" ]; then
 fi
 # Caller settings that change what the gate trusts (another pins file, another lock store): recorded by name in
 # verdict.json (settings_overrides); CLOSE refuses such a verdict. formal_task.py never passes them.
-# The disk floors are config (config/pins.env, a site's config/hosts.env): a caller value that config/ would not give is
-# recorded the same way.
-fv_cfg_disk=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH=/usr/bin:/bin /bin/bash -p -c \
-  '. "$1"; echo "$FV_DISK_START_GB $FV_DISK_FLOOR_GB"' _ "$HERE/../config/pins.env" 2>/dev/null)
+# The values the gate trusts from config (config/pins.env, a site's config/hosts.env), which an exported variable can
+# override: each is compared with a clean evaluation of config/ (same FV_ROOT), set or unset, and a caller value that
+# config/ would not give is recorded the same way. FV_LEAN_TC_TREE_SHA256: the Lean toolchain tree pin (a caller could
+# otherwise pin the tree its own FV_ROOT selects); FV_DISK_START_GB / FV_DISK_FLOOR_GB: the disk floors;
+# FV_PERMITTED_AXIOMS: the axiom policy (set unconditionally by pins.env, compared so a change there cannot open it).
+FV_CFG_TRUSTED="FV_LEAN_TC_TREE_SHA256 FV_DISK_START_GB FV_DISK_FLOOR_GB FV_PERMITTED_AXIOMS"
+cfg_vals() { local v; for v in "$@"; do if [ -n "${!v+x}" ]; then printf '%s=%s\n' "$v" "${!v}"; else printf '%s unset\n' "$v"; fi; done; }
+fv_cfg_clean=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH=/usr/bin:/bin /bin/bash -p -c \
+  '. "$1"; shift; for v; do if [ -n "${!v+x}" ]; then printf "%s=%s\n" "$v" "${!v}"; else printf "%s unset\n" "$v"; fi; done' \
+  _ "$HERE/../config/pins.env" $FV_CFG_TRUSTED 2>/dev/null)
+# shellcheck disable=SC2086
+fv_cfg_caller=$(cfg_vals $FV_CFG_TRUSTED)
 { for v in FV_SIGNER_PINS FV_LOCK_STORE; do [ -z "${!v:-}" ] || echo "$v"; done
-  [ "${FV_DISK_START_GB:-} ${FV_DISK_FLOOR_GB:-}" = "$fv_cfg_disk" ] || for v in FV_DISK_START_GB FV_DISK_FLOOR_GB; do
-    [ "${!v:-}" = "$(cut -d' ' -f$([ $v = FV_DISK_START_GB ] && echo 1 || echo 2) <<< "$fv_cfg_disk")" ] || echo "$v"; done
+  for v in $FV_CFG_TRUSTED; do
+    [ "$(grep -E "^$v(=| unset$)" <<< "$fv_cfg_caller")" = "$(grep -E "^$v(=| unset$)" <<< "$fv_cfg_clean")" ] || echo "$v"; done
 } > "$RUN/settings_overrides.txt"
 # Disk guard: below FV_DISK_FLOOR_GB free (default 10 GiB) the gate does not start; gate_inner.sh checks again before
 # every step. A run whose writes may fail is never a verdict (scripts/disk_guard.sh).

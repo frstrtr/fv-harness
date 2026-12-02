@@ -269,7 +269,7 @@ fi
 # between the checks and the tree record (a test hook): refused, the recorded tree not the checked one. (d) Unchanged:
 # CLOSED, the closure recording the audited solution and the fuzzed sources. (k) A corrupted signature with an
 # exported ssh-keygen function that fakes a good one: still refused (BLOCKED). (l) A verdict made with a caller pins file:
-# refused, the setting recorded in the verdict.
+# refused, the setting recorded in the verdict. (m) The same for a caller's toolchain tree pin.
 r119=""; L119=$(sha256sum < "$LOCK" | cut -d' ' -f1); D119="$OUT/c119"; P119="$D119/project"; rm -rf "$D119"; mkdir -p "$D119"
 cp -r "$OUT/c1_clean/project" "$P119"; rm -rf "$P119/.lake"
 (cd "$P119" && git init -q && git add -A && git -c user.name=c119 -c user.email=c119@localhost commit -qm c119)
@@ -338,9 +338,18 @@ FV_SIGNER_PINS="$ROOT/config/signer_pins.txt" "$ROOT/scripts/verify_proof.sh" --
 jq -e '.verdict == "PASS" and .settings_overrides == ["FV_SIGNER_PINS"]' "$D119/pinsrun/verdict.json" > /dev/null \
   || r119+="(l) gate with FV_SIGNER_PINS: $(jq -c '{verdict, settings_overrides}' "$D119/pinsrun/verdict.json" 2>/dev/null); "
 close119 l "$D119/pinsrun" "$L119"; refused119 l $? 3 'CLOSE refused: the gate ran with caller settings FV_SIGNER_PINS'
+# (m) A gate verdict made with a caller's Lean toolchain tree pin (FV_LEAN_TC_TREE_SHA256) that config/ would not give:
+# this tree's own digest where config/ pins none, else an empty pin (unpinned): PASS, recorded, refused.
+cfg119m=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH=/usr/bin:/bin /bin/bash -p -c '. "$1"; echo "${FV_LEAN_TC_TREE_SHA256-}"' _ "$ROOT/config/pins.env")
+if [ -n "$cfg119m" ]; then pin119m=""; else pin119m=$("$ROOT/scripts/tree_digest.sh" "$LEAN_TC"); fi
+FV_LEAN_TC_TREE_SHA256="$pin119m" "$ROOT/scripts/verify_proof.sh" --project "$P119" --lock "$LOCK" --out "$D119/tcpinrun" \
+  > "$D119/tcpinrun.out" 2>&1
+jq -e '.verdict == "PASS" and .settings_overrides == ["FV_LEAN_TC_TREE_SHA256"]' "$D119/tcpinrun/verdict.json" > /dev/null \
+  || r119+="(m) gate with a caller tree pin: $(jq -c '{verdict, settings_overrides}' "$D119/tcpinrun/verdict.json" 2>/dev/null); "
+close119 m "$D119/tcpinrun" "$L119"; refused119 m $? 3 'CLOSE refused: the gate ran with caller settings FV_LEAN_TC_TREE_SHA256'
 restore119
 if [ -z "$r119" ]; then
-  report c119_close_audited OK "CLOSE refuses (k) a corrupted signature even under an exported ssh-keygen function (BLOCKED), (l) a verdict made with a caller pins file; (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
+  report c119_close_audited OK "CLOSE refuses (k) a corrupted signature even under an exported ssh-keygen function (BLOCKED), (l) a verdict made with a caller pins file, (m) one made with a caller toolchain tree pin; (a) a task lock digest and (f) a fuzz-record lock other than the audited one, (c) a gate run without a solution manifest, (b) a solution edited after the audit, (i) an implementation edited after COUPLE; BLOCKED for (e) a challenge edited after COUPLE and (h) the same with reduced coverage, before the coverage decision; (g) a writer between the checks and the tree record: refused; (d) unchanged: CLOSED with the checked solution, sources and git tree"
 else
   report c119_close_audited WRONG "$r119"
 fi
@@ -590,8 +599,17 @@ if grep -q 'c127 (d) red' "$H127/scripts/verify_proof.sh"; then
   FV_ROOT="$R127" FV_LEAN_TC_TREE_SHA256="$tc127" "$H127/scripts/verify_proof.sh" --project "$p127d" --lock "$LOCK" --out "$D127/d" > "$D127/d.out" 2>&1
   [ -e "$D127/d/stages/lint.status" ] || r127+="(d) red: the gate without the check did not reach the audit; "
 else r127+="(d) the red patch did not apply; "; fi
+# (e) the caller relocates FV_ROOT to the toolchain plus one file of (b) and pins that copy's own digest: the toolchain
+# stage matches (match=yes), and the gate records the pin as a caller setting (settings_overrides), which CLOSE refuses
+# (c119 (m)). Red (v0.4.0 before the fix): match=yes and nothing recorded.
+tc127e=$("$ROOT/scripts/tree_digest.sh" "$R127/elan/toolchains/$(basename "$LEAN_TC")"); p127e=$(new_project c127e)
+FV_ROOT="$R127" FV_LEAN_TC_TREE_SHA256="$tc127e" "$ROOT/scripts/verify_proof.sh" --project "$p127e" --lock "$LOCK" --out "$D127/e" \
+  > "$D127/e.out" 2>&1; re=$?
+jq -e --arg g "$tc127e" '.toolchain_tree.match == "yes" and .toolchain_tree.sha256 == $g and (.settings_overrides | index("FV_LEAN_TC_TREE_SHA256"))' \
+  "$D127/e/verdict.json" > /dev/null \
+  || r127+="(e) exit=$re $(jq -c '{toolchain_tree: (.toolchain_tree | {match, sha256}), settings_overrides}' "$D127/e/verdict.json" 2>/dev/null | cut -c1-200); "
 if [ -z "$r127" ]; then
-  report c127_toolchain_tree OK "(a) this host's digest pinned: PASS, match=yes (${tc127:0:16}); (b) the toolchain plus one file: BLOCKED at the toolchain stage, nothing audited; (c) run_fuzz.sh with another pin: ERROR before the build; (d) red: without the check the same toolchain reaches the audit"
+  report c127_toolchain_tree OK "(a) this host's digest pinned: PASS, match=yes (${tc127:0:16}); (b) the toolchain plus one file: BLOCKED at the toolchain stage, nothing audited; (c) run_fuzz.sh with another pin: ERROR before the build; (d) red: without the check the same toolchain reaches the audit; (e) FV_ROOT relocated to that copy with its own digest pinned: match=yes, recorded as a caller setting (settings_overrides)"
 else
   report c127_toolchain_tree WRONG "$r127"
 fi

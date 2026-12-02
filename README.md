@@ -270,8 +270,12 @@ key-admin scope, so it cannot add signing keys.
 - **Bound to the record.** Changes after COUPLE to the project, the implementation, the binding and the corpus. The
   caller's environment: only an allowlist reaches the run; the caller's FV_* settings are kept and every value is
   recorded; each is compared with a clean evaluation of `config/` except FV_ROOT, FV_CPUSET, FV_JOBS, FV_NICE, FV_REQUIRE_LANGS, FV_NO_CLASSIFY (judged on
-  its own), the guard settings and the test hooks, and CLOSE refuses a record with any override. The resolved toolchain paths are recorded,
-  not compared: a caller who sets FV_ROOT relocates the toolchains without an override (stated limit below). Git
+  its own), the guard settings and the test hooks, and CLOSE refuses a record with any override. The gate compares
+  the config values it trusts the same way (`FV_LEAN_TC_TREE_SHA256`, the disk floors, `FV_PERMITTED_AXIOMS`; besides
+  `FV_SIGNER_PINS` and `FV_LOCK_STORE`, which are overrides whenever set) and records any difference in `verdict.json`
+  `settings_overrides`, which CLOSE refuses. The resolved toolchain paths are recorded,
+  not compared: a caller who sets FV_ROOT relocates the toolchains without an override (stated limit below), but cannot
+  pin the relocated tree's digest in place of the host's. Git
   object replacement, the caller's GIT_* variables and the global and system git configuration.
 - **Not defended against.** A process running as the same OS user that rewrites the harness itself, the toolchains,
   or the gate's run directory while the gate runs: the checks narrow that window but cannot close it. The complete

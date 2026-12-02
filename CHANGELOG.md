@@ -65,7 +65,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **Toolchain trees by digest.** The gate records the digest of the Lean toolchain tree it ran
   (`scripts/tree_digest.sh`) and BLOCKS when the host pins another (`FV_LEAN_TC_TREE_SHA256`); the campaign records
   the Lean and Python venv trees it built with (`env.trees`), and CLOSE refuses a record whose tree differs from the
-  host's pin (control c127).
+  host's pin (control c127). The pin itself comes from config: a caller's `FV_LEAN_TC_TREE_SHA256` that a clean
+  evaluation of `config/` would not give (set, changed or emptied) is recorded in `verdict.json` `settings_overrides`
+  and CLOSE refuses it, so a caller cannot relocate FV_ROOT to another toolchain and pin that tree's own digest; the
+  campaign's tree pins (`FV_LEAN_TC_TREE_SHA256`, `FV_PY_TREE_SHA256`, `FV_TON_VENV_TREE_SHA256`) were already compared
+  with config there (`env.overrides`). The gate compares the same way the disk floors and `FV_PERMITTED_AXIOMS`
+  (controls c127 (e), c119 (m)).
 - **Pre-sign rehearsal.** Before the owner signs, `tests/presign_rehearsal.sh` runs the full acceptance suite on the
   final specs in its own FV_ROOT copy, with the locks signed by a one-time key: made in a mode-700 directory there,
   shredded right after signing (an EXIT trap, also on failure or a signal), trusted only through the copy's own pins
