@@ -4,17 +4,18 @@
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
 implementation language. They come from `tests/harness_fv_controls/run_controls.sh`,
 `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run once on one gate host (Ubuntu,
-4 cores reserved, 2 h 53 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
+4 cores reserved, 2 h 56 min, of which the control suite took 2 h 29 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
 none could SKIP.
 
-The run was on 89838a2, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
-(`"dirty": false`) before and after the run. The release head differs from 89838a2 only in this directory, which the
-suite does not read: at 89838a2, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
+The run was on 1d14d7b, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
+(`"dirty": false`) before and after the run. The release head differs from 1d14d7b only in this directory and in
+`CHANGELOG.md` (the v0.3.4 tag date), which the suite does not read: at 1d14d7b, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
 ':!tests/harness_fv_controls/evidence'` names only `scripts/disk_guard.sh`, whose match is a comment. Both rehearsal
 logs start with their run identifier and the harness commit.
 
-Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 8491 MiB above the
-start (1039 samples; `df` on zfs with lz4, so compressed bytes; about 20 GB in apparent size). On the hosted CI runner
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 8589 MiB above the
+start (1056 samples; `df` on zfs with lz4, so compressed bytes; the v0.3.4 run's peak, 8491 MiB, was about 20 GB in
+apparent size). On the hosted CI runner
 (ext4), where most language toolchains are absent, the suite took about 13 GiB (27 GiB free before it, 14 GiB after,
 measured on 2d05bf0).
 
@@ -45,16 +46,31 @@ skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), 
 source record or the environment; c124's caller sets `FV_NO_CLASSIFY=1`, recorded), and the fuzz records c115 (f),
 c119, c121, c122 and c125 write by hand (no classes) to test CLOSE.
 
-`clang18-and-red.txt`: c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
+`clang18-and-red.txt` (from v0.3.4, run on 89838a2; not run again for v0.3.5): c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
 input the stop was ERROR (fail-closed); with it, c89 and c112 FAIL as on the gate host, and c116 is ERROR for a trap,
 an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and the target calling `exit()`. Also c116's
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
 
-Result: 104 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+Result: 106 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
 The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
 naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
+
+## Controls added and changed in v0.3.5
+
+Each was first run against the code without its fix, where it misbehaved (`red-v035.txt`):
+- c138_topup, the top-up of a local `--runs` campaign: (a) four workers that each add an input to the shared corpus
+  before libFuzzer lists it, (b) one worker whose every campaign process adds one. On v0.3.4 both end ERROR, not
+  countable (39984 of 40000; 19999 of 20000). With the top-up, each first batch falls short of its share and the
+  campaign reaches PASS through further batches. The first version of (b) (a leak-check re-run) never made the case
+  happen and was replaced. The one-worker case also found a defect in the first top-up: batch 0's stats were read
+  from the last batch's log (fixed before the run below).
+- c137_worker_stop: on the v0.3.4 worker, a batch starts after `guard.stop` and nobody signals it. With the fix, the
+  worker ends BLOCKED "stop requested" with no new batch. The guard's loop is set to 20 s
+  (`FV_GUARD_CPU_WINDOW=20`), so the control can act while the guard sleeps; no test hook is used.
+- c40, c66, c67 wait at most 60 s for the worker after `guard.stop`. On v0.3.4, c40 waited on a batch nobody
+  signalled until the 300 s cap of the red. With the bound, the same case is WRONG after 60 s.
 
 ## Controls added in v0.3.4
 

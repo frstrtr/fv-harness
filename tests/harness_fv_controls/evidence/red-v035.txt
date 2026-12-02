@@ -1,0 +1,32 @@
+# v0.3.5 reds: each new control and each changed control run against the code without its fix (gate host, cores 12-15),
+# as direct trims of run_fuzz_controls.sh. WRONG is the expected result here. Every commit named is in the release history.
+#
+# c138_topup on c4d3d00 (v0.3.4), with c138's variants from 03ee887 copied into the run directory
+# (runs/v035-c138b.wfIU, 22 s): (a) four workers adding to the shared corpus, (b) one worker whose every campaign process
+# adds one input. Both ERROR, not countable.
+c138_topup WRONG (a) exit=3 {"verdict":"ERROR","detail":"not countable: 39984 post-replay executions < 40000 requested","total_executions":39984} batches=[[9996],[9996],[9996],[9996]]; (b) exit=3 {"verdict":"ERROR","detail":"not countable: 19999 post-replay executions < 20000 requested","total_executions":19999} batches=[[19999]];  wall time 22 s
+# The first c138 (77ff762, runs/v035-c138.3lzo) had a leak-check variant in place of (b). It never left a first batch
+# short of its share, on c4d3d00 or on the fix, so it did not test its case. It was replaced in 03ee887. The red and
+# the green on 77ff762:
+c138_topup WRONG (a) exit=3 {"verdict":"ERROR","detail":"not countable: 39984 post-replay executions < 40000 requested","total_executions":39984} batches=[[9996],[9996],[9996],[9996]]; (b) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":40000} batches=[[10000],[10000],[10000],[10000]]; (c) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":20000} batches=[[20000]];  wall time 42 s
+c138_topup WRONG (b) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":40003} batches=[[10000],[10000],[10003],[10000]]; (c) exit=0 {"verdict":"PASS","detail":"no mismatch","total_executions":20000} batches=[[20000]];  wall time 46 s
+# One local worker with top-ups (8ce932b's subject): on 03ee887 the top-up logs were appended to campaign.log, which is
+# batch 0's own log, and merge.py read batch 0 with the last top-up's stat line (runs/v035-c138b.wfIU, green on 03ee887):
+c138_topup WRONG (b) exit=3 {"verdict":"ERROR","detail":"not countable: 11 post-replay executions < 20000 requested","total_executions":11} batches=[[10,1]];  wall time 26 s
+# The green on 8ce932b's code (deployed c2c088a, runs/v035-d14.UiJ2):
+c138_topup OK (a) workers adding to the shared corpus, (b) one worker whose every batch replays one input more: each first batch short of its share, then PASS by top-up batches (40016 in 8 batches;20000 in 2 batches); wall time 30 s
+#
+# D14 (b), the bounded wait after guard.stop in c40, c66, c67 (runs/v035-d14.UiJ2). Red: c4d3d00's c40 with the SIGINT
+# after guard.stop removed (a batch nobody signals, as one started after guard.stop would be), on the c39 bundle of the
+# v0.3.4 evidence run, capped by timeout 300. It never printed "RED: worker ended": exit 124 after 300 s.
+<fv_root>/runs/v035-d14.UiJ2/c40_red.sh: line 51: <fv_root>/runs/v035-d14.UiJ2/c40-red/bundle/out/pids: No such file or directory
+RED: no SIGINT 1796199475
+# The same case on c2c088a's c40 (CTL_RED_NO_SIGINT=1 skips the SIGINT): WRONG after the 60 s bound, 171 s in all.
+c40_guards WRONG worker did not end within 60 s of guard.stop (18 batch logs; pids 3169495 0 3169498 1 ); | start gate: no NTP -> refused; unparsable head -> refused; stale head -> refused; stale head + fresh decoy timestamp elsewhere -> refused; fresh head, NTP -> start;  | stale head: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; endpoint fails: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; NTP lost: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; inference busy: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; inference PID vanished: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; MemAvailable low: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2]; load high: pause[0 of 2 alive, paused=y, running=0] resume[new batch running=2];  | C2: no RESUME during 10 s of high load after the chain recovered (7 -> 7), RESUME once cleared | decoy stopped=0 alive=1 | ours stopped=0 | cmds=[llama-server -m fake.gguf ||] | reasons: chain: head age 101s, head advanced 0 blocks in 2s (need 5);|chain: chain node unreachable (no answer);|chain: NTP not synchronised;|inference busy: 300%;|inference busy: 201% (a PID vanished);|host: load 1.00, MemAvailable 1000000 kB;|host: load 99.0, MemAvailable 90000000 kB;|chain: NTP not synchronised;|
+#
+# c137_worker_stop on the v0.3.4 worker (c2c088a's control, the c39 bundle of the v0.3.4 evidence run, whose
+# fv_worker.sh is c4d3d00's; runs/v035-d14.UiJ2, 81 s). The guard's loop is 20 s (FV_GUARD_CPU_WINDOW=20), so after a
+# reading it sleeps 20 s before it looks at guard.stop again. The control pauses the batch right after one reading,
+# then creates guard.stop and removes OUT/paused right after the next one. The worker starts batch 1, which nobody
+# signals; the control kills it after 60 s.
+c137_worker_stop WRONG worker did not end within 60 s of guard.stop (w0.b0.log w0.b1.log ); a batch started after guard.stop (1 batch-1 log(s): INFO: Running with entropic power schedule (0xFF, 100). INFO: Seed: 1000004 INFO: Loaded 1 modules   (100 inline 8-bit c); worker exit=124 after 60s []; (2 guard readings)

@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.3.5 | not yet tagged | |
-| v0.3.4 | not yet tagged | |
+| v0.3.4 | 2026-12-02 | |
 | v0.3.3 | 2026-11-27 | |
 | v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
 | v0.3.1 | 2026-11-26 | |
