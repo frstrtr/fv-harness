@@ -28,6 +28,17 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   one `batches.tsv` line; a worker runs at most 10 top-up batches. The rule "post-replay total >= R" is unchanged.
   v0.3.4 and earlier: such a campaign could end ERROR (not countable) when a worker's corpus replay was longer than
   counted. Public CI on v0.3.4 had c38_jobs at 39999 of 40000 (control c138).
+- **No worker batch starts once `guard.stop` exists.** `fv_worker.sh` checks `guard.stop` right before a batch, as it
+  checks `guard.block`. It checks again once the batch is listed in `out/pids`. If `guard.stop` exists, it signals
+  that batch and ends `BLOCKED: stop requested`. Before, the guard saw `guard.stop` only once per loop and removed
+  `out/paused` as it ended. A worker waiting on a pause could then start a batch that nobody signalled, which ran to
+  its `-max_total_time` (control c137). v0.3.4 and earlier: this left c40 waiting until the public CI job limit
+  (run 46805747279).
+- **The guard controls are bounded.** c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`. After that
+  they kill its process tree and report WRONG "worker did not end within 60 s of guard.stop", never waiting without a
+  bound. CI also uploads the logs of c38 and c138 (`batches.tsv`, `merge.json`, worker logs) and of c40, c66, c67
+  and c137 (each control's output; the worker's `batches.tsv`, `pauses.jsonl`, `guard.log`, `pids`, start check
+  and batch logs), so a stall leaves evidence.
 
 ## Changes in v0.3.4
 

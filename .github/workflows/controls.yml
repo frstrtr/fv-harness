@@ -123,6 +123,40 @@ jobs:
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/*/run/fuzz.json
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/*/run/classify/retain.log
             ${{ runner.temp }}/fv-harness/runs/controls/fuzz/*/run/classify/replay.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c38_*/run/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c38_*/run/merge.json
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c38_*/run/workers/*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c138_*/run/merge.json
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/*.out
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/*.out
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/pauses.jsonl
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/guard.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/pids
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/start-check
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c40/bundle/out/w*.b*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/*.out
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/pauses.jsonl
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/guard.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/pids
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/start-check
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c137/bundle/out/w*.b*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*.out
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/pauses.jsonl
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/guard.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/pids
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/start-check
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c66/*/bundle/out/w*.b*.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*.out
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/batches.tsv
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/pauses.jsonl
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/guard.log
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/pids
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/start-check
+            ${{ runner.temp }}/fv-harness/runs/controls/fuzz/c67/*/bundle/out/w*.b*.log
             ${{ runner.temp }}/fv-harness/runs/risk-limit/gate/verdict.json
             ${{ runner.temp }}/fv-harness/runs/risk-limit/fuzz-*/fuzz.json
             ${{ runner.temp }}/fv-harness/runs/risk-limit/*.out
