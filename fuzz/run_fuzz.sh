@@ -70,8 +70,9 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    (RUNDIR/workers/wW.log) and artifact prefix (artifacts/wW-), all reading and adding to the same
 #    corpus directories, with FV_FUZZ_WORKER=W in their environment. --runs R means R executions in
 #    TOTAL, counted AFTER each process's corpus replay (stat::number_of_executed_units minus the
-#    INITED count): each worker runs ceil(R/N) plus its replay, and a PASS needs a post-replay total
-#    >= R, else ERROR (not countable). --time T: each worker runs T seconds. Every worker process is
+#    INITED count): each worker runs ceil(R/N) plus its replay; a local worker whose replay was longer
+#    than counted runs further batches until its share is done (at most 10), and a PASS needs a
+#    post-replay total >= R, else ERROR (not countable). --time T: each worker runs T seconds. Every worker process is
 #    one line in RUNDIR/batches.tsv; fuzz/worker/merge.py decides: a process without a numeric exit
 #    status, or exit 0 without final stats, is ERROR; any failing worker makes the run FAIL, naming a
 #    mismatch first (then the lowest worker), even when another worker is in ERROR; a batch that exited
@@ -1212,6 +1213,59 @@ else
     wait "${pids[$w]}"; e=$?
     printf '%s\t0\t0\t%s\tdone\t%s\t%s\n' "$w" "$((seed0 + w))" "$e" "$RUN/workers/w$w.log" >> "$RUN/batches.tsv"
     { echo "=== worker $w (seed $((seed0 + w)), exit $e)"; cat "$RUN/workers/w$w.log"; } >> "$RUN/campaign.log"
+  done
+fi
+# --runs: top-up batches for the local workers. A worker's corpus replay can be longer than `extra` counted: the
+# workers share new_corpus, so one that lists it later also replays the units the others added (any other replay
+# overrun, such as libFuzzer's leak check running an input again, is handled the same way). That leaves the worker's
+# post-replay executions short of its share. Each local worker then runs further batches, as the remote runner does (fuzz/worker/fv_worker.sh),
+# until its share is done: the corpus recounted, -runs = what is left + the recounted replay + the replay overrun its
+# last batch showed (INITED minus the replay counted; more executions than asked are harmless), the seed
+# seed0 + W + 1000003 * B, one batches.tsv line per batch; at most TOPUP_MAX batches after the first. A batch that
+# failed, or ended without final stats or an INITED line, ends the top-up (merge.py decides). merge.py still requires
+# a post-replay total >= R.
+TOPUP_MAX=10
+if [ -n "$runs" ]; then
+  batch_stats() { # batch_stats LOG -> "POST_REPLAY INITED" (as merge.py reads them), or nothing
+    local ex ini
+    ex=$(grep -E '^stat::number_of_executed_units: *[0-9]+ *$' "$1" 2>/dev/null | tail -1 | grep -oE '[0-9]+')
+    ini=$(grep -m1 -oE '^#[0-9]+[[:space:]]+INITED[[:space:]]+cov:' "$1" 2>/dev/null | grep -oE '^#[0-9]+' | tr -d '#')
+    [[ "$ex" =~ ^[0-9]+$ ]] && [[ "$ini" =~ ^[0-9]+$ ]] && [ "$ex" -ge "$ini" ] && echo "$(( ex - ini )) $ini"
+  }
+  share=$([ "$single" -eq 1 ] && echo "$runs" || echo "$per"); rem=(); over=(); topup_ok=1; topups=0
+  for ((w = 0; w < jobs; w++)); do
+    lg=$([ "$single" -eq 1 ] && echo "$RUN/campaign.log" || echo "$RUN/workers/w$w.log")
+    ex0=$(awk -F'\t' -v w="$w" '$1 == w && $2 == 0 && $3 == 0 { print $6 }' "$RUN/batches.tsv")
+    read -r d ini <<< "$(batch_stats "$lg")"
+    if [ "$ex0" = 0 ] && [ -n "${d:-}" ]; then rem[$w]=$(( share - d )); over[$w]=$(( ini > extra ? ini - extra : 0 ))
+    else rem[$w]=0; over[$w]=0; topup_ok=0; fi
+  done
+  mkdir -p "$RUN/workers"
+  # One worker: its first batch wrote campaign.log, and the top-up logs are appended there. Its batches.tsv line then
+  # points to a copy of that first log (workers/w0.b0.log), so merge.py reads batch 0's own stats, not the last batch's.
+  if [ "$single" -eq 1 ] && [ "$topup_ok" -eq 1 ] && [ "${rem[0]}" -gt 0 ]; then
+    cp "$RUN/campaign.log" "$RUN/workers/w0.b0.log"
+    printf '0\t0\t0\t-\tdone\t%s\t%s\n' "$(awk -F'\t' 'NR == 1 { print $6 }' "$RUN/batches.tsv")" "$RUN/workers/w0.b0.log" > "$RUN/batches.tsv.new"
+    mv "$RUN/batches.tsv.new" "$RUN/batches.tsv"
+  fi
+  for ((b = 1; b <= TOPUP_MAX && topup_ok == 1; b++)); do
+    todo=(); for ((w = 0; w < jobs; w++)); do [ "${rem[$w]}" -gt 0 ] && todo+=("$w"); done
+    [ ${#todo[@]} -gt 0 ] || break
+    extra=$(replay_units "$RUN/new_corpus" "$corpus"); pids=(); topups=$((topups + ${#todo[@]}))
+    for w in "${todo[@]}"; do
+      $CAP_BIN env FV_FUZZ_WORKER="$w" "$BIN" -runs="$(( rem[w] + extra + over[w] ))" "${LIMITS[@]}" "${LENS[@]}" \
+        -seed=$(( seed0 + w + 1000003 * b )) -print_final_stats=1 -artifact_prefix="$RUN/artifacts/w$w-b$b-" \
+        "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.b$b.log" 2>&1 &
+      pids+=($!)
+    done
+    i=0
+    for w in "${todo[@]}"; do
+      wait "${pids[$i]}"; e=$?; i=$((i + 1)); s=$(( seed0 + w + 1000003 * b ))
+      printf '%s\t0\t%s\t%s\tdone\t%s\t%s\n' "$w" "$b" "$s" "$e" "$RUN/workers/w$w.b$b.log" >> "$RUN/batches.tsv"
+      { echo "=== worker $w batch $b (top-up: ${rem[$w]} post-replay executions left; seed $s, exit $e)"; cat "$RUN/workers/w$w.b$b.log"; } >> "$RUN/campaign.log"
+      d=""; ini=""; read -r d ini <<< "$(batch_stats "$RUN/workers/w$w.b$b.log")"
+      if [ "$e" -eq 0 ] && [ -n "$d" ]; then rem[$w]=$(( rem[w] - d )); over[$w]=$(( ini > extra ? ini - extra : 0 )); else topup_ok=0; fi
+    done
   done
 fi
 if [ -n "$remote" ]; then

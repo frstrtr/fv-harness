@@ -21,6 +21,20 @@ export FV_GUARD_INTERVAL=2 FV_GUARD_CPU_WINDOW=1 FV_GUARD_AGE_BAD=5 FV_GUARD_AGE
   FV_GUARD_NTP_CMD="cat $F/ntp" FV_GUARD_INFER_CMD="cat $F/infer.pids" FV_GUARD_LOADAVG="$F/loadavg" FV_GUARD_MEMINFO="$F/meminfo"
 tick() { local i; for ((i = 0; i < $1; i++)); do newhead; sleep 1; done; }
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
+# stop_worker: touch guard.stop and SIGINT the listed fuzzers (CTL_RED_NO_SIGINT=1 skips the SIGINT: a red that leaves a
+# batch running, as a batch started after guard.stop would be), then at most 60 s for the worker to end; otherwise its
+# process tree is killed and the control is WRONG (stuck says why), never an unbounded wait.
+stuck=""
+stop_worker() {
+  touch "$O/guard.stop"
+  [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"
+  local i; for ((i = 0; i < 60; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$wpid" 2>/dev/null; then
+    stuck+="worker did not end within 60 s of guard.stop ($(ls "$O"/w*.b*.log 2>/dev/null | wc -l) batch logs; pids $(cut -d' ' -f1-2 "$O/pids" 2>/dev/null | tr '\n' ' ' | cut -c1-80)); "
+    kill_tree "$wpid"; wait "$wpid" 2>/dev/null; return 1
+  fi
+  wait "$wpid" 2>/dev/null; return 0
+}
 alive() { local p w st n=0; while read -r p w st; do [ -d "/proc/$p" ] && n=$((n + 1)); done < "$1" 2>/dev/null; echo $n; }
 worker() { # worker NAME : a fresh copy of the bundle, its runner in the background (pid in $wpid, out dir in $O)
   mkdir -p "$X/$1"; tar -xf "$TAR" -C "$X/$1"; B="$X/$1/bundle"; O="$B/out"
@@ -31,7 +45,7 @@ mode=silent; newhead; worker a; tick 6; mode=fresh
 for i in $(seq 1 30); do [ -s "$O/pids" ] && break; tick 1; done
 if [ -s "$O/pids" ] && ! grep -q '^BLOCKED' "$X/a.out" && [ "$(grep -c 'chain node unreachable' "$O/start-check")" -ge 1 ]; then r+="(a) started after $(grep -c 'unreachable' "$O/start-check") silent check(s); "
 else r+="(a) WRONG [$(head -1 "$X/a.out")]; "; bad=1; fi
-touch "$O/guard.stop"; while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"; wait "$wpid" 2>/dev/null
+stop_worker || { r+="(a) WRONG $stuck"; bad=1; }
 # (b) silent throughout at start
 mode=silent; newhead; t0=$(date +%s); worker b
 for i in $(seq 1 90); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done

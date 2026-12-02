@@ -63,6 +63,21 @@ wait_event() { # wait_event PAUSE|RESUME N [SECONDS]
   done; return 1
 }
 for i in $(seq 1 30); do [ -s "$O/pids" ] && break; tick 1; done; tick 4
+kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
+# stop_worker: touch guard.stop and SIGINT the listed fuzzers (CTL_RED_NO_SIGINT=1 skips the SIGINT: a red that leaves a
+# batch running, as a batch started after guard.stop would be), then at most 60 s for the worker to end; otherwise its
+# process tree is killed and the control is WRONG (stuck says why), never an unbounded wait.
+stuck=""
+stop_worker() {
+  touch "$O/guard.stop"
+  [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"
+  local i; for ((i = 0; i < 60; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$wpid" 2>/dev/null; then
+    stuck+="worker did not end within 60 s of guard.stop ($(ls "$O"/w*.b*.log 2>/dev/null | wc -l) batch logs; pids $(cut -d' ' -f1-2 "$O/pids" 2>/dev/null | tr '\n' ' ' | cut -c1-80)); "
+    kill_tree "$wpid"; wait "$wpid" 2>/dev/null; return 1
+  fi
+  wait "$wpid" 2>/dev/null; return 0
+}
 wait_batch() { local i; for ((i = 0; i < 15; i++)); do [ "$(alive "$O/pids")" -ge 2 ] && { tick 1; return 0; }; tick 1; done; return 1; }
 results=(); n=0
 clear_bad() { mode=fresh; echo yes > "$F/ntp"; busy=0; echo 999999 > "$F/infer.pids"; pstat "$utime"
@@ -91,14 +106,14 @@ if wait_event PAUSE $n; then
   if wait_event RESUME $n; then wait_batch; c2="no RESUME during 10 s of high load after the chain recovered ($r0 -> $r1), RESUME once cleared"; c2ok=$([ "$r0" = "$r1" ] && echo 1 || echo 0)
   else c2="no RESUME after clearing"; c2ok=0; fi
 else c2="no PAUSE"; c2ok=0; fi
-touch "$O/guard.stop"; while read -r p w st; do kill -INT "$p" 2>/dev/null; done < "$O/pids"; wait "$wpid" 2>/dev/null
+stop_worker
 decoy_alive=0; [ -d "/proc/$decoy" ] && decoy_alive=1; kill "$decoy" 2>/dev/null
 ok=1; for r in "${results[@]}"; do [[ "$r" == *"pause[0 of 2 alive, paused=y, running=0]"* ]] && [[ "$r" == *"resume[new batch running=2]"* ]] || ok=0; done
 reasons=$(jq -r 'select(.event == "PAUSE") | .reason' "$O/pauses.jsonl" | tr '\n' '|')
 cmds=$(jq -r 'select(.event == "INFERENCE_PIDS") | .commands' "$O/pauses.jsonl" | head -1)
 if [ $sgbad -eq 0 ] && [ $ok -eq 1 ] && [ ${#results[@]} -eq 7 ] && [ "$c2ok" = 1 ] && [ $decoy_stopped -eq 0 ] && [ $decoy_alive -eq 1 ] \
-   && [ $stopped_seen -eq 0 ] && [[ "$cmds" == *llama-server* ]]; then
+   && [ $stopped_seen -eq 0 ] && [[ "$cmds" == *llama-server* ]] && [ -z "$stuck" ]; then
   echo "c40_guards OK start gate: ${sg% }; 7 running triggers each ended the batch (0 of 2 fuzzers alive while paused, none stopped) and RESUME started a new one; C2: $c2; decoy 'java' alive, never stopped; inference logged as [$cmds]; pause reasons: $reasons"
 else
-  echo "c40_guards WRONG start gate: $sg | $(printf '%s; ' "${results[@]}") | C2: $c2 | decoy stopped=$decoy_stopped alive=$decoy_alive | ours stopped=$stopped_seen | cmds=[$cmds] | reasons: $reasons"; exit 1
+  echo "c40_guards WRONG ${stuck:+$stuck| }start gate: $sg | $(printf '%s; ' "${results[@]}") | C2: $c2 | decoy stopped=$decoy_stopped alive=$decoy_alive | ours stopped=$stopped_seen | cmds=[$cmds] | reasons: $reasons"; exit 1
 fi

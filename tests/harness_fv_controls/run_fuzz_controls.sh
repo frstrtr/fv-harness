@@ -31,6 +31,15 @@
 #   c38_jobs        --jobs 4: (a) the correct implementation, 40,000 executions in total: PASS, fuzz.json
 #                 counts the sum of the 4 workers' executed units; (b) an implementation that drifts only
 #                 in worker 2 (FV_FUZZ_WORKER=2): FAIL naming worker 2, the other workers passing.
+#   c138_topup     --runs counts post-replay executions; a local worker whose corpus replay is longer than
+#                 counted runs further batches until its share is done: (a) --jobs 4 --runs 40000 with a
+#                 correct implementation whose workers each add an input to the shared corpus before
+#                 libFuzzer lists it (variants/c138_corpus_grow); (b) one worker, --runs 20000, with a correct
+#                 implementation that adds an input in every campaign process, the top-up batches too
+#                 (variants/c138_corpus_grow_each: each batch replays one more input than counted). Each:
+#                 the first batch falls short of its share (the case happens), then PASS with >= R post-replay
+#                 executions and a worker with two batches or more. Red (before the fix): each ERROR, not
+#                 countable. Its wall time is logged.
 #   c39_remote_bundle  workers from a hash-pinned bundle (--remote local:K): (a) correct implementation,
 #                 1 local + 2 bundle workers: PASS, total executions include the bundle workers, fuzz.json
 #                 records the bundle sha256 and the worker's glibc / libstdc++; (b) a drift only in bundle
@@ -71,6 +80,9 @@
 #                 FV_GUARD_UNREACHABLE_MAX is the worker BLOCKED (tests/harness_fv_controls/c66_chain_unreachable.sh).
 #   c67_restart_window  the lease's restart window: a silent node during its scheduled restart resumes after
 #                 the short wait, every other pause after the long one (tests/harness_fv_controls/c67_restart_window.sh).
+#   c137_worker_stop  no batch starts once guard.stop exists: guard.stop while the guard sleeps and the worker
+#                 has just seen OUT/paused go (as when the guard ends): the worker ends BLOCKED "stop requested"
+#                 within 30 s, no batch 1 (tests/harness_fv_controls/c137_worker_stop.sh).
 #   c65_bundle_target  the gate checks a worker bundle against the worker's glibc / GLIBCXX target before
 #                 shipping: (a) an implementation calling a glibc 2.42 function, built without the sysroot,
 #                 for a worker declared 2.39: BLOCKED, no worker started; (b) the fixture built with the
@@ -365,6 +377,23 @@ else
   echo "c38_jobs WRONG clean exit=$rca $(jq -c '{verdict, total_executions, workers}' "$ja" 2>/dev/null) one-worker exit=$rcb $(jq -c '{verdict, detail, failed: [.workers[]? | select(any(.batches[]; .exit != 0)) | .worker]}' "$jb" 2>/dev/null)"; fails=1
 fi
 
+t138=$(date +%s); r138=""
+campaign c138_grow --jobs 4 --runs 40000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_corpus_grow"; rg138=$?
+campaign c138_each --runs 20000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c138_corpus_grow_each"; re138=$?
+for c in "a:c138_grow:$rg138:40000:10000" "b:c138_each:$re138:20000:20000"; do
+  IFS=: read -r k id rc want share <<< "$c"; m="$OUT/$id/run/merge.json"; j="$OUT/$id/run/fuzz.json"
+  { [ "$rc" -eq 0 ] && jq -e --argjson w "$want" '.verdict == "PASS" and .total_executions >= $w' "$j" > /dev/null \
+    && jq -e --argjson s "$share" '([.workers[] | .batches[] | select(.batch == 0) | .post_replay] | any(. < $s))
+         and ([.workers[] | (.batches | length)] | max) >= 2' "$m" > /dev/null; } \
+    || r138+="($k) exit=$rc $(jq -c '{verdict, detail, total_executions}' "$j" 2>/dev/null | cut -c1-140) batches=$(jq -c '[.workers[] | [.batches[] | .post_replay]]' "$m" 2>/dev/null); "
+done
+w138=$(( $(date +%s) - t138 ))
+if [ -z "$r138" ]; then
+  echo "c138_topup OK (a) workers adding to the shared corpus, (b) one worker whose every batch replays one input more: each first batch short of its share, then PASS by top-up batches ($(for id in c138_grow c138_each; do jq -r '"\(.total_executions) in \([.workers[] | .batches | length] | add) batches"' "$OUT/$id/run/merge.json"; done | paste -sd';' -)); wall time ${w138} s"
+else
+  echo "c138_topup WRONG $r138 wall time ${w138} s"; fails=1
+fi
+
 X39="${OUT:?}/c39"; mkdir -p "$X39"
 campaign c39_remote_clean --jobs 1 --remote local:2 --runs 30000 --bundle-out "$X39/bundle.tar"
 rca=$?; ja="$OUT/c39_remote_clean/run/fuzz.json"
@@ -398,6 +427,8 @@ if [ -f "$X39/bundle.tar" ]; then
   grep -E '^c66_chain_unreachable ' "$OUT/c66.out"   # run_controls.sh requires the line
   "$ROOT/tests/harness_fv_controls/c67_restart_window.sh" "$X39/bundle.tar" "${OUT:?}/c67" > "$OUT/c67.out" 2>&1 || fails=1
   grep -E '^c67_restart_window ' "$OUT/c67.out"   # run_controls.sh requires the line
+  "$ROOT/tests/harness_fv_controls/c137_worker_stop.sh" "$X39/bundle.tar" "${OUT:?}/c137" > "$OUT/c137.out" 2>&1 || fails=1
+  grep -E '^c137_worker_stop ' "$OUT/c137.out"   # run_controls.sh requires the line
 else
   echo "c40_guards WRONG no bundle from c39"; fails=1
 fi

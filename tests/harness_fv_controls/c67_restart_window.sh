@@ -25,6 +25,20 @@ export FV_GUARD_INTERVAL=2 FV_GUARD_CPU_WINDOW=1 FV_GUARD_AGE_BAD=5 FV_GUARD_AGE
   FV_LEASE_RESTART_UNIT=chain-node-restart.service
 tick() { local i; for ((i = 0; i < $1; i++)); do newhead; sleep 1; done; }
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
+# stop_worker: touch guard.stop and SIGINT the listed fuzzers (CTL_RED_NO_SIGINT=1 skips the SIGINT: a red that leaves a
+# batch running, as a batch started after guard.stop would be), then at most 60 s for the worker to end; otherwise its
+# process tree is killed and the control is WRONG (stuck says why), never an unbounded wait.
+stuck=""
+stop_worker() {
+  touch "$O/guard.stop"
+  [ "${CTL_RED_NO_SIGINT:-0}" = 1 ] || while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"
+  local i; for ((i = 0; i < 60; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$wpid" 2>/dev/null; then
+    stuck+="worker did not end within 60 s of guard.stop ($(ls "$O"/w*.b*.log 2>/dev/null | wc -l) batch logs; pids $(cut -d' ' -f1-2 "$O/pids" 2>/dev/null | tr '\n' ' ' | cut -c1-80)); "
+    kill_tree "$wpid"; wait "$wpid" 2>/dev/null; return 1
+  fi
+  wait "$wpid" 2>/dev/null; return 0
+}
 alive() { local p w st n=0; while read -r p w st; do [ -d "/proc/$p" ] && n=$((n + 1)); done < "$1" 2>/dev/null; echo $n; }
 worker() { mkdir -p "$X/$1"; tar -xf "$TAR" -C "$X/$1"; B="$X/$1/bundle"; O="$B/out"
   FV_GUARDS=1 bash "$B/fv_worker.sh" "$B" 0 2 "" 900 1 -timeout=10 > "$X/$1.out" 2>&1 & wpid=$!; }
@@ -43,7 +57,7 @@ rts 10;    read -r ba ta <<< "$(outage 1 a)"
 rts 3600;  read -r bb tb <<< "$(outage 2 b)"
 echo "not a date" > "$F/rts"; read -r bc tc <<< "$(outage 3 c)"
 whyc=$(jq -r 'select(.event == "PAUSE") | .why // ""' "$O/pauses.jsonl" | sed -n 3p)
-touch "$O/guard.stop"; while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"; sleep 2; kill_tree "$wpid"; wait "$wpid" 2>/dev/null
+stop_worker || { r+="(abc) WRONG $stuck"; bad=1; }
 [ "$ba" = restart-window ] && [[ "$ta" =~ ^[0-9]+$ ]] && [ "$ta" -lt 15 ] && r+="(a) restart-window, RESUME ${ta}s after recovery; " || { r+="(a) WRONG branch=$ba resume=$ta; "; bad=1; }
 [ "$bb" = non-window ] && [[ "$tb" =~ ^[0-9]+$ ]] && [ "$tb" -ge 20 ] && r+="(b) non-window, RESUME ${tb}s after recovery; " || { r+="(b) WRONG branch=$bb resume=$tb; "; bad=1; }
 [ "$bc" = non-window ] && [[ "$whyc" == *unreadable* ]] && [[ "$tc" =~ ^[0-9]+$ ]] && [ "$tc" -ge 20 ] && r+="(c) unreadable -> non-window, RESUME ${tc}s; " || { r+="(c) WRONG branch=$bc why=[$whyc] resume=$tc; "; bad=1; }

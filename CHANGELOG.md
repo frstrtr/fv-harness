@@ -5,7 +5,8 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.0 | not yet tagged | |
-| v0.3.4 | not yet tagged | |
+| v0.3.5 | not yet tagged | |
+| v0.3.4 | 2026-12-02 | |
 | v0.3.3 | 2026-11-27 | |
 | v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
 | v0.3.1 | 2026-11-26 | |
@@ -97,6 +98,29 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **Stated limits.** Mutation covers the generator's patterns (comparisons, Boolean operators, ±1, min/max, stored
   constants and flags), one site at a time; a statement set that kills them all can still miss a change of another
   kind. The second TON-TVM reading runs in controls only; a countable campaign rests on the reference alone.
+
+## Changes in v0.3.5
+
+- **A local `--jobs`/`--runs` campaign tops up.** `--runs R` counts post-replay executions. A local worker whose
+  corpus replay was longer than counted now runs further batches until its share is done, as the remote runner
+  already did. The replay runs long when the corpus grows between the count and a worker's listing: the workers
+  share `new_corpus`, so a worker that lists it later replays the units the others added (any other replay overrun,
+  such as libFuzzer's leak check running an input again, is handled the same way). Each top-up recounts
+  the corpus and adds the replay overrun of the worker's last batch, uses seed `seed0 + W + 1000003 * B`, and adds
+  one `batches.tsv` line; a worker runs at most 10 top-up batches. The rule "post-replay total >= R" is unchanged.
+  v0.3.4 and earlier: such a campaign could end ERROR (not countable) when a worker's corpus replay was longer than
+  counted. Public CI on v0.3.4 had c38_jobs at 39999 of 40000 (control c138).
+- **No worker batch starts once `guard.stop` exists.** `fv_worker.sh` checks `guard.stop` right before a batch, as it
+  checks `guard.block`. It checks again once the batch is listed in `out/pids`. If `guard.stop` exists, it signals
+  that batch and ends `BLOCKED: stop requested`. Before, the guard saw `guard.stop` only once per loop and removed
+  `out/paused` as it ended. A worker waiting on a pause could then start a batch that nobody signalled, which ran to
+  its `-max_total_time` (control c137). v0.3.4 and earlier: this left c40 waiting until the public CI job limit
+  (run 46805747279).
+- **The guard controls are bounded.** c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`. After that
+  they kill its process tree and report WRONG "worker did not end within 60 s of guard.stop", never waiting without a
+  bound. CI also uploads the logs of c38 and c138 (`batches.tsv`, `merge.json`, worker logs) and of c40, c66, c67
+  and c137 (each control's output; the worker's `batches.tsv`, `pauses.jsonl`, `guard.log`, `pids`, start check
+  and batch logs), so a stall leaves evidence.
 
 ## Changes in v0.3.4
 
