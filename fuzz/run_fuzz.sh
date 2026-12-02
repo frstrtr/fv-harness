@@ -308,6 +308,9 @@ RETAIN_JSON=null
 #   FV_TEST_HOOK_ORACLE_EDIT=REL  right after the lock check, append a line to the project's locked file REL (a regular
 #     file, else ERROR; whether it lies inside the project is not checked): a writer between the check and the oracle
 #     copy, which must be BLOCKED.
+#   FV_TEST_HOOK_WORKER_STOP_AT_START=1  (fuzz/worker/fv_worker.sh, read from the worker's own environment) guard.stop
+#     appears right after a batch started; the worker ends BLOCKED. A worker's hooks are listed in its worker-env.json and
+#     recorded here as "worker:NAME".
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
@@ -1071,6 +1074,10 @@ if [ -n "$remote" ]; then
     lease: {restart_unit: $lru}}' --arg lru "${lru:-}" \
     --arg ng "${need_g:-}" --arg nx "${need_x:-}" --arg tg "${!gv:-}" --arg tx "${!xv:-}" --arg sr "$SYSROOT_SHA" "$RO/worker-env.json" 2>/dev/null \
     || jq -nc --arg rrc "$rrc" --arg b "$given_sha" '{exit: $rrc, bundle_sha256: $b, worker_env: null}')
+  # Test hooks set in the worker's own environment (worker-env.json) are this run's test hooks too: recorded, and CLOSE
+  # refuses the record.
+  wth=$(jq -c '[(.worker_env.test_hooks // [])[] | select(type == "string") | "worker:" + .]' <<< "$REMOTE_JSON" 2>/dev/null) || wth='["worker:unreadable"]'
+  TEST_HOOKS_JSON=$(jq -c --argjson w "${wth:-[]}" '. + $w' <<< "$TEST_HOOKS_JSON")
   if grep -q '^BLOCKED:' "$RUN/remote.log"; then
     verdict 2 BLOCKED "remote worker refused: $(grep -m1 '^BLOCKED:' "$RUN/remote.log" | sed 's/^BLOCKED: //' | cut -c1-200)"
   fi

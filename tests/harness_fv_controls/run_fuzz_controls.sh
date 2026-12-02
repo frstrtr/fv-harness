@@ -80,9 +80,12 @@
 #                 FV_GUARD_UNREACHABLE_MAX is the worker BLOCKED (tests/harness_fv_controls/c66_chain_unreachable.sh).
 #   c67_restart_window  the lease's restart window: a silent node during its scheduled restart resumes after
 #                 the short wait, every other pause after the long one (tests/harness_fv_controls/c67_restart_window.sh).
-#   c137_worker_stop  no batch starts once guard.stop exists: guard.stop while the guard sleeps and the worker
-#                 has just seen OUT/paused go (as when the guard ends): the worker ends BLOCKED "stop requested"
-#                 within 30 s, no batch 1 (tests/harness_fv_controls/c137_worker_stop.sh).
+#   c137_worker_stop  a stop ends the worker without a new batch, and a running batch is signalled until it ends:
+#                 (a) guard.stop while the guard sleeps and the worker has just seen OUT/paused go (as when the
+#                 guard ends): BLOCKED "stop requested" within 30 s, no batch 1; (b), (c) on a bundle whose
+#                 worker processes sleep 8 s before libFuzzer's SIGINT handler exists (variants/c137_slow_start):
+#                 a stop as batch 0 starts, by the worker (test hook) and by the controls' stop_worker, ends it
+#                 within 30 s (tests/harness_fv_controls/c137_worker_stop.sh).
 #   c65_bundle_target  the gate checks a worker bundle against the worker's glibc / GLIBCXX target before
 #                 shipping: (a) an implementation calling a glibc 2.42 function, built without the sysroot,
 #                 for a worker declared 2.39: BLOCKED, no worker started; (b) the fixture built with the
@@ -423,7 +426,10 @@ if [ -f "$X39/bundle.tar" ]; then
   grep -E '^c66_chain_unreachable ' "$OUT/c66.out"   # run_controls.sh requires the line
   "$ROOT/tests/harness_fv_controls/c67_restart_window.sh" "$X39/bundle.tar" "${OUT:?}/c67" > "$OUT/c67.out" 2>&1 || fails=1
   grep -E '^c67_restart_window ' "$OUT/c67.out"   # run_controls.sh requires the line
-  "$ROOT/tests/harness_fv_controls/c137_worker_stop.sh" "$X39/bundle.tar" "${OUT:?}/c137" > "$OUT/c137.out" 2>&1 || fails=1
+  # c137 (b), (c): a bundle whose worker processes start slowly (variants/c137_slow_start)
+  campaign c137_slow --jobs 1 --remote local:1 --runs 1000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c137_slow_start" \
+    --bundle-out "$X39/bundle-slow.tar" > /dev/null
+  "$ROOT/tests/harness_fv_controls/c137_worker_stop.sh" "$X39/bundle.tar" "$X39/bundle-slow.tar" "${OUT:?}/c137" > "$OUT/c137.out" 2>&1 || fails=1
   grep -E '^c137_worker_stop ' "$OUT/c137.out"   # run_controls.sh requires the line
 else
   echo "c40_guards WRONG no bundle from c39"; fails=1

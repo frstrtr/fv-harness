@@ -56,9 +56,12 @@ if [ -n "${FV_EXPECT_MEM_BYTES:-}" ]; then
   [[ "$mem_max" =~ ^[0-9]+$ ]] && [ "$mem_max" -le "$FV_EXPECT_MEM_BYTES" ] \
     || { echo "BLOCKED: MemoryMax not enforced in cgroup $cg (memory.max '${mem_max:-absent}')"; exit 2; }
 fi
-printf '{"host": "%s", "nproc": %s, "glibc": "%s", "libstdcxx": "%s", "glibcxx_max": "%s", "libstdcxx_sha256": "%s", "workers": %s, "cgroup": "%s", "cpu_max": "%s", "memory_max": "%s"}\n' \
+# Test hooks in this worker's own environment (FV_TEST_HOOK_*, controls only): listed here, and the gate adds them to
+# the campaign record's test_hooks, which CLOSE refuses.
+th=$(compgen -e | grep -E '^FV_TEST_HOOK_[A-Z0-9_]+$' | LC_ALL=C sort | sed 's/.*/"&"/' | paste -sd, -)
+printf '{"host": "%s", "nproc": %s, "glibc": "%s", "libstdcxx": "%s", "glibcxx_max": "%s", "libstdcxx_sha256": "%s", "workers": %s, "cgroup": "%s", "cpu_max": "%s", "memory_max": "%s", "test_hooks": [%s]}\n' \
   "$(hostname)" "$(nproc)" "$have_glibc" "$libstdcxx" "$have_cxx" "$(sha256sum < "$libstdcxx" | cut -d' ' -f1)" "$k" \
-  "$cg" "$cpu_max" "$mem_max" > "$O/worker-env.json"
+  "$cg" "$cpu_max" "$mem_max" "$th" > "$O/worker-env.json"
 : > "$O/batches.tsv"; : > "$O/pids"
 # Guards: a start gate, then the watcher beside the batches.
 if [ "${FV_GUARDS:-0}" = 1 ]; then
@@ -112,6 +115,9 @@ while :; do
       "$O/new_corpus" "$B/corpus" > "$O/w$w.b$batch.log" 2>&1 &
     pid=$!; echo "$pid $w $(awk '{print $22}' /proc/$pid/stat 2>/dev/null)" >> "$O/pids.batch"
   done
+  # Controls only (c137 (b)): FV_TEST_HOOK_WORKER_STOP_AT_START=1 creates guard.stop right after the batch started, as a
+  # stop that appears while it starts. Read from this worker's environment only; it can only end the run BLOCKED.
+  if [ "${FV_TEST_HOOK_WORKER_STOP_AT_START:-}" = 1 ]; then touch "$O/guard.stop"; fi
   cp "$O/pids.batch" "$O/pids"
   # A pause that began while this batch was starting: end it now (the guard re-signals as well). A stop
   # requested meanwhile ends it too, and the worker after it (whoever created guard.stop read OUT/pids before
