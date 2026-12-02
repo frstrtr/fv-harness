@@ -95,8 +95,10 @@ while :; do
     sleep 1; kill -0 "${gpid:-$$}" 2>/dev/null || break
   done   # the guard removes it at RESUME
   # Checked again right before a batch starts: the guard may have BLOCKED or ended during the wait above
-  # (a batch must never start after either).
+  # (a batch must never start after either). guard.stop counts as its end: the guard sees it only once per
+  # loop and removes OUT/paused as it ends, so it can still be alive here (control c137).
   [ ! -e "$O/guard.block" ] || { echo "BLOCKED: $(cat "$O/guard.block"); batches stopped after $batch"; exit 2; }
+  [ ! -e "$O/guard.stop" ] || { echo "BLOCKED: stop requested (guard.stop); batches stopped after $batch"; exit 2; }
   if [ "${FV_GUARDS:-0}" = 1 ] && ! kill -0 "$gpid" 2>/dev/null; then
     echo "BLOCKED: the guard watcher exited ($(tail -1 "$O/guard.log" 2>/dev/null | cut -c1-160)); batches stopped after $batch"; exit 2
   fi
@@ -111,8 +113,11 @@ while :; do
     pid=$!; echo "$pid $w $(awk '{print $22}' /proc/$pid/stat 2>/dev/null)" >> "$O/pids.batch"
   done
   cp "$O/pids.batch" "$O/pids"
-  # A pause that began while this batch was starting: end it now (the guard re-signals as well).
-  if [ -e "$O/paused" ]; then while read -r pid _ _; do kill -INT "$pid" 2>/dev/null; done < "$O/pids.batch"; fi
+  # A pause that began while this batch was starting: end it now (the guard re-signals as well). A stop
+  # requested meanwhile ends it too, and the worker after it (whoever created guard.stop read OUT/pids before
+  # the copy above or will signal what it lists now).
+  stop_now=0; [ -e "$O/guard.stop" ] && stop_now=1
+  if [ -e "$O/paused" ] || [ $stop_now -eq 1 ]; then while read -r pid _ _; do kill -INT "$pid" 2>/dev/null; done < "$O/pids.batch"; fi
   while read -r pid w st; do
     wait "$pid"; e=$?
     ended=done; [ -e "$O/paused" ] && ended=paused
@@ -129,6 +134,7 @@ while :; do
     fi
   done < "$O/pids.batch"
   : > "$O/pids"
+  [ $stop_now -eq 0 ] || { echo "BLOCKED: stop requested (guard.stop) while batch $batch started; batches stopped after $((batch + 1))"; exit 2; }
   [ -n "$secs" ] && left_secs=$(( left_secs - ($(date +%s) - t0) ))
   batch=$((batch + 1))
 done
