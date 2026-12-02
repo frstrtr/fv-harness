@@ -29,9 +29,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   campaign's remaining time as its `-max_total_time`, and none starts once that time is spent, as on the remote
   runner. A batch 0 that stopped on time therefore still ends ERROR, not countable, as in v0.3.4. The rule
   "post-replay total >= R" is unchanged. `fuzz.json` records `topup_batches` (the number of top-up batches) and
-  `topup_cap_reached`. With one worker and top-ups, it also lists that worker's batches under `workers`. A run that
-  misses R names the cap or the spent `--time` in its detail. `stats` stays the raw libFuzzer stat lines of
-  `campaign.log`, which then hold every batch's; the per-batch figures are in `merge.json` and `batches.tsv`.
+  `topup_cap_reached`. With one worker and top-ups, it also lists that worker's batches under `workers`. A local
+  run whose top-up misses R names the cap or the spent `--time` in its detail. `stats` stays the raw libFuzzer stat
+  lines of `campaign.log`, which then hold every batch's; the per-batch figures are in `merge.json` and `batches.tsv`.
   v0.3.4 and earlier: such a campaign could end ERROR (not countable) when a worker's corpus replay was longer than
   counted. Public CI on v0.3.4 had c38_jobs at 39999 of 40000 (control c138).
 - **A stop ends the worker without a new batch, and the batch it finds is signalled until it ends.** `fv_worker.sh`
@@ -39,10 +39,11 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   `out/pids`. If `guard.stop` exists at that point, the worker sends SIGINT to the batch again every second until the
   batch ends, then ends `BLOCKED: stop requested`. The repeat is needed because a fuzzer started in the background
   ignores SIGINT until libFuzzer installs its handler. A `guard.stop` that appears while a batch runs also ends the
-  worker BLOCKED after that batch. Only a process outside the worker creates `guard.stop` while batches run (the
-  controls do), so no gate run behaved differently. The case this closes: the guard sees `guard.stop` only once per
-  loop and removes `out/paused` as it ends, and a worker waiting on a pause could then start a batch that nobody
-  signalled (control c137, also with a SIGINT sent while the fuzzer starts).
+  worker BLOCKED after that batch. While batches run, only the controls create `guard.stop`: from outside the
+  worker, or through the worker itself under the controls-only test hook `FV_TEST_HOOK_WORKER_STOP_AT_START` (c137
+  (b), recorded in `test_hooks`). So no gate run behaved differently. The case this closes: the guard sees
+  `guard.stop` only once per loop and removes `out/paused` as it ends, and a worker waiting on a pause could then
+  start a batch that nobody signalled (control c137, also with a SIGINT sent while the fuzzer starts).
 - **The guard controls are bounded.** c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`, sending
   SIGINT again every second. After that they kill its process tree and report WRONG "worker did not end within 60 s
   of guard.stop", never waiting without a bound. An internal CI run on v0.3.4 (46805747279) was cancelled at the 2 h
