@@ -67,7 +67,8 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # 3. Regression replay: every file in the persisted corpus must pass.
 # 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
 #    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
-#    clock seed, so the seed with the same -runs and corpus replays it (control c142).
+#    clock seed (control c142). A replay with the same seed, -runs and corpus is not guaranteed bit-exact: libFuzzer's
+#    feedback can depend on addresses.
 #    --jobs N (N >= 2): N independent workers (W = 0..N-1), each with its own -seed, log
 #    (RUNDIR/workers/wW.log) and artifact prefix (artifacts/wW-), all reading and adding to the same
 #    corpus directories, with FV_FUZZ_WORKER=W in their environment. --runs R means R executions in
@@ -1227,7 +1228,7 @@ mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_
 if [ "$jobs" -eq 1 ] && [ -z "$remote" ]; then
   limit=(); [ -n "$secs" ] && limit+=(-max_total_time="$secs"); [ -n "$runs" ] && limit+=(-runs="$(( runs + extra ))")
   # The seed is drawn here (rseed) and passed, never left to libFuzzer's clock: fuzz.json "seed" and the batch line
-  # record it, and the seed with the same -runs replays the campaign (control c142).
+  # record it (control c142); a replay from it is not guaranteed bit-exact (libFuzzer's feedback can depend on addresses).
   $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed="$seed0" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
     "$RUN/new_corpus" "$corpus" > "$RUN/campaign.log" 2>&1
   e=$?; printf '0\t0\t0\t%s\tdone\t%s\t%s\n' "$seed0" "$e" "$RUN/campaign.log" >> "$RUN/batches.tsv"

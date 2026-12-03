@@ -46,13 +46,14 @@
 #   c139_fuzz_tmpdir  a campaign with a merge: libFuzzer's merge control file is in the run's own RUN/tmp (mode
 #                 700, exported as TMPDIR to every child, empty afterwards), never the host's /tmp; fuzz.json records
 #                 .env.tmpdir. Red (v0.3.5 and earlier): the control file in /tmp.
-#   c142_seed_replay  a single-process campaign runs with the seed it records: (a) a clean --runs 5000 campaign:
-#                 fuzz.json .seed is a whole number in [1, 10^9], the batch line and libFuzzer's "INFO: Seed:" line
-#                 name the same seed; (b) its binary run again by hand with that seed, the same -runs (libFuzzer's
-#                 "Done N runs"), limits and starting corpus: the same final cov/ft/corp line and the same set of new
-#                 corpus units; (c) c6's drift from an empty corpus (--runs 200000): FAIL, and the same replay finds
-#                 the same input (the same reproducer name). Red (v0.4.0 at 917b059): no .seed, libFuzzer seeds
-#                 from its clock.
+#   c142_seed_replay  a single-process campaign runs with the seed it records and passes: (a) a clean --runs 5000
+#                 campaign: PASS, fuzz.json .seed is a whole number in [1, 10^9], and the batch line and libFuzzer's
+#                 "INFO: Seed:" line name the same seed (libFuzzer prints the -seed it was given); (b) c6's drift from an
+#                 empty corpus (--runs 200000): FAIL with a reproducer and its seed recorded the same way. Both
+#                 campaigns run under setarch -R where it exists. Observation only, never pass or fail: each campaign
+#                 replayed by hand with its seed, same -runs, limits and corpus, also under setarch -R; a replay is not
+#                 guaranteed bit-exact (libFuzzer's feedback can depend on addresses). Red (v0.4.0 at 917b059): no
+#                 .seed, libFuzzer seeds from its clock.
 #   c140_rehearsal_overrides  the pre-sign rehearsal's own variables: (a) FV_REHEARSAL_* with
 #                 FV_TEST_HOOK_REHEARSAL_KEY set (a rehearsal run, recorded as one): PASS, no override recorded;
 #                 (b) FV_REHEARSAL_X without the key: recorded in .env.overrides (which CLOSE refuses); (c)
@@ -448,44 +449,54 @@ else
 fi
 
 # Control 142: see the header. rp142 DIR NEW RUNS: the run's binary by hand, as run_fuzz.sh's single-process campaign
-# runs it (its limits and sanitizer options), from DIR's copy of the starting corpus and an empty NEW.
-D142="$OUT/c142_seed_replay"; rm -rf "$D142"; mkdir -p "$D142"; cp -r "$CPP/corpus" "$D142/corpus"; why142=""
+# runs it (its limits and sanitizer options), from DIR's copy of the starting corpus and an empty NEW, under NR142
+# (setarch -R where it exists). The replays are an observation only (no pass or fail): libFuzzer's feedback can depend
+# on addresses (one seed of this fixture, replayed by hand with address randomization, gave two different sets of new
+# units: 11 and 5 of 16 runs, and one set in 4 of 4 under setarch -R).
+D142="$OUT/c142_seed_replay"; rm -rf "$D142"; mkdir -p "$D142"; cp -r "$CPP/corpus" "$D142/corpus"; why142=""; obs142=""
+NR142=(); setarch "$(uname -m)" -R true 2> /dev/null && NR142=(setarch "$(uname -m)" -R)
 rp142() { # rp142 RUN SEED RUNS NAME [CORPUS]: replays into $D142/NAME
   local r="$1" sd="$2" n="$3" nm="$4" c="${5:-$D142/corpus}"; local d="$D142/$nm"; mkdir -p "$d/new" "$d/art" "$d/tmp"
   local lim; lim=$(jq -r '.limits | "-timeout=\(.timeout_s) -rss_limit_mb=\(.rss_limit_mb) -malloc_limit_mb=\(.malloc_limit_mb) -report_slow_units=\(.report_slow_units_s)"' "$r/fuzz.json")
   (cd "$d" && env TMPDIR="$d/tmp" LSAN_OPTIONS="detect_leaks=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-     FV_FUZZ_ARTIFACT_DIR="$d/art" "$r/build/diff_transfer" $lim -seed="$sd" -runs="$n" -print_final_stats=1 \
+     FV_FUZZ_ARTIFACT_DIR="$d/art" "${NR142[@]}" "$r/build/diff_transfer" $lim -seed="$sd" -runs="$n" -print_final_stats=1 \
      -artifact_prefix="$d/art/" "$d/new" "$c" > "$d/log" 2>&1); }
-"$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+seed142() { # seed142 RUN: "" when fuzz.json .seed, the batch line and libFuzzer's "INFO: Seed:" agree on a seed in range
+  local s; s=$(jq -r '.seed // empty' "$1/fuzz.json" 2>/dev/null)
+  if ! [[ "$s" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$s" -gt 1000000000 ]; then echo "fuzz.json .seed is [${s:-absent}]"
+  elif [ "$(cut -f4 "$1/batches.tsv")" != "$s" ] || ! grep -qx "INFO: Seed: $s" "$1/campaign.log"; then
+    echo "batch line seed [$(cut -f4 "$1/batches.tsv" | tr '\n' ' ')], libFuzzer [$(grep -m1 '^INFO: Seed:' "$1/campaign.log")], recorded $s"; fi; }
+"${NR142[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
   --corpus "$D142/corpus" --no-merge --out "$D142/run" --runs 5000 > "$D142/run_fuzz.out" 2>&1; rc142=$?
 j142="$D142/run/fuzz.json"; s142=$(jq -r '.seed // empty' "$j142" 2>/dev/null)
 if [ $rc142 -ne 0 ] || [ "$(jq -r .verdict "$j142" 2>/dev/null)" != PASS ]; then why142+="(a) the clean campaign: exit $rc142 $(jq -c '{verdict, detail}' "$j142" 2>/dev/null); "
-elif ! [[ "$s142" =~ ^[1-9][0-9]{0,9}$ ]] || [ "$s142" -gt 1000000000 ]; then why142+="(a) fuzz.json .seed is [${s142:-absent}]; "
-elif [ "$(cut -f4 "$D142/run/batches.tsv")" != "$s142" ] || ! grep -qx "INFO: Seed: $s142" "$D142/run/campaign.log"; then
-  why142+="(a) batch line seed [$(cut -f4 "$D142/run/batches.tsv" | tr '\n' ' ')], libFuzzer [$(grep -m1 '^INFO: Seed:' "$D142/run/campaign.log")], recorded $s142; "
+elif e=$(seed142 "$D142/run"); [ -n "$e" ]; then why142+="(a) $e; "
 else
   n142=$(sed -n 's/^Done \([0-9]*\) runs in .*/\1/p' "$D142/run/campaign.log" | tail -1)
   rp142 "$D142/run" "$s142" "$n142" pass
   f1=$(grep -E '^#[0-9]+[[:space:]]+DONE' "$D142/run/campaign.log" | tail -1 | grep -oE 'cov: [0-9]+ ft: [0-9]+ corp: [0-9]+/[0-9]+b'); f2=$(grep -E '^#[0-9]+[[:space:]]+DONE' "$D142/pass/log" | tail -1 | grep -oE 'cov: [0-9]+ ft: [0-9]+ corp: [0-9]+/[0-9]+b')
   u1=$(ls "$D142/run/new_corpus" | sort | sha256sum | cut -c1-16); u2=$(ls "$D142/pass/new" | sort | sha256sum | cut -c1-16)
-  [ -n "$n142" ] && [ -n "$f1" ] && [ "$f1" = "$f2" ] && [ "$u1" = "$u2" ] \
-    || why142+="(b) replay of seed $s142, $n142 runs: final [$f1] vs [$f2], new units $u1 ($(ls "$D142/run/new_corpus" | wc -l)) vs $u2 ($(ls "$D142/pass/new" | wc -l)); "
+  if [ -n "$f1" ] && [ "$f1" = "$f2" ] && [ "$u1" = "$u2" ]; then obs142+="replay of seed $s142 ($n142 runs): the same [$f1] and new units $u1; "
+  else obs142+="replay of seed $s142 ($n142 runs) differs: [$f1] vs [$f2], new units $u1 ($(ls "$D142/run/new_corpus" | wc -l)) vs $u2 ($(ls "$D142/pass/new" | wc -l)); "; fi
 fi
 mkdir -p "$D142/empty"
-"$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+"${NR142[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
   --corpus "$D142/empty" --no-merge --out "$D142/drift" --runs 200000 --impl-dir "$ROOT/tests/harness_fv_controls/variants/c6_drift" \
   > "$D142/drift.out" 2>&1; rcd142=$?
 sd142=$(jq -r '.seed // empty' "$D142/drift/fuzz.json" 2>/dev/null)
 a1=$(ls "$D142/drift/artifacts" 2>/dev/null | grep -E '^(crash|mismatch)-' | sort | tr '\n' ' ')
-if [ $rcd142 -ne 1 ] || [ -z "$sd142" ] || [ -z "$a1" ]; then why142+="(c) the drift: exit $rcd142 seed [${sd142:-absent}] reproducers [$a1]; "
+if [ $rcd142 -ne 1 ] || [ "$(jq -r .verdict "$D142/drift/fuzz.json" 2>/dev/null)" != FAIL ] || [ -z "$a1" ]; then
+  why142+="(b) the drift: exit $rcd142 verdict $(jq -r .verdict "$D142/drift/fuzz.json" 2>/dev/null) reproducers [$a1]; "
+elif e=$(seed142 "$D142/drift"); [ -n "$e" ]; then why142+="(b) the drift: $e; "
 else
+  at1=$(grep -aE '^#[0-9]+' "$D142/drift/campaign.log" | tail -1 | awk '{print $1}')
   mkdir -p "$D142/empty2"; rp142 "$D142/drift" "$sd142" 200001 fail "$D142/empty2"
-  a2=$(ls "$D142/fail/art" 2>/dev/null | grep -E '^(crash|mismatch)-' | sort | tr '\n' ' ')
-  at1=$(grep -aE '^#[0-9]+' "$D142/drift/campaign.log" | tail -1 | awk '{print $1}'); at2=$(grep -aE '^#[0-9]+' "$D142/fail/log" | tail -1 | awk '{print $1}')
-  [ "$a1" = "$a2" ] || why142+="(c) replay of seed $sd142: reproducers [$a1] vs [$a2]; "
+  a2=$(ls "$D142/fail/art" 2>/dev/null | grep -E '^(crash|mismatch)-' | sort | tr '\n' ' '); at2=$(grep -aE '^#[0-9]+' "$D142/fail/log" | tail -1 | awk '{print $1}')
+  if [ "$a1" = "$a2" ]; then obs142+="drift replay of seed $sd142: the same reproducer [${a2% }] (last line ${at1:-none} / ${at2:-none})"
+  else obs142+="drift replay of seed $sd142 differs: [${a1% }] (last line ${at1:-none}) vs [${a2% }] (last line ${at2:-none})"; fi
 fi
 if [ -z "$why142" ]; then
-  echo "c142_seed_replay OK (a) seed $s142 in fuzz.json, the batch line and libFuzzer's log; (b) replayed by hand ($n142 runs): the same [$f1] and the same $(ls "$D142/pass/new" | wc -l) new units; (c) c6's drift from an empty corpus, seed $sd142: FAIL (last line ${at1:-none}), the replay finds the same input [${a2% }] (last line ${at2:-none})"
+  echo "c142_seed_replay OK (a) seed $s142 in fuzz.json, the batch line and libFuzzer's log; (b) c6's drift: FAIL with seed $sd142 recorded the same way. Observation (not checked; ${NR142[*]:-address randomization on}): ${obs142% ; }"
 else
   echo "c142_seed_replay WRONG ${why142% ; }"; fails=1
 fi
