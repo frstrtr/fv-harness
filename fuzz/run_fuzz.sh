@@ -65,7 +65,9 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    client sha256, both bytecodes (and the metadata-stripped runtime), and, as observed in the fuzz
 #    processes, the network, the driver's config and the cpu-time limit. OUT_OF_TIME is not covered.
 # 3. Regression replay: every file in the persisted corpus must pass.
-# 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60).
+# 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
+#    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
+#    clock seed, so the seed with the same -runs and corpus replays it (control c142).
 #    --jobs N (N >= 2): N independent workers (W = 0..N-1), each with its own -seed, log
 #    (RUNDIR/workers/wW.log) and artifact prefix (artifacts/wW-), all reading and adding to the same
 #    corpus directories, with FV_FUZZ_WORKER=W in their environment. --runs R means R executions in
@@ -395,7 +397,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
-    --arg lock "$(sha256sum "${lockc:-$lock}" | cut -d' ' -f1)" --arg el "${elapsed:-}" \
+    --arg lock "$(sha256sum "${lockc:-$lock}" | cut -d' ' -f1)" --arg el "${elapsed:-}" --arg seed "${seed0:-}" \
     --arg mm "$(cat "$RUN/campaign.log" "$RUN/merge.log" 2>/dev/null | grep -m1 'diff-oracle: MISMATCH')" \
     --arg art "$(ls "$RUN"/artifacts/ 2>/dev/null | head -1)" \
     --arg stats "$(grep -E '^(stat::number_of_executed_units|stat::average_exec_per_sec|stat::new_units_added)' "$RUN/campaign.log" 2>/dev/null | tr '\n' ' ')" \
@@ -408,7 +410,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
-      jobs:$jobs, workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
+      jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
       vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -1224,9 +1226,11 @@ fi
 mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_corpus" "$corpus"); camp_t0=$(date +%s)
 if [ "$jobs" -eq 1 ] && [ -z "$remote" ]; then
   limit=(); [ -n "$secs" ] && limit+=(-max_total_time="$secs"); [ -n "$runs" ] && limit+=(-runs="$(( runs + extra ))")
-  $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
+  # The seed is drawn here (rseed) and passed, never left to libFuzzer's clock: fuzz.json "seed" and the batch line
+  # record it, and the seed with the same -runs replays the campaign (control c142).
+  $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed="$seed0" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
     "$RUN/new_corpus" "$corpus" > "$RUN/campaign.log" 2>&1
-  e=$?; printf '0\t0\t0\t-\tdone\t%s\t%s\n' "$e" "$RUN/campaign.log" >> "$RUN/batches.tsv"
+  e=$?; printf '0\t0\t0\t%s\tdone\t%s\t%s\n' "$seed0" "$e" "$RUN/campaign.log" >> "$RUN/batches.tsv"
   single=1
 else
   single=0; wlimit=(); [ -n "$secs" ] && wlimit+=(-max_total_time="$secs"); [ -n "$per" ] && wlimit+=(-runs="$(( per + extra ))")
