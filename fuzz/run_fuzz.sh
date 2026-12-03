@@ -158,6 +158,8 @@ if [ "${1:-}" != --fv-clean-child ]; then
   while IFS= read -r -d '' kv; do fv_allowed "${kv%%=*}" && fv_keep+=("$kv"); done < <(/usr/bin/env -0)
   # An ssh agent's socket is for the ssh worker path only: carried under a private name, unexported in the child.
   [ -z "${SSH_AUTH_SOCK:-}" ] || fv_keep+=("RUN_FUZZ_SSH_AUTH_SOCK=$SSH_AUTH_SOCK")
+  # The caller's runtime directory, likewise: only where the ssh worker path puts its control socket.
+  [ -z "${XDG_RUNTIME_DIR:-}" ] || fv_keep+=("RUN_FUZZ_XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
   exec /usr/bin/env -i "${fv_keep[@]}" PATH="$FV_CLEAN_PATH" LC_ALL=C.UTF-8 /bin/bash -p "$0" --fv-clean-child "$@"
 fi
 shift
@@ -182,7 +184,7 @@ for kv in sys.stdin.buffer.read().split(b"\0"):
         nl.append(n)
     if n.startswith("FV_") and not re.fullmatch(r"FV_[A-Z0-9_]+", n):
         badname.append(n)
-    if n in ("PWD", "OLDPWD", "SHLVL", "_", "RUN_FUZZ_SSH_AUTH_SOCK") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
+    if n in ("PWD", "OLDPWD", "SHLVL", "_", "RUN_FUZZ_SSH_AUTH_SOCK", "RUN_FUZZ_XDG_RUNTIME_DIR") or any(n.startswith(a[:-1]) if a.endswith("*") else n == a for a in allow):
         continue
     if (n, v) in (("PATH", sys.argv[2]), ("LC_ALL", "C.UTF-8")):
         continue
@@ -203,6 +205,7 @@ fi
 # The agent socket (if any) leaves the environment at once: no build, campaign or implementation process inherits
 # it; only the ssh commands of the worker path get it (fv_ssh).
 fv_ssh_sock=${RUN_FUZZ_SSH_AUTH_SOCK:-}; unset RUN_FUZZ_SSH_AUTH_SOCK
+fv_xdg_rt=${RUN_FUZZ_XDG_RUNTIME_DIR:-}; unset RUN_FUZZ_XDG_RUNTIME_DIR
 fv_ssh() { if [ -n "$fv_ssh_sock" ]; then SSH_AUTH_SOCK="$fv_ssh_sock" /usr/bin/ssh "$@"; else /usr/bin/ssh "$@"; fi; }
 # The FV_* variables the caller passed, by name and value (compared with config/ below).
 FV_INHERITED=$(/usr/bin/env -0 | tr '\0' '\n' | grep -E '^FV_[A-Z0-9_]*=' || true)
@@ -1150,12 +1153,15 @@ rruns=""; [ -n "$runs" ] && rruns=$(( per * rk ))
 # this run's own mkdir made it (a name clash with another run never removes that run's files).
 unit_started=0; rd_owned=0
 remote_cleanup() {
-  [ -n "${ctl:-}" ] && [ -S "$ctl" ] || return 0
-  local c=""
-  [ "$unit_started" = 1 ] && c+="systemctl --user stop $(q "$unit.scope") 2>/dev/null; "
-  [ "$rd_owned" = 1 ] && c+="rm -rf -- $(q "$RD"); "
-  [ -z "$c" ] || "${SSH[@]}" "$c" < /dev/null > /dev/null 2>&1
-  fv_ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
+  if [ -n "${ctl:-}" ] && [ -S "$ctl" ]; then
+    local c=""
+    [ "$unit_started" = 1 ] && c+="systemctl --user stop $(q "$unit.scope") 2>/dev/null; "
+    [ "$rd_owned" = 1 ] && c+="rm -rf -- $(q "$RD"); "
+    [ -z "$c" ] || "${SSH[@]}" "$c" < /dev/null > /dev/null 2>&1
+    fv_ssh -o ControlPath="$ctl" -O exit "${dest[@]}" > /dev/null 2>&1
+  fi
+  # the control directory: this run's mktemp, holding only the socket
+  [ -z "${ctld:-}" ] || { rm -f -- "$ctld/c"; rmdir -- "$ctld" 2>/dev/null; }
 }
 if [ -n "$rname" ]; then
   dv="FV_WORKER_SSH_$rname"; read -r -a dest <<< "${!dv:-}"
@@ -1169,10 +1175,19 @@ if [ -n "$rname" ]; then
   [ "$memb" -ge "$need" ] || verdict 3 ERROR "MemoryMax $memb B is below $rk x rss_limit_mb $RSS_MB + margin ($need B); lower K or raise FV_WORKER_MEMMAX"
   maxsec="${FV_WORKER_MAX_SEC:-$([ -n "$secs" ] && echo $(( secs * 3 + 3600 )) || echo 172800)}"
   [[ "$maxsec" =~ ^[0-9]+$ ]] || verdict 3 ERROR "FV_WORKER_MAX_SEC '$maxsec' is not a number"
-  ctl="$RUN/ssh-ctl"; SSH=(fv_ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
+  # The ControlMaster socket lives in a mode-700 directory of its own, short enough for a Unix socket path (108 bytes,
+  # and ssh binds a 17-character temporary name beside it first): under the caller's XDG_RUNTIME_DIR when set, else
+  # under /tmp (the directory holds only the socket, never data). Removed on exit; which one is recorded
+  # (remote.control_dir). Under RUN (v0.3.x) a long --out made the path too long and ssh failed without a reason.
+  if [ -n "$fv_xdg_rt" ] && [ -d "$fv_xdg_rt" ] && [ ! -L "$fv_xdg_rt" ]; then cbase="$fv_xdg_rt"; ckind=xdg_runtime_dir; else cbase=/tmp; ckind=tmp; fi
+  trap 'remote_cleanup; kill_local' EXIT; trap 'exit 130' INT TERM HUP
+  ctld=$(/usr/bin/mktemp -d "$cbase/fv-ssh.XXXXXXXX") && [ -d "$ctld" ] && [ ! -L "$ctld" ] && chmod 700 "$ctld" \
+    || { ctld=""; verdict 3 ERROR "cannot create the ssh control directory under $cbase"; }
+  ctl="$ctld/c"
+  [ $(( ${#ctl} + 17 )) -lt 108 ] || verdict 3 ERROR "the ssh control socket path $ctl is too long for a Unix socket (${#ctl} + 17 bytes, limit 107)"
+  SSH=(fv_ssh -o ControlPath="$ctl" -o BatchMode=yes "${dest[@]}")
   fv_ssh -o ControlMaster=yes -o ControlPath="$ctl" -o ControlPersist=no -o BatchMode=yes -o ConnectTimeout=20 -fN "${dest[@]}" \
     || { ctl=""; verdict 3 ERROR "cannot open the ssh connection to worker $rname"; }
-  trap 'remote_cleanup; kill_local' EXIT; trap 'exit 130' INT TERM HUP
   rhome=$("${SSH[@]}" 'printf %s "$HOME"' < /dev/null)
   [[ "$rhome" =~ ^/[A-Za-z0-9._/-]+$ ]] || verdict 3 ERROR "worker $rname reports an unusable home directory '$rhome'"
   rv="FV_WORKER_ROOT_$rname"; wroot="${!rv:-$rhome/fv-work}"   # the worker's work root (default ~/fv-work)
@@ -1310,9 +1325,10 @@ if [ -n "$remote" ]; then
     --arg rrc "$rrc" --argjson go "${GUARD_OVERRIDES:-[]}" --slurpfile pz <(cat "$RO/pauses.jsonl" 2>/dev/null) '{transport: $t, workers: $k, exit: $rrc, guard_overrides: $go,
     bundle_sha256: $b, built_sha256: $bb, worker_env: ., pauses: $pz,
     requires: {glibc: $ng, glibcxx: $nx}, target: {glibc: $tg, glibcxx: $tx}, build_sysroot_sha256: $sr,
-    lease: {restart_unit: $lru}}' --arg lru "${lru:-}" \
+    lease: {restart_unit: $lru}, control_dir: (if $ckd == "" then null else {kind: $ckd, path: $ckp} end)}' --arg lru "${lru:-}" --arg ckd "${ckind:-}" --arg ckp "${ctld:-}" \
     --arg ng "${need_g:-}" --arg nx "${need_x:-}" --arg tg "${!gv:-}" --arg tx "${!xv:-}" --arg sr "$SYSROOT_SHA" "$RO/worker-env.json" 2>/dev/null \
-    || jq -nc --arg rrc "$rrc" --arg b "$given_sha" '{exit: $rrc, bundle_sha256: $b, worker_env: null}')
+    || jq -nc --arg rrc "$rrc" --arg b "$given_sha" --arg ckd "${ckind:-}" --arg ckp "${ctld:-}" '{exit: $rrc, bundle_sha256: $b,
+      worker_env: null, control_dir: (if $ckd == "" then null else {kind: $ckd, path: $ckp} end)}')
   # Test hooks set in the worker's own environment (worker-env.json) are this run's test hooks too: recorded, and CLOSE
   # refuses the record.
   wth=$(jq -c '[(.worker_env.test_hooks // [])[] | select(type == "string") | "worker:" + .]' <<< "$REMOTE_JSON" 2>/dev/null) || wth='["worker:unreadable"]'

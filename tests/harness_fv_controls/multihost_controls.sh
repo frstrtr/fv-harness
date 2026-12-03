@@ -26,6 +26,12 @@
 #   c58_remote_same_name  two ssh runs with the same --out name at once, on the same worker: the second
 #                      must neither fail on nor remove the first one's work dir or scope; both PASS (each run
 #                      has its own random name suffix, and cleanup removes only what its own run created).
+#   c141_ssh_control_path  the ssh ControlMaster socket is in a mode-700 directory of its own (fuzz.json
+#                      .remote.control_dir {kind, path}), not under RUN: (a) a --out whose RUN/ssh-ctl would pass the
+#                      Unix socket limit (108 bytes) still runs over ssh: PASS, under XDG_RUNTIME_DIR when the caller has
+#                      one; (b) without XDG_RUNTIME_DIR: PASS, under /tmp; each control directory is gone afterwards;
+#                      (c) an XDG_RUNTIME_DIR too long for the socket: ERROR naming the length, nothing left in it.
+#                      Red (v0.4.0 at 2fbfa12 and earlier): (a) "cannot open the ssh connection", no control_dir.
 #   c60_runs_time      --runs 0, --runs -5, --runs 1e6, --time 0 and values from 2^31 on are each refused (exit 3)
 #                      before any build:
 #                      a replay-only run never counts as a campaign.
@@ -209,8 +215,35 @@ EOF
   kill $w58 2>/dev/null; wait $w58 2>/dev/null; both58=$(cat "$OUT/c58-both")
   alive58=$(kill -0 $p58 2>/dev/null && echo yes || echo no)
   wait $p58; r58a=$?
+  # c141: where the control socket lives (see the header)
+  r141=""; C141="$OUT/c141"; rm -rf "${C141:?}"; mkdir -p "$C141"
+  pad=$(( 100 - ${#C141} )); [ $pad -ge 8 ] || pad=8
+  Z141="$C141/$(printf '%*s' "$pad" '' | tr ' ' o)/run"; mkdir -p "${Z141%/run}"; cp -r "$CPP/corpus" "$C141/a-corpus"
+  if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -d "$XDG_RUNTIME_DIR" ]; then k141=xdg_runtime_dir; else k141=tmp; fi
+  "$RF" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$C141/a-corpus" --no-merge \
+    --jobs 1 --remote ssh:LOCALTEST:1 --runs 2000 --out "$Z141" > "$C141/a.out" 2>&1; ra141=$?
+  pa141=$(jq -r '.remote.control_dir.path // empty' "$Z141/fuzz.json" 2>/dev/null)
+  { [ $ra141 -eq 0 ] && [ $(( ${#Z141} + 25 )) -ge 108 ] \
+      && jq -e --arg k "$k141" '.verdict == "PASS" and .remote.control_dir.kind == $k' "$Z141/fuzz.json" > /dev/null \
+      && [ -n "$pa141" ] && [ ! -e "$pa141" ] && [ ! -e "$Z141/ssh-ctl" ]; } \
+    || r141+="(a) --out of ${#Z141} chars: exit=$ra141 $(jq -c '{verdict, detail: (.detail | .[0:90]), control_dir: .remote.control_dir}' "$Z141/fuzz.json" 2>/dev/null) left=[$( [ -n "$pa141" ] && [ -e "$pa141" ] && echo "$pa141")]; "
+  cp -r "$CPP/corpus" "$C141/b-corpus"
+  env -u XDG_RUNTIME_DIR "$RF" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$C141/b-corpus" \
+    --no-merge --jobs 1 --remote ssh:LOCALTEST:1 --runs 2000 --out "$C141/b" > "$C141/b.out" 2>&1; rb141=$?
+  pb141=$(jq -r '.remote.control_dir.path // empty' "$C141/b/fuzz.json" 2>/dev/null)
+  { [ $rb141 -eq 0 ] && jq -e '.verdict == "PASS" and .remote.control_dir.kind == "tmp" and (.remote.control_dir.path | startswith("/tmp/fv-ssh."))' \
+      "$C141/b/fuzz.json" > /dev/null && [ ! -e "$pb141" ]; } \
+    || r141+="(b) no XDG_RUNTIME_DIR: exit=$rb141 $(jq -c '{verdict, detail: (.detail | .[0:90]), control_dir: .remote.control_dir}' "$C141/b/fuzz.json" 2>/dev/null); "
+  X141="$C141/xdg-$(printf '%*s' 90 '' | tr ' ' x)"; mkdir -m 700 -p "$X141"; cp -r "$CPP/corpus" "$C141/c-corpus"
+  env XDG_RUNTIME_DIR="$X141" "$RF" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --corpus "$C141/c-corpus" \
+    --no-merge --jobs 1 --remote ssh:LOCALTEST:1 --runs 2000 --out "$C141/c" > "$C141/c.out" 2>&1; rc141=$?
+  left141=$(ls -A "$X141" 2>/dev/null | tr '\n' ' ')
+  { [ $rc141 -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("too long for a Unix socket"))' "$C141/c/fuzz.json" > /dev/null \
+      && [ -z "$left141" ]; } \
+    || r141+="(c) XDG_RUNTIME_DIR of ${#X141} chars: exit=$rc141 $(jq -c '{verdict, detail: (.detail | .[0:120])}' "$C141/c/fuzz.json" 2>/dev/null) left=[$left141]; "
   stop_fake "$F46"; J="$OUT/c46_ssh/run/fuzz.json"; rid="fv-run"
-  left_dir=$(ls -A "$S/fv-work" 2>/dev/null | tr '\n' ' '); left_sock=$(ls "$OUT/c46_ssh/run/ssh-ctl" 2>/dev/null)
+  left_dir=$(ls -A "$S/fv-work" 2>/dev/null | tr '\n' ' ')
+  left_sock=$(p=$(jq -r '.remote.control_dir.path // empty' "$J" 2>/dev/null); [ -n "$p" ] && [ -e "$p" ] && echo "$p"; ls "$OUT/c46_ssh/run/ssh-ctl" 2>/dev/null)
   left_unit=$(systemctl --user list-units --all --no-legend 'fv-run*' 2>/dev/null | head -2)
   kill "$SSHD" 2>/dev/null; wait "$SSHD" 2>/dev/null; trap - EXIT
   closed=1; ss -ltnH "sport = :$port" | grep -q . && closed=0
@@ -225,6 +258,13 @@ EOF
   fi
 fi
 
+if [ -n "$ssh_skip" ]; then
+  echo "c141_ssh_control_path SKIPPED $ssh_skip (the control socket cases need the test sshd of c46)"
+elif [ -z "$r141" ]; then
+  echo "c141_ssh_control_path OK (a) a --out of ${#Z141} chars (RUN/ssh-ctl would exceed the socket limit): PASS over ssh, socket under $k141 ($(jq -r .remote.control_dir.path "$Z141/fuzz.json" | sed 's|\.[^.]*$|.*|')); (b) no XDG_RUNTIME_DIR: PASS, under /tmp; each control directory gone afterwards; (c) an XDG_RUNTIME_DIR of ${#X141} chars: ERROR (too long for a Unix socket), nothing left in it"
+else
+  echo "c141_ssh_control_path WRONG $r141"; fails=1
+fi
 if [ -n "$ssh_skip" ]; then
   echo "c58_remote_same_name SKIPPED $ssh_skip (the same-name ssh case needs the test sshd of c46)"
 else
