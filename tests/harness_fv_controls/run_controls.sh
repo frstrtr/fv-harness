@@ -716,13 +716,15 @@ rc2=$?
 fp2=$(jq -r '.spec_lock_signer.fingerprint' "$D/run-swapped/verdict.json" 2>/dev/null)
 first2=$(first_line_signer "$D/gate-swapped.out")
 pin_diff=$(diff "$ROOT/config/signer_pins.txt" "$D/signer_pins.swapped.txt" | grep -c '^[<>]')
+# The attacker's private key is test material: shredded once used (a test key never outlives its control).
+shred -u -- "$D/attacker_ed25519"; key_left=$([ -e "$D/attacker_ed25519" ] && echo yes || echo no)
 if [ "$rc1" -eq 2 ] && grep -q "SPEC-LOCK SIGNER FINGERPRINT MISMATCH: signed by $ATTACKER_FP, pinned $RECORDED_FIXTURE_FP" "$D/gate-pinned.out" \
    && first_line_signer "$D/gate-pinned.out" | grep -q "fingerprint=$ATTACKER_FP .*match=no" \
    && [ "$fp2" = "$ATTACKER_FP" ] && [ "$fp2" != "$RECORDED_FIXTURE_FP" ] && grep -q "fingerprint=$ATTACKER_FP" <<< "$first2" \
-   && [ "$pin_diff" -gt 0 ]; then
-  report c5d_key_swap OK "pinned: exit=2 BLOCKED, mismatch banner; pins swapped too: gate exit=$rc2 (not stoppable in-band) but first output line and verdict.json name signer $ATTACKER_FP != recorded $RECORDED_FIXTURE_FP; pin swap = $pin_diff-line diff"
+   && [ "$pin_diff" -gt 0 ] && [ "$key_left" = no ]; then
+  report c5d_key_swap OK "the attacker key shredded after use; pinned: exit=2 BLOCKED, mismatch banner; pins swapped too: gate exit=$rc2 (not stoppable in-band) but first output line and verdict.json name signer $ATTACKER_FP != recorded $RECORDED_FIXTURE_FP; pin swap = $pin_diff-line diff"
 else
-  report c5d_key_swap WRONG "pinned exit=$rc1; swapped exit=$rc2 fp=$fp2 first-line=[$first2] pin-diff=$pin_diff"
+  report c5d_key_swap WRONG "pinned exit=$rc1; swapped exit=$rc2 fp=$fp2 first-line=[$first2] pin-diff=$pin_diff attacker-key-left=$key_left"
 fi
 
 # Control 1 (fuzz leg) and Control 6 (C++ drift): the differential fuzzer (Module 5).

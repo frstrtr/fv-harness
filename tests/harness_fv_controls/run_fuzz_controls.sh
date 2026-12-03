@@ -514,7 +514,7 @@ else
 fi
 if [ -f "$X39/bundle.tar" ]; then
   "$ROOT/tests/harness_fv_controls/multihost_controls.sh" "${OUT:?}/multihost" "$X39/bundle.tar" > "$OUT/multihost.out" 2>&1 || fails=1
-  grep -E '^(c4[3-7]|c58|c60|c61)_' "$OUT/multihost.out"   # run_controls.sh requires each id
+  grep -E '^(c4[3-7]|c141|c58|c60|c61)_' "$OUT/multihost.out"   # run_controls.sh requires each id
 fi
 D42="${OUT:?}/c42"; rm -rf "${D42:?}"; mkdir -p "$D42"; bad42=""
 for arg in "--trace" "-DEXTRA=a b" "-DCMAKE_CXX_FLAGS=-O0"; do
@@ -883,9 +883,10 @@ fi
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
 # A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copy committed.
 (cd "$D108/proj" && git init -q && git add -A && git -c user.name=c108 -c user.email=c108@localhost commit -qm c108)
-# A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution).
+# A gate PASS of this very project and lock (CLOSE compares both with the audit: the lock digest and the solution),
+# with the spec-method stages a v0.4.0 gate runs (without them CLOSE adds a reduced-coverage reason of its own).
 L108=$(sha256sum < "$LOCK" | cut -d' ' -f1)
-jq -n --arg d "$L108" '{verdict: "PASS", stages: {}, lock_digest: $d}   # in the rehearsal, as its gate records it:
+jq -n --arg d "$L108" '{verdict: "PASS", stages: {spec_sat: "PASS", spec_mutation: "PASS"}, lock_digest: $d}   # in the rehearsal, as its gate records it:
   + (if $ENV.FV_TEST_HOOK_REHEARSAL_KEY then {rehearsal: $ENV.FV_TEST_HOOK_REHEARSAL_KEY,
        spec_lock_signer: {fingerprint: $ENV.FV_REHEARSAL_SIGNER_FP}} else {} end)' > "$D108/audit/verdict.json"
 (cd "$D108/proj" && find spec/solution -type f -name '*.lean' -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) > "$D108/audit/solution.manifest"
