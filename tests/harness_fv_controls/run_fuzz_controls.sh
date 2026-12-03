@@ -46,6 +46,13 @@
 #   c139_fuzz_tmpdir  a campaign with a merge: libFuzzer's merge control file is in the run's own RUN/tmp (mode
 #                 700, exported as TMPDIR to every child, empty afterwards), never the host's /tmp; fuzz.json records
 #                 .env.tmpdir. Red (v0.3.5 and earlier): the control file in /tmp.
+#   c140_rehearsal_overrides  the pre-sign rehearsal's own variables: (a) FV_REHEARSAL_* with
+#                 FV_TEST_HOOK_REHEARSAL_KEY set (a rehearsal run, recorded as one): PASS, no override recorded;
+#                 (b) FV_REHEARSAL_X without the key: recorded in .env.overrides (which CLOSE refuses); (c)
+#                 tests/presign_rehearsal.sh with a LINK_DIRS entry that is a symlink whose target is not listed
+#                 (tron-tvm -> tvm), and one pointing out of FV_ROOT: each refused before anything is created.
+#                 Red (v0.4.0 at 2fbfa12): (a) the three names recorded as overrides; (c) the run goes on with a
+#                 dangling link.
 #   c39_remote_bundle  workers from a hash-pinned bundle (--remote local:K): (a) correct implementation,
 #                 1 local + 2 bundle workers: PASS, total executions include the bundle workers, fuzz.json
 #                 records the bundle sha256 and the worker's glibc / libstdc++; (b) a drift only in bundle
@@ -431,6 +438,37 @@ if [ $rc139 -eq 0 ] && jq -e --arg t "$R139/tmp" '.verdict == "PASS" and .env.tm
   echo "c139_fuzz_tmpdir OK a campaign with a merge: PASS, libFuzzer's merge control file in RUN/tmp ($(basename "$cf139")), RUN/tmp mode 700 and empty afterwards, fuzz.json .env.tmpdir = RUN/tmp"
 else
   echo "c139_fuzz_tmpdir WRONG exit=$rc139 merge control file [${cf139:-none}] RUN/tmp mode [${m139:-none}] left [${left139}] $(jq -c '{verdict, detail, tmpdir: .env.tmpdir}' "$j139" 2>/dev/null)"; fails=1
+fi
+
+# Control 140: see the header. (a) keeps an outer rehearsal's ID when there is one (this suite under presign).
+r140=""; D140="$OUT/c140"; rm -rf "${D140:?}"; mkdir -p "$D140"; cp -r "$CPP/corpus" "$D140/a-corpus"; cp -r "$CPP/corpus" "$D140/b-corpus"
+k140="${FV_TEST_HOOK_REHEARSAL_KEY:-c140-rehearsal-a}"
+env FV_TEST_HOOK_REHEARSAL_KEY="$k140" FV_REHEARSAL_REAL_HARNESS="${FV_REHEARSAL_REAL_HARNESS:-$D140/no-harness}" \
+  FV_REHEARSAL_SIGNER_FP="${FV_REHEARSAL_SIGNER_FP:-SHA256:c140}" FV_REHEARSAL_LINK_DIRS="bin elan" \
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$D140/a-corpus" --no-merge --out "$D140/a" --runs 1000 > "$D140/a.out" 2>&1; ra140=$?
+{ [ $ra140 -eq 0 ] && jq -e --arg k "$k140" '.verdict == "PASS" and .env.overrides == [] and .rehearsal == $k' "$D140/a/fuzz.json" > /dev/null; } \
+  || r140+="(a) exit=$ra140 $(jq -c '{verdict, detail: (.detail | .[0:90]), rehearsal, overrides: .env.overrides}' "$D140/a/fuzz.json" 2>/dev/null); "
+env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_X=1 \
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$D140/b-corpus" --no-merge --out "$D140/b" --runs 1000 > "$D140/b.out" 2>&1; rb140=$?
+{ [ $rb140 -eq 0 ] && jq -e '.verdict == "PASS" and (.env.overrides | index("FV_REHEARSAL_X")) != null and (.rehearsal // "") == ""' \
+    "$D140/b/fuzz.json" > /dev/null; } \
+  || r140+="(b) exit=$rb140 $(jq -c '{verdict, detail: (.detail | .[0:90]), rehearsal, overrides: .env.overrides}' "$D140/b/fuzz.json" 2>/dev/null); "
+# (c) presign's own check, on a fake FV_ROOT (it stops before its rehearsal directory, its key or any copy)
+mkdir -p "$D140/root/tvm" "$D140/root/elsewhere"; ln -s tvm "$D140/root/tron-tvm"; ln -s ../elsewhere-out "$D140/root/esc"
+env -u FV_TEST_HOOK_REHEARSAL_KEY FV_ROOT="$D140/root" FV_REHEARSAL_DIR="$D140/rd" FV_REHEARSAL_LINK_DIRS="bin tron-tvm" \
+  "$ROOT/tests/presign_rehearsal.sh" /bin/true > "$D140/c1.out" 2>&1; rc1=$?
+env -u FV_TEST_HOOK_REHEARSAL_KEY FV_ROOT="$D140/root" FV_REHEARSAL_DIR="$D140/rd" FV_REHEARSAL_LINK_DIRS="esc" \
+  "$ROOT/tests/presign_rehearsal.sh" /bin/true > "$D140/c2.out" 2>&1; rc2=$?
+{ [ $rc1 -eq 2 ] && grep -q 'ABORT: FV_REHEARSAL_LINK_DIRS names tron-tvm, a symlink to tvm, but not tvm' "$D140/c1.out" \
+    && [ $rc2 -eq 2 ] && grep -q "ABORT: FV_REHEARSAL_LINK_DIRS: esc is a symlink to '../elsewhere-out', not to a sibling" "$D140/c2.out" \
+    && [ ! -e "$D140/rd" ]; } \
+  || r140+="(c) dangling: exit=$rc1 [$(tail -1 "$D140/c1.out" | cut -c1-120)] outside: exit=$rc2 [$(tail -1 "$D140/c2.out" | cut -c1-120)] rehearsal dir $([ -e "$D140/rd" ] && echo created || echo none); "
+if [ -z "$r140" ]; then
+  echo "c140_rehearsal_overrides OK (a) FV_REHEARSAL_* in a rehearsal run (ID $k140): PASS, no override recorded; (b) FV_REHEARSAL_X without the rehearsal key: recorded as an override; (c) presign: a symlinked LINK_DIRS entry without its target, and one pointing out of FV_ROOT: each refused before anything is created"
+else
+  echo "c140_rehearsal_overrides WRONG $r140"; fails=1
 fi
 
 X39="${OUT:?}/c39"; mkdir -p "$X39"

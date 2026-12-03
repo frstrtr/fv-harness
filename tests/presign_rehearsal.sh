@@ -36,8 +36,9 @@ LOCKS=(conservation:fixtures/conservation risk-limit:examples/risk-limit/lean
        wallet-v1r3:examples/wallet-v1r3-ton-tvm/lean wallet-v2r2:examples/wallet-v2r2-ton-tvm/lean
        wallet-v3r2:examples/wallet-v3r2-ton-tvm/lean wallet-v4r2:examples/wallet-v4r2-ton-tvm/lean
        wallet-v5r1:examples/wallet-v5r1-ton-tvm/lean highload-v3:examples/highload-v3-ton-tvm/lean)
-# Toolchain trees under FV_ROOT the suite reads (hard-linked); never keys/ or private/.
-LINK_DIRS=(${FV_REHEARSAL_LINK_DIRS:-bin elan src py uv rust evm tron-tvm ton go-1.27.4 jdk-21.0.13.1+2 kotlinc-2.4.21 node-24.22.3 sysroots})
+# Toolchain trees under FV_ROOT the suite reads (hard-linked); never keys/ or private/. An entry that is a symlink is
+# copied as the link: its target (a sibling under FV_ROOT) must be listed too (tron-tvm -> tvm), else the runner stops.
+LINK_DIRS=(${FV_REHEARSAL_LINK_DIRS:-bin elan src py uv rust evm tron-tvm tvm ton go-1.27.4 jdk-21.0.13.1+2 kotlinc-2.4.21 node-24.22.3 sysroots})
 SUITE=("$@"); [ ${#SUITE[@]} -gt 0 ] || SUITE=(tests/harness_fv_controls/run_controls.sh tests/state_machine_rehearsal.sh
   "tests/lang_rehearsal.sh cpp rust python evm tron-tvm ton-v1r3 ton-v2r2 ton-v3r2 ton-v4r2 ton-v5r1 ton-hl3"
   tests/harness_fv_controls/run_fuzz_controls.sh tests/harness_fv_controls/run_lang_controls.sh
@@ -53,6 +54,12 @@ commit=$(jq -r .commit <<< "$hrec"); [ "$(jq -r .dirty <<< "$hrec")" = false ] &
 real_sums() { (cd "$H" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
 BEFORE=$(real_sums)
 for d in keys private; do case " ${LINK_DIRS[*]} " in *" $d "*) die "FV_REHEARSAL_LINK_DIRS names $d" ;; esac; done
+for d in "${LINK_DIRS[@]}"; do
+  [ -L "$FV_ROOT/$d" ] || continue
+  t=$(readlink -- "$FV_ROOT/$d")
+  case "$t" in ''|.|..|*/*) die "FV_REHEARSAL_LINK_DIRS: $d is a symlink to '$t', not to a sibling under FV_ROOT" ;; esac
+  case " ${LINK_DIRS[*]} " in *" $t "*) ;; *) die "FV_REHEARSAL_LINK_DIRS names $d, a symlink to $t, but not $t: the copy would dangle" ;; esac
+done
 
 RD="${FV_REHEARSAL_DIR:-$FV_ROOT/runs}"; mkdir -p "$RD"
 R=$(mktemp -d "$RD/presign-rehearsal.XXXXXX") || die "mktemp"; chmod 700 "$R"

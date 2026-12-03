@@ -245,12 +245,15 @@ lock="$(cd "$(dirname "$lock")" && pwd)/$(basename "$lock")"
 # What the run used from the host, recorded (the environment itself is the allowlisted one, above).
 # What config/ alone gives (the same FV_ROOT), to tell the caller's overrides from the configuration. Exempt: the test
 # hooks, the guard settings and FV_NO_CLASSIFY (recorded and judged on their own), CPU, jobs, nice, FV_ROOT, and
-# FV_REQUIRE_LANGS (a requirement of the control runner).
+# FV_REQUIRE_LANGS (a requirement of the control runner). FV_REHEARSAL_* is exempt only inside a pre-sign rehearsal
+# (FV_TEST_HOOK_REHEARSAL_KEY set: the run is recorded as a rehearsal and never countable; formal_task.py reads them at
+# CLOSE); in any other run it is a recorded override, which CLOSE refuses.
 FV_CFG_VIEW=$(/usr/bin/env -i HOME="$HOME" FV_ROOT="$FV_ROOT" PATH="$FV_CLEAN_PATH" /bin/bash -p -c \
   '. "$1"; for v in $(compgen -v | grep -E "^FV_[A-Z0-9_]*$"); do printf "%s=%s\n" "$v" "${!v}"; done' _ "$FV_HARNESS_DIR/config/pins.env")
 FV_OVERRIDES=$(while IFS= read -r kv; do
     [ -n "$kv" ] || continue; n=${kv%%=*}
     case "$n" in FV_TEST_HOOK_*|FV_GUARD*|FV_RETAIN_GUARD_S|FV_NO_CLASSIFY|FV_CPUSET|FV_JOBS|FV_NICE|FV_ROOT|FV_REQUIRE_LANGS) continue ;; esac
+    case "$n" in FV_REHEARSAL_*) [ -n "${FV_TEST_HOOK_REHEARSAL_KEY+x}" ] && continue ;; esac
     grep -qxF -- "$kv" <<< "$FV_CFG_VIEW" || echo "$n"
   done <<< "$FV_INHERITED" | LC_ALL=C sort -u | tr '\n' ' ')
 ENV_JSON=$(jq -nc --arg path "$PATH" --arg fv "$(compgen -v | grep -E '^FV_[A-Z0-9_]*$' | LC_ALL=C sort | tr '\n' ' ')" \
