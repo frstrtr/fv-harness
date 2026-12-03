@@ -7,3 +7,7 @@
 # prover/falsify.sh compiled FvFalsify.lean with the jail's working directory /tmp/home and Lean refused the input
 # ("must be contained in root directory"). The fix (falsify.sh --chdir) and c128's first green are on a later commit;
 # the 2fbfa12 run stands as its red.
+# With the falsifier building (aa3993e), c128 (c) still failed (green attempt on ed3ea34, pre-sign rehearsal
+# rh-20261203T085521-Z73asJ, 2026-12-03): FV_TEST_HOOK_FALSIFY_LIE=0 names one index, feeOf_le has more sampled
+# binders, and FvFalsify.lean read the missing ones with get! ("PANIC at List.get! ... invalid index", lean exit 134,
+# verdict error). A forced tuple now has one index per sampled binder (missing ones 0), each clamped to its list.

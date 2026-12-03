@@ -102,12 +102,13 @@ def falsify (name : Name) (seed : UInt64) (nrand budget : Nat) (force : Option (
     if body.hasAnyFVar (fun f => hyps.any (·.fvarId! == f)) then
       return (← say s!"FV-FALSIFY NOT-CHECKED {name} the conclusion depends on a hypothesis proof")
     let dvars := data.map (·.1)
+    -- a forced tuple names one index per sampled binder (missing ones are 0)
     let tuples := match force with
-      | some f => [f]
+      | some f => [(List.range data.size).map fun i => f.getD i 0]
       | none => assignments (data.toList.map fun (d : Expr × List Expr) => d.2.length) seed budget
     let mut tried := 0
     for tup in tuples do
-      let vals := (data.toList.zip tup).map fun (d : (Expr × List Expr) × Nat) => d.1.2[d.2]!
+      let vals := (data.toList.zip tup).map fun (d : (Expr × List Expr) × Nat) => d.1.2[min d.2 (d.1.2.length - 1)]!
       let inst (e : Expr) := e.replaceFVars dvars vals.toArray
       -- every hypothesis must hold at the sample, or the sample says nothing
       let mut holds := true
