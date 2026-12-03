@@ -95,7 +95,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   `FV_TEST_HOOK_REHEARSAL_KEY` (recorded as a rehearsal, never countable); in any other run they still are, and CLOSE
   refuses them. `tests/presign_rehearsal.sh` stops when a linked toolchain entry is a symlink whose target is not
   linked too (the default list now has `tvm`, the target of `tron-tvm`), or one that points out of `FV_ROOT`. Before:
-  every CLOSE in a full rehearsal was refused, and the TRON-TVM link dangled (control c140).
+  every CLOSE in a full rehearsal was refused, and the TRON-TVM link dangled (control c140). The rehearsal's TRON-TVM
+  copy gets its own classpath file naming the same entries under the rehearsal root (the installed one names the real
+  tree, which the executor check refuses as outside its home).
 - **The ssh control socket.** The ControlMaster socket of a remote worker is in a mode-700 directory of its own under
   the caller's `XDG_RUNTIME_DIR`, or `/tmp` without one (it holds only the socket), removed at exit and recorded in
   `fuzz.json` `.remote.control_dir`; a path still too long for a Unix socket is an ERROR that says so. v0.3.5 and
@@ -103,7 +105,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **The falsifier builds.** `prover/falsify.sh` compiles its Lean module from the output directory; before, the jail
   started in `/tmp/home` and Lean refused the input, so every open stub was reported "error" (control c128).
 - **Test keys.** Control c88 shreds and removes its test GnuPG home (the throwaway private key) at exit, whatever the
-  outcome, and checks that nothing is left.
+  outcome, and checks that nothing is left; control c5d shreds its attacker key once used (v0.1.0 to v0.3.5 left it
+  in the run directory).
 - **Vendored Python drivers.** `fuzz/VENDORED.sha256` pins the v0.4.0 bodies of `fuzz/python/fv_diff.py` and
   `fv_classify.py` (control c24).
 - **Upgrading from v0.3.4:**

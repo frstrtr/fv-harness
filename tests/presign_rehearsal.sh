@@ -85,6 +85,16 @@ for d in "${LINK_DIRS[@]}"; do
   [ -e "$FV_ROOT/$d" ] || { say "link: no $FV_ROOT/$d (skipped)"; continue; }
   cp -al "$FV_ROOT/$d" "$RT/$d" || die "cp -al $d"
 done
+# The TRON-TVM install records its classpath as absolute paths into the real tree; the copy gets its own file (the
+# hard link replaced, the real file untouched) naming the same entries under R, so run_fuzz.sh's check that every
+# entry lies under the TRON-TVM home holds in R too. The pinned classpath manifest uses home-relative paths.
+for d in "${LINK_DIRS[@]}"; do
+  f="$RT/$d/framework-test-classpath.txt"; [ ! -L "$RT/$d" ] && [ -f "$f" ] || continue
+  real=$(readlink -f "$FV_ROOT/$d"); new="$RT/$d.classpath.$$"
+  sed "s|$real/|$RT/$d/|g" "$f" > "$new" && rm -f -- "$f" && mv -- "$new" "$f" || die "classpath copy for $d"
+  tr ':' '\n' < "$f" | grep -v "^$RT/$d/" | grep -q . && die "$d/framework-test-classpath.txt names paths outside $FV_ROOT/$d"
+  say "link: $d/framework-test-classpath.txt rewritten for R ($(tr ':' '\n' < "$f" | grep -c .) entries)"
+done
 
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
 K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
