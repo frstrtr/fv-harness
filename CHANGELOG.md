@@ -109,6 +109,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   in the run directory).
 - **Vendored Python drivers.** `fuzz/VENDORED.sha256` pins the v0.4.0 bodies of `fuzz/python/fv_diff.py` and
   `fv_classify.py` (control c24).
+- **The campaign seed is recorded.** A single-process campaign runs with the seed `run_fuzz.sh` draws (`-seed`), not
+  libFuzzer's clock seed, and `fuzz.json` `.seed` and the batch line record it (workers and top-ups already had
+  theirs). With the same `-runs`, limits and starting corpus, a deterministic target replays the campaign: the same
+  coverage, the same new units, the same reproducer (control c142). A target with randomness of its own does not:
+  the EVM risk-limit example, run twice with one seed, found its drift at different points.
+- **Drift tasks in the language rehearsal have an execution budget.** `tests/lang_rehearsal.sh` gives each drift
+  task's COUPLE 100,000 executions instead of 10 s. A 10 s campaign missed the EVM drift once in a pre-sign rehearsal
+  (878 executions/s) and once in 20 seeded runs; the finds so far came at 4,646 to 9,204 executions. The clean tasks
+  keep 10 s.
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and

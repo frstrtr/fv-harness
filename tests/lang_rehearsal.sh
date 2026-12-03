@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # lang_rehearsal.sh [LANG...] — scripts/formal_task.py end to end for each implementation language:
 # SPEC_LOCK -> DECOMPOSE -> DISCHARGE -> AUDIT -> COUPLE (10 s) -> CLOSE on the harness's examples, then
-# the same task with the example's drift implementation (--impl-dir), which must reach CPP_BUGFIX.
+# the same task with the example's drift implementation (--impl-dir), which must reach CPP_BUGFIX. The drift
+# task's COUPLE has an execution budget (DRIFT_RUNS), not a wall-clock one: a 10 s campaign missed the EVM
+# drift once at 878 executions/s (finds so far at 4646 to 9204 executions, 23 runs), so its power must not depend on
+# the host's load. The clean task keeps --fuzz-time 10 (a PASS there needs no detection power, and it keeps
+# the time-bounded campaign path in the rehearsal).
 #   cpp     examples/risk-limit        (impl, impl-buggy)
 #   rust    examples/risk-limit-rust   (impl, impl-drift)
 #   python  examples/risk-limit-py     (impl, impl-drift)
@@ -16,6 +20,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/lang-rehearsal"; TASKS="$FV_ROOT/tasks"
+DRIFT_RUNS=100000   # over 10x the largest find so far (9204 executions, EVM)
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
@@ -47,8 +52,9 @@ for lang in "${langs[@]}"; do
       || { echo "WRONG $T: cannot commit the copies"; fails=1; continue; }
     impl_args=(); [ "$kind" = bad ] && impl_args=(--impl-dir "$D/ex/$bad")
     [ "$kind" = good ] && [ "$given" = 1 ] && impl_args=(--impl-dir "$D/ex/$good")
+    budget=(--fuzz-time 10); [ "$kind" = bad ] && budget=(--fuzz-runs "$DRIFT_RUNS")
     $FT init "$T" --project "$D/lean" --lock "$ROOT/locks/$lock.sha256" --cmake-dir "$D/ex/$fz" --target "$tgt" \
-      --lang "$fl" "${impl_args[@]}" --fuzz-time 10 > "$D/init.out" 2>&1 || { echo "WRONG $T: init failed: $(tail -2 "$D/init.out")"; fails=1; continue; }
+      --lang "$fl" "${impl_args[@]}" "${budget[@]}" > "$D/init.out" 2>&1 || { echo "WRONG $T: init failed: $(tail -2 "$D/init.out")"; fails=1; continue; }
     for step in spec-lock "decompose --by rehearsal" discharge audit couple close; do
       $FT $step "$T" >> "$D/steps.out" 2>&1; rc=$?
       st=$(jq -r .state "$TASKS/$T/state.json")
