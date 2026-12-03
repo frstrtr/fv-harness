@@ -30,7 +30,9 @@ LAKE="$LEAN_TC/bin/lake"; mkdir -p "$proj/.lake"
 sbx --ro "$proj" --rw "$proj/.lake" --chdir "$proj" -- "$LAKE" build "$mod" > "$out/build.log" 2>&1 \
   || result error "" "the solution module $mod does not build (see $out/build.log)"
 cp "$HERE/FvFalsify.lean" "$out/FvFalsify.lean"
-sbx --ro "$out/FvFalsify.lean" --rw "$out/olean" -- "$LEAN_TC/bin/lean" -o "$out/olean/FvFalsify.olean" "$out/FvFalsify.lean" \
+# --chdir: Lean takes the module root from its working directory; without it the jail starts in /tmp/home and lean
+# refuses the input ("must be contained in root directory").
+sbx --ro "$out/FvFalsify.lean" --rw "$out/olean" --chdir "$out" -- "$LEAN_TC/bin/lean" -o "$out/olean/FvFalsify.olean" "$out/FvFalsify.lean" \
   > "$out/falsifier.log" 2>&1 || result error "" "the falsifier does not build (see $out/falsifier.log)"
 lp=$(sbx --ro "$proj" --chdir "$proj" -- "$LAKE" env printenv LEAN_PATH) || result error "" "lake env failed"
 { echo "import $mod"; echo "import FvFalsify"

@@ -1,0 +1,9 @@
+# v0.4.0 reds: each new or changed control run against the code without its feature. WRONG is the expected result
+# here. Entries are added as the reds run; a red run inside a pre-sign rehearsal is rehearsal material (never
+# evidence) and is re-run for the evidence after the operator signs the fixture locks.
+#
+# c128_falsify: committed in 760cc40 (2026-11-30) without its red/green pair. It never ran green on any host before
+# 2026-12-03: its first full run (the pre-sign rehearsal of 2026-12-02 on 2fbfa12) was WRONG on every case, because
+# prover/falsify.sh compiled FvFalsify.lean with the jail's working directory /tmp/home and Lean refused the input
+# ("must be contained in root directory"). The fix (falsify.sh --chdir) and c128's first green are on a later commit;
+# the 2fbfa12 run stands as its red.
