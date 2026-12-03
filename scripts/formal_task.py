@@ -38,6 +38,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -61,6 +62,10 @@ LEGAL = {  # command -> states it may run from
     "close": {"CLOSE"},
 }
 NEEDS_TIER1, NEEDS_HUMAN, CPP_BUGFIX = 10, 11, 12
+# The step's own scratch directory, TASK/tmp (mode 700, made fresh by main() for each step of an existing task and
+# removed after it): TMPDIR for every child (the trusted side's env -i included) and dir= for every temporary file here.
+# The caller's TMPDIR is never used (control c143). None for the commands without a task (tree, harness).
+TASK_TMP: pathlib.Path | None = None
 
 
 def tier2_defaults() -> dict:
@@ -265,7 +270,12 @@ def fuzz_env_cmd(cmd: list[str]) -> list[str]:
     keep = [f"{k}={v}" for k, v in sorted(os.environ.items()) if ok(k)]
     if os.environ.get("SSH_AUTH_SOCK"):   # for the ssh worker path only: run_fuzz.sh keeps it from every other child
         keep.append(f"SSH_AUTH_SOCK={os.environ['SSH_AUTH_SOCK']}")
-    return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+    return ["/usr/bin/env", "-i", *keep, *tmp_env(), f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+
+
+def tmp_env() -> list[str]:
+    """TMPDIR=TASK/tmp for an env -i child, when the step has its scratch directory."""
+    return [f"TMPDIR={TASK_TMP}"] if TASK_TMP else []
 
 
 def trusted_cmd(cmd: list[str]) -> list[str]:
@@ -274,7 +284,7 @@ def trusted_cmd(cmd: list[str]) -> list[str]:
     default lock store), the system PATH and LC_ALL=C.UTF-8, run by /bin/bash -p (no BASH_ENV, no exported functions)."""
     keep = [f"{k}={v}" for k, v in sorted(os.environ.items())
             if (k in ("HOME", "USER", "LOGNAME", "TERM") or k.startswith("FV_")) and k not in ("FV_SIGNER_PINS", "FV_LOCK_STORE")]
-    return ["/usr/bin/env", "-i", *keep, f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
+    return ["/usr/bin/env", "-i", *keep, *tmp_env(), f"PATH={CLEAN_PATH}", "LC_ALL=C.UTF-8", "/bin/bash", "-p", *cmd]
 
 
 GIT = "/usr/bin/git"   # CLOSE's git by absolute path, never the caller's PATH
@@ -663,7 +673,7 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
         head = git("-C", str(root), "rev-parse", "HEAD", capture_output=True, text=True).stdout.strip()
         dirty = git("-C", str(root), "status", "--porcelain", "--untracked-files=no",
                                capture_output=True, text=True).stdout.strip()
-        with tempfile.TemporaryDirectory() as td:
+        with tempfile.TemporaryDirectory(dir=TASK_TMP) as td:
             env = {"GIT_INDEX_FILE": str(pathlib.Path(td) / "index")}
             git("-C", str(root), "add", "-A", "--", ".", *[f":(exclude,literal){r}" for r in need],
                 env=env, capture_output=True, check=True)
@@ -866,7 +876,7 @@ def cmd_close(a):
         t.move(st, "ERROR", "CLOSE refused: the lock digests differ: " + ", ".join(f"{k} {v!r}" for k, v in digests.items()))
         return 3
     snap = project_snapshot(proj)
-    with tempfile.TemporaryDirectory() as td:   # the signature checked on the bytes just hashed, never the file again
+    with tempfile.TemporaryDirectory(dir=TASK_TMP) as td:   # the signature checked on the bytes just hashed, never the file again
         tl = pathlib.Path(td) / lock_p.name
         tl.write_bytes(lock_bytes)
         for side in (lock_p.with_name(lock_p.name + ".sig"), lock_p.with_name(lock_p.name.removesuffix(".sha256") + ".allowed_signers")):
@@ -1195,6 +1205,8 @@ def main():
     p.add_argument("project")
     sub.add_parser("harness", help="print the harness record (commit, clean or dirty) of this harness")
     a = ap.parse_args()
+    # Temporary files go where this script says, never where the caller's TMPDIR points.
+    os.environ.pop("TMPDIR", None); tempfile.tempdir = None
     if a.cmd == "tree":
         rec = closed_tree(pathlib.Path(a.project).resolve()); rec.pop("manifest", None)
         print(json.dumps(rec))
@@ -1204,7 +1216,22 @@ def main():
         sys.exit(0)
     fn = {"init": cmd_init, "set": cmd_set, "spec-lock": cmd_spec_lock, "decompose": cmd_decompose, "discharge": cmd_discharge,
           "audit": cmd_audit, "couple": cmd_couple, "close": cmd_close, "run": cmd_run, "status": cmd_status}[a.cmd]
-    sys.exit(fn(a) or 0)
+    tdir = FV_ROOT / "tasks" / a.task
+    if a.cmd == "init" or not tdir.is_dir() or tdir.is_symlink():
+        sys.exit(fn(a) or 0)
+    global TASK_TMP
+    scratch = tdir / "tmp"
+    if scratch.is_symlink() or (scratch.exists() and not scratch.is_dir()):
+        sys.exit(f"error: {scratch} is not a directory (the step's scratch directory)")
+    if scratch.exists():   # left by a step that was killed: the task's own scratch, nothing else
+        shutil.rmtree(scratch)
+    scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
+    TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
+    try:
+        rc = fn(a) or 0
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

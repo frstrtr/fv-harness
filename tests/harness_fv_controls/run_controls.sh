@@ -794,6 +794,10 @@ collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_m
 # Control 132: the pre-sign rehearsal is never a closure (tests/harness_fv_controls/c132_rehearsal.sh, from c1's run).
 "$ROOT/tests/harness_fv_controls/c132_rehearsal.sh" "$OUT/c132" "$OUT/c1_clean" > "$OUT/c132.out" 2>&1; rc132=$?
 collect c132 "$OUT/c132.out" $rc132 c132_rehearsal
+# Control 143: the task cycle writes nothing outside FV_ROOT, whatever TMPDIR the caller sets (formal_task.py's TASK/tmp;
+# tests/harness_fv_controls/c143_task_tmp.sh, strace and writes_outside.py).
+"$ROOT/tests/harness_fv_controls/c143_task_tmp.sh" "$OUT/c143" > "$OUT/c143.out" 2>&1; rc143=$?
+collect c143 "$OUT/c143.out" $rc143 c143_task_tmp
 
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"

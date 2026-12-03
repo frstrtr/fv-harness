@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""writes_outside.py STRACE_FILE INITIAL_CWD ALLOWED_PREFIX...: list every successful write-type file syscall
+(open/openat with a write or create flag, creat, mkdir*, rename*, link*, symlink*, unlink*, truncate, rmdir) in an
+`strace -f -y` log whose HOST path is not under an allowed prefix. Always allowed besides: /proc (procfs is not
+storage) and the device paths /dev/{null,zero,full,random,urandom,tty,ptmx,stdin,stdout,stderr}, /dev/pts/*, /dev/fd/*;
+anything else under /dev (/dev/shm and /dev/mqueue are host-shared storage, like /tmp) counts as outside.
+
+Paths: an absolute path as given; a relative one against the dirfd strace decoded (-y) or, for AT_FDCWD, the
+process's tracked working directory (chdir/fchdir, inherited through clone/fork/vfork; bwrap's --chdir is a chdir the
+log shows). In a jail the tracked cwd is preferred to the -y decoration for AT_FDCWD.
+
+Jails: a process that executes bwrap (and its descendants) is in a jail whose mount table is parsed from bwrap's argv:
+  --bind/--bind-try/--dev-bind/--dev-bind-try/--ro-bind/--ro-bind-try SRC DEST   a host path: DEST/x is SRC/x
+  --tmpfs DEST, --dev DEST, --proc DEST, --mqueue DEST                           private to the jail
+  --dir DEST, --file FD DEST, --bind-data/--ro-bind-data FD DEST                 private (created in the jail's view)
+  --symlink TARGET DEST                                                         DEST/x is TARGET/x (one level)
+A jailed path maps through the mount that covers it: of the mounts whose DEST is a prefix of the path, those not
+hidden by a LATER mount on the same DEST or a parent of it, the longest DEST. A bind maps to SRC (through the
+parent jail's table for a nested bwrap) and is then checked like any host write, even a read-only one (strace showed it
+succeed); a private mount is listed as "JAIL"; a path no mount covers is UNKNOWN (no tmpfs is assumed).
+bwrap's own setup (the jail's processes before the first successful execve inside the jail): writes under
+/tmp/newroot, /tmp/oldroot (its base tmpfs) and /oldroot are "JAIL setup"; /newroot/P maps as P through the table
+(a mount point's own creation through the mounts above it), so setup writes into a bind still count. The same paths
+after the setup, or from any process outside the jail, are ordinary paths.
+Fail closed: a bwrap argv strace truncated (-s), an option this parser does not know, --args, an overlay, or a jail
+write that maps nowhere: UNKNOWN. Exit 0 iff no write outside, no UNKNOWN and no relative path with an unknown cwd.
+The bwrap monitor (the pid that executed bwrap) stays in the host's namespaces but is treated as jailed: a write of
+its own maps through the jail's table and is UNKNOWN when no mount covers it (it fails closed).
+Output: "N path syscall" (outside), "JAIL pid J: N path syscall [setup]", "UNKNOWN pid P: path syscall (why)"."""
+import os, re, sys
+log, cwd0 = sys.argv[1], sys.argv[2]
+allowed = [a.rstrip('/') + '/' for a in sys.argv[3:]] + ['/proc/']
+DEVS = {'/dev/' + d for d in ('null', 'zero', 'full', 'random', 'urandom', 'tty', 'ptmx', 'stdin', 'stdout', 'stderr')}
+line_re = re.compile(r'^(\d+) +(.*)$')
+call_re = re.compile(r'^([a-z0-9_]+)\((.*)\) += (-?\d+|\?)')
+s_re = re.compile(r'(?:(AT_FDCWD|\d+)(?:<([^>]*)>)?, )?"((?:[^"\\]|\\.)*)"')
+WR = ('O_WRONLY', 'O_RDWR', 'O_CREAT', 'O_TRUNC')
+BIND = {'--bind', '--bind-try', '--dev-bind', '--dev-bind-try', '--ro-bind', '--ro-bind-try'}
+PRIV1 = {'--tmpfs', '--dev', '--proc', '--mqueue', '--dir', '--tmp-overlay', '--ro-overlay'}
+PRIV2 = {'--file', '--bind-data', '--ro-bind-data'}          # FD DEST
+SKIP1 = {'--chdir', '--unsetenv', '--perms', '--size', '--uid', '--gid', '--hostname', '--sync-fd', '--info-fd',
+         '--json-status-fd', '--block-fd', '--userns-block-fd', '--seccomp', '--add-seccomp-fd', '--exec-label',
+         '--file-label', '--userns', '--userns2', '--pidns', '--cap-add', '--cap-drop', '--argv0', '--remount-ro',
+         '--lock-file', '--level-prefix'}
+SKIP2 = {'--setenv', '--chmod'}
+FLAGS = {'--unshare-all', '--unshare-user', '--unshare-user-try', '--unshare-ipc', '--unshare-pid', '--unshare-net',
+         '--unshare-uts', '--unshare-cgroup', '--unshare-cgroup-try', '--share-net', '--die-with-parent',
+         '--new-session', '--as-pid-1', '--clearenv', '--disable-userns', '--assert-userns-disabled'}
+
+def unesc(s):
+    return re.sub(r'\\(x[0-9a-fA-F]{2}|[0-7]{1,3}|.)', lambda m: (
+        chr(int(m.group(1)[1:], 16)) if m.group(1)[0] == 'x' else chr(int(m.group(1), 8)) if m.group(1)[0] in '01234567'
+        else {'n': '\n', 't': '\t', 'r': '\r', 'v': '\v', 'f': '\f'}.get(m.group(1), m.group(1))), s)
+
+def norm(p): return os.path.normpath(p) if p else p
+def ok(p):
+    return (any((p + '/').startswith(x) for x in allowed) or p in DEVS
+            or re.match(r'^/dev/(pts|fd)/[^/]+$', p) is not None)
+def under(p, d): return d == '/' or p == d or p.startswith(d.rstrip('/') + '/')
+
+class Jail:
+    def __init__(self, jid, parent, argv_text):
+        self.id, self.parent, self.mounts, self.links, self.broken, self.setup = jid, parent, [], [], None, True
+        if re.search(r'"(?:[^"\\]|\\.)*"\.\.\.', argv_text) or argv_text.rstrip().endswith('...]'):
+            self.broken = 'bwrap argv truncated by strace (-s)'; return
+        argv = [unesc(x) for x in re.findall(r'"((?:[^"\\]|\\.)*)"', argv_text)]
+        i = 1
+        while i < len(argv):
+            o = argv[i]
+            if o == '--' or not o.startswith('--'): break
+            if o in BIND and i + 2 < len(argv): self.mounts.append(('bind', norm(argv[i + 2]), norm(argv[i + 1]))); i += 3
+            elif o in PRIV1 and i + 1 < len(argv): self.mounts.append(('priv', norm(argv[i + 1]), None)); i += 2
+            elif o in PRIV2 and i + 2 < len(argv): self.mounts.append(('priv', norm(argv[i + 2]), None)); i += 3
+            elif o == '--symlink' and i + 2 < len(argv): self.links.append((norm(argv[i + 2]), argv[i + 1])); i += 3
+            elif o in SKIP1 and i + 1 < len(argv): i += 2
+            elif o in SKIP2 and i + 2 < len(argv): i += 3
+            elif o in FLAGS: i += 1
+            else: self.broken = f'bwrap option {o} not understood (or --args / an overlay)'; return
+
+    def effective(self, p, exclude=None):
+        live = [(k, m) for k, m in enumerate(self.mounts) if not (exclude and under(m[1], exclude))]
+        best = None
+        for k, (kind, dest, src) in live:
+            if not under(p, dest): continue
+            if any(j > k and under(dest, d2) for j, (_, d2, _) in live): continue   # hidden by a later mount
+            if best is None or len(dest) > len(best[1]): best = (kind, dest, src)
+        return best
+
+    def to_host(self, p, depth=0, exclude=None):
+        """('host', path) | ('jail', None) | ('unknown', why)"""
+        if self.broken: return ('unknown', self.broken)
+        if depth > 8: return ('unknown', 'symlink depth')
+        for dest, target in self.links:
+            if under(p, dest) and p != dest:
+                t = target if target.startswith('/') else os.path.join(os.path.dirname(dest), target)
+                return self.to_host(norm(t + p[len(dest):]), depth + 1)
+        m = self.effective(p, exclude)
+        if m is None: return ('unknown', 'no jail mount covers it')
+        kind, dest, src = m
+        if kind == 'priv': return ('jail', None)
+        h = norm(src + p[len(dest):]) if dest != '/' else norm(src.rstrip('/') + p)
+        return self.parent.to_host(h, depth + 1) if self.parent else ('host', h)
+
+cwd, pending, jail_of, jails = {}, {}, {}, {}
+out, jail_out, unknown_lines, rel_unknown = {}, {}, [], 0
+first = None
+
+def resolve(pid, fd, dec, p):
+    if p.startswith('/'): return norm(p)
+    if fd in ('', 'AT_FDCWD'):
+        b = cwd.get(pid) if (jail_of.get(pid) or not dec) else dec
+    else:
+        b = dec
+    return norm(os.path.join(b, p)) if b else None
+
+def record(pid, name, a):
+    global rel_unknown
+    j = jails.get(jail_of.get(pid))
+    if j is None:
+        if not ok(a):
+            k = (re.sub(r'\d{3,}', 'N', a), name); out[k] = out.get(k, 0) + 1
+        return
+    tag = ''
+    if j.setup:
+        if any(under(a, d) for d in ('/tmp/newroot', '/tmp/oldroot', '/oldroot')):
+            k = (re.sub(r'\d{3,}', 'N', a), name, j.id, ' setup'); jail_out[k] = jail_out.get(k, 0) + 1; return
+        if under(a, '/newroot'):
+            p = a[len('/newroot'):] or '/'
+            is_mp = any(dest == p for _, dest, _ in j.mounts)
+            r = j.to_host(p, exclude=p if is_mp else None); tag = ' setup'
+        else:
+            r = j.to_host(a)
+    else:
+        r = j.to_host(a)
+    if r[0] == 'jail':
+        k = (re.sub(r'\d{3,}', 'N', a), name, j.id, tag); jail_out[k] = jail_out.get(k, 0) + 1
+    elif r[0] == 'unknown':
+        unknown_lines.append(f"UNKNOWN pid {pid}: {a} {name} (jail {j.id}: {r[1]})")
+    else:
+        h = r[1]
+        if not ok(h):
+            k = (re.sub(r'\d{3,}', 'N', h), name); out[k] = out.get(k, 0) + 1
+
+for raw in open(log, errors='replace'):
+    m = line_re.match(raw.rstrip('\n'))
+    if not m: continue
+    pid, rest = int(m.group(1)), m.group(2)
+    if first is None: first = pid; cwd[pid] = cwd0
+    if rest.endswith('<unfinished ...>'):
+        pending[pid] = rest[:-len('<unfinished ...>')]; continue
+    r = re.match(r'^<\.\.\. [a-z0-9_]+ resumed>(.*)$', rest)
+    if r: rest = pending.pop(pid, '') + r.group(1)
+    c = call_re.match(rest)
+    if not c: continue
+    name, args, ret = c.group(1), c.group(2), c.group(3)
+    if name in ('clone', 'clone3', 'fork', 'vfork') and ret.isdigit() and int(ret) > 0:
+        cwd[int(ret)] = cwd.get(pid); jail_of[int(ret)] = jail_of.get(pid); continue
+    if name == 'execve' and ret == '0':
+        if re.match(r'^"[^"]*/bwrap", \[', args):
+            jails[pid] = Jail(pid, jails.get(jail_of.get(pid)), args[args.index('['):])
+            jail_of[pid] = pid
+        elif jail_of.get(pid) in jails:
+            jails[jail_of[pid]].setup = False
+        continue
+    if ret == '?' or ret.startswith('-'): continue
+    paths = s_re.findall(args)
+    if name == 'chdir' and paths:
+        cwd[pid] = resolve(pid, 'AT_FDCWD', None, unesc(paths[0][2])); continue
+    if name == 'fchdir':
+        d = re.match(r'^\d+<([^>]*)>', args); cwd[pid] = d.group(1) if d else None; continue
+    if name in ('open', 'openat', 'openat2'):
+        if not any(f in args for f in WR): continue
+        paths = paths[:1]
+    elif name in ('creat', 'mkdir', 'mkdirat', 'unlink', 'unlinkat', 'truncate', 'rmdir'):
+        paths = paths[:1]
+    elif name in ('rename', 'renameat', 'renameat2', 'link', 'linkat'):
+        paths = paths[:2]
+    elif name in ('symlink', 'symlinkat'):
+        paths = paths[-1:]   # the link's own path, not its target
+    else:
+        continue
+    for fd, dec, p in paths:
+        a = resolve(pid, fd, dec, unesc(p))
+        if a is None:
+            rel_unknown += 1; unknown_lines.append(f"UNKNOWN pid {pid}: ?/{unesc(p)} {name} (unknown cwd)"); continue
+        record(pid, name, a)
+
+for (p, n), c in sorted(out.items()): print(c, p, n)
+for (p, n, j, t), c in sorted(jail_out.items()): print(f"JAIL pid {j}: {c} {p} {n}{t}")
+for u in unknown_lines: print(u)
+print(f"# {len(out)} distinct path(s) outside {' '.join(allowed)}; {rel_unknown} relative path(s) with an unknown cwd; "
+      f"{len(unknown_lines)} UNKNOWN; {len(jail_out)} in a bwrap jail's private mounts or setup", file=sys.stderr)
+sys.exit(1 if out or unknown_lines else 0)
