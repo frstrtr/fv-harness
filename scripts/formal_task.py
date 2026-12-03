@@ -62,9 +62,9 @@ LEGAL = {  # command -> states it may run from
     "close": {"CLOSE"},
 }
 NEEDS_TIER1, NEEDS_HUMAN, CPP_BUGFIX = 10, 11, 12
-# The step's own scratch directory, TASK/tmp (mode 700, made fresh by main() for each step of an existing task and
-# removed after it): TMPDIR for every child (the trusted side's env -i included) and dir= for every temporary file here.
-# The caller's TMPDIR is never used (control c143). None for the commands without a task (tree, harness).
+# The command's own scratch directory (mode 700, made fresh by main() and removed after it: TASK/tmp for a step of an
+# existing task, else FV_ROOT/tmp/<command>.XXXXXX): TMPDIR for every child (the trusted side's env -i included) and
+# dir= for every temporary file here. The caller's TMPDIR is never used (control c143).
 TASK_TMP: pathlib.Path | None = None
 
 
@@ -1205,34 +1205,44 @@ def main():
     p.add_argument("project")
     sub.add_parser("harness", help="print the harness record (commit, clean or dirty) of this harness")
     a = ap.parse_args()
-    # Temporary files go where this script says, never where the caller's TMPDIR points.
-    os.environ.pop("TMPDIR", None); tempfile.tempdir = None
-    if a.cmd == "tree":
-        rec = closed_tree(pathlib.Path(a.project).resolve()); rec.pop("manifest", None)
-        print(json.dumps(rec))
-        sys.exit(0)
-    if a.cmd == "harness":
-        print(json.dumps(harness_state()))
-        sys.exit(0)
-    fn = {"init": cmd_init, "set": cmd_set, "spec-lock": cmd_spec_lock, "decompose": cmd_decompose, "discharge": cmd_discharge,
-          "audit": cmd_audit, "couple": cmd_couple, "close": cmd_close, "run": cmd_run, "status": cmd_status}[a.cmd]
-    tdir = FV_ROOT / "tasks" / a.task
-    if a.cmd == "init" or not tdir.is_dir() or tdir.is_symlink():
-        sys.exit(fn(a) or 0)
+    # Temporary files go where this script says, never where the caller's TMPDIR points (control c143). Every command
+    # runs with a fresh mode-700 scratch directory, removed after it: TASK/tmp for a step of an existing task, else
+    # FV_ROOT/tmp/<command>.XXXXXX (init, tree, harness, a step naming no task or not a plain task name). The one case
+    # without a scratch is harness when FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
+    os.environ.pop("TMPDIR", None); tempfile.tempdir = "/nonexistent/fv-no-scratch"
     global TASK_TMP
-    scratch = tdir / "tmp"
-    if scratch.is_symlink() or (scratch.exists() and not scratch.is_dir()):
-        sys.exit(f"error: {scratch} is not a directory (the step's scratch directory)")
-    if scratch.exists():   # left by a step that was killed: the task's own scratch, nothing else
-        shutil.rmtree(scratch)
-    scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
-    TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
+    scratch = None; task = getattr(a, "task", None)
+    tdir = FV_ROOT / "tasks" / task if task and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", task) else None
+    if tdir is not None and a.cmd != "init" and tdir.is_dir() and not tdir.is_symlink():
+        scratch = tdir / "tmp"
+        if scratch.is_symlink() or (scratch.exists() and not scratch.is_dir()):
+            sys.exit(f"error: {scratch} is not a directory (the step's scratch directory)")
+        if scratch.exists():   # left by a step that was killed: the task's own scratch, nothing else
+            shutil.rmtree(scratch)
+        scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
+    elif a.cmd != "harness" or FV_ROOT.is_dir():
+        base = FV_ROOT / "tmp"
+        if base.is_symlink() or (base.exists() and not base.is_dir()):
+            sys.exit(f"error: {base} is not a directory (the scratch directories' parent)")
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        scratch = pathlib.Path(tempfile.mkdtemp(prefix=f"{a.cmd}.", dir=base))
+    if scratch is not None:
+        TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
     try:
-        rc = fn(a) or 0
+        if a.cmd == "tree":
+            rec = closed_tree(pathlib.Path(a.project).resolve()); rec.pop("manifest", None)
+            print(json.dumps(rec)); rc = 0
+        elif a.cmd == "harness":
+            print(json.dumps(harness_state())); rc = 0
+        else:
+            fn = {"init": cmd_init, "set": cmd_set, "spec-lock": cmd_spec_lock, "decompose": cmd_decompose,
+                  "discharge": cmd_discharge, "audit": cmd_audit, "couple": cmd_couple, "close": cmd_close, "run": cmd_run,
+                  "status": cmd_status}[a.cmd]
+            rc = fn(a) or 0
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
     sys.exit(rc)
-
 
 if __name__ == "__main__":
     main()

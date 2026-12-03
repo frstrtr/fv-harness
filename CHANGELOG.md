@@ -118,13 +118,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   task's COUPLE 100,000 executions instead of 10 s. A 10 s campaign missed the EVM drift once in a pre-sign rehearsal
   (878 executions/s) and once in 20 seeded runs; the finds so far came at 4,646 to 9,204 executions. The clean tasks
   keep 10 s.
-- **Each task step has its own scratch directory.** `formal_task.py` makes a fresh mode-700 `TASK/tmp` for every
-  step of an existing task, uses it for its own temporary files (CLOSE's git index and the lock copies for the
-  signature check), passes it as `TMPDIR` to the trusted side and to the fuzzing child (`spec_lock.sh`'s temporary
-  files follow), and removes it after the step. The caller's `TMPDIR` is ignored. Before, `spec_lock.sh` wrote its
-  temporary files to the host's `/tmp` (SPEC_LOCK, DECOMPOSE, CLOSE) and CLOSE's temporary directories followed the
-  caller's `TMPDIR`. Control c143 runs the task cycle under strace with a decoy `TMPDIR`: nothing is written outside
-  `FV_ROOT` and the control's directory, and the decoy is never used.
+- **Every `formal_task.py` command has its own scratch directory.** A fresh mode-700 directory, removed after the
+  command: `TASK/tmp` for a step of an existing task, `FV_ROOT/tmp/<command>.XXXXXX` for the others (init, tree,
+  harness). It holds `formal_task.py`'s own temporary files (CLOSE's and tree's git index, the lock copies for the
+  signature check) and is passed as `TMPDIR` to the trusted side and to the fuzzing child (`spec_lock.sh`'s temporary
+  files follow). The caller's `TMPDIR` is ignored; `harness` without an `FV_ROOT` directory has no scratch, and a
+  temporary file there fails rather than fall back to `/tmp`. Before, `spec_lock.sh` wrote its temporary files to the
+  host's `/tmp` (SPEC_LOCK, DECOMPOSE, CLOSE), and CLOSE's and tree's temporary directories followed the caller's
+  `TMPDIR`. Control c143 runs init, the task cycle and tree under strace with a decoy `TMPDIR`: nothing is written
+  outside `FV_ROOT` and the control's directory, the decoy is never used, and no scratch directory is left.
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and
