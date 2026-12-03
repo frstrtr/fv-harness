@@ -45,6 +45,15 @@ SUITE=("$@"); [ ${#SUITE[@]} -gt 0 ] || SUITE=(tests/harness_fv_controls/run_con
   tests/harness_fv_controls/run_classify_controls.sh tests/harness_fv_controls/run_ton_controls.sh)
 
 # --- preconditions: a clean harness; the real trust files recorded -------------------------------------------------
+# The linked trees first (they read only FV_ROOT): checked before anything else, so a nested run (control c140 in a
+# rehearsal, whose harness copy carries the rehearsal's locks) reaches them too.
+for d in keys private; do case " ${LINK_DIRS[*]} " in *" $d "*) die "FV_REHEARSAL_LINK_DIRS names $d" ;; esac; done
+for d in "${LINK_DIRS[@]}"; do
+  [ -L "$FV_ROOT/$d" ] || continue
+  t=$(readlink -- "$FV_ROOT/$d")
+  case "$t" in ''|.|..|*/*) die "FV_REHEARSAL_LINK_DIRS: $d is a symlink to '$t', not to a sibling under FV_ROOT" ;; esac
+  case " ${LINK_DIRS[*]} " in *" $t "*) ;; *) die "FV_REHEARSAL_LINK_DIRS names $d, a symlink to $t, but not $t: the copy would dangle" ;; esac
+done
 hrec=$(python3 -I -B "$H/scripts/formal_task.py" harness) || die "no harness record"
 commit=$(jq -r .commit <<< "$hrec"); [ "$(jq -r .dirty <<< "$hrec")" = false ] && [ -n "$commit" ] \
   || die "the harness is not a clean deployment or checkout: $hrec"
@@ -53,13 +62,6 @@ commit=$(jq -r .commit <<< "$hrec"); [ "$(jq -r .dirty <<< "$hrec")" = false ] &
   && die "config/hosts.env sets FV_ROOT; the rehearsal needs its own"
 real_sums() { (cd "$H" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
 BEFORE=$(real_sums)
-for d in keys private; do case " ${LINK_DIRS[*]} " in *" $d "*) die "FV_REHEARSAL_LINK_DIRS names $d" ;; esac; done
-for d in "${LINK_DIRS[@]}"; do
-  [ -L "$FV_ROOT/$d" ] || continue
-  t=$(readlink -- "$FV_ROOT/$d")
-  case "$t" in ''|.|..|*/*) die "FV_REHEARSAL_LINK_DIRS: $d is a symlink to '$t', not to a sibling under FV_ROOT" ;; esac
-  case " ${LINK_DIRS[*]} " in *" $t "*) ;; *) die "FV_REHEARSAL_LINK_DIRS names $d, a symlink to $t, but not $t: the copy would dangle" ;; esac
-done
 
 RD="${FV_REHEARSAL_DIR:-$FV_ROOT/runs}"; mkdir -p "$RD"
 R=$(mktemp -d "$RD/presign-rehearsal.XXXXXX") || die "mktemp"; chmod 700 "$R"
