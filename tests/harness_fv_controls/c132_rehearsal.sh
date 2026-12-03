@@ -93,9 +93,19 @@ records f4 "$ID_A" "$ID_A" "$FP_ONE"; close f4 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A
 python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/a/task" > "$W/e1.out" 2>&1; re1=$?
 mkdir -p "$W/e2"; jq 'del(.rehearsal)' "$CJ" > "$W/e2/closure.json"; tail -n +3 "$CM" > "$W/e2/closure.md"
 python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/e2" > "$W/e2.out" 2>&1; re2=$?
+# Inside a pre-sign rehearsal root (this suite run by tests/presign_rehearsal.sh) the guard refuses every file by its
+# path as well: there the closure without the key must be refused for that reason only (no content finding).
+e_note=""
+case "/$W/" in
+  */presign-rehearsal.*/*)
+    e_note=" (inside a pre-sign rehearsal root: the closure without the key refused by its path only)"
+    e2ok() { [ $re2 -eq 1 ] && [ "$(grep -c '^REFUSED ' "$W/e2.out")" = 2 ] \
+      && ! grep '^REFUSED ' "$W/e2.out" | grep -qv ': inside a pre-sign rehearsal root$'; } ;;
+  *) e2ok() { [ $re2 -eq 0 ]; } ;;
+esac
 { [ $re1 -eq 1 ] && grep -q "closure.json: JSON \"rehearsal\"" "$W/e1.out" && grep -q "closure.md: line 1: REHEARSAL — NOT COUNTABLE" "$W/e1.out" \
-  && grep -q "state.json: state REHEARSED" "$W/e1.out" && [ $re2 -eq 0 ]; } \
-  || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2; "
+  && grep -q "state.json: state REHEARSED" "$W/e1.out" && e2ok; } \
+  || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2 [$(tr '\n' ' ' < "$W/e2.out" | cut -c1-200)]$e_note; "
 # (c)/(d): the runner itself
 cd_note=""
 if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(d) skipped (nested: this rehearsal's runner reports them)"
@@ -124,7 +134,7 @@ else
   cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files)"
 fi
 if [ -z "$r" ]; then
-  echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task, passes a closure; $cd_note"
+  echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task, passes a closure$e_note; $cd_note"
 else
   echo "c132_rehearsal WRONG $r(see $W)"; exit 1
 fi

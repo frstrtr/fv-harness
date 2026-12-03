@@ -91,6 +91,21 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   it as `TMPDIR` to every child (the builds, Lake, the fuzz processes, libFuzzer's merge), and records it in
   `fuzz.json` `.env.tmpdir`. v0.3.5 and earlier: COUPLE's children used the host /tmp; libFuzzer's merge control
   file, which lists the corpus paths, was written there (control c139).
+- **The rehearsal's own variables.** `FV_REHEARSAL_*` are not configuration overrides in a run that carries
+  `FV_TEST_HOOK_REHEARSAL_KEY` (recorded as a rehearsal, never countable); in any other run they still are, and CLOSE
+  refuses them. `tests/presign_rehearsal.sh` stops when a linked toolchain entry is a symlink whose target is not
+  linked too (the default list now has `tvm`, the target of `tron-tvm`), or one that points out of `FV_ROOT`. Before:
+  every CLOSE in a full rehearsal was refused, and the TRON-TVM link dangled (control c140).
+- **The ssh control socket.** The ControlMaster socket of a remote worker is in a mode-700 directory of its own under
+  the caller's `XDG_RUNTIME_DIR`, or `/tmp` without one (it holds only the socket), removed at exit and recorded in
+  `fuzz.json` `.remote.control_dir`; a path still too long for a Unix socket is an ERROR that says so. v0.3.5 and
+  earlier: the socket was `RUN/ssh-ctl`, and a long `--out` failed with "cannot open the ssh connection" (control c141).
+- **The falsifier builds.** `prover/falsify.sh` compiles its Lean module from the output directory; before, the jail
+  started in `/tmp/home` and Lean refused the input, so every open stub was reported "error" (control c128).
+- **Test keys.** Control c88 shreds and removes its test GnuPG home (the throwaway private key) at exit, whatever the
+  outcome, and checks that nothing is left.
+- **Vendored Python drivers.** `fuzz/VENDORED.sha256` pins the v0.4.0 bodies of `fuzz/python/fv_diff.py` and
+  `fv_classify.py` (control c24).
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and
