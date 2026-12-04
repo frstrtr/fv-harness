@@ -1,6 +1,6 @@
 # Proves the install path of docs/USAGE.md on a clean GitHub-hosted Ubuntu 24.04 runner:
 # A1 (prerequisites, Lean 4.36.0, the --compare checker) with the same commands as the docs, then
-# A2 (the acceptance control suite) and the end-to-end example. No secrets, no self-hosted runners.
+# A2 (the acceptance control suite) and the end-to-end example. No secrets; GitHub-hosted runners only.
 # Keep the commands below in step with docs/USAGE.md A1-A2.
 name: controls
 
@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   controls:
+    # The hosted job runs for a public repository only.
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120   # v0.3.2: the C++ fixture's retention budget is 2000 executions (c73, c89 and
                            # c90 keep 200000), so the C++ controls take about 27 minutes on a 4-core gate
