@@ -170,7 +170,7 @@ scripts/synth_sandbox.sh --project "$P/lean" -- lake build Solution    # skeleto
 
 The specification owner, a person and not an agent, does this on their own machine, with a key
 that never reaches the gate host or any agent host. **Never reuse the FIXTURE-ONLY key.** Its
-fingerprint `SHA256:R6l4…` must never be pinned for a real project.
+fingerprint `SHA256:EmXiwEp2…` must never be pinned for a real project.
 
 ```sh
 ssh-keygen -t ed25519 -C spec-owner -f ~/.ssh/spec_owner_ed25519          # owner's machine; use a passphrase
@@ -357,8 +357,8 @@ The shipped fixture is already signed with a labelled FIXTURE-ONLY key, so you c
 
 ```sh
 scripts/spec_lock.sh check fixtures/conservation locks/conservation.sha256
-# SIGNER principal=fixture-only@fv-harness fingerprint=SHA256:R6l4… pinned=SHA256:R6l4… match=yes
-# OK: 9 trusted files match signed lock 64e0f8f7…
+# SIGNER principal=fixture-only@fv-harness fingerprint=SHA256:EmXiwEp2… pinned=SHA256:EmXiwEp2… match=yes
+# OK: 10 trusted files match signed lock fd41b28d…
 ```
 
 If you re-lock the fixture you must re-sign it with your own key, replace its `allowed_signers`,
@@ -456,7 +456,7 @@ Harness files vendored into the fuzz directory must match the harness at the com
 ```sh
 $FT close walk
 head -1 $FV_ROOT/tasks/walk/closure.md
-# SPEC-LOCK SIGNER: SHA256:R6l4… (fixture-only@fv-harness; pinned SHA256:R6l4…, match=yes). …
+# SPEC-LOCK SIGNER: SHA256:EmXiwEp2… (fixture-only@fv-harness; pinned SHA256:EmXiwEp2…, match=yes). …
 ```
 
 `closure.json` bundles:

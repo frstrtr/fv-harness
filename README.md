@@ -235,8 +235,9 @@ The operator's public key goes into `locks/<name>.allowed_signers` as
 `<principal> namespaces="fv-spec-lock" ssh-ed25519 AAAA…`. The fingerprint, as the operator
 states it in their own words, goes into `config/signer_pins.txt` and into the orchestrator's record.
 
-The fixture uses a labelled **FIXTURE-ONLY** test key held by the gate operator
-(`SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw`). It must never be pinned for a real project.
+The fixture and the nine examples use one labelled **FIXTURE-ONLY** test key held by the operator
+(`SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs`). It must never be pinned for a real project. The earlier fixture key
+(`SHA256:R6l4…`) is retired.
 
 **Residual risk, stated plainly.** If synthesis agents share an OS user (here with passwordless sudo on the gate host) and a
 repository identity with the gate operator, as in the reference deployment, then an agent can replace a challenge

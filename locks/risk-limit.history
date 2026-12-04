@@ -1,0 +1,3 @@
+# Lock history for examples/risk-limit/lean (example; real projects are locked by their human owner)
+2026-11-22  42afb5335b8c6b5b1446ee0f92742adf2d7b3901b2150bdd0bd60262aa2985ba  initial lock (5c0a2b5), signed with the FIXTURE-ONLY key SHA256:R6l4…
+2026-12-04  f230fc7efc9d48f6c9f49a72bfa2261c50ad1fa3e935ef1f81d9932df2b9f352  re-lock: spec methods and five exact statements the mutants showed missing (Mutants.lean added; Challenge.lean, comparator.json, lakefile.toml updated); signed with the new FIXTURE-ONLY key; the old key R6l4 is retired

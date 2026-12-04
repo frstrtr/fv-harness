@@ -13,7 +13,7 @@ FIX="$ROOT/fixtures/conservation"
 LOCK="$ROOT/locks/conservation.sha256"
 # The fixture signer's fingerprint as recorded out-of-band (what the orchestrator records for a real key).
 # CI compares against this constant, so a swapped key or pin file shows up as a failing control.
-RECORDED_FIXTURE_FP="SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw"
+RECORDED_FIXTURE_FP="SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs"
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure), and the fixtures are signed by its one-time key, recorded
 # out-of-band by its runner. Any other run must end CLOSED, with the fixture key above.

@@ -1,0 +1,3 @@
+# Lock history for examples/token-faucet-tron-tvm/lean (example; real projects are locked by their human owner)
+2026-11-23  818273b8467e46bd4a6b85cfa0c6a2932370c52e0ed5947094b2cb0cfac45f30  initial lock (6641084), signed with the FIXTURE-ONLY key SHA256:R6l4…
+2026-12-04  14d239c62b25639c0c10481a18ee81b02f311ac3c6b51061f5d1882a83a88d9c  re-lock: spec methods and four exact statements the mutants showed missing (Mutants.lean added; Challenge.lean, comparator.json, lakefile.toml updated); signed with the new FIXTURE-ONLY key; the old key R6l4 is retired

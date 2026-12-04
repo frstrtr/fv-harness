@@ -20,6 +20,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.0
 
+- **A new FIXTURE-ONLY test key.** The FIXTURE-ONLY test key is replaced; the old key SHA256:R6l4… is retired. The
+  fixture and all nine example locks (conservation, risk-limit, token-faucet and the six TON-TVM wallets) are pinned
+  to the new key, `SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs`, and signed with it. Each lock has its own
+  `locks/<name>.history`.
 - **TON-TVM contracts (`--lang ton-tvm`).** The six standard TON wallets ship as examples with signed specs:
   wallet v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 (`examples/*-ton-tvm`). The reference executor is TON's
   own emulator library from a pinned official release, run in process and offline, with a pinned mainnet config
@@ -61,8 +65,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   classes: a valid external rejected, a refusal reported as success, an extension removing the wrong address, a
   mis-counted action-phase balance, a cleanup at the wrong time, among others. Statements were added until every
   mutant was ruled out (254 of 254, none declared equivalent), each proved in the reference solution. No
-  implementation was found wrong, and no model changed. TO-CONFIRM-BEFORE-TAG: The nine locks are signed again
-  (the six wallets by the owner's key, the three examples by the fixture key).
+  implementation was found wrong, and no model changed. TO-CONFIRM-BEFORE-TAG: All nine example locks are
+  signed with the FIXTURE-ONLY key; the old fixture key SHA256:R6l4… is retired.
 - **Toolchain trees by digest.** The gate records the digest of the Lean toolchain tree it ran
   (`scripts/tree_digest.sh`) and BLOCKS when the host pins another (`FV_LEAN_TC_TREE_SHA256`); the campaign records
   the Lean and Python venv trees it built with (`env.trees`), and CLOSE refuses a record whose tree differs from the

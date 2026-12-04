@@ -1,3 +1,4 @@
 # Lock history for fixtures/conservation (fixture only; real projects are locked by their human owner)
 2026-11-21  56f9dad16254f86d48673ac5e7da06ea5041b0c1742baaecab4904ea2c3cbad7  initial lock (two-account ledger)
 2026-11-21  64e0f8f79ee7b9abab6b94b3add35c36602463db041cb5c7fb626cf0bb6173e2  re-lock by the gate operator as fixture spec author, approved by the orchestrator: fee model (rounded-down basis points) and FVSpec.Oracle @[export] wrappers for Module 5
+2026-12-04  fd41b28de34de77e7026f2d5f382e4af737dddd75466a638c60b7809cd8f6dbb  re-lock: v0.4.0 spec methods (Mutants.lean added; mutant kills in Challenge.lean; comparator.json and lakefile.toml updated); signed with the new FIXTURE-ONLY key; the old key R6l4 is retired

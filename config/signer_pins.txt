@@ -1,6 +1,12 @@
 # Pinned SPEC_LOCK signer fingerprints: <lock name> <SHA256 fingerprint> <note>
 # A real project's pin is the fingerprint the operator stated out-of-band (recorded by the orchestrator).
 # A change to this file is a visible diff; the fixture key must never be pinned for a real project.
-conservation SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw FIXTURE-ONLY test key held by the gate operator
-risk-limit SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw FIXTURE-ONLY test key held by the gate operator (example)
-token-faucet SHA256:R6l4wkshUPWT3e1nrbQysrKihLdvMoY9Sh+q9EfNtMw FIXTURE-ONLY test key held by the gate operator (example)
+conservation SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator
+risk-limit SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (example)
+token-faucet SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (example)
+wallet-v1r3 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
+wallet-v2r2 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
+wallet-v3r2 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
+wallet-v4r2 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
+wallet-v5r1 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
+highload-v3 SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs FIXTURE-ONLY test key held by the operator (TON-TVM example)
