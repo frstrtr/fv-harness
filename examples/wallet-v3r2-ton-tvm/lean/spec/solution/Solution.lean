@@ -5,66 +5,115 @@ reference solution). Every statement about one message splits on the wallet's fi
 
 namespace WalletV3
 
-set_option hygiene false in
-/-- Case split on every decision `recvExternal` makes, then close each case. -/
-local macro "w3_cases" : tactic =>
-  `(tactic| (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
-              by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
-              by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
-              by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
-              (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
-              (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
-              (try simp_all) <;> (try omega)))
-
 theorem s1_auth (s : State) (now : Nat) (m : Ext) (h : (recvExternal s now m).accepted = true) :
     m.sigOk = true := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s2_seqno (s : State) (now : Nat) (m : Ext) :
     ((recvExternal s now m).exit = 0 → (recvExternal s now m).accepted = true →
         m.seqno = s.seqno ∧ (recvExternal s now m).state.seqno = s.seqno + 1) ∧
     (m.seqno ≠ s.seqno → (recvExternal s now m).accepted = false) := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s3_accept_iff (s : State) (now : Nat) (m : Ext) :
     (recvExternal s now m).accepted = true ↔
       (m.headOk = true ∧ now < m.validUntil ∧ m.seqno = s.seqno ∧ m.subwallet = s.subwallet ∧ m.sigOk = true) := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s4_subwallet (s : State) (now : Nat) (m : Ext) (h : m.subwallet ≠ s.subwallet) :
     (recvExternal s now m).accepted = false := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s5_expiry (s : State) (now : Nat) (m : Ext) (hh : m.headOk = true) (h : m.validUntil ≤ now) :
     (recvExternal s now m).accepted = false ∧ (recvExternal s now m).exit = 35 := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s6_sends (s : State) (now : Nat) (m : Ext) :
     ((recvExternal s now m).exit = 0 → (recvExternal s now m).accepted = true →
         (recvExternal s now m).actions = m.msgs) ∧
     ((recvExternal s now m).exit ≠ 0 → (recvExternal s now m).actions = []) := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem emits_all_or_nothing (s : State) (now : Nat) (m : Ext) :
     (recvExternal s now m).actions = m.msgs ∨ (recvExternal s now m).actions = [] := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s7_getters (s : State) (now : Nat) (m : Ext) :
     getPublicKey (recvExternal s now m).state = s.pubkey ∧
     (recvExternal s now m).state.subwallet = s.subwallet ∧
     getSeqno (recvExternal s now m).state = (recvExternal s now m).state.seqno := by
-  w3_cases <;> simp [getPublicKey, getSeqno]
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega)) <;> simp [getPublicKey, getSeqno]
 
 theorem s8_reject_unchanged (s : State) (now : Nat) (m : Ext) (h : (recvExternal s now m).exit ≠ 0) :
     (recvExternal s now m).state = s ∧ (recvExternal s now m).actions = [] := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem exit_codes (s : State) (now : Nat) (m : Ext) (hh : m.headOk = true) :
     (now < m.validUntil → m.seqno ≠ s.seqno → (recvExternal s now m).exit = 33) ∧
     (now < m.validUntil → m.seqno = s.seqno → m.subwallet ≠ s.subwallet → (recvExternal s now m).exit = 34) ∧
     (now < m.validUntil → m.seqno = s.seqno → m.subwallet = s.subwallet → m.sigOk = false →
         (recvExternal s now m).exit = 35) := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem s9_malformed (s : State) (now : Nat) (m : Ext) :
     (m.headOk = false → (recvExternal s now m).accepted = false ∧ (recvExternal s now m).exit = 9) ∧
@@ -72,7 +121,13 @@ theorem s9_malformed (s : State) (now : Nat) (m : Ext) :
         m.tailOk = false →
         (recvExternal s now m).accepted = true ∧ (recvExternal s now m).exit = 9 ∧
         (recvExternal s now m).actions = [] ∧ (recvExternal s now m).state = s) := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem internal_inert (s : State) : (recvInternal s).state = s ∧ (recvInternal s).actions = [] := by
   simp [recvInternal]
@@ -82,12 +137,24 @@ theorem internal_accepted (s : State) : (recvInternal s).exit = 0 ∧ (recvInter
 
 theorem seqno_fits (s : State) (now : Nat) (m : Ext) (h : s.seqno < 2 ^ 32) :
     (recvExternal s now m).state.seqno < 2 ^ 32 := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 private theorem step_monotone (s : State) (now : Nat) (m : Ext) :
     (recvExternal s now m).state.pubkey = s.pubkey ∧ (recvExternal s now m).state.subwallet = s.subwallet ∧
     s.seqno ≤ (recvExternal s now m).state.seqno := by
-  w3_cases
+  (by_cases h0 : m.headOk = true <;> by_cases ht : m.tailOk = true <;>
+    by_cases h1 : m.validUntil ≤ now <;> by_cases h2 : m.seqno = s.seqno <;>
+    by_cases h3 : m.subwallet = s.subwallet <;> cases hs : m.sigOk <;>
+    by_cases h5 : 2 ^ 32 ≤ s.seqno + 1 <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte] at h) <;>
+    (try simp only [recvExternal, h0, ht, h1, h2, h3, hs, h5, ne_eq, eq_self_iff_true, not_true_eq_false, not_false_eq_true, Bool.true_eq_false, Bool.false_eq_true, ↓reduceIte]) <;>
+    (try simp_all) <;> (try omega))
 
 theorem run_monotone (s : State) (evs : List (Nat × Ext)) :
     (run s evs).pubkey = s.pubkey ∧ (run s evs).subwallet = s.subwallet ∧ s.seqno ≤ (run s evs).seqno := by
