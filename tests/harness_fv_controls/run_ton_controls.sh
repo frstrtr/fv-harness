@@ -265,6 +265,7 @@ K78=$(mktemp -d "$OUT/c78k.XXXX"); KEYD=$(mktemp -d "$K78/key.XXXX"); chmod 700 
 c78k_shred() { [ -n "${KEYD:-}" ] && [ -d "$KEYD" ] && { find "$KEYD" -type f -exec shred -u {} + 2>/dev/null; rm -rf -- "$KEYD"; }; }
 trap c78k_shred EXIT
 cp -r "$EX/lean" "$K78/lean"; rm -rf "$K78/lean/.lake"; cp -r "$EX/fuzz/corpus" "$K78/corpus"
+rm -f "$K78/lean/spec/coupling.pins"   # the case: a signed TON-TVM spec WITHOUT coupling pins (the example carries them)
 ssh-keygen -q -t ed25519 -N "" -C "c78k ephemeral control key" -f "$KEYD/key" > /dev/null
 "$ROOT/scripts/spec_lock.sh" lock "$K78/lean" "$K78/wallet-k.sha256" > /dev/null 2>&1
 ssh-keygen -q -Y sign -f "$KEYD/key" -n fv-spec-lock "$K78/wallet-k.sha256" > /dev/null 2>&1
@@ -278,6 +279,7 @@ jk="$K78/run/fuzz.json"
 { [ "$(jq -r .exit "$jk" 2>/dev/null)" = 2 ] && jq -e '(.detail | contains("must carry spec/coupling.pins"))
     and (.test_hooks | index("FV_TEST_HOOK_EPHEMERAL_KEY"))' "$jk" > /dev/null; } \
   || r+="(k) exit=$(jq -r .exit "$jk" 2>/dev/null) [$(jq -r .detail "$jk" 2>/dev/null | cut -c1-90)] hooks=$(jq -c .test_hooks "$jk" 2>/dev/null); "
+grep -q 'spec/coupling.pins' "$K78/wallet-k.sha256" && r+="(k) the signed manifest still lists spec/coupling.pins; "
 left=$(find "$K78" \( -name 'key' -o -name 'key.pub' -o -name 'key.*' \) -print 2>/dev/null)
 [ -z "$left" ] || r+="(k) key material left: $(echo $left | cut -c1-120); "
 [ "$(real_pins)" = "$pins0" ] || r+="(k) the real pins or allowed_signers changed; "
