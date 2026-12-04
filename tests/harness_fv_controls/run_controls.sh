@@ -798,6 +798,10 @@ collect c132 "$OUT/c132.out" $rc132 c132_rehearsal
 # tests/harness_fv_controls/c143_task_tmp.sh, strace and writes_outside.py).
 "$ROOT/tests/harness_fv_controls/c143_task_tmp.sh" "$OUT/c143" > "$OUT/c143.out" 2>&1; rc143=$?
 collect c143 "$OUT/c143.out" $rc143 c143_task_tmp
+# Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
+# equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
+"$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
+collect c144 "$OUT/c144.out" $rc144 c144_fetch_pinned
 
 # Control 20: a language the gate host requires (FV_REQUIRE_LANGS) may not be skipped.
 D20="$OUT/c20_required_lang"; mkdir -p "$D20"

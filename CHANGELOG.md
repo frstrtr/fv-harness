@@ -20,6 +20,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.0
 
+- **elan and Lean installed from pinned release tarballs.** A1 and CI pinned `elan-init.sh` by sha256, but that script
+  downloads the elan binary from `releases/latest`, unpinned, and `elan toolchain install` downloaded Lean unchecked.
+  Both now come from fixed release tarballs pinned by sha256 in `config/pins.env` (elan v4.4.0,
+  `lean-4.36.0-linux.tar.zst`), fetched by the new `scripts/fetch_pinned.sh`, which writes nothing unless the digest
+  equals the pin (control c144). The extracted Lean tree is checked against `LEAN_TC_RELEASE_TREE_SHA256`, the
+  digest of the gate host's install, and the CI site config pins it as `FV_LEAN_TC_TREE_SHA256`, so the gate's
+  toolchain stage compares there too. A CI step shows a wrong digest refused on every run. `zstd` joins the A1
+  packages. Stated limit: con-leche stays pinned by its git commit (SHA-1); its lake manifest lists no packages.
 - **A release key for tags.** The release tags v0.1.0 to v0.3.5 (v0.3.2 was not tagged) were signed with a
   commit-signing key of the release host (`SHA256:jWjVUY…`). v0.4.0 is the first tag signed with the release key,
   `SHA256:5G399uDfSK3W9eGKawFXsdrm9M/sFj8qcBmzO0dZ1bs`, which the operator holds; `docs/release-signers` lists it and

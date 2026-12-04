@@ -31,7 +31,7 @@ Machine sizes, minimum and recommended, and the optional GPU prover models: `doc
 
 ```sh
 sudo apt-get update
-sudo apt-get install -y git curl jq bc python3 bubblewrap cmake clang
+sudo apt-get install -y git curl jq bc python3 bubblewrap cmake clang zstd
 CLANG_MAJOR=$(clang --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p' | head -1)
 sudo apt-get install -y "libclang-rt-$CLANG_MAJOR-dev"      # libFuzzer and sanitizer runtimes
 
@@ -64,20 +64,37 @@ sudo apparmor_parser -r /etc/apparmor.d/bwrap
 **Lean 4.36.0 and the `--compare` checker**, under `$FV_ROOT`. The default is `~/fv-harness`; set
 it in `config/hosts.env` to move it.
 
+elan and Lean come from two release tarballs pinned by sha256 in `config/pins.env`, fetched by
+`scripts/fetch_pinned.sh`, which writes nothing unless the download's digest equals the pin (control c144). The two
+digests are ours: computed from our own downloads, equal to the digests GitHub lists for the release assets, and the
+Lean tarball, extracted, gives the same toolchain tree digest as the gate host's install (`LEAN_TC_RELEASE_TREE_SHA256`,
+`scripts/tree_digest.sh`). elan's own `elan-init.sh` is not used: it downloads elan from `releases/latest`, unpinned,
+and `elan toolchain install` would download Lean unchecked. From the harness checkout:
+
 ```sh
-export FV_ROOT=~/fv-harness; mkdir -p "$FV_ROOT/dl" "$FV_ROOT/src"
-curl -sSfL -o "$FV_ROOT/dl/elan-init.sh" https://raw.githubusercontent.com/leanprover/elan/v4.4.0/elan-init.sh
-echo "a620ff1641616222c8d37c54845492004bb84d6877cdbc944dd65c1aa685bf53  $FV_ROOT/dl/elan-init.sh" | sha256sum -c
-ELAN_HOME="$FV_ROOT/elan" sh "$FV_ROOT/dl/elan-init.sh" -y --no-modify-path --default-toolchain none
+export FV_ROOT=~/fv-harness; mkdir -p "$FV_ROOT/dl/elan" "$FV_ROOT/src"
+. config/pins.env
+scripts/fetch_pinned.sh "$ELAN_TARBALL_URL" "$ELAN_TARBALL_SHA256" "$FV_ROOT/dl/elan.tar.gz"
+scripts/fetch_pinned.sh "$LEAN_TARBALL_URL" "$LEAN_TARBALL_SHA256" "$FV_ROOT/dl/lean-4.36.0-linux.tar.zst"
+tar -xzf "$FV_ROOT/dl/elan.tar.gz" -C "$FV_ROOT/dl/elan"
+ELAN_HOME="$FV_ROOT/elan" "$FV_ROOT/dl/elan/elan-init" -y --no-modify-path --default-toolchain none
+mkdir -p "$LEAN_TC" && tar --zstd -xf "$FV_ROOT/dl/lean-4.36.0-linux.tar.zst" --strip-components=1 -C "$LEAN_TC"
+[ "$(scripts/tree_digest.sh "$LEAN_TC")" = "$LEAN_TC_RELEASE_TREE_SHA256" ] && echo lean-tree-ok || echo "STOP: Lean tree differs"
+echo "FV_LEAN_TC_TREE_SHA256=$LEAN_TC_RELEASE_TREE_SHA256" >> config/hosts.env   # the gate then BLOCKS another tree
 export ELAN_HOME="$FV_ROOT/elan" PATH="$FV_ROOT/elan/bin:$PATH"
-elan toolchain install leanprover/lean4:v4.36.0
-"$FV_ROOT/elan/toolchains/leanprover--lean4---v4.36.0/bin/lean" --version
+"$LEAN_TC/bin/lean" --version
 # Lean (version 4.36.0, x86_64-unknown-linux-gnu, commit 611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9, Release)
 
 git clone https://github.com/leanprover/con-leche "$FV_ROOT/src/con-leche-master"
 git -C "$FV_ROOT/src/con-leche-master" checkout 5ea446d5c79d23ef1f954215d094db2162f1ab6f
 (cd "$FV_ROOT/src/con-leche-master" && lake build con-leche)     # uses its lean-toolchain: v4.36.0
 ```
+
+**Stated limits of this install.** con-leche is pinned by its git commit, a SHA-1 name, not by a sha256 digest. Its
+`lake-manifest.json` at that commit lists no packages, so its `lake build` fetches nothing (checked on the gate host:
+the build runs with no network). Every `lean-toolchain` file in this repository and con-leche's names exactly
+`leanprover/lean4:v4.36.0`, the toolchain installed above; a file that named a missing toolchain would make elan's
+proxy download it unchecked, so the gate's toolchain stage (`FV_LEAN_TC_TREE_SHA256`) is what catches any other tree.
 
 **Network namespace.** The gate runs every audit stage in a fresh network namespace:
 `sudo -n unshare --net`, then `setpriv` back to the invoking user. Without passwordless sudo, the
