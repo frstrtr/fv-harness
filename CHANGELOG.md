@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.0 | not yet tagged | |
-| v0.3.5 | not yet tagged | |
+| v0.3.5 | 2026-12-03 | |
 | v0.3.4 | 2026-12-02 | |
 | v0.3.3 | 2026-11-27 | |
 | v0.3.2 | not tagged | on `main` and run by the public CI, but not tagged; v0.3.3's notes include "Upgrading from v0.3.2" |
@@ -20,6 +20,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.0
 
+- **A release key for tags.** The release tags v0.1.0 to v0.3.5 (v0.3.2 was not tagged) were signed with a
+  commit-signing key of the release host (`SHA256:jWjVUY…`). v0.4.0 is the first tag signed with the release key,
+  `SHA256:5G399uDfSK3W9eGKawFXsdrm9M/sFj8qcBmzO0dZ1bs`, which the operator holds; `docs/release-signers` lists it and
+  the README shows how to verify a tag. The release key never signs a spec lock.
 - **A new FIXTURE-ONLY test key.** The FIXTURE-ONLY test key is replaced; the old key SHA256:R6l4… is retired. The
   fixture and all nine example locks (conservation, risk-limit, token-faucet and the six TON-TVM wallets) are pinned
   to the new key, `SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs`, and signed with it. Each lock has its own

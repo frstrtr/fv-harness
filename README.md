@@ -266,6 +266,20 @@ Optionally, the operator can register the key as a GitHub SSH signing key in the
 that touch `spec/challenge/` or `locks/` then show "Verified". The agents' token has no
 key-admin scope, so it cannot add signing keys.
 
+## Verify a release tag
+
+Release tags from v0.4.0 on are signed by the operator with a release key that never signs a spec lock. Its public
+key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M/sFj8qcBmzO0dZ1bs`). From the
+repository's top directory:
+
+```sh
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.0
+# Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
+```
+
+From v0.4.0 on, any other signer, or none, means the tag is not a release of this repository. The tags v0.1.0 to
+v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
+
 ## Threat model
 
 - **Bound to the record.** Changes after COUPLE to the project, the implementation, the binding and the corpus. The
