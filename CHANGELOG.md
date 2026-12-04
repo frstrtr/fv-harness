@@ -40,7 +40,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   wallet v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 (`examples/*-ton-tvm`). The reference executor is TON's
   own emulator library from a pinned official release, run in process and offline, with a pinned mainnet config
   profile, a fixed time and seed; it runs whole transactions (compute, action and bounce phases). An independent
-  TVM, pinned by source digest, gives a second reading in the controls (c80, c82): it confirms or contradicts what
+  TON-TVM, pinned by source digest, gives a second reading in the controls (c80, c82): it confirms or contradicts what
   the reference did, is never the reference, and no countable verdict or CLOSE uses it. The code is built from a pinned source (the release's Fift script, or a commit of a
   read-only source cache with each FunC file hashed as read; FunC 0.2.0 for v4r2) and must hash to the published
   code cell. `docs/LANGUAGES.md` and `docs/TON-TVM-REFERENCE.md` describe the setup, the pins and what runs; controls
@@ -489,7 +489,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.3.0
 
-- **Contracts on the TRON Virtual Machine (TVM): `--lang tron-tvm`.** The contract under test runs on
+- **Contracts on the TRON virtual machine (TRON-TVM): `--lang tron-tvm`.** The contract under test runs on
   java-tron's own TRON-TVM, built from source at a pinned release and run offline, with the mainnet
   chain parameters applied through java-tron's own proposal code and read back. The inputs come from
   the same Python loop as `--lang python`, through a reviewed binding.

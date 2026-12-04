@@ -7,7 +7,7 @@ The pins and the install are in `config/pins.env`; the controls are c76–c87
 - The reference is ton's own `libemulator` from release v2026.10 (commit 857b8a57), run in process,
   offline, with a pinned mainnet config profile (`fuzz/ton-tvm/profiles/`), a fixed time, lt and random
   seed. It runs whole transactions: compute, action and bounce phases.
-- The second reading is broxus tycho-vm 0.3.7 (`fuzz/ton-tvm/tycho-driver`), an independent TVM. It is
+- The second reading is broxus tycho-vm 0.3.7 (`fuzz/ton-tvm/tycho-driver`), an independent TON-TVM. It is
   never the reference: it confirms or contradicts what the reference did (known answers, c80; wallet
   externals, c82; and any mismatch before it is called anything).
 
@@ -26,7 +26,7 @@ The pins and the install are in `config/pins.env`; the controls are c76–c87
 
 ## Limits
 - **The second reading has no blockchain config.** tycho-vm 0.3.7 cannot parse the current mainnet
-  config ("invalid tag"), so its driver runs the TVM directly with a c7 built from the time, the
+  config ("invalid tag"), so its driver runs the TON-TVM directly with a c7 built from the time, the
   balance, the address and a zero seed. It covers the compute phase of code that does not read the
   config (the standard wallets v1–v5 and highload do not). A target whose behaviour depends on the
   config (gas prices, forward fees, config parameters read through CONFIGPARAM) is not covered by the

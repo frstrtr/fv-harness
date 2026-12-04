@@ -237,7 +237,7 @@ class Ton:
         self.deploy(data)
 
     def get_method(self, method_id: int, stack=(), code: Cell = None, data: Cell = None):
-        """Run a get-method on the account's current code and data (or on the given cells): the TVM
+        """Run a get-method on the account's current code and data (or on the given cells): the TON-TVM
         emulator with c7 from the pinned config, the run's time and the fixed random seed. Returns
         (exit code, the result stack as a tuple of ints and cell hashes)."""
         if code is None or data is None:
@@ -245,11 +245,11 @@ class Ton:
         b64 = lambda c: base64.b64encode(c.to_boc())
         vm = self.lib.tvm_emulator_create(b64(code), b64(data), 0)
         if not vm:
-            _die("the TVM emulator refused the code or data")
+            _die("the TON-TVM emulator refused the code or data")
         try:
             addr = (self.address or Address((0, bytes(32)))).to_str(is_user_friendly=False).encode()
             if not self.lib.tvm_emulator_set_c7(vm, addr, self.now, DEPLOY_VALUE, b"00" * 32, self.cfg_b64):
-                _die("the TVM emulator refused c7")
+                _die("the TON-TVM emulator refused c7")
             r = json.loads(self._take(self.lib.tvm_emulator_run_get_method(vm, method_id, b64(VmStack.serialize(list(stack))))))
         finally:
             self.lib.tvm_emulator_destroy(vm)
@@ -289,7 +289,7 @@ class Ton:
 
 
 class Tycho:
-    """The second reading (H9 rule 3): fv-tycho-driver (broxus tycho-vm, an independent TVM), given the
+    """The second reading (H9 rule 3): fv-tycho-driver (broxus tycho-vm, an independent TON-TVM), given the
     reference's own account state, the same time, a zero random seed and the same config. Never the
     reference: it is asked only to confirm or contradict what the reference did."""
 

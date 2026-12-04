@@ -1,9 +1,9 @@
 """ton_known_answers.py FIFT FIFTLIB OUTDIR — known-answer probes for the TON-TVM executors.
 
-Each probe is a small TVM program, assembled by the pinned fift, run as get-method 0 on an account
+Each probe is a small TON-TVM program, assembled by the pinned fift, run as get-method 0 on an account
 with that code: on the reference (libemulator, through fuzz/ton-tvm/fv_ton_tvm.py) and, when
 FV_TON_TVM_TYCHO is set, on the second reading (tycho-vm). The expected (exit code, stack) of each is
-fixed by the TVM specification, not by either executor. Prints one line per probe and executor and
+fixed by the TON-TVM specification, not by either executor. Prints one line per probe and executor and
 "KNOWN-ANSWERS ok=<n> bad=<n>"; exit 0 iff none is bad.
 Environment: the FV_TON_TVM_* variables of the client (emulator, config profile, time); run offline.
 """

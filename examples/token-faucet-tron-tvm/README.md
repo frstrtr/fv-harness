@@ -1,4 +1,4 @@
-# Example: a capped TRC-10 token faucet on the TRON Virtual Machine (TVM)
+# Example: a capped TRC-10 token faucet on the TRON virtual machine (TRON-TVM)
 
 A small contract written for this repository: it hands out one unit of one TRC-10 token per
 request, up to a cap, never to itself, and only its owner can withdraw from the pool. It is

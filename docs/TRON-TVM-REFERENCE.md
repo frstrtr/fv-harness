@@ -1,4 +1,4 @@
-# The TRON Virtual Machine (TVM) reference executor
+# The TRON virtual machine (TRON-TVM) reference executor
 
 TRON-TVM contracts are checked against a signed Lean specification on **java-tron's own
 TRON-TVM**. java-tron is built from source at a pinned release and runs offline, as a

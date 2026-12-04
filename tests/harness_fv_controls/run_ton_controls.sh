@@ -31,7 +31,7 @@
 #                       emulator: ERROR (every implementation step must run on the reference), not PASS;
 #                       (b) a binding raising in make_op: ERROR naming the phase, the input kept as
 #                       artifacts/binding-error-*
-#   c80_ton_tvm_known_answers  ten TVM programs whose results the TVM specification fixes (arithmetic, a
+#   c80_ton_tvm_known_answers  ten TON-TVM programs whose results the TON-TVM specification fixes (arithmetic, a
 #                       257-bit overflow, floor division and modulo, the empty cell's hash, Ed25519 valid and
 #                       with one bit flipped, THROW 42, DEPTH), assembled by the pinned fift and run as a
 #                       get-method: the reference and the second reading (tycho-vm) each give every answer

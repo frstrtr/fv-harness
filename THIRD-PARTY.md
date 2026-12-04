@@ -46,7 +46,7 @@ the model card's licence field and the licence file at the pinned revision.
 | solc (static Linux build) | 0.8.39+commit.ce47f2c8 (sha256 `b8b0642d46838575d3177628b685564b52f51f2aee546cb4dce781951d23c666`); a compiler, run as a separate program | GPL-3.0 | github.com/ethereum/solidity |
 | revm | 43.0.3 (crate checksum `62b2fbb3bdce72fef4f156e2164bdfde44dc3aeebc5b4f31a413fba0c09c524c`), `default-features = false, features = ["std"]`; 130 packages for linux x86_64, pinned in `examples/risk-limit-evm/fuzz/Cargo.lock`, all MIT, Apache-2.0, BSD-2/3-Clause, CC0-1.0 or Zlib | MIT | github.com/bluealloy/revm |
 
-## TRON Virtual Machine (TVM) reference executor (optional; only for TRON-TVM contracts under test)
+## TRON virtual machine (TRON-TVM) reference executor (optional; only for TRON-TVM contracts under test)
 
 | Component | Pinned version | Licence | Source |
 |---|---|---|---|

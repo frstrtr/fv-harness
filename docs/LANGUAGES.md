@@ -238,7 +238,7 @@ They do **not** protect against a hostile binding. Therefore every project's REV
 its binding: the binding header or module, its `initial_state` (which inputs count as
 admissible), and the exact fields compared.
 
-## TRON Virtual Machine (TVM): a reference executor
+## TRON virtual machine (TRON-TVM): a reference executor
 
 TRON-TVM contracts use opcodes that revm does not have: CALLTOKEN, TOKENBALANCE, CALLTOKENVALUE,
 CALLTOKENID, and TRON's energy rules. `fuzz/run_fuzz.sh --lang tron-tvm` runs them on **java-tron's own
@@ -261,7 +261,7 @@ in `fuzz/fv.toml`: a Fift file, a script of the pinned release, or FunC source r
 read-only source cache; any code whose hash is not `expect_code_hash` (the published hash, for a standard wallet)
 is BLOCKED before the build. A signed TON-TVM spec carries `spec/coupling.pins` (`scripts/coupling_pins.sh` prints
 it): the binding, `classes.py` and `fv.toml`, the code hash and its source, the compiler, the emulator, the install
-tree, the config profile and the venv lock, each checked at COUPLE. An independent TVM (tycho-vm) gives a second
+tree, the config profile and the venv lock, each checked at COUPLE. An independent TON-TVM (tycho-vm) gives a second
 reading in the controls only (c80, c82). See `docs/TON-TVM-REFERENCE.md` for the pins, the source forms, what the
 wallet slices cover and their limits; controls c76–c87.
 
