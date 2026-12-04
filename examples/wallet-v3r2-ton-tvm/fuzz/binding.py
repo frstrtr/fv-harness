@@ -21,8 +21,8 @@ Modelling assumptions (state them in the review note):
   at the fit boundary (see VALUES); the action phase is modelled (Model.transact): the sends in order, the
   forward fee of each from the pinned config's msg_forward_prices (Ton.fwd_fee, the oracle's own reading of the
   message cell), +1 (fees paid separately), +2 (a send that does not fit is skipped), +128 (all the balance);
-  +16 changes nothing for an external; +64 takes the compute phase's fees from the value (verified,
-  review note H9-ACTION-PHASE-VERIFY; not modelled, so a +64 send is never aimed at the fee boundary). A send without
+  +16 changes nothing for an external; +64 takes the compute phase's fees from the value (measured on the
+  pinned emulator; not modelled: see GAS64 and _band; a +64 send is never aimed at its own fee boundary). A send without
   +2 that does not fit fails the phase with 37 and the new c4 is discarded (the same message replays). The
   balance the phase starts from is the deploy value less GAS_MARGIN (gas is not modelled, and no value the
   generator makes lies within GAS_MARGIN of a boundary on the wrong side); balance, fees and gas themselves
@@ -53,7 +53,8 @@ VALUES = (10 ** 7, 10 ** 7, 10 ** 7, 10 ** 7, 1, 4 * 10 ** 11, 6 * 10 ** 11, 2 *
 # it is told GAS_MARGIN less. Every sum the generator can make from VALUES (and their fees) is either at most
 # 8 * 10^11 + 4 * 10^7 + fees or at least 10^12 (= DEPLOY_VALUE), so with gas below GAS_MARGIN the outcome is the
 # same for any deduction in [0, GAS_MARGIN): gas, the import fee of the external and the deploy's fees, about
-# 3-6 * 10^5 measured (review note H9-ACTION-PHASE-VERIFY).
+# 3-6 * 10^5 measured on the pinned emulator. Earlier +64 sends move these sums (GAS64): _band
+# checks every send's fit at both ends of that range.
 GAS_MARGIN = 10 ** 7   # gas, the external's import fee and the deploy's own fees: about 3-6 * 10^5 measured
 AVAIL = fv_ton_tvm.DEPLOY_VALUE - GAS_MARGIN   # the balance the model's action phase starts from
 INTERNAL_SRC = Address((0, b"\x22" * 32))
@@ -118,17 +119,36 @@ def _fee(dest):
     return T.fwd_fee(_msg(dest, 0))  # the value is in the root cell, which the forward fee does not count
 
 
-def _left(avail, msgs, skipped=None):
+GAS64 = 2 * 10 ** 6
+# An upper bound of the compute gas fees a +64 send leaves in the account. On an external, the emulator debits a +64
+# send without +1 its value less the compute phase's gas fees, on every such send (crypto/block/transaction.cpp
+# :2948-2965, ton v2026.10); the model debits the full value. The largest gas fee measured over the four wallets is
+# 594334 (wallet v4 r2, an external that deploys a plugin), so this is more than three times it; control c110 (f)
+# fails when a measured fee reaches half of it. It must stay well below the binding's 10^7 values: a bound at 10^7
+# would credit a 10^7 +64 send its whole value and put sends that fail on both executors inside the band. HI_START:
+# the most the emulator's action phase can start from (the external always pays some gas). _band keeps every send's
+# fit decided the same way from the model's balance (AVAIL, full debits) and from the most the emulator can have
+# (HI_START, each +64 send debited GAS64 less).
+HI_START = fv_ton_tvm.DEPLOY_VALUE - 1
+BAND_PASSES = 4
+
+
+def _fit(avail, mode, dest, value, credit=0):
+    """What is left after one send, or None if it does not fit (CREDIT: what a +64 send without +1 is not debited)."""
+    fee = _fee(dest)
+    if mode & 128:
+        return 0 if fee <= avail else None
+    if mode & 1:
+        return avail - value - fee if value + fee <= avail else None
+    debit = value - credit if mode & 64 else value   # a +64 send is never at its own fee boundary (_values)
+    return avail - debit if fee <= value and debit <= avail else None
+
+
+def _left(avail, msgs, skipped=None, credit=0):
     """The generator's own reading of the model's action phase (to aim at its boundaries; the oracle decides):
     what is left after these sends, None when one without +2 fails (a skipped +2 send is added to SKIPPED)."""
     for mode, dest, value in msgs:
-        fee = _fee(dest)
-        if mode & 128:
-            r = 0 if fee <= avail else None
-        elif mode & 1:
-            r = avail - value - fee if value + fee <= avail else None
-        else:
-            r = avail - value if fee <= value <= avail else None
+        r = _fit(avail, mode, dest, value, credit)
         if r is not None:
             avail = r
         elif not mode & 2:
@@ -138,9 +158,38 @@ def _left(avail, msgs, skipped=None):
     return avail
 
 
+def _band(msgs):
+    """The index of the first send whose fit differs between the model's balance and the most the emulator can
+    have, or None."""
+    lo, hi = AVAIL, HI_START
+    for i, (mode, dest, value) in enumerate(msgs):
+        a, b = _fit(lo, mode, dest, value), _fit(hi, mode, dest, value, GAS64)
+        if (a is None) != (b is None):
+            return i
+        if a is not None:
+            lo, hi = a, b
+        elif not mode & 2:
+            return None   # the phase fails here at both ends; later sends never run
+    return None
+
+
+def _k64(msgs):
+    """The +64 sends without +1 that fit in the model's reading: each leaves up to GAS64 more in the account."""
+    lo, k = AVAIL, 0
+    for mode, dest, value in msgs:
+        r = _fit(lo, mode, dest, value)
+        if r is not None:
+            lo, k = r, k + (1 if mode & 64 and not mode & 129 else 0)
+        elif not mode & 2:
+            break
+    return k
+
+
 def _values(msgs):
     """The sends with the boundary values resolved, and what the generator aimed at (labels for classes.py:
-    "fill", "over", "fee" (no +1), "skipped": a +2 send that does not fit in its reading)."""
+    "fill", "over", "fee" (no +1), "skipped": a +2 send that does not fit in its reading; "after+64": fill or
+    over after an earlier +64 send; "moved": a value inside the band (_band) set to 10^7; "dropped": a send
+    still inside the band after BAND_PASSES, removed with the sends after it)."""
     out, aims = [], set()
     for i, (mode, dest, v) in enumerate(msgs):
         if isinstance(v, str):
@@ -155,8 +204,22 @@ def _values(msgs):
                 v = 10 ** 7
             else:
                 aims.add(v)
-                v = (left - fee if mode & 1 else left) if v == "fill" else left + GAS_MARGIN
+                k = _k64(out)
+                if k:
+                    aims.add("after+64")
+                v = (left - fee if mode & 1 else left) if v == "fill" else left + GAS_MARGIN + k * GAS64
         out.append((mode, dest, v))
+    for _ in range(BAND_PASSES):
+        i = _band(out)
+        if i is None:
+            break
+        out[i] = (out[i][0], out[i][1], 10 ** 7)
+        aims.add("moved")
+        aims -= {"fill", "over", "after+64"}   # moved, or aimed from a balance that has changed
+    i = _band(out)
+    if i is not None:   # never run a send inside the band
+        out = out[:i]
+        aims = (aims - {"fill", "over", "after+64"}) | {"dropped"}
     _left(AVAIL, out, aims)
     return tuple(out), frozenset(aims)
 

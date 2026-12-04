@@ -63,7 +63,12 @@
 #                       boundary, a value at its forward fee, +1 on a send that fits); a model that (b) keeps the new
 #                       c4 when the phase fails, (c) fails on a +2 send that does not fit: each FAIL mismatch; (d) the
 #                       clean runs of v2 r2, v1 r3 and v4 r2 (same model; v4 r2's committed seqno is discarded too)
-#                       have no classification error and exercise result 37
+#                       have no classification error and exercise result 37; on v3 r2, v2 r2, v1 r3 and v4 r2:
+#                       (e) the clean run exercises the fit boundary after an earlier +64 send; (f) the binding's
+#                       generator makes no send whose fit differs between the model's balance and the most the
+#                       emulator can have (ton_band_check.py, 3000 operations, and three fixed lists), and the
+#                       largest compute-phase gas fee seen (300 operations and the binding's most expensive
+#                       external) stays below GAS64 / 2
 #   c111_ton_tvm_classes_seen  every clean control above also requires a complete classification (classes_ok,
 #                       lib_classes.sh); the red for that check: each wallet's classes.py made to raise, a short run:
 #                       the verdict stays PASS and classes_ok refuses it, classes.error naming the error
@@ -559,6 +564,13 @@ else
   echo "c86_ton_tvm_func_pin WRONG exit=$rc [$(jq -r .detail "$OUT/c86d/run/fuzz.json" 2>/dev/null | cut -c1-100)] build=$([ -e "$OUT/c86d/run/build" ] && echo yes || echo no)"; fails=1
 fi
 
+sr_env() { # sr_env CODE_BOC HASH: the client's environment for one wallet's code (c110 (f), c82)
+  echo FV_TON_TVM_EMULATOR="$TH/emulator/libemulator.so" FV_TON_TVM_CONFIG="$ROOT/fuzz/ton-tvm/profiles/mainnet-key107303851.boc" \
+    FV_TON_TVM_CONFIG_HASH=08dfbc4a60c5d31a5a462fbade7074b0cc26a740c60c4382d3e00b07e6b4d251 FV_TON_TVM_CODE="$1" \
+    FV_TON_TVM_CODE_HASH="$2" FV_TON_TVM_NOW=1795444548 FV_HARNESS_TON="$ROOT/fuzz/ton-tvm" FV_PYTHON_DIR="$ROOT/fuzz/python" \
+    FV_TON_TVM_TYCHO="${TY_CMD:-$TY}"
+}
+
 # --- c110: the action phase (an accepted external whose action phase fails stores nothing) ---
 r=""; j="$OUT/c76_ton_tvm_clean/run/fuzz.json"
 classes_ok "$j" || r+="(a) $(classes_why "$j"); "
@@ -573,6 +585,23 @@ for w in c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c86_ton_tvm_wallet_v4r2
   jw="$OUT/${w}_clean/run/fuzz.json"
   { classes_ok "$jw" && jq -e '[.classes.classes[]? | select((.class | startswith("domain: action phase failed (37): accepted, c4 discarded")) and .steps > 0)] | length == 1' "$jw" > /dev/null; } \
     || r+="(d) $w: $(classes_why "$jw"), or the action-phase failure not exercised; "
+done
+# (e) the fit boundary after an earlier +64 send is exercised on the four wallets whose bindings aim at it; (f) their
+# generators never make a send inside the band (ton_band_check.py: what the guard moved or dropped, per wallet)
+s110=""
+for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072bc0f76dc4524002a5d0918b9a75d2d599" \
+         "wallet-v2r2-ton-tvm c83_ton_tvm_wallet_v2r2_clean fe9530d3243853083ef2ef0b4c2908c0abf6fa1c31ea243aacaa5bf8c7d753f1" \
+         "wallet-v1r3-ton-tvm c84_ton_tvm_wallet_v1r3_clean 587cc789eff1c84f46ec3797e45fc809a14ff5ae24f1e0c7a6a99cc9dc9061ff" \
+         "wallet-v4r2-ton-tvm c86_ton_tvm_wallet_v4r2_clean feb5ff6820e2ff0d9483e7e0d62c817d846789fb4ae580c878866d959dabd5c0"; do
+  set -- $w; jw="$OUT/$2/run/fuzz.json"
+  jq -e '[.classes.classes[]? | select((.class | startswith("domain: fit boundary after at least one earlier +64 send")) and .steps > 0)] | length == 1' "$jw" > /dev/null \
+    || r+="(e) $1: the fit boundary after a +64 send not exercised; "
+  cb="$OUT/$2/run/ton-tvm/code.boc"
+  if [ -f "$cb" ]; then
+    env $(sr_env "$cb" "$3") bwrap --dev-bind / / --unshare-net -- "$PY" -B -I "$ROOT/tests/harness_fv_controls/ton_band_check.py" \
+      "$ROOT/examples/$1/fuzz/binding.py" 3000 20261204 > "$OUT/c110f-$1.out" 2>&1 || r+="(f) $1: $(tail -1 "$OUT/c110f-$1.out" | cut -c1-300); "
+    s110+="${1%%-ton-tvm} $(grep -m1 '^BAND-CHECK' "$OUT/c110f-$1.out" | grep -oE '(lists|moved|dropped|after64|large_in|large_out|gas_max|heavy|gas_margin)=[^ ]+' | tr '\n' , | sed 's/,$//'); "
+  else r+="(f) $1: no code.boc from $2; "; fi
 done
 red_model() { # red_model ID PATCH: the example's model patched (its own draft lock) against the pinned wallet v3 r2
   local id="$1"; fresh "$OUT/$id"; cp -r "$EX/lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"
@@ -595,19 +624,13 @@ red_model c110c_no_ignore "| none => if x.mode % 4 / 2 = 1 then actionPhase avai
 { [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$OUT/c110c_no_ignore/run/fuzz.json" > /dev/null; } \
   || r+="(c) exit=$rc [$(jq -r .detail "$OUT/c110c_no_ignore/run/fuzz.json" 2>/dev/null | cut -c1-90)]; "
 if [ -z "$r" ]; then
-  echo "c110_ton_tvm_action_phase OK (a) the clean run exercises the action phase's classes ($(jq -r '[.classes.classes[]? | select(.class | test("action phase failed|skipped \\(\\+2\\)|fit boundary|forward fee|\\+128 then|\\(\\+1\\)")) | "\(.class | sub("domain: "; "") | .[0:28])=\(.steps)"] | join(", ")' "$j")); a model that (b) keeps the new c4 when the action phase fails, (c) fails on a +2 send that does not fit: each FAIL mismatch; (d) v2 r2, v1 r3 and v4 r2 exercise the action-phase failure too ($(for k in b_no_discard c_no_ignore; do grep -A4 -m1 'diff-oracle: MISMATCH' "$OUT/c110${k}/run/campaign.log" "$OUT/c110${k}/run/replay.log" 2>/dev/null | grep -m1 -E 'oracle ' | sed 's/^[^:]*-//' | tr -s ' ' | cut -c1-90; done | tr '\n' ';'))"
+  echo "c110_ton_tvm_action_phase OK (e)(f) +64 band guard on v3r2 v2r2 v1r3 v4r2: $s110; (a) the clean run exercises the action phase's classes ($(jq -r '[.classes.classes[]? | select(.class | test("action phase failed|skipped \\(\\+2\\)|fit boundary|forward fee|\\+128 then|\\(\\+1\\)")) | "\(.class | sub("domain: "; "") | .[0:28])=\(.steps)"] | join(", ")' "$j")); a model that (b) keeps the new c4 when the action phase fails, (c) fails on a +2 send that does not fit: each FAIL mismatch; (d) v2 r2, v1 r3 and v4 r2 exercise the action-phase failure too ($(for k in b_no_discard c_no_ignore; do grep -A4 -m1 'diff-oracle: MISMATCH' "$OUT/c110${k}/run/campaign.log" "$OUT/c110${k}/run/replay.log" 2>/dev/null | grep -m1 -E 'oracle ' | sed 's/^[^:]*-//' | tr -s ' ' | cut -c1-90; done | tr '\n' ';'))"
 else
   echo "c110_ton_tvm_action_phase WRONG $r"; fails=1
 fi
 
 # --- c82: the second reading agrees with the reference, on all six wallets, through each binding's generator ---
 # (malformed heads and tails, other keys, signatures over another cell, every send mode the binding makes)
-sr_env() { # sr_env CODE_BOC HASH
-  echo FV_TON_TVM_EMULATOR="$TH/emulator/libemulator.so" FV_TON_TVM_CONFIG="$ROOT/fuzz/ton-tvm/profiles/mainnet-key107303851.boc" \
-    FV_TON_TVM_CONFIG_HASH=08dfbc4a60c5d31a5a462fbade7074b0cc26a740c60c4382d3e00b07e6b4d251 FV_TON_TVM_CODE="$1" \
-    FV_TON_TVM_CODE_HASH="$2" FV_TON_TVM_NOW=1795444548 FV_HARNESS_TON="$ROOT/fuzz/ton-tvm" FV_PYTHON_DIR="$ROOT/fuzz/python" \
-    FV_TON_TVM_TYCHO="${TY_CMD:-$TY}"
-}
 r82=""; s82=""
 for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072bc0f76dc4524002a5d0918b9a75d2d599" \
          "wallet-v2r2-ton-tvm c83_ton_tvm_wallet_v2r2_clean fe9530d3243853083ef2ef0b4c2908c0abf6fa1c31ea243aacaa5bf8c7d753f1" \

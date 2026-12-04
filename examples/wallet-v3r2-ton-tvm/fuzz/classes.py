@@ -34,6 +34,7 @@ CLASSES = [
     fv_class("+128 then a later send", lambda before, op, after: op[6] == 0 and any(m & 128 for m, _, _ in op[4][:-1])),
     fv_class("fit boundary: the last send leaves exactly 0 of the model's balance", lambda before, op, after: _ap(op, after) and "fill" in op[8]),
     fv_class("fit boundary: the last send is GAS_MARGIN above what is left (fails)", lambda before, op, after: _ap(op, after) and "over" in op[8]),
+    fv_class("fit boundary after at least one earlier +64 send (fill or over)", lambda before, op, after: _ap(op, after) and "after+64" in op[8]),
     fv_class("a value equal to its forward fee, or one less (no +1)", lambda before, op, after: _ap(op, after) and "fee" in op[8]),
     fv_class("fees paid separately (+1) on a send that fits", lambda before, op, after: _ap(op, after) and after[3][3] == 0 and any(m & 1 and not m & 128 for m, _, _ in op[4])),
     fv_class("internal message (ignored)", lambda before, op, after: op[6] == 1),

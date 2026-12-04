@@ -649,7 +649,7 @@ def step_recvInternal_mut9 (s : State) : Ev → State
 /-- `run` with `recvInternal` replaced by mutant 9 (global substitution) -/
 def run_recvInternal_mut9 (s : State) (evs : List Ev) : State := evs.foldl step_recvInternal_mut9 s
 
-/-- mutant 1 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:153: `if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)` -/
+/-- mutant 1 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:155: `if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)` -/
 def perform_mut1 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee < avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
@@ -670,7 +670,7 @@ def transact_perform_mut1 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut1 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 2 of `perform`: plus-minus at spec/challenge/WalletV4R2Spec/Model.lean:154: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
+/-- mutant 2 of `perform`: plus-minus at spec/challenge/WalletV4R2Spec/Model.lean:156: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
 def perform_mut2 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value - x.fee ≤ avail then some (avail - x.value - x.fee) else none)
@@ -691,7 +691,7 @@ def transact_perform_mut2 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut2 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 3 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:154: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
+/-- mutant 3 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:156: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
 def perform_mut3 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee < avail then some (avail - x.value - x.fee) else none)
@@ -712,7 +712,7 @@ def transact_perform_mut3 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut3 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 4 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:154: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
+/-- mutant 4 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:156: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
 def perform_mut4 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail + x.value - x.fee) else none)
@@ -733,7 +733,7 @@ def transact_perform_mut4 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut4 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 5 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:154: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
+/-- mutant 5 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:156: `else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)` -/
 def perform_mut5 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value + x.fee) else none)
@@ -754,7 +754,7 @@ def transact_perform_mut5 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut5 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 6 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:155: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
+/-- mutant 6 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:157: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
 def perform_mut6 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
@@ -775,7 +775,7 @@ def transact_perform_mut6 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut6 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 7 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:155: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
+/-- mutant 7 of `perform`: le-lt at spec/challenge/WalletV4R2Spec/Model.lean:157: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
 def perform_mut7 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
@@ -796,7 +796,7 @@ def transact_perform_mut7 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut7 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 8 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:155: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
+/-- mutant 8 of `perform`: minus-plus at spec/challenge/WalletV4R2Spec/Model.lean:157: `else if x.fee ≤ x.value ∧ x.value ≤ avail then some (avail - x.value) else none` -/
 def perform_mut8 (avail : Nat) (x : ASend) : Option Nat :=
   if x.mode % 256 / 128 % 2 = 1 then (if x.fee ≤ avail then some 0 else none)
   else if x.mode % 2 = 1 then (if x.value + x.fee ≤ avail then some (avail - x.value - x.fee) else none)
@@ -817,7 +817,7 @@ def transact_perform_mut8 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends
      else ({ recvExternal s now m with state := s }, actionPhase_perform_mut8 avail sends))
   else (recvExternal s now m, 0)
 
-/-- mutant 1 of `transact`: true-false at spec/challenge/WalletV4R2Spec/Model.lean:169: `if (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).accepted = true then` -/
+/-- mutant 1 of `transact`: true-false at spec/challenge/WalletV4R2Spec/Model.lean:171: `if (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).accepted = true then` -/
 def transact_mut1 (s : State) (now : Nat) (m : Ext) (avail : Nat) (sends : List ASend) : Out × Nat :=
   if (recvExternal s now m).exit = 0 ∧ (recvExternal s now m).accepted = false then
     (if actionPhase avail sends = 0 then (recvExternal s now m, 0)

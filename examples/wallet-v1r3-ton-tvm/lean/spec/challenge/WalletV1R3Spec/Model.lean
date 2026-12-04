@@ -51,15 +51,17 @@ end WalletV1
 /-!
 ## The action phase (after the compute phase above)
 
-Recorded on the pinned emulator before this model was written (review note H9-ACTION-PHASE-VERIFY): the
+Recorded on the pinned emulator before this model was written: the
 action phase performs the sends the compute phase emitted, in order. A send needs, without +1, its
 forward fee to fit inside its value and its value to fit the balance left; with +1 (pay fees separately),
 value + fee must fit; with +128 it takes the whole balance left, which must cover its fee. A send that does
 not fit fails the whole phase with result 37, unless it has +2 (ignore errors), in which case it is skipped.
 When the phase fails, the compute phase's new persistent data is discarded (the state stays as it was), the
-emitted list is still the compute phase's, and gas is paid. +16 changes nothing for an external; +64
-takes the compute phase's fees from the value (not modelled: the binding never puts a +64 send at the
-fee boundary). The balance the phase starts from is the account's less gas and the import fee.
+emitted list is still the compute phase's, and gas is paid. +16 changes nothing for an external. The model
+debits a +64 send its full value; the emulator debits a +64 send without +1 its value less the compute phase's
+gas fees (crypto/block/transaction.cpp :2948-2965, ton v2026.10). The binding makes no send whose fit depends
+on that difference, and never puts a +64 send at its own fee boundary. The balance the phase starts from is
+the account's less gas and the import fee.
 -/
 
 namespace WalletV1
