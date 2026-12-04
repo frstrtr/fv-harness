@@ -14,7 +14,9 @@
 #                       not incremented; (b) ACCEPT before the signature check (a badly signed external
 #                       is accepted); (c) every send's mode replaced by 3; (d) the get-methods seqno and
 #                       get_public_key swapped (only the S7 comparison sees it); (e) bits after the last
-#                       message ignored (only a malformed body, shape 2, shows it)
+#                       message ignored (only a malformed body, shape 2, shows it); each variant's spec copy carries
+#                       the variant's own coupling pins (scripts/coupling_pins.sh), so it reaches the comparison;
+#                       (m) drift (a) against the example's committed pins: BLOCKED at the pin check, before any build
 #   c78_ton_tvm_pins    (a) a code that assembles to another hash than expect_code_hash: BLOCKED before
 #                       the oracle is built; (b) a config profile whose bytes differ from its record,
 #                       (c) another emulator sha256 pin, (d) another install-tree pin: each ERROR; (e) a caller's
@@ -30,7 +32,7 @@
 #   c79_ton_tvm_refusals (a) a binding that answers every step from the oracle and never sends to the
 #                       emulator: ERROR (every implementation step must run on the reference), not PASS;
 #                       (b) a binding raising in make_op: ERROR naming the phase, the input kept as
-#                       artifacts/binding-error-*
+#                       artifacts/binding-error-* (both with the patched binding's own coupling pins)
 #   c80_ton_tvm_known_answers  ten TON-TVM programs whose results the TON-TVM specification fixes (arithmetic, a
 #                       257-bit overflow, floor division and modulo, the empty cell's hash, Ed25519 valid and
 #                       with one bit flipped, THROW 42, DEPTH), assembled by the pinned fift and run as a
@@ -97,11 +99,20 @@ fresh() { rm -rf "${1:?}"; mkdir -p "$1"; }
 . "$ROOT/tests/harness_fv_controls/lib_classes.sh"   # classes_ok: every clean run's classification ran to the end
 LOCK="$OUT/wallet-v3r2.draft.sha256"
 "$ROOT/scripts/spec_lock.sh" lock "$EX/lean" "$LOCK" > /dev/null 2>&1 || echo "setup: draft manifest not written" >&2
-ton() { # ton ID FUZZDIR IMPLDIR ARGS...
-  local id="$1" fz="$2" im="$3"; shift 3
+ton() { # ton ID FUZZDIR IMPLDIR ARGS...: a draft run of the example's spec against FUZZDIR. With OWN_PINS=1, the
+  # spec copy carries FUZZDIR's own coupling pins (scripts/coupling_pins.sh) and is draft-locked here: a patched wallet
+  # (its own fv.toml or binding.py) then reaches the comparison instead of the coupling-pin check. Without it, the
+  # example's committed pins and LOCK.
+  local id="$1" fz="$2" im="$3" lk="$LOCK"; shift 3
   fresh "$OUT/$id"
   cp -r "$EX/lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"; cp -r "$fz/corpus" "$OUT/$id/corpus"
-  "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$id/lean" --lock "$LOCK" --cmake-dir "$fz" \
+  if [ "${OWN_PINS:-}" = 1 ]; then
+    mkdir -p "$OUT/$id/pins-ex"; ln -s "$fz" "$OUT/$id/pins-ex/fuzz"
+    "$ROOT/scripts/coupling_pins.sh" "$OUT/$id/pins-ex" > "$OUT/$id/lean/spec/coupling.pins" 2> "$OUT/$id/pins.err" \
+      || echo "setup: coupling_pins.sh failed for $id: $(tail -1 "$OUT/$id/pins.err")" >&2
+    "$ROOT/scripts/spec_lock.sh" lock "$OUT/$id/lean" "$OUT/$id/l.sha256" > /dev/null 2>&1; lk="$OUT/$id/l.sha256"
+  fi
+  "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "$fz" \
     --target diff_wallet --impl-dir "$im" --corpus "$OUT/$id/corpus" --no-merge --out "$OUT/$id/run" "$@" \
     > "$OUT/$id/run_fuzz.out" 2>&1
 }
@@ -162,15 +173,21 @@ for v in "a:ENDS SWAP INC>>>ENDS SWAP" \
   patch_src "$OUT/c77$k-impl" wallet-drift.fif "$spec" || { bad+="($k) patch failed; "; continue; }
   own=$(code_hash "$OUT/c77$k-impl/wallet-drift.fif")   # the drifted wallet is pinned to its OWN hash: it builds and
   variant_fuzz "$OUT/c77$k-fuzz" wallet-drift.fif "$own"  # runs, so only the model-vs-emulator comparison can fail it
-  ton "c77${k}_drift" "$OUT/c77$k-fuzz" "$OUT/c77$k-impl" --runs 60000 --time 3600  # time only as a hang guard (about 30 exec/s)
+  OWN_PINS=1 ton "c77${k}_drift" "$OUT/c77$k-fuzz" "$OUT/c77$k-impl" --runs 60000 --time 3600  # time: a hang guard (~30 exec/s)
   rc=$?; j="$OUT/c77${k}_drift/run/fuzz.json"
   if [ $rc -eq 1 ] && [[ "$own" =~ ^[0-9a-f]{64}$ ]] && [ "$own" != 84dafa449f98a6987789ba232358072bc0f76dc4524002a5d0918b9a75d2d599 ] \
      && jq -e --arg h "$own" '(.detail | contains("oracle/implementation mismatch")) and .ton_tvm.code_hash == $h and .ton_tvm.expect_code_hash == $h' "$j" > /dev/null; then
     hashes+="$k=${own:0:12} "
   else bad+="($k) exit=$rc own=${own:0:12} [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)] record=$(jq -r '.ton_tvm.code_hash // "none" | .[0:12]' "$j" 2>/dev/null); "; fi
 done
+# (m) the defence the coupling pins add: drift (a) run against the EXAMPLE's pins (its own fv.toml differs from the
+# pinned one) is BLOCKED at the pin check, before any build.
+ton c77m_example_pins "$OUT/c77a-fuzz" "$OUT/c77a-impl" --runs 100; rc=$?; j="$OUT/c77m_example_pins/run/fuzz.json"
+{ [ $rc -eq 2 ] && jq -e '.detail | contains("spec/coupling.pins: fv.toml pinned")' "$j" > /dev/null \
+  && [ ! -e "$OUT/c77m_example_pins/run/build" ]; } \
+  || bad+="(m) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)] build=$([ -e "$OUT/c77m_example_pins/run/build" ] && echo yes || echo no); "
 if [ -z "$bad" ]; then
-  echo "c77_ton_tvm_drift OK (a) no increment, (b) accept before the signature check, (c) send mode forced, (d) the two get-methods swapped, (e) bits after the last message ignored, (f) the seqno check dropped (replays accepted), (g) the expiry check dropped, (h) expiry at now accepted (LEQ to LESS), (i) the subwallet check dropped, (j) send modes masked to 0..3, (k) internal messages no longer ignored, (l) one bit after the stored data: each pinned to its own code hash ($hashes), built and run, FAIL mismatch; $(for k in a b c d e f g h i j k l; do grep -A4 -m1 'diff-oracle: MISMATCH' "$OUT/c77${k}_drift/run/campaign.log" "$OUT/c77${k}_drift/run/replay.log" 2>/dev/null | grep -m1 -E 'oracle ' | sed 's/^[^:]*-//' | tr -s ' ' | cut -c1-90; done | tr '\n' ';')"
+  echo "c77_ton_tvm_drift OK (a) no increment, (b) accept before the signature check, (c) send mode forced, (d) the two get-methods swapped, (e) bits after the last message ignored, (f) the seqno check dropped (replays accepted), (g) the expiry check dropped, (h) expiry at now accepted (LEQ to LESS), (i) the subwallet check dropped, (j) send modes masked to 0..3, (k) internal messages no longer ignored, (l) one bit after the stored data: each pinned to its own code hash ($hashes), built and run, FAIL mismatch (each with its own coupling pins); (m) drift (a) against the example's pins: BLOCKED before any build; $(for k in a b c d e f g h i j k l; do grep -A4 -m1 'diff-oracle: MISMATCH' "$OUT/c77${k}_drift/run/campaign.log" "$OUT/c77${k}_drift/run/replay.log" 2>/dev/null | grep -m1 -E 'oracle ' | sed 's/^[^:]*-//' | tr -s ' ' | cut -c1-90; done | tr '\n' ';')"
 else
   echo "c77_ton_tvm_drift WRONG $bad"; fails=1
 fi
@@ -290,7 +307,7 @@ s = s.replace(old, "def impl_step(impl, s, op):  # c79 (a): answers from the ora
 s = s.replace("def oracle_step(lib, s, op):\n", "_ORACLE_ANSWER = [None]\n\n\ndef oracle_step(lib, s, op):\n    _ORACLE_ANSWER[0] = _oracle_step(lib, s, op)\n    return _ORACLE_ANSWER[0]\n\n\ndef _oracle_step(lib, s, op):\n")
 open(p, "w").write(s)
 PY
-ton c79a_no_send "$F79" "$EX/contract" --runs 2000; rc=$?; j="$OUT/c79a_no_send/run/fuzz.json"
+OWN_PINS=1 ton c79a_no_send "$F79" "$EX/contract" --runs 2000; rc=$?; j="$OUT/c79a_no_send/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("sent no transaction to the TON-TVM")' "$j" > /dev/null; } || r+="(a) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
 F79b="$OUT/c79b-fuzz"; fresh "$F79b"; cp -r "$EX/fuzz/." "$F79b/"
 python3 -I - "$F79b/binding.py" <<'PY'
@@ -301,7 +318,7 @@ j = s.index('"""', s.index('"""', i) + 3) + 4     # the end of make_op's docstri
 s = s[:j] + "    if inp.byte() == 7:\n        raise KeyError('c79 (b)')\n" + s[j:]
 open(p, "w").write(s)
 PY
-ton c79b_raise "$F79b" "$EX/contract" --runs 20000; rc=$?; j="$OUT/c79b_raise/run/fuzz.json"
+OWN_PINS=1 ton c79b_raise "$F79b" "$EX/contract" --runs 20000; rc=$?; j="$OUT/c79b_raise/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("make_op") and contains("KeyError")' "$j" > /dev/null \
   && ls "$OUT/c79b_raise/run/artifacts/" 2>/dev/null | grep -q '^binding-error-'; } \
   || r+="(b) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)] artifacts=[$(ls "$OUT/c79b_raise/run/artifacts/" 2>/dev/null | head -2 | tr '\n' ' ')]; "
