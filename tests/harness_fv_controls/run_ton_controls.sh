@@ -99,6 +99,13 @@ fresh() { rm -rf "${1:?}"; mkdir -p "$1"; }
 . "$ROOT/tests/harness_fv_controls/lib_classes.sh"   # classes_ok: every clean run's classification ran to the end
 LOCK="$OUT/wallet-v3r2.draft.sha256"
 "$ROOT/scripts/spec_lock.sh" lock "$EX/lean" "$LOCK" > /dev/null 2>&1 || echo "setup: draft manifest not written" >&2
+own_lock() { # own_lock RUNDIR FUZZDIR: RUNDIR/lean (a copy of a spec) gets FUZZDIR's own coupling pins and is
+  # draft-locked to RUNDIR/l.sha256 (printed): a patched wallet then reaches the comparison, not the pin check.
+  mkdir -p "$1/pins-ex"; ln -sfn "$2" "$1/pins-ex/fuzz"
+  "$ROOT/scripts/coupling_pins.sh" "$1/pins-ex" > "$1/lean/spec/coupling.pins" 2> "$1/pins.err" \
+    || echo "setup: coupling_pins.sh failed for $1: $(tail -1 "$1/pins.err")" >&2
+  "$ROOT/scripts/spec_lock.sh" lock "$1/lean" "$1/l.sha256" > /dev/null 2>&1; echo "$1/l.sha256"
+}
 ton() { # ton ID FUZZDIR IMPLDIR ARGS...: a draft run of the example's spec against FUZZDIR. With OWN_PINS=1, the
   # spec copy carries FUZZDIR's own coupling pins (scripts/coupling_pins.sh) and is draft-locked here: a patched wallet
   # (its own fv.toml or binding.py) then reaches the comparison instead of the coupling-pin check. Without it, the
@@ -106,12 +113,7 @@ ton() { # ton ID FUZZDIR IMPLDIR ARGS...: a draft run of the example's spec agai
   local id="$1" fz="$2" im="$3" lk="$LOCK"; shift 3
   fresh "$OUT/$id"
   cp -r "$EX/lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"; cp -r "$fz/corpus" "$OUT/$id/corpus"
-  if [ "${OWN_PINS:-}" = 1 ]; then
-    mkdir -p "$OUT/$id/pins-ex"; ln -s "$fz" "$OUT/$id/pins-ex/fuzz"
-    "$ROOT/scripts/coupling_pins.sh" "$OUT/$id/pins-ex" > "$OUT/$id/lean/spec/coupling.pins" 2> "$OUT/$id/pins.err" \
-      || echo "setup: coupling_pins.sh failed for $id: $(tail -1 "$OUT/$id/pins.err")" >&2
-    "$ROOT/scripts/spec_lock.sh" lock "$OUT/$id/lean" "$OUT/$id/l.sha256" > /dev/null 2>&1; lk="$OUT/$id/l.sha256"
-  fi
+  [ "${OWN_PINS:-}" != 1 ] || lk=$(own_lock "$OUT/$id" "$fz")
   "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "$fz" \
     --target diff_wallet --impl-dir "$im" --corpus "$OUT/$id/corpus" --no-merge --out "$OUT/$id/run" "$@" \
     > "$OUT/$id/run_fuzz.out" 2>&1
@@ -392,10 +394,11 @@ wallet_suite() { # wallet_suite ID VERSION RELEASE_FILE PIN "DESCRIPTION" SPEC..
   local id="$1" v="$2" rf="$3" pin="$4" desc="$5" ex="$ROOT/examples/wallet-$2-ton-tvm" r="" k spec own n=0 ABC=abcdefghij
   shift 5
   fresh "$OUT/$id-lock"; "$ROOT/scripts/spec_lock.sh" lock "$ex/lean" "$OUT/$id-lock/l.sha256" > /dev/null 2>&1
-  tonw() { # tonw RUNID FUZZDIR IMPLDIR ARGS...
-    local rid="$1" fz="$2" im="$3"; shift 3; fresh "$OUT/$rid"
+  tonw() { # tonw RUNID FUZZDIR IMPLDIR ARGS...: with OWN_PINS=1, FUZZDIR's own coupling pins (own_lock)
+    local rid="$1" fz="$2" im="$3" lk="$OUT/$id-lock/l.sha256"; shift 3; fresh "$OUT/$rid"
     cp -r "$ex/lean" "$OUT/$rid/lean"; rm -rf "${OUT:?}/${rid:?}/lean/.lake"; cp -r "$fz/corpus" "$OUT/$rid/corpus"
-    "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$rid/lean" --lock "$OUT/$id-lock/l.sha256" --cmake-dir "$fz" \
+    [ "${OWN_PINS:-}" != 1 ] || lk=$(own_lock "$OUT/$rid" "$fz")
+    "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$rid/lean" --lock "$lk" --cmake-dir "$fz" \
       --target diff_wallet --impl-dir "$im" --corpus "$OUT/$rid/corpus" --no-merge --out "$OUT/$rid/run" "$@" > "$OUT/$rid/run_fuzz.out" 2>&1
   }
   tonw "${id}_clean" "$ex/fuzz" "$ex/contract" --runs 20000 --time 3600; local rc=$?
@@ -415,12 +418,20 @@ PY
     own=$(code_hash "$OUT/$id$k-impl/wallet-drift.fif")
     fresh "$OUT/$id$k-fuzz"; cp -r "$ex/fuzz/." "$OUT/$id$k-fuzz/"
     sed -i "s|^source = .*|source = \"wallet-drift.fif\"|; s|^expect_code_hash = .*|expect_code_hash = \"$own\"|" "$OUT/$id$k-fuzz/fv.toml"
-    tonw "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
+    OWN_PINS=1 tonw "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
     { [ $rc -eq 1 ] && [ "$own" != "$pin" ] && jq -e --arg h "$own" '(.detail | contains("oracle/implementation mismatch")) and .ton_tvm.code_hash == $h' \
         "$OUT/$id${k}_drift/run/fuzz.json" > /dev/null; } || r+="($k) exit=$rc own=${own:0:12} [$(jq -r .detail "$OUT/$id${k}_drift/run/fuzz.json" 2>/dev/null | cut -c1-90)]; "
   done
+  # pins: drift (a) against the example's own coupling pins (its fv.toml differs from the pinned one): BLOCKED at
+  # the pin check, before any build
+  if [ -d "$OUT/${id}a-fuzz" ]; then
+    tonw "${id}_example_pins" "$OUT/${id}a-fuzz" "$OUT/${id}a-impl" --runs 100; rc=$?
+    { [ $rc -eq 2 ] && jq -e '.detail | contains("spec/coupling.pins: fv.toml pinned")' "$OUT/${id}_example_pins/run/fuzz.json" > /dev/null \
+        && [ ! -e "$OUT/${id}_example_pins/run/build" ]; } \
+      || r+="(pins) exit=$rc [$(jq -r .detail "$OUT/${id}_example_pins/run/fuzz.json" 2>/dev/null | cut -c1-90)] build=$([ -e "$OUT/${id}_example_pins/run/build" ] && echo yes || echo no); "
+  else r+="(pins) no drift (a) to run; "; fi
   if [ -z "$r" ]; then
-    echo "$id OK clean: $(jq -r '"\(.verdict) code=\(.ton_tvm.code_hash[0:12])"' "$OUT/${id}_clean/run/fuzz.json"); $desc, each pinned to its own hash: FAIL mismatch"
+    echo "$id OK clean: $(jq -r '"\(.verdict) code=\(.ton_tvm.code_hash[0:12])"' "$OUT/${id}_clean/run/fuzz.json"); $desc, each pinned to its own hash and its own coupling pins: FAIL mismatch; (pins) drift (a) against the example's pins: BLOCKED before any build"
   else
     echo "$id WRONG $r"; fails=1
   fi
@@ -442,10 +453,11 @@ func_suite() { # func_suite ID EXAMPLE PIN NOTE_PREFIX "DESCRIPTION" SPEC...; a 
   local id="$1" ex="$ROOT/examples/$2" pin="$3" note="$4" desc="$5" r="" k spec own n=0 asm ABC=abcdefgh
   shift 5
   fresh "$OUT/$id-lock"; "$ROOT/scripts/spec_lock.sh" lock "$ex/lean" "$OUT/$id-lock/l.sha256" > /dev/null 2>&1
-  tonf() { # tonf RUNID FUZZDIR IMPLDIR ARGS...
-    local rid="$1" fz="$2" im="$3"; shift 3; fresh "$OUT/$rid"
+  tonf() { # tonf RUNID FUZZDIR IMPLDIR ARGS...: with OWN_PINS=1, FUZZDIR's own coupling pins (own_lock)
+    local rid="$1" fz="$2" im="$3" lk="$OUT/$id-lock/l.sha256"; shift 3; fresh "$OUT/$rid"
     cp -r "$ex/lean" "$OUT/$rid/lean"; rm -rf "${OUT:?}/${rid:?}/lean/.lake"; cp -r "$fz/corpus" "$OUT/$rid/corpus"
-    "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$rid/lean" --lock "$OUT/$id-lock/l.sha256" --cmake-dir "$fz" \
+    [ "${OWN_PINS:-}" != 1 ] || lk=$(own_lock "$OUT/$rid" "$fz")
+    "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$rid/lean" --lock "$lk" --cmake-dir "$fz" \
       --target diff_wallet --impl-dir "$im" --corpus "$OUT/$rid/corpus" --no-merge --out "$OUT/$rid/run" "$@" > "$OUT/$rid/run_fuzz.out" 2>&1
   }
   tonf "${id}_clean" "$ex/fuzz" "$ex/contract" --runs 20000 --time 7200; local rc=$?   # about 10 exec/s: time only as a hang guard
@@ -470,12 +482,20 @@ PY
     own=$(code_hash "$OUT/$id$k-impl/wallet-drift.fif")
     fresh "$OUT/$id$k-fuzz"; cp -r "$ex/fuzz/." "$OUT/$id$k-fuzz/"
     sed -i "s|^source = .*|source = \"wallet-drift.fif\"|; s|^expect_code_hash = .*|expect_code_hash = \"$own\"|" "$OUT/$id$k-fuzz/fv.toml"
-    tonf "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
+    OWN_PINS=1 tonf "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
     { [ $rc -eq 1 ] && [ -n "$own" ] && [ "$own" != "$pin" ] && jq -e --arg h "$own" '(.detail | contains("oracle/implementation mismatch")) and .ton_tvm.code_hash == $h' \
         "$OUT/$id${k}_drift/run/fuzz.json" > /dev/null; } || r+="($k) exit=$rc own=${own:0:12} [$(jq -r .detail "$OUT/$id${k}_drift/run/fuzz.json" 2>/dev/null | cut -c1-90)]; "
   done
+  # pins: drift (a) against the example's own coupling pins (its fv.toml differs from the pinned one): BLOCKED at
+  # the pin check, before any build
+  if [ -d "$OUT/${id}a-fuzz" ]; then
+    tonf "${id}_example_pins" "$OUT/${id}a-fuzz" "$OUT/${id}a-impl" --runs 100; rc=$?
+    { [ $rc -eq 2 ] && jq -e '.detail | contains("spec/coupling.pins: fv.toml pinned")' "$OUT/${id}_example_pins/run/fuzz.json" > /dev/null \
+        && [ ! -e "$OUT/${id}_example_pins/run/build" ]; } \
+      || r+="(pins) exit=$rc [$(jq -r .detail "$OUT/${id}_example_pins/run/fuzz.json" 2>/dev/null | cut -c1-90)] build=$([ -e "$OUT/${id}_example_pins/run/build" ] && echo yes || echo no); "
+  else r+="(pins) no drift (a) to run; "; fi
   if [ -z "$r" ]; then
-    echo "$id OK clean: $(jq -r '"\(.verdict) code=\(.ton_tvm.code_hash[0:12]) source=\(.ton_tvm.source_note[0:60])"' "$OUT/${id}_clean/run/fuzz.json"), source copy not kept; $desc, each pinned to its own hash: FAIL mismatch"
+    echo "$id OK clean: $(jq -r '"\(.verdict) code=\(.ton_tvm.code_hash[0:12]) source=\(.ton_tvm.source_note[0:60])"' "$OUT/${id}_clean/run/fuzz.json"), source copy not kept; $desc, each pinned to its own hash and its own coupling pins: FAIL mismatch; (pins) drift (a) against the example's pins: BLOCKED before any build"
   else
     echo "$id WRONG $r"; fails=1
   fi
