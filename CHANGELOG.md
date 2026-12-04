@@ -69,7 +69,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   classes: a valid external rejected, a refusal reported as success, an extension removing the wrong address, a
   mis-counted action-phase balance, a cleanup at the wrong time, among others. Statements were added until every
   mutant was ruled out (254 of 254, none declared equivalent), each proved in the reference solution. No
-  implementation was found wrong, and no model changed. TO-CONFIRM-BEFORE-TAG: All nine example locks are
+  implementation was found wrong, and no model changed. All nine example locks are
   signed with the FIXTURE-ONLY key; the old fixture key SHA256:R6l4… is retired.
 - **Toolchain trees by digest.** The gate records the digest of the Lean toolchain tree it ran
   (`scripts/tree_digest.sh`) and BLOCKS when the host pins another (`FV_LEAN_TC_TREE_SHA256`); the campaign records
