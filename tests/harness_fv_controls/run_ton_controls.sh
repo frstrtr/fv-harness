@@ -63,8 +63,9 @@
 #                       boundary, a value at its forward fee, +1 on a send that fits); a model that (b) keeps the new
 #                       c4 when the phase fails, (c) fails on a +2 send that does not fit: each FAIL mismatch; (d) the
 #                       clean runs of v2 r2, v1 r3 and v4 r2 (same model; v4 r2's committed seqno is discarded too)
-#                       have no classification error and exercise result 37; on v3 r2, v2 r2, v1 r3 and v4 r2:
-#                       (e) the clean run exercises the fit boundary after an earlier +64 send; (f) the binding's
+#                       have no classification error and exercise result 37; (e) the
+#                       clean runs of v3 r2, v2 r2 and v4 r2 exercise the fit boundary after an earlier +64 send (wallet
+#                       v1 r3 accepts one send); (f) on all four, the binding's
 #                       generator makes no send whose fit differs between the model's balance and the most the
 #                       emulator can have (ton_band_check.py, 3000 operations, and three fixed lists), and the
 #                       largest compute-phase gas fee seen (300 operations and the binding's most expensive
@@ -586,7 +587,8 @@ for w in c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c86_ton_tvm_wallet_v4r2
   { classes_ok "$jw" && jq -e '[.classes.classes[]? | select((.class | startswith("domain: action phase failed (37): accepted, c4 discarded")) and .steps > 0)] | length == 1' "$jw" > /dev/null; } \
     || r+="(d) $w: $(classes_why "$jw"), or the action-phase failure not exercised; "
 done
-# (e) the fit boundary after an earlier +64 send is exercised on the four wallets whose bindings aim at it; (f) their
+# (e) the fit boundary after an earlier +64 send is exercised on v3 r2, v2 r2 and v4 r2 (wallet v1 r3 accepts one send, so
+# no send can follow another there), by two corpus seeds each: "fill" fits, "over" fails with 37; (f) the four wallets'
 # generators never make a send inside the band (ton_band_check.py: what the guard moved or dropped, per wallet)
 s110=""
 for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072bc0f76dc4524002a5d0918b9a75d2d599" \
@@ -594,7 +596,7 @@ for w in "wallet-v3r2-ton-tvm c76_ton_tvm_clean 84dafa449f98a6987789ba232358072b
          "wallet-v1r3-ton-tvm c84_ton_tvm_wallet_v1r3_clean 587cc789eff1c84f46ec3797e45fc809a14ff5ae24f1e0c7a6a99cc9dc9061ff" \
          "wallet-v4r2-ton-tvm c86_ton_tvm_wallet_v4r2_clean feb5ff6820e2ff0d9483e7e0d62c817d846789fb4ae580c878866d959dabd5c0"; do
   set -- $w; jw="$OUT/$2/run/fuzz.json"
-  jq -e '[.classes.classes[]? | select((.class | startswith("domain: fit boundary after at least one earlier +64 send")) and .steps > 0)] | length == 1' "$jw" > /dev/null \
+  [ "$1" = wallet-v1r3-ton-tvm ] || jq -e '[.classes.classes[]? | select((.class | startswith("domain: fit boundary after at least one earlier +64 send")) and .steps > 0)] | length == 1' "$jw" > /dev/null \
     || r+="(e) $1: the fit boundary after a +64 send not exercised; "
   cb="$OUT/$2/run/ton-tvm/code.boc"
   if [ -f "$cb" ]; then
