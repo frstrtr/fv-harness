@@ -20,7 +20,9 @@
 #   c78_ton_tvm_pins    (a) a code that assembles to another hash than expect_code_hash: BLOCKED before
 #                       the oracle is built; (b) a config profile whose bytes differ from its record,
 #                       (c) another emulator sha256 pin, (d) another install-tree pin: each ERROR; (e) a caller's
-#                       LD_PRELOAD never reaches the run (the v0.3.4 environment guard): the normal DRAFT PASS
+#                       LD_PRELOAD never reaches the run (the v0.3.4 environment guard): the normal DRAFT PASS,
+#                       a canary library loaded only before run_fuzz.sh's clean re-exec; red: with LD_PRELOAD kept by
+#                       the allowlist the clean child loads it, and a second check in run_fuzz.sh refuses the run (ERROR)
 #                       Signed coupling pins (spec/coupling.pins in the locked project): (f) every item pinned as
 #                       used: DRAFT PASS, the keys recorded; (g) another binding.py hash, (h) another code hash, (i) a
 #                       missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without
@@ -211,17 +213,51 @@ Z=$(printf '0%.0s' {1..64})
 H="$OUT/c78b-harness"; hcopy "$H"; printf 'x' >> "$H/fuzz/ton-tvm/profiles/mainnet-key107303851.boc"; hrun "$H" c78b_profile
 H="$OUT/c78c-harness"; hcopy "$H"; sed -i "s/^FV_TON_TVM_EMULATOR_SHA256=.*/FV_TON_TVM_EMULATOR_SHA256=\"$Z\"/" "$H/config/pins.env"; hrun "$H" c78c_emulator_pin
 H="$OUT/c78d-harness"; hcopy "$H"; sed -i "s/^FV_TON_TVM_TREE_SHA256=.*/FV_TON_TVM_TREE_SHA256=\"$Z\"/" "$H/config/pins.env"; hrun "$H" c78d_tree_pin
-hrun "$ROOT" c78e_ld_preload LD_PRELOAD=/nonexistent.so
+# (e) a canary library in the caller's LD_PRELOAD: each process that loads it appends its pid, parent, program and
+# arguments to a marker file.
+canary() { # canary OUT.so MARKER_FILE
+  : > "$2"
+  clang -shared -fPIC -O1 -DMARK="\"$2\"" -x c -o "$1" - <<'C'
+#include <fcntl.h>
+#include <stdio.h>
+#include <unistd.h>
+__attribute__((constructor)) static void canary(void) {
+  char cmd[4096], exe[512] = {0}, line[4800]; ssize_t k = 0, e; int f = open("/proc/self/cmdline", O_RDONLY), n;
+  if (f >= 0) { k = read(f, cmd, sizeof cmd - 1); close(f); }
+  if (k < 0) k = 0;
+  cmd[k] = 0; for (ssize_t i = 0; i < k; i++) if (cmd[i] == 0 || cmd[i] == '\n') cmd[i] = ' ';
+  e = readlink("/proc/self/exe", exe, sizeof exe - 1); if (e > 0) exe[e] = 0;
+  n = snprintf(line, sizeof line, "%d %d %s %s\n", getpid(), getppid(), exe, cmd);
+  f = open(MARK, O_WRONLY | O_APPEND); if (f >= 0) { (void)!write(f, line, n); close(f); } else (void)!write(2, "CANARY-NOWRITE\n", 15);
+}
+C
+}
+canary "$OUT/c78e.so" "$OUT/c78e.markers" 2> "$OUT/c78e.cc"; hrun "$ROOT" c78e_ld_preload LD_PRELOAD="$OUT/c78e.so"
+H="$OUT/c78e-harness"; hcopy "$H"; echo LD_PRELOAD >> "$H/fuzz/env-allowlist"   # red: the re-exec keeps the variable
+canary "$OUT/c78e-red.so" "$OUT/c78e-red.markers" 2>> "$OUT/c78e.cc"; hrun "$H" c78e_red LD_PRELOAD="$OUT/c78e-red.so"
 for c in "b:is not the recorded one" "c:is not the pinned build" "d:is not the pinned one"; do
   k=${c%%:*}; want=${c#*:}; j=$(ls "$OUT"/c78${k}_*/run/fuzz.json 2>/dev/null | head -1); rc=$(jq -r .exit "$j" 2>/dev/null)
   { [ "$rc" = 3 ] && jq -e --arg w "$want" '.detail | contains($w)' "$j" > /dev/null; } || r+="($k) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 done
 # (e) since v0.3.4 the caller's environment never reaches the run (fuzz/env-allowlist): an LD_PRELOAD the caller
-# sets changes nothing, the run is the normal draft PASS, with the pinned emulator observed in every process.
+# sets changes nothing, the run is the normal draft PASS, with the pinned emulator observed in every process. Only the
+# caller's side of run_fuzz.sh's clean re-exec loads the library, each once: the first bash, its "env -0", and the
+# "env -i" that performs the re-exec. Red: with LD_PRELOAD kept by the allowlist, the clean child loads it, and the
+# run is refused (ERROR) before anything is built.
 je="$OUT/c78e_ld_preload/run/fuzz.json"; rce=$(jq -r .exit "$je" 2>/dev/null)
 { [ "$rce" = 0 ] && jq -e '.verdict == "DRAFT PASS" and (.ton_tvm.processes.emulator_starts // 0) >= 1' "$je" > /dev/null \
-  && ! grep -q 'nonexistent.so' "$OUT/c78e_ld_preload/out" "$OUT/c78e_ld_preload/run/campaign.log" 2>/dev/null; } \
+  && ! grep -q 'CANARY-NOWRITE' "$OUT/c78e_ld_preload/out"; } \
   || r+="(e) exit=$rce [$(jq -r .detail "$je" 2>/dev/null | cut -c1-90)]; "
+kinds=$(awk 'NR == 1 { p = $1 }
+  $1 == p && $3 ~ /\/bash$/ && !/ --fv-clean-child / { print "bash"; next }
+  $2 == p && $4 == "/usr/bin/env" && $5 == "-0" && NF == 5 { print "env-0"; next }
+  $1 == p && $4 == "/usr/bin/env" && $5 == "-i" { print "env-i"; next }
+  { print "OTHER:" $3 }' "$OUT/c78e.markers" | sort | tr '\n' ' ')
+[ "$kinds" = "bash env-0 env-i " ] || r+="(e) the caller's library was loaded by [$(cut -c1-200 <<< "$kinds")], want [bash env-0 env-i] ($(head -1 "$OUT/c78e.cc" | cut -c1-80)); "
+jr="$OUT/c78e_red/run/fuzz.json"
+{ [ "$(jq -r .exit "$jr" 2>/dev/null)" = 3 ] && jq -e '.detail | contains("LD_PRELOAD is set")' "$jr" > /dev/null && [ ! -e "$OUT/c78e_red/run/build" ] \
+  && awk '$3 ~ /\/bash$/ && / --fv-clean-child / { n++ } END { exit !n }' "$OUT/c78e-red.markers"; } \
+  || r+="(e) red: exit=$(jq -r .exit "$jr" 2>/dev/null) [$(jq -r .detail "$jr" 2>/dev/null | cut -c1-90)], markers $(wc -l < "$OUT/c78e-red.markers"); "
 # (f)-(l) the signed coupling pins (spec/coupling.pins in the locked project). pins_for DIR: the pins of the example
 # as this harness would use it; pin_run ID PINS [HARNESS]: a draft run whose manifest includes PINS.
 pins_for() {
@@ -294,7 +330,7 @@ if grep -q 'c78 (l) red: the pin check removed' "$H/fuzz/run_fuzz.sh"; then
   jq -e '.verdict == "DRAFT PASS"' "$jl" > /dev/null 2>&1 || r+="(l) red did not pass without the check: exit=$(jq -r .exit "$jl" 2>/dev/null); "
 else r+="(l) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
+  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed; a canary library is loaded only by the three processes before the clean re-exec; red: kept by the allowlist, the clean child loads it and the run is ERROR); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
 else
   echo "c78_ton_tvm_pins WRONG $r"; fails=1
 fi
