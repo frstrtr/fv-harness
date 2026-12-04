@@ -292,10 +292,12 @@ GIT = "/usr/bin/git"   # CLOSE's git by absolute path, never the caller's PATH
 
 def git_env() -> dict:
     """The environment for every git call of CLOSE: no GIT_* from the caller (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE,
-    GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_CONFIG*, ...), no global or system configuration, and
-    replace objects ignored."""
+    GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_CONFIG*, ...), no global or system configuration,
+    replace objects ignored, and no optional locks: `git status` on the harness checkout or the project would
+    otherwise refresh the index and write .git/index.lock (control c143)."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0")
+    env.update(GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null",
+               GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
     return env
 
 

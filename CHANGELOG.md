@@ -144,6 +144,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   host's `/tmp` (SPEC_LOCK, DECOMPOSE, CLOSE), and CLOSE's and tree's temporary directories followed the caller's
   `TMPDIR`. Control c143 runs init, the task cycle and tree under strace with a decoy `TMPDIR`: nothing is written
   outside `FV_ROOT` and the control's directory, the decoy is never used, and no scratch directory is left.
+  Every git call of `formal_task.py` runs with `GIT_OPTIONAL_LOCKS=0`: in a harness that is a git checkout,
+  `git status` (the harness record of CLOSE) refreshed the index and wrote `.git/index.lock` in the checkout, which
+  c143 caught on the CI runner (a deployment has no `.git`).
 - **Upgrading from v0.3.4:**
   - A signed spec should declare `spec_methods` and a `mutation` section, commit the generated
     `spec/challenge/Mutants.lean` (with its module among the lake library's roots), and prove a `_sat` companion and
