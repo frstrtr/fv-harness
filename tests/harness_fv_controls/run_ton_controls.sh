@@ -595,19 +595,18 @@ fi
 
 # --- c111: a classes.py that raises is seen by the clean check (the red for classes_ok, on all six wallets) ---
 r=""; s111=""
-for w in "wallet-v3r2-ton-tvm wallet-v3r2.draft.sha256" "wallet-v2r2-ton-tvm c83_ton_tvm_wallet_v2r2-lock/l.sha256" \
-         "wallet-v1r3-ton-tvm c84_ton_tvm_wallet_v1r3-lock/l.sha256" "highload-v3-ton-tvm c85_ton_tvm_highload_v3-lock/l.sha256" \
-         "wallet-v4r2-ton-tvm c86_ton_tvm_wallet_v4r2-lock/l.sha256" "wallet-v5r1-ton-tvm c87_ton_tvm_wallet_v5r1-lock/l.sha256"; do
-  set -- $w; ex="$ROOT/examples/$1"; id="c111-$1"; fresh "$OUT/$id"
+for w in wallet-v3r2-ton-tvm wallet-v2r2-ton-tvm wallet-v1r3-ton-tvm highload-v3-ton-tvm wallet-v4r2-ton-tvm wallet-v5r1-ton-tvm; do
+  ex="$ROOT/examples/$w"; id="c111-$w"; fresh "$OUT/$id"
   cp -r "$ex/fuzz" "$OUT/$id/fuzz"; cp -r "$ex/lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"
   printf '\n\ndef describe(k, before, op, after):  # c111: a labels file that raises on every step\n    raise ValueError("c111")\n' >> "$OUT/$id/fuzz/classes.py"
-  "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$id/lean" --lock "$OUT/$2" --cmake-dir "$OUT/$id/fuzz" \
+  lk111=$(own_lock "$OUT/$id" "$OUT/$id/fuzz")   # classes.py is pinned: the changed one needs its own coupling pins
+  "$ROOT/fuzz/run_fuzz.sh" --draft --lang ton-tvm --lean-project "$OUT/$id/lean" --lock "$lk111" --cmake-dir "$OUT/$id/fuzz" \
     --target diff_wallet --impl-dir "$ex/contract" --corpus "$OUT/$id/fuzz/corpus" --no-merge --out "$OUT/$id/run" --runs 300 --time 3600 \
     > "$OUT/$id/run_fuzz.out" 2>&1; rc=$?
   jw="$OUT/$id/run/fuzz.json"
   if [ $rc -eq 0 ] && jq -e '.verdict | test("PASS")' "$jw" > /dev/null && ! classes_ok "$jw" && jq -e '.classes.error | contains("c111")' "$jw" > /dev/null; then
-    s111+="$1; "
-  else r+="($1) exit=$rc verdict=$(jq -r .verdict "$jw" 2>/dev/null) $(classes_why "$jw"); "; fi
+    s111+="$w; "
+  else r+="($w) exit=$rc verdict=$(jq -r .verdict "$jw" 2>/dev/null) $(classes_why "$jw"); "; fi
 done
 if [ -z "$r" ]; then
   echo "c111_ton_tvm_classes_seen OK a classes.py that raises: the verdict stays PASS (labels never decide it) and classes_ok refuses the run, classes.error naming the error, on $s111"
