@@ -523,7 +523,7 @@ open(dst, "w").write("\n".join(lines))
 PY
     own=$(code_hash "$OUT/$id$k-impl/wallet-drift.fif")
     fresh "$OUT/$id$k-fuzz"; cp -r "$ex/fuzz/." "$OUT/$id$k-fuzz/"
-    sed -i "s|^source = .*|source = \"wallet-drift.fif\"|; s|^expect_code_hash = .*|expect_code_hash = \"$own\"|" "$OUT/$id$k-fuzz/fv.toml"
+    sed -i "s|^source = .*|source = \"wallet-drift.fif\"|; s|^expect_code_hash = .*|expect_code_hash = \"$own\"|; /^func = /d" "$OUT/$id$k-fuzz/fv.toml"  # assembly: no FunC version
     OWN_PINS=1 tonf "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
     { [ $rc -eq 1 ] && [ -n "$own" ] && [ "$own" != "$pin" ] && jq -e --arg h "$own" '(.detail | contains("oracle/implementation mismatch")) and .ton_tvm.code_hash == $h' \
         "$OUT/$id${k}_drift/run/fuzz.json" > /dev/null; } || r+="($k) exit=$rc own=${own:0:12} [$(jq -r .detail "$OUT/$id${k}_drift/run/fuzz.json" 2>/dev/null | cut -c1-90)]; "
