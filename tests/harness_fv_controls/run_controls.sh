@@ -802,6 +802,10 @@ collect c143 "$OUT/c143.out" $rc143 c143_task_tmp
 # scratch; tests/harness_fv_controls/c145_task_concurrency.sh).
 "$ROOT/tests/harness_fv_controls/c145_task_concurrency.sh" "$OUT/c145" > "$OUT/c145.out" 2>&1; rc145=$?
 collect c145 "$OUT/c145.out" $rc145 c145_task_concurrency
+# Control 146: CLOSE's TON-TVM coupling refusals, with crafted campaign records and real gate runs (no TON-TVM runtime;
+# tests/harness_fv_controls/c146_close_ton_pins.sh).
+"$ROOT/tests/harness_fv_controls/c146_close_ton_pins.sh" "$OUT/c146" "$OUT/c1_clean" > "$OUT/c146.out" 2>&1; rc146=$?
+collect c146 "$OUT/c146.out" $rc146 c146_close_ton_pins
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
