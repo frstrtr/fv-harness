@@ -141,8 +141,10 @@ class Ton:
             _die("the emulator refused the config profile")
         self.now = int(os.environ["FV_TON_TVM_NOW"])
         self.lt = 1_000_000
-        lib.transaction_emulator_set_unixtime(self.em, self.now)
-        lib.transaction_emulator_set_rand_seed(self.em, b"00" * 32)
+        if not lib.transaction_emulator_set_unixtime(self.em, self.now):   # a fixed time and seed, or nothing runs
+            _die(f"the emulator refused the time {self.now}")
+        if not lib.transaction_emulator_set_rand_seed(self.em, b"00" * 32):
+            _die("the emulator refused the random seed")
         _status({"event": "ready", "emulator": self.version, "config_hash": os.environ.get("FV_TON_TVM_CONFIG_HASH"),
                  "now": self.now, "net_ifaces": _ifaces()})
         self.code = Cell.one_from_boc(open(os.environ["FV_TON_TVM_CODE"], "rb").read())
@@ -163,7 +165,8 @@ class Ton:
     def _run(self, msg: MessageAny, count=True):
         global TX_COUNT
         self.lt += 1000
-        self.lib.transaction_emulator_set_lt(self.em, self.lt)
+        if not self.lib.transaction_emulator_set_lt(self.em, self.lt):
+            _die(f"the emulator refused the logical time {self.lt}")
         r = json.loads(self._take(self.lib.transaction_emulator_emulate_transaction(
             self.em, self.account.encode(), base64.b64encode(msg.serialize().to_boc()))))
         if count:  # a step's message; deployments (setting the step's starting state) never count
@@ -289,7 +292,7 @@ class Ton:
 
 
 class Tycho:
-    """The second reading (H9 rule 3): fv-tycho-driver (broxus tycho-vm, an independent TON-TVM), given the
+    """The second reading: fv-tycho-driver (broxus tycho-vm, an independent TON-TVM), given the
     reference's own account state, the same time, a zero random seed and the same config. Never the
     reference: it is asked only to confirm or contradict what the reference did."""
 
