@@ -4,14 +4,16 @@
 #      release depends on, such as the owner's signatures, that was not confirmed and the marker removed);
 #   2. scripts/evidence_guard.py passes every evidence directory (tests/*/evidence): nothing from a pre-sign
 #      rehearsal is published as evidence.
-# Prints what it finds; changes nothing.
+# Prints what it finds; changes nothing. Exit 0 ready, 1 not ready, 2 the check itself failed (e.g. not a git checkout).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
 rc=0
-marks=$(git grep -n -I "TO-CONFIRM-BEFORE-TAG:" -- . ':!scripts/pretag_check.sh' 2>/dev/null)
-if [ -n "$marks" ]; then
+# git grep: 0 a marker found, 1 none; anything else (not a checkout, git missing or failing) is an error, never "none".
+marks=$(git grep -n -I "TO-CONFIRM-BEFORE-TAG:" -- . ':!scripts/pretag_check.sh' 2>&1); grc=$?
+if [ $grc -eq 0 ]; then
   echo "pretag_check: FAIL unconfirmed statements (TO-CONFIRM-BEFORE-TAG):"; echo "$marks"; rc=1
-else echo "pretag_check: no TO-CONFIRM-BEFORE-TAG marker"; fi
+elif [ $grc -eq 1 ] && [ -z "$marks" ]; then echo "pretag_check: no TO-CONFIRM-BEFORE-TAG marker"
+else echo "pretag_check: ERROR the marker search failed (git grep exit $grc): $(head -c 300 <<< "$marks")"; rc=2; fi
 mapfile -t ev < <(ls -d tests/*/evidence 2>/dev/null)
 if [ ${#ev[@]} -gt 0 ] && ! python3 -I -B scripts/evidence_guard.py "${ev[@]}"; then
   echo "pretag_check: FAIL evidence_guard"; rc=1
