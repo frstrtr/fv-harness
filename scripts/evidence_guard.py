@@ -8,15 +8,20 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
     or fuzz.json), or a state.json in state REHEARSED;
   - a line that starts with "REHEARSAL — NOT COUNTABLE" (the first line of a rehearsal's closure.md);
   - a line that starts with "PRESIGN-REHEARSAL " (the runner's banner, the first line of each of its logs);
-  - a file under a directory named presign-rehearsal.* (the runner's root).
+  - a file under a directory named presign-rehearsal.* (the runner's root);
+  - an allowed_signers line for a rehearsal principal (rehearsal-ID@fv-harness), a signer-pins file that starts
+    "# PRE-SIGN REHEARSAL", and every SSH signature (*.sig) in a directory that holds such a file: a rehearsal's
+    locks copied elsewhere.
 Exit 0: nothing found; 1: refused (each finding printed); 2: usage or a path that does not exist.
 """
 import json
 import os
+import re
 import pathlib
 import sys
 
-MARKS = ("REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ")
+MARKS = ("REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
+PRINCIPAL = re.compile(r"^\s*rehearsal-[A-Za-z0-9._-]+@fv-harness\s")
 
 
 def check_file(p: pathlib.Path) -> list[str]:
@@ -31,6 +36,9 @@ def check_file(p: pathlib.Path) -> list[str]:
     for n, line in enumerate(text.splitlines(), 1):
         if line.lstrip("﻿").startswith(MARKS):
             found.append(f"line {n}: {line[:80]}")
+            break
+        if PRINCIPAL.match(line):
+            found.append(f"line {n}: an allowed signer of a pre-sign rehearsal ({line.split()[0][:60]})")
             break
     if text.lstrip()[:1] in "{[":
         try:
@@ -57,11 +65,18 @@ def main(argv: list[str]) -> int:
             return 2
         files = [root] if not root.is_dir() or root.is_symlink() else \
             [pathlib.Path(d) / f for d, _, fs in os.walk(root) for f in sorted(fs)]
+        reh_dirs = set()
         for f in files:
             if f.is_symlink() or not f.is_file():
                 continue
             for why in check_file(f):
                 print(f"REFUSED {f}: {why}")
+                bad += 1
+                if "an allowed signer of a pre-sign rehearsal" in why or "# PRE-SIGN REHEARSAL" in why:
+                    reh_dirs.add(f.parent)
+        for f in files:   # the signatures beside a rehearsal's signers: its lock signatures
+            if f.parent in reh_dirs and f.name.endswith(".sig") and f.is_file() and not f.is_symlink():
+                print(f"REFUSED {f}: a signature beside a pre-sign rehearsal's signers")
                 bad += 1
     if bad:
         print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal material is never evidence")

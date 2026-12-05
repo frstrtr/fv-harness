@@ -12,7 +12,8 @@
 #   (f) the signer pinned in the real harness's signer_pins.txt; the signer allowed in one of its locks/*.allowed_signers;
 #       FV_REHEARSAL_REAL_HARNESS unset; and naming this harness: each refused;
 #   (e) scripts/evidence_guard.py refuses (a)'s task directory (closure.json, closure.md, state.json) and passes a
-#       closure without the rehearsal key;
+#       closure without the rehearsal key; it refuses a rehearsal's locks copied elsewhere (an allowed signer
+#       rehearsal-ID@fv-harness, its signer pins, the signature beside them) and passes the fixture's real ones;
 #   (c)/(d) the runner (tests/presign_rehearsal.sh, a one-line probe suite): a run aborted (TERM) right after the key is
 #       made leaves no key file; a complete run reports the key shredded, no key file, the real trust files unchanged,
 #       no task CLOSED; the real config/signer_pins.txt and locks/* have the same sha256 before and after both runs.
@@ -93,6 +94,15 @@ records f4 "$ID_A" "$ID_A" "$FP_ONE"; close f4 FV_TEST_HOOK_REHEARSAL_KEY="$ID_A
 python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/a/task" > "$W/e1.out" 2>&1; re1=$?
 mkdir -p "$W/e2"; jq 'del(.rehearsal)' "$CJ" > "$W/e2/closure.json"; tail -n +3 "$CM" > "$W/e2/closure.md"
 python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/e2" > "$W/e2.out" 2>&1; re2=$?
+# (e3) a rehearsal's locks copied elsewhere: an allowed signer rehearsal-ID@fv-harness, its pins file and a signature
+# beside them, each refused; (e4) the real fixture's allowed_signers and signature pass.
+mkdir -p "$W/e3" "$W/e4"
+echo "rehearsal-$ID_A@fv-harness namespaces=\"fv-spec-lock\" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIc132" > "$W/e3/conservation.allowed_signers"
+cp "$ROOT/locks/conservation.sha256.sig" "$W/e3/conservation.sha256.sig"
+printf '# PRE-SIGN REHEARSAL %s: one-time key, not countable\nconservation SHA256:c132\n' "$ID_A" > "$W/e3/signer_pins.txt"
+cp "$ROOT/locks/conservation.allowed_signers" "$ROOT/locks/conservation.sha256.sig" "$W/e4/"
+python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/e3" > "$W/e3.out" 2>&1; re3=$?
+python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/e4" > "$W/e4.out" 2>&1; re4=$?
 # Inside a pre-sign rehearsal root (this suite run by tests/presign_rehearsal.sh) the guard refuses every file by its
 # path as well: there the closure without the key must be refused for that reason only (no content finding).
 e_note=""
@@ -101,8 +111,11 @@ case "/$W/" in
     e_note=" (inside a pre-sign rehearsal root: the closure without the key refused by its path only)"
     e2ok() { [ $re2 -eq 1 ] && [ "$(grep -c '^REFUSED ' "$W/e2.out")" = 2 ] \
       && ! grep '^REFUSED ' "$W/e2.out" | grep -qv ': inside a pre-sign rehearsal root$'; } ;;
-  *) e2ok() { [ $re2 -eq 0 ]; } ;;
+  *) e2ok() { [ $re2 -eq 0 ] && [ $re4 -eq 0 ]; } ;;
 esac
+{ [ $re3 -eq 1 ] && grep -q "conservation.allowed_signers: line 1: an allowed signer of a pre-sign rehearsal" "$W/e3.out" \
+  && grep -q "signer_pins.txt: line 1: # PRE-SIGN REHEARSAL" "$W/e3.out" && grep -q "conservation.sha256.sig: a signature beside" "$W/e3.out"; } \
+  || r+="(e3) guard on copied rehearsal locks exit=$re3 [$(tr '\n' ' ' < "$W/e3.out" | cut -c1-200)], on the fixture's exit=$re4; "
 { [ $re1 -eq 1 ] && grep -q "closure.json: JSON \"rehearsal\"" "$W/e1.out" && grep -q "closure.md: line 1: REHEARSAL — NOT COUNTABLE" "$W/e1.out" \
   && grep -q "state.json: state REHEARSED" "$W/e1.out" && e2ok; } \
   || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2 [$(tr '\n' ' ' < "$W/e2.out" | cut -c1-200)]$e_note; "
@@ -134,7 +147,7 @@ else
   cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files)"
 fi
 if [ -z "$r" ]; then
-  echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task, passes a closure$e_note; $cd_note"
+  echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task and its locks copied elsewhere, passes a closure$e_note; $cd_note"
 else
   echo "c132_rehearsal WRONG $r(see $W)"; exit 1
 fi
