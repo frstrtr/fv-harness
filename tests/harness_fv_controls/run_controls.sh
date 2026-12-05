@@ -798,6 +798,10 @@ collect c132 "$OUT/c132.out" $rc132 c132_rehearsal
 # tests/harness_fv_controls/c143_task_tmp.sh, strace and writes_outside.py).
 "$ROOT/tests/harness_fv_controls/c143_task_tmp.sh" "$OUT/c143" > "$OUT/c143.out" 2>&1; rc143=$?
 collect c143 "$OUT/c143.out" $rc143 c143_task_tmp
+# Control 145: commands on a task while one of its steps runs (formal_task.py's step lock; status and set keep their own
+# scratch; tests/harness_fv_controls/c145_task_concurrency.sh).
+"$ROOT/tests/harness_fv_controls/c145_task_concurrency.sh" "$OUT/c145" > "$OUT/c145.out" 2>&1; rc145=$?
+collect c145 "$OUT/c145.out" $rc145 c145_task_concurrency
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

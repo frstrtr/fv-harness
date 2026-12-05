@@ -32,6 +32,8 @@ opened; 3 error or illegal transition.
 from __future__ import annotations
 
 import argparse
+import datetime
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -66,6 +68,8 @@ NEEDS_TIER1, NEEDS_HUMAN, CPP_BUGFIX = 10, 11, 12
 # existing task, else FV_ROOT/tmp/<command>.XXXXXX): TMPDIR for every child (the trusted side's env -i included) and
 # dir= for every temporary file here. The caller's TMPDIR is never used (control c143).
 TASK_TMP: pathlib.Path | None = None
+STEP_LOCK: int | None = None   # the task's step lock (TASK/step.lock), held by a running step
+STEP_CMDS = ("spec-lock", "decompose", "discharge", "audit", "couple", "close", "run")
 
 
 def tier2_defaults() -> dict:
@@ -1208,18 +1212,36 @@ def main():
     sub.add_parser("harness", help="print the harness record (commit, clean or dirty) of this harness")
     a = ap.parse_args()
     # Temporary files go where this script says, never where the caller's TMPDIR points (control c143). Every command
-    # runs with a fresh mode-700 scratch directory, removed after it: TASK/tmp for a step of an existing task, else
-    # FV_ROOT/tmp/<command>.XXXXXX (init, tree, harness, a step naming no task or not a plain task name). The one case
-    # without a scratch is harness when FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
+    # runs with a fresh mode-700 scratch directory, removed after it. A step of an existing task (spec-lock, decompose,
+    # discharge, audit, couple, close, run) first takes the task's step lock, TASK/step.lock (flock, exclusive, released
+    # when the process ends); a second step on the same task is refused (exit 4) and changes nothing. Holding the lock, the
+    # step uses TASK/tmp: one that is still there was left by a step that was killed, and is cleared. Every other command
+    # (init, set, status, tree, harness, a step naming no task or not a plain task name) uses FV_ROOT/tmp/<command>.XXXXXX
+    # and never touches TASK/tmp (control c145). The one case without a scratch is harness when FV_ROOT does not exist;
+    # there Python's temporary files fail, never fall back to /tmp.
     os.environ.pop("TMPDIR", None); tempfile.tempdir = "/nonexistent/fv-no-scratch"
-    global TASK_TMP
+    global TASK_TMP, STEP_LOCK
     scratch = None; task = getattr(a, "task", None)
     tdir = FV_ROOT / "tasks" / task if task and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", task) else None
-    if tdir is not None and a.cmd != "init" and tdir.is_dir() and not tdir.is_symlink():
+    if tdir is not None and a.cmd in STEP_CMDS and tdir.is_dir() and not tdir.is_symlink():
+        lockf = tdir / "step.lock"
+        try:
+            fd = os.open(lockf, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        except OSError as e:
+            sys.exit(f"error: cannot open the task's step lock {lockf}: {e.strerror}")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            holder = os.pread(fd, 200, 0).decode(errors="replace").strip() or "unknown"
+            print(f"error: another step is running on task {task} ({holder}); nothing was changed", file=sys.stderr)
+            sys.exit(4)
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, f"pid {os.getpid()}, {a.cmd}, since {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}\n".encode(), 0)
+        STEP_LOCK = fd   # held until this process ends
         scratch = tdir / "tmp"
         if scratch.is_symlink() or (scratch.exists() and not scratch.is_dir()):
             sys.exit(f"error: {scratch} is not a directory (the step's scratch directory)")
-        if scratch.exists():   # left by a step that was killed: the task's own scratch, nothing else
+        if scratch.exists():   # left by a step that was killed (this process holds the step lock): nothing else uses it
             shutil.rmtree(scratch)
         scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
     elif a.cmd != "harness" or FV_ROOT.is_dir():
