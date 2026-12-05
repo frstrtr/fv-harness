@@ -171,7 +171,10 @@ for raw in open(log, errors='replace'):
     if name in ('open', 'openat', 'openat2'):
         if not any(f in args for f in WR): continue
         paths = paths[:1]
-    elif name in ('creat', 'mkdir', 'mkdirat', 'unlink', 'unlinkat', 'truncate', 'rmdir'):
+    elif name == 'bind':   # a Unix socket's path; an abstract name (sun_path=@"...") or another family creates no file
+        if 'sun_path="' not in args: continue
+        paths = paths[:1]
+    elif name in ('creat', 'mkdir', 'mkdirat', 'mknod', 'mknodat', 'unlink', 'unlinkat', 'truncate', 'rmdir'):
         paths = paths[:1]
     elif name in ('rename', 'renameat', 'renameat2', 'link', 'linkat'):
         paths = paths[:2]

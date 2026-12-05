@@ -20,7 +20,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c143.XXXX")" && pwd); why=""
 command -v strace > /dev/null || { echo "c143_task_tmp SKIP strace not installed"; exit 0; }
 FT=(python3 -I "$ROOT/scripts/formal_task.py")
-ST=(strace -f -qq -y -s 4096 -e trace=execve,open,openat,creat,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,truncate,rmdir,chdir,fchdir,clone,clone3,fork,vfork)
+ST=(strace -f -qq -y -s 4096 -e trace=execve,execveat,open,openat,openat2,creat,mknod,mknodat,bind,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,truncate,rmdir,chdir,fchdir,clone,clone3,fork,vfork)
 DECOY="$W/decoy"; mkdir -m 700 "$DECOY"; mkdir -p "$W/strace"
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 ID="c143-$(basename "$W" | tr -c 'A-Za-z0-9\n' '-')"
@@ -57,6 +57,7 @@ done
 dec=$(grep -hE "\"$DECOY/" "$W"/strace/*.txt 2>/dev/null | grep -vcE '= -1 ')
 [ "$dec" = 0 ] || why+="$dec successful syscall(s) on the decoy TMPDIR ($DECOY): $(grep -hE "\"$DECOY/" "$W"/strace/*.txt | grep -vE '= -1 ' | head -2 | cut -c1-160 | tr '\n' ';'); "
 [ -z "$(find "$DECOY" -mindepth 1 | head -1)" ] || why+="the decoy TMPDIR is not empty; "
+rm -rf "${FV_ROOT:?}/tasks/a$ID" "${FV_ROOT:?}/tasks/b$ID"   # this control's two tasks (b ends CLOSED), not kept in FV_ROOT
 if [ -z "$why" ]; then
   echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; FV_ROOT/tmp empty"
 else
