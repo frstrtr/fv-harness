@@ -1,7 +1,7 @@
 # TON-TVM reference executor (--lang ton-tvm): scope notes
 
-The pins and the install are in `config/pins.env`; the controls are c76–c87
-(`tests/harness_fv_controls/run_ton_controls.sh`). Shipped in v0.4.0 with the six standard wallets as examples.
+The pins are in `config/pins.env` (the install itself is host-bound: the venv lock is not shipped, see "Not covered");
+the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_controls.sh`). Shipped in v0.4.0 with the six standard wallets as examples.
 
 ## What runs
 - The reference is ton's own `libemulator` from release v2026.10 (commit 857b8a57), run in process,
@@ -38,9 +38,9 @@ The pins and the install are in `config/pins.env`; the controls are c76–c87
 ## What the wallet slices cover, and what they do not
 - **Drafts in the controls, signed specs in the release.** In the controls each wallet slice runs with
   `run_fuzz.sh --draft` against a manifest the control writes itself (`spec_lock.sh lock`, unsigned): it validates
-  the coupling but never counts. TO-CONFIRM-BEFORE-TAG: The six signed specs (`locks/wallet-*.sha256`,
-  `locks/highload-v3.sha256`, each with its `spec/coupling.pins`) are coupled and closed by the language rehearsal
-  (`tests/lang_rehearsal.sh`).
+  the coupling but never counts. The six signed specs (`locks/wallet-*.sha256`, `locks/highload-v3.sha256`, each with
+  its `spec/coupling.pins`) are coupled and closed by the language rehearsal (`tests/lang_rehearsal.sh`), which the
+  release's evidence run ran with all six CLOSED.
 - **Compared:** outcome (accepted or not), exit code, the action list (kind, mode, message cell hash, in
   order), the action phase's result, the whole stored c4 cell (its hash against the cell the model's state
   serialises to, so trailing bits or references are seen) and the decoded fields, and the get-methods.
@@ -51,14 +51,15 @@ The pins and the install are in `config/pins.env`; the controls are c76–c87
 - **The action phase (v1 r3, v2 r2, v3 r2, v4 r2):** modelled in Lean (`Model.transact`): the sends in order, the
   forward fee of each from the pinned config's msg_forward_prices (param 25), +1, +2, +128. A send without +2
   that does not fit fails the phase with 37, the new c4 is discarded (v4 r2's committed seqno too, verified on
-  the pinned emulator), and the same signed message can be replayed (`a1_replay_after_action_failure`; A2-A6 the
+  the pinned emulator), and the same signed message can be replayed (`a1_replay_after_action_failure`; a2–a10 the
   fit rules). Generated: values from 1 nanoton to above the balance and aimed at both sides of the fit boundary,
   a value equal to its forward fee and one less, +128 followed by another send, +2 sends that do not fit. Control
   c110: those classes exercised, and a model that keeps the new c4 on failure, or fails a +2 send, FAILs.
 - **Not covered:**
-  - +64 on an external (it takes the compute phase's fees from the value): not modelled, and never aimed at the
-    fee boundary; gas itself, so the model's action phase starts from the deploy value less a margin
-    (GAS_MARGIN, 10^7 nanoton) that every generated value clears on the side that decides the outcome;
+  - +64 on an external (it takes the compute phase's fees from the value): not modelled. The generators keep every
+    send's fit the same whether or not gas is credited (`GAS64` per +64 send, control c110 (f)), and never aim a
+    +64 send at its own fee boundary; gas itself, so the model's action phase starts from the deploy value less a
+    margin (GAS_MARGIN, 10^7 nanoton) that every generated value clears on the side that decides the outcome;
   - balance, fees and gas: recorded by the reference, never compared;
   - replay after a failure past the accept: an accepted message that then fails (seqno at 2^32 − 1, a
     malformed tail) leaves the state unchanged, so the same signed message is accepted again and pays gas
@@ -66,5 +67,10 @@ The pins and the install are in `config/pins.env`; the controls are c76–c87
   - highload wallet v3's internal path (`internal_transfer` from itself) is not modelled; wallet v4 r2's
     bounced internals cannot be sent by the client; wallet v5 r1's exotic and library cells are not
     generated;
-  - the second reading (tycho-vm) is asked externals only, compute phase only, without a blockchain config.
+  - the second reading (tycho-vm) is asked externals only, compute phase only, without a blockchain config;
+  - the install is host-bound: the venv lock (`requirements.lock`, under `$FV_ROOT/ton`) is not shipped, and the
+    FunC 0.2.0 build is pinned by its binary's sha256; the signed coupling pins of the six example specs name the
+    reference host's lock (and wallet v4 r2's its FunC build), so another host re-signs them with its own pins;
+  - the config profile's `.meta.json` records how the profile was fetched and checked at fetch time (two public API
+    services, and two scripts that are not shipped); only the `.boc`'s sha256 is pinned.
 

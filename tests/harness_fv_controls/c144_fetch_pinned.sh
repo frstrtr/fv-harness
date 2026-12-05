@@ -7,7 +7,7 @@
 #   (d) a URL that does not exist: exit 1, no OUT, no temporary file;
 #   (e) an existing OUT with other content: exit 1, OUT unchanged (never overwritten);
 #   (f) bad arguments (a digest that is not 64 lowercase hex digits, an http:// URL): exit 2 before any download.
-# Red (v0.4.0 at 6807de1 + the fix, with the digest comparison removed from fetch_pinned.sh): (b) and (c) write OUT.
+# Red (fetch_pinned.sh with the digest comparison removed): (b) and (c) write OUT.
 # Prints one line "c144_fetch_pinned OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

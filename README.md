@@ -15,7 +15,7 @@ The pipeline:
   them. These check that the proofs are valid, not that they prove the signed statements: that is the job of two
   statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
   master's `--compare`.
-- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity or a TRON-TVM contract)
+- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity, or a TRON-TVM or TON-TVM contract)
   and the proved model side by side, compares them after every step, and reports the first input where they differ.
   This is testing, not proof.
 
@@ -62,9 +62,10 @@ Go, Java/Kotlin and JavaScript/TypeScript follow; they are planned, not shipped.
 
 ## Quick start
 
-On one x86-64 Linux gate machine, after the prerequisites in `docs/USAGE.md` (section A1: clang with libFuzzer,
-bubblewrap, Lean 4.36.0 through elan, con-leche, and passwordless `sudo`, used only for `unshare --net`; without it
-the `netns` stage is ERROR).
+On one x86-64 Linux gate machine: clone the harness first (the first line below), then install the prerequisites
+in `docs/USAGE.md` from that checkout (section A1: clang with libFuzzer, bubblewrap, elan 4.4.0 and Lean 4.36.0 from
+their pinned release tarballs, con-leche, and passwordless `sudo`, used only for `unshare --net`; without it the
+`netns` stage is ERROR).
 
 **The checkout must not be `FV_ROOT` itself.** `FV_ROOT` (default `~/fv-harness`) holds the toolchains, runs,
 tasks and lock store. The reference layout puts the checkout in `$FV_ROOT/harness`, the path the agent-side
@@ -82,16 +83,23 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.0 (not yet tagged)
+## Latest release: v0.4.0
 
 - TON-TVM contracts: the six standard TON wallets, each with a signed spec and signed coupling pins (the binding, the
   code and the TON toolchain under the owner's signature).
 - The gate checks the statements themselves: satisfiable hypotheses (`spec_sat`) and every model mutant ruled out
-  (`spec_mutation`, each mutant in place everywhere in the model). The nine shipped specs were strengthened: the
-  earlier statements did not rule out several bug classes. No implementation was found wrong; no model changed.
+  (`spec_mutation`, each mutant in place everywhere in the model). Eight of the nine shipped specs gained statements
+  (the earlier ones did not rule out several bug classes); the conservation fixture gained its mutants and kills. No
+  implementation was found wrong; no model changed. The methods help an honest spec author find gaps; they do not
+  protect against a hostile one (`CHANGELOG.md`, "Stated limits").
 - Toolchain trees (Lean, the Python venvs) are recorded by digest and pinned per host.
 - The owner signs only what has already run green: a pre-sign rehearsal with a one-time key, never countable.
-- Upgrading from v0.3.4: `CHANGELOG.md`.
+- Upgrading from v0.3.5: `CHANGELOG.md`.
+
+### v0.3.5
+
+- Local `--jobs`/`--runs` campaigns top up to their share when the corpus replay ran longer than counted, and a
+  worker ends within a bound after the guard stops it (`CHANGELOG.md`).
 
 ### v0.3.4
 
@@ -155,8 +163,18 @@ before this repository's single root commit.
 | `fuzz/worker/` | Multi-worker campaigns: the worker runner, shared-host guards, batch merge rules, the copy-back check |
 | `fuzz/tron-tvm/` | The TRON-TVM reference executor: java-tron driver, Python client, contract coverage, chain-parameter profiles |
 | `examples/token-faucet-tron-tvm/` | A capped TRC-10 faucet contract on the TRON-TVM reference, with drift control |
+| `fuzz/ton-tvm/` | The TON-TVM reference executor: the libemulator client (`fv_ton_tvm.py`), the second-reading driver (`tycho-driver/`), the pinned mainnet config profile |
+| `examples/*-ton-tvm/` | The six standard TON wallets (v1r3, v2r2, v3r2, v4r2, W5 v5r1, highload v3), each with a signed spec and signed coupling pins |
+| `docs/TON-TVM-REFERENCE.md` | TON-TVM scope notes: what runs, the pins, what the wallet slices cover and what they do not |
+| `scripts/spec_mutate.py`, `prover/FvSpecCheck.lean`, `prover/FvMutCheck.lean` | The spec methods: the mutant generator, and the `spec_sat` and `spec_mutation` checkers |
+| `prover/FvFalsify.lean`, `prover/falsify.sh` | Falsify before prove: open stubs evaluated on samples before any Tier 2 dispatch |
+| `scripts/coupling_pins.sh` | Prints a TON-TVM spec's `spec/coupling.pins` from what a campaign checks |
+| `scripts/fetch_pinned.sh`, `scripts/tree_digest.sh` | A download written only when its sha256 equals the pin; one digest over a toolchain tree |
+| `tests/presign_rehearsal.sh`, `scripts/evidence_guard.py` | The pre-sign rehearsal with a one-time key, and the guard that keeps its material out of evidence |
+| `scripts/pretag_check.sh` | Run before a tag: no TO-CONFIRM-BEFORE-TAG marker left, every evidence directory passes the guard |
+| `docs/release-signers` | The release key that signs the tags |
 | `scripts/deploy_manifest.sh` | Records a deployment's commit and file manifest, so a closure can name the harness it ran on |
-| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM and TRON-TVM) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
+| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM, TRON-TVM and TON-TVM) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
 | `scripts/lean_lsp_mcp.sh`, `scripts/preflight_lake_build.sh` | Module 1: sandboxed lean-lsp MCP server; pre-flight build |
 | `prover/` | Module 3: Tier-2 endpoint (`tier2_server.sh`) and `dispatch_local_prover` (`dispatch.sh`) |
 | `config/tier2.env` | Tier-2 endpoint and server settings (the endpoint is config only) |
@@ -184,20 +202,20 @@ A verified project is a Lake project with:
 | Stage | Check | Catches |
 |---|---|---|
 | `disk` | Free space on the filesystem of FV_ROOT is at or above the floor (`FV_DISK_FLOOR_GB`, config, 10 GiB by default), at the start and again before and after every step, the con-* checkers included; shown only when it fails. A disk ERROR wins over any FAIL (a failed write can look like a failed check). Not seen: a disk that fills and frees itself again between two checks | A run whose writes may fail (ERROR, never a verdict) |
+| `toolchain` | The digest of the Lean toolchain tree (`scripts/tree_digest.sh`) equals the host's pin (`FV_LEAN_TC_TREE_SHA256`), when set; shown only when it fails | Another Lean toolchain than the pinned one (BLOCKED) |
 | `lock` | `LOCK.sig` verifies, its signer matches the pinned fingerprint, and the trusted files equal the manifest (optional `--git-base` diff gate). Failure means BLOCKED and nothing is audited | Edits to the challenge or build config; a lock rewritten without the operator's key |
+| `lint` | On the gate's copy of `spec/solution`: no sorry/admit/axiom/native_decide/extern/implemented_by/metaprogramming; files ≤ 1000 lines; only `Solution*.lean` | Policy violations, early |
 | `held_out` | The locked files, copied once into a read-only content-addressed store and verified against the manifest; every tree is staged from there | A writer changing the trusted files after the check |
 | `staged` | Every staged tree (its locked and staged solution files) re-hashed right before the builds and before every step that reads it, and the gate's solution copy before each staging; no unlisted file, no `.lake` before the first build | A writer in the run directory between the gate's steps |
-| `lint` | On the gate's copy of `spec/solution`: no sorry/admit/axiom/native_decide/extern/implemented_by/metaprogramming; files ≤ 1000 lines; only `Solution*.lean` | Policy violations, early |
 | `netns` | The audit runs in a fresh network namespace (`sudo unshare --net`, then setpriv back to the user) | Network access during verification |
 | `config` | `comparator.json`'s `permitted_axioms` equal the harness policy (`propext, Quot.sound, Classical.choice`); otherwise ERROR and the audit stages SKIP | A widened axiom whitelist |
 | `comparator_native` | `lake comparator --paranoid`: Lake builds and exports in bwrap, compares statements structurally, checks the axiom whitelist, then runs leanchecker, leanchecker-paranoid, lean4lean, nanoda, con-leche and con-ron | Weakened or shadowed statements, axioms, kernel bugs |
-| `toolchain` | The digest of the Lean toolchain tree (`scripts/tree_digest.sh`) equals the host's pin (`FV_LEAN_TC_TREE_SHA256`), when set; shown only when it fails | Another Lean toolchain than the pinned one (BLOCKED) |
 | `export` | The gate's own bwrap builds. The challenge comes from a solution-free tree. Writes inert NDJSON exports | Solutions that do not build |
+| `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with hypotheses has a proved `<name>_sat` companion showing they hold together, with permitted axioms only; statements that `decide`/`rfl` close alone are listed. SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
+| `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model, is ruled out by a kernel-checked counterexample to one statement, or declared equivalent with a reason; every function with a mutation site is mutated; the copies are checked on the elaborated terms | Statements too weak to tell the model from a changed one |
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
 | `con_leche`, `con_ron` | Bundled checkers on the solution export. PASS requires exit 0 and `accepted N declarations` | sorry, custom axioms, native_decide, kernel bugs |
 | `con_leche_compare` | con-leche master `--compare challenge solution` | Statement mismatch, shadowed definitions |
-| `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with hypotheses has a proved `<name>_sat` companion showing they hold together, with permitted axioms only; statements that `decide`/`rfl` close alone are listed. SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
-| `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model, is ruled out by a kernel-checked counterexample to one statement, or declared equivalent with a reason; every function with a mutation site is mutated; the copies are checked on the elaborated terms | Statements too weak to tell the model from a changed one |
 | `lock_copy` | The gate's copies of the lock, re-hashed once more before the verdict (earlier re-checks block at the step they guard); shown only when it fails | A lock copy changed during the run (BLOCKED) |
 
 Facts the policy rests on, verified on Lean v4.36.0:
@@ -235,7 +253,7 @@ The operator's public key goes into `locks/<name>.allowed_signers` as
 `<principal> namespaces="fv-spec-lock" ssh-ed25519 AAAA…`. The fingerprint, as the operator
 states it in their own words, goes into `config/signer_pins.txt` and into the orchestrator's record.
 
-The fixture and the nine examples use one labelled **FIXTURE-ONLY** test key held by the operator
+All nine shipped locks (the conservation fixture and eight examples) use one labelled **FIXTURE-ONLY** test key held by the operator
 (`SHA256:EmXiwEp2jW2f5AbYPRi2tar6vFIszgKTTtdnD2dQ+zs`). It must never be pinned for a real project. The earlier fixture key
 (`SHA256:R6l4…`) is retired.
 
@@ -298,7 +316,7 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
 - **Bound by signature (v0.4.0).** For a TON-TVM spec, the binding, the code cell and the TON toolchain it couples
   to are pinned in `spec/coupling.pins`, locked and signed with the spec. The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
-- **Stated limits, planned for v0.3.5:**
+- **Stated limits (open):**
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside);
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
@@ -488,7 +506,7 @@ its file's sha256 on every start.
 | Component | Version / pin | How |
 |---|---|---|
 | OS | Ubuntu 26.04.1 LTS, kernel 7.0.0-44 | — |
-| Lean | v4.36.0 release, commit 611c117b; elan 4.4.0 (installer sha256 a620ff16…bf53) | elan under `$FV_ROOT/elan`, `--no-modify-path` |
+| Lean | v4.36.0 release, commit 611c117b (`lean-4.36.0-linux.tar.zst`, pinned by sha256); elan 4.4.0 from its pinned release tarball | `scripts/fetch_pinned.sh`, then elan under `$FV_ROOT/elan`; pins in `config/pins.env` |
 | con-leche master | 5ea446d5c79d23ef1f954215d094db2162f1ab6f, binary sha256 f38aae26…db4f | `lake build con-leche` in `$FV_ROOT/src/con-leche-master` |
 | bubblewrap | 0.11.1 (distro); unprivileged through Ubuntu's `bwrap` AppArmor profile | preinstalled |
 | clang / libFuzzer | Ubuntu clang 21.1.8; cmake 4.2.3 | preinstalled |
@@ -499,4 +517,4 @@ its file's sha256 on every start.
 | lean-lsp-mcp | 0.33.0 (leanclient 0.13.2, mcp 2.2.0, Python 3.14.4) | `uv tool install` under `$FV_ROOT/uv` |
 | llama.cpp | b12387 = a956a852c9c8bc1fb07206364838ddef299178c0, CUDA sm_86 | `$FV_ROOT/src/llama.cpp`, built with the web UI off |
 | Other | jq, python3, bc; passwordless `sudo` (only for `unshare --net`) | preinstalled |
-| Language toolchains (installed later) | Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md` and `docs/TRON-TVM-REFERENCE.md` |
+| Language toolchains (installed later) | Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md`, `docs/TRON-TVM-REFERENCE.md` and `docs/TON-TVM-REFERENCE.md` |

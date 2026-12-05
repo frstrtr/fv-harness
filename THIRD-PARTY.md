@@ -56,16 +56,16 @@ the model card's licence field and the licence file at the pinned revision.
 | TRON solc | 0.5.18 (`tv_0.5.18`), binary sha256 `27ebd5dcc78f99e60d138cebcf642dc01dcd3cd7d4c7ce24569bbdd136cdbc27`; a compiler, run as a separate program | GPL-3.0 | github.com/tronprotocol/solidity |
 | TRON mainnet chain parameters | `fuzz/tron-tvm/profiles/mainnet-20261122.json`, the public `wallet/getchainparameters` answer of 2026-11-22 | public chain data | api.trongrid.io |
 
-## TON Virtual Machine (TON-TVM) reference executor (optional; only for TON-TVM contracts under test)
+## TON virtual machine (TON-TVM) reference executor (optional; only for TON-TVM contracts under test)
 
 | Component | Pinned version | Licence | Source |
 |---|---|---|---|
 | ton (libemulator, run in process; fift, func and tolk, run as separate programs; the Fift library and smartcont sources) | release v2026.10, commit 857b8a57; the emulator by its sha256 (`FV_TON_TVM_EMULATOR_SHA256`), the install tree by the sha256 of its file manifest (`FV_TON_TVM_TREE_SHA256`) | LGPL-2.0 (`LICENSE.LGPL`) | github.com/ton-blockchain/ton |
 | FunC 0.2.0 (for wallet v4r2's source only) | built offline from ton tag v2022.09, commit ac9fc3a5 (with its crc32c submodule 02e65f4f), binary sha256 `FV_TON_TVM_FUNC_0_2_0_SHA256`; run as a separate program | LGPL-2.0 | github.com/ton-blockchain/ton |
 | tycho-vm (the second reading, in controls only) | 0.3.7 (crates.io), in `fuzz/ton-tvm/tycho-driver`, built offline with `--locked`; its dependencies and their licences are listed in the driver's `licences.txt` | MIT or Apache-2.0 | crates.io/crates/tycho-vm |
-| pytoniq-core | 0.2.1, installed with `--require-hashes` from `requirements.lock` | MIT | pypi.org/project/pytoniq-core (home page github.com/yungwine/pytoniq) |
+| pytoniq-core | 0.2.1, installed with `--require-hashes` from the gate host's `requirements.lock` (not shipped; its sha256 is in the signed coupling pins) | MIT | pypi.org/project/pytoniq-core (home page github.com/yungwine/pytoniq) |
 | PyNaCl | 1.6.2, the same way | Apache-2.0 | github.com/pyca/pynacl |
-| Wallet sources: wallet v4r2, W5 (v5r1), highload wallet v3 | read at a pinned commit from a read-only source cache (`spec/coupling.pins` pins each file read); not redistributed | MIT | github.com/ton-blockchain/wallet-contract, github.com/ton-blockchain/wallet-contract-v5, github.com/ton-blockchain/highload-wallet-contract-v3 |
+| Wallet sources: wallet v4r2, W5 (v5r1), highload wallet v3 | read at a pinned commit from a read-only source cache (`spec/coupling.pins` pins each file read); not redistributed | MIT | github.com/ton-blockchain/wallet-contract, github.com/ton-blockchain/wallet-contract-v5 (a fork of github.com/tonkeeper/w5, the name the W5 example's files use), github.com/ton-blockchain/highload-wallet-contract-v3 |
 | TON mainnet config | `fuzz/ton-tvm/profiles/mainnet-key107303851.boc`, the public configuration of masterchain key block 107303851 (fetched 2026-11-24; its metadata in the `.meta.json` beside it) | public chain data | the TON mainnet |
 
 ## Sandbox, compiler and fuzzer (distribution packages)

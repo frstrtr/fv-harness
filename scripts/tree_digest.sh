@@ -3,8 +3,7 @@
 unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # tree_digest.sh DIR — one sha256 over a toolchain tree: every regular file's sha256 with its path, then every entry
 # that is neither a file nor a directory (a link with its target, a fifo, a device), paths relative to DIR, sorted
-# bytewise. The same digest the pilot gate's verify_deps.sh pins for its Lean toolchain. DIR itself must be a
-# directory reached without a link. Exit 0 and print the digest; exit 2 when DIR cannot be read completely.
+# bytewise. DIR itself must be a directory reached without a link. Exit 0 and print the digest; exit 2 when DIR cannot be read completely.
 set -uo pipefail
 export LC_ALL=C
 d="${1:-}"

@@ -251,7 +251,7 @@ tokens, rejected), compared as a whole: a missing, extra or reordered transfer i
 c49). The example is `examples/token-faucet-tron-tvm`, a capped TRC-10 faucet. A fast in-process TRON-TVM is planned, differential-tested against this
 reference.
 
-## TON Virtual Machine (TON-TVM): a reference executor
+## TON virtual machine (TON-TVM): a reference executor
 
 `fuzz/run_fuzz.sh --lang ton-tvm` runs a TON contract on **TON's own emulator library** (`libemulator`) from a
 pinned official release (v2026.10), in process through `ctypes` and offline, with a pinned mainnet config profile

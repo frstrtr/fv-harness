@@ -10,7 +10,7 @@ Tested in two places:
 - **Ubuntu 24.04:** a clean GitHub-hosted runner, by this repository's CI workflow
   (`.github/workflows/controls.yml`). It runs A1 and A2 with exactly these commands, including the
   bwrap AppArmor step, which that runner needs. A cold install, the suite (language controls
-  SKIP there) and the example took 65 and 69 minutes in two public CI runs of v0.3.3.
+  SKIP there) and the example took 87 minutes in the public CI run of v0.3.5; the workflow allows 240.
 
 ## Adopt it in your project
 
@@ -21,7 +21,7 @@ Machine sizes, minimum and recommended, and the optional GPU prover models: `doc
 | Component | Version | Why |
 |---|---|---|
 | Ubuntu | 24.04 or 26.04 | reference OS |
-| git, curl, jq, bc, python3 | distribution | scripts |
+| git, curl, jq, bc, python3, zstd | distribution | scripts; zstd unpacks the Lean tarball |
 | bubblewrap | distribution (0.9+) | build and audit sandbox |
 | clang with libFuzzer, ASan, UBSan; cmake ≥ 3.20 | distribution (clang 18 on 24.04, 21 on 26.04) | differential fuzzer |
 | elan 4.4.0 → Lean 4.36.0 | pinned | toolchain, kernel, comparator, the bundled checkers |
@@ -69,7 +69,8 @@ elan and Lean come from two release tarballs pinned by sha256 in `config/pins.en
 digests are ours: computed from our own downloads, equal to the digests GitHub lists for the release assets, and the
 Lean tarball, extracted, gives the same toolchain tree digest as the gate host's install (`LEAN_TC_RELEASE_TREE_SHA256`,
 `scripts/tree_digest.sh`). elan's own `elan-init.sh` is not used: it downloads elan from `releases/latest`, unpinned,
-and `elan toolchain install` would download Lean unchecked. From the harness checkout:
+and `elan toolchain install` would download Lean unchecked. Clone the harness first (the first line of A2), then,
+from that checkout:
 
 ```sh
 export FV_ROOT=~/fv-harness; mkdir -p "$FV_ROOT/dl/elan" "$FV_ROOT/src"
@@ -111,7 +112,7 @@ On a shared workstation, reserve cores in `config/hosts.env`, e.g. `FV_CPUSET=4-
 ### A2. Clone and prove the install
 
 ```sh
-git clone <this repository> ~/fv-harness/harness && cd ~/fv-harness/harness   # $FV_ROOT/harness, not FV_ROOT itself
+git clone https://github.com/frstrtr/fv-harness.git ~/fv-harness/harness && cd ~/fv-harness/harness   # $FV_ROOT/harness, not FV_ROOT itself
 tests/harness_fv_controls/run_controls.sh
 ```
 
@@ -121,9 +122,10 @@ layout is `$FV_ROOT/harness`, the path the agent-side commands in `agent-config/
 Expected: each control `OK` or `SKIP` (a language control whose toolchain is absent), then `0 control(s)
 misbehaved`, exit 0. The suite starts only with `FV_DISK_START_GB` free (30 GiB by default) on the filesystem of
 FV_ROOT, else it prints `disk_guard REFUSED` and exits 3; gate runs need `FV_DISK_FLOOR_GB` (10 GiB). Both are config: on a
-smaller host set them in `config/hosts.env` (the hosted CI workflow writes 6 and 2 there; a runner had 8 GiB free). The v0.3.5 suite has 106 controls (v0.3.4 had 104; c137 and c138 are new). One measured run of the v0.3.4
-suite (103 controls before c135) on the reference gate host took 2 h 54 min with every language toolchain. The hosted CI job (install, the suite with the language controls
-skipped, and the example) took 65 and 69 minutes in two public CI runs on a GitHub-hosted `ubuntu-24.04` runner. The first controls:
+smaller host set them in `config/hosts.env` (the hosted CI workflow writes 6 and 2 there; a runner had 8 GiB free). The v0.4.0 suite has 138 top-level controls (v0.3.5 had 106); with every language toolchain, TON-TVM included, one
+run on the reference gate host took about 10 h, most of it the TON-TVM block (about 7 h). The hosted CI job (install,
+the suite with the language controls skipped, and the example) took 87 minutes on a GitHub-hosted `ubuntu-24.04`
+runner in the public run of v0.3.5. The first controls:
 - **c1** (clean proof: every stage PASS, 10^6 fuzz runs);
 - **c2–c4** (`sorry`, a custom axiom, `trustCompiler`, `native_decide`, a weakened statement, a
   shadowed definition: FAIL, each at the stages listed in its line);
