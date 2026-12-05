@@ -1,2 +1,3 @@
 # Lock history for examples/wallet-v1r3-ton-tvm/lean (example; real projects are locked by their human owner)
 2026-12-04  adab0fe12bb656e0c973e1e3436d0de7a50715c87ad56ab114d4ab5fe7b8b82a  initial lock (spec as of 20c2691), signed with the FIXTURE-ONLY key
+2026-12-05  2b53a47b6204b4387159a1d364fc86b1f26b028d9df7d8ad522a24b9611015f9  re-signed (spec as of 86b9b64: Model.lean comment, Mutants.lean line numbers, coupling pins of binding.py and classes.py), signed with the FIXTURE-ONLY key
