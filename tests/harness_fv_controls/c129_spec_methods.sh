@@ -214,9 +214,22 @@ x=$(gate me); [ "$x" = 1 ] && lg me spec_mutation | grep -q 'equivalent mutant w
 x=$(gate mf); [ "$x" = 0 ] && lg mf spec_mutation | grep -q '^SPEC-MUT SM.bump_mut1 EQUIV' || r+="(e2) exit=$x spec_mutation=$(st mf spec_mutation); "
 if [ $redok = 1 ]; then
   for n in mb md; do x=$(gate "$n" "$HM"); [ "$x" = 0 ] || r+="(red $n) without spec_mutation: exit=$x, expected PASS; "; done
-fi
+else r+="(red) the red patch did not apply; "; fi
+# (f) the generator's literal patterns end at the literal: " + 10", " - 1000", " + 1_000" and " + 1.5" are not the literal 1
+# (spec_mutate.py's sites, text only). Red: the same generator without that rule makes " + 10" into "0" (x0).
+lit() { python3 -I - "$1" <<'PY'
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("sm", sys.argv[1]); sm = importlib.util.module_from_spec(sp); sp.loader.exec_module(sm)
+b = "def f (x : Nat) : Nat := x + 10 - 1000 + 1_000 + 1 - 1"
+print(" ".join(f"{p}@{b[i:i + 7].strip()}" for i, p, o, n in sm.sites(b, b.index(":=") + 2) if p in ("drop-plus1", "drop-minus1")))
+PY
+}
+HL="$W/lit-red"; mkdir -p "$HL"; sed '/the literal goes on/d; /if old\[-1\]\.isdigit() and re\.match/d' "$ROOT/scripts/spec_mutate.py" > "$HL/spec_mutate.py"
+lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
+[ "$lf" = "drop-plus1@+ 1 - drop-minus1@- 1" ] || r+="(f) literal sites [$lf], want only the literal 1 at the end; "
+[ "$(grep -c 'isdigit' "$HL/spec_mutate.py")" = 0 ] && [ "$(wc -w <<< "$lr")" -ge 5 ] || r+="(red f) without the rule: sites [$lr], expected the multi-digit literals too; "
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) multi-digit literals (+ 10, - 1000, + 1_000) are not the literal 1, red: without the rule they are"
 else echo "c130_spec_mutation WRONG $r"; fi
 
 # c133: global substitution
@@ -263,7 +276,7 @@ x=$(gate cc); [ "$x" = 1 ] && [ "$(st cc spec_mutation)" = FAIL ] && lg cc spec_
   || r+="(c) exit=$x spec_mutation=$(st cc spec_mutation) [$(lg cc spec_mutation | grep CONFIG)]; "
 if [ $redok = 1 ]; then
   for n in cb cc; do x=$(gate "$n" "$HC"); [ "$(st "$n" spec_mutation red)" = PASS ] || r+="(red $n) without the coverage rule: exit=$x spec_mutation=$(st "$n" spec_mutation red), expected PASS; "; done
-fi
+else r+="(red) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
   echo "c134_spec_mutation_coverage OK (a) zero_mutant_functions [twice] recorded; (b) an undeclared function with sites: FAIL; (c) a declared function with no site: FAIL; red: (b), (c) PASS without the coverage rule"
 else echo "c134_spec_mutation_coverage WRONG $r"; fi
