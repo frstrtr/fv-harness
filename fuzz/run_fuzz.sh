@@ -906,6 +906,8 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
         fi
         [ -z "${v2:-}" ] || { bad+="$k has extra fields; "; continue; }
         [ -n "${want[$k]+x}" ] || { bad+="unknown key $k; "; continue; }
+        [ -n "$v1" ] || { bad+="$k has no value; "; continue; }
+        [ -n "${want[$k]}" ] || { bad+="$k could not be measured (${k%_sha256} missing or unreadable); "; continue; }
         [[ "$seen" == *" $k "* ]] && { bad+="$k twice; "; continue; }
         seen+="$k "
         [ "$v1" = "${want[$k]}" ] || bad+="$k pinned ${v1:0:20}, used ${want[$k]:0:20}; "

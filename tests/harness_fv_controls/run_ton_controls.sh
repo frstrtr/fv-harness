@@ -25,7 +25,7 @@
 #                       the allowlist the clean child loads it, and a second check in run_fuzz.sh refuses the run (ERROR)
 #                       Signed coupling pins (spec/coupling.pins in the locked project): (f) every item pinned as
 #                       used: DRAFT PASS, the keys recorded; (g) another binding.py hash, (h) another code hash, (i) a
-#                       missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without
+#                       missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k) a signed lock without
 #                       coupling pins: BLOCKED (c5d pattern: an ephemeral key made in the control's own mktemp dir,
 #                       shredded after signing or by an EXIT trap, trusted only through the control's temporary pins
 #                       file, the run marked by the recorded hook FV_TEST_HOOK_EPHEMERAL_KEY so CLOSE refuses it; then
@@ -286,12 +286,13 @@ pin_run() { # pin_run ID PINS_FILE [HARNESS]
 P78="$OUT/c78-pins"; fresh "$P78"; pins_for > "$P78/good"
 sed 's/^binding.py .*/binding.py '"$Z"'/' "$P78/good" > "$P78/g"; sed 's/^code_hash .*/code_hash '"$Z"'/' "$P78/good" > "$P78/h"
 grep -v '^fv.toml ' "$P78/good" > "$P78/i"; { cat "$P78/good"; echo "extra_key 1"; } > "$P78/j"
+sed 's/^venv_requirements_lock_sha256 .*/venv_requirements_lock_sha256/' "$P78/good" > "$P78/m"   # (m) a key with no value
 pin_run c78f_pins_good "$P78/good"
-for k in g h i j; do pin_run "c78${k}_pins" "$P78/$k"; done
+for k in g h i j m; do pin_run "c78${k}_pins" "$P78/$k"; done
 jf="$OUT/c78f_pins_good/run/fuzz.json"
 jq -e '.verdict == "DRAFT PASS" and (.ton_tvm.coupling_pins.checked | length) >= 9' "$jf" > /dev/null 2>&1 \
   || r+="(f) exit=$(jq -r .exit "$jf" 2>/dev/null) [$(jq -r .detail "$jf" 2>/dev/null | cut -c1-90)]; "
-for c in "g:binding.py pinned" "h:code_hash pinned" "i:fv.toml not pinned" "j:unknown key extra_key"; do
+for c in "g:binding.py pinned" "h:code_hash pinned" "i:fv.toml not pinned" "j:unknown key extra_key" "m:venv_requirements_lock_sha256 has no value"; do
   k=${c%%:*}; want=${c#*:}; j="$OUT/c78${k}_pins/run/fuzz.json"
   { [ "$(jq -r .exit "$j" 2>/dev/null)" = 2 ] && jq -e --arg w "$want" '.detail | contains($w)' "$j" > /dev/null && [ ! -e "$OUT/c78${k}_pins/run/build" ]; } \
     || r+="($k) exit=$(jq -r .exit "$j" 2>/dev/null) [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
@@ -336,7 +337,7 @@ if grep -q 'c78 (l) red: the pin check removed' "$H/fuzz/run_fuzz.sh"; then
   jq -e '.verdict == "DRAFT PASS"' "$jl" > /dev/null 2>&1 || r+="(l) red did not pass without the check: exit=$(jq -r .exit "$jl" 2>/dev/null); "
 else r+="(l) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed; a canary library is loaded only by the three processes before the clean re-exec; red: kept by the allowlist, the clean child loads it and the run is ERROR); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
+  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed; a canary library is loaded only by the three processes before the clean re-exec; red: kept by the allowlist, the clean child loads it and the run is ERROR); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
 else
   echo "c78_ton_tvm_pins WRONG $r"; fails=1
 fi
