@@ -6,8 +6,10 @@
 #   (b) wallet v3 r2 under its signed lock, the campaign record naming other coupling pins: ERROR, "checked coupling pins";
 #   (c) the same with the fuzzed binding (binding.py) differing from its signed pins: ERROR, "differs from its signed
 #       coupling pins: binding.py";
-#   (d) the same, all consistent: CLOSED (REHEARSED in a pre-sign rehearsal), the closure naming the pins file.
-# Red: formal_task.py without its TON-TVM coupling block: (a), (b) and (c) are not refused for the pins.
+#   (d) the same, all consistent: CLOSED (REHEARSED in a pre-sign rehearsal), the closure naming the pins file
+#       (closure.json .fuzz.ton_tvm.coupling_pins.file_sha256 is the signed spec/coupling.pins).
+# Red: formal_task.py without its TON-TVM coupling block: (a), (b) and (c) each close (exit 0, CLOSED or REHEARSED),
+# so a red copy that fails for another reason is not read as a red.
 # Prints one line "c146_close_ton_pins OK|WRONG ...". The tasks are removed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -60,8 +62,9 @@ run_all ""
 { [ $RB = 3 ] && grep -q 'the campaign checked coupling pins' "$W/b.out"; } || r+="(b) exit=$RB [$(tail -1 "$W/b.out" | cut -c1-120)]; "
 { [ $RC = 3 ] && grep -q 'differs from its signed coupling pins: binding.py' "$W/c.out"; } || r+="(c) exit=$RC [$(tail -1 "$W/c.out" | cut -c1-120)]; "
 close d "$P3" "$L3" "$W/v3/run" "$W/d" "$W/v3/contract" "$W/v3/fuzz"; RD=$?
-{ [ $RD = 0 ] && [ "$(jq -r .state "$W/task-d/state.json" 2>/dev/null)" = "$CLOSED_STATE" ]; } \
-  || r+="(d) exit=$RD state=$(jq -r .state "$W/task-d/state.json" 2>/dev/null) [$(tail -1 "$W/d.out" | cut -c1-140)]; "
+DP=$(jq -r .fuzz.ton_tvm.coupling_pins.file_sha256 "$W/task-d/closure.json" 2>/dev/null)
+{ [ $RD = 0 ] && [ "$(jq -r .state "$W/task-d/state.json" 2>/dev/null)" = "$CLOSED_STATE" ] && [ "$DP" = "$PINS" ]; } \
+  || r+="(d) exit=$RD state=$(jq -r .state "$W/task-d/state.json" 2>/dev/null) closure pins=${DP:0:16} (want ${PINS:0:16}) [$(tail -1 "$W/d.out" | cut -c1-140)]; "
 # red: the same records under a formal_task.py without its TON-TVM coupling block
 HR="$W/red"; mkdir -p "$HR/scripts"; cp -r "$ROOT/scripts/." "$HR/scripts/"
 python3 -I - "$HR/scripts/formal_task.py" <<'PY'
@@ -77,9 +80,13 @@ if grep -q 'c146 red: no TON-TVM coupling check' "$HR/scripts/formal_task.py"; t
   grep -q 'must carry spec/coupling.pins' "$W/a-red.out" && r+="(red a) still refused for the pins; "
   grep -q 'the campaign checked coupling pins' "$W/b-red.out" && r+="(red b) still refused for the pins; "
   grep -q 'differs from its signed coupling pins' "$W/c-red.out" && r+="(red c) still refused for the pins; "
+  for k in a b c; do eval "rc=\$R${k^^}"
+    sr=$(jq -r .state "$W/task-$k-red/state.json" 2>/dev/null)
+    { [ "$rc" = 0 ] && [ "$sr" = "$CLOSED_STATE" ]; } || r+="(red $k) the red did not close: exit $rc, state $sr (want 0, $CLOSED_STATE) [$(tail -1 "$W/$k-red.out" | cut -c1-120)]; "
+  done
 else r+="(red) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins, (c) the fuzzed binding differs from the signed pins: each ERROR; (d) all consistent: $CLOSED_STATE; red: without the coupling check, none of (a)-(c) is refused for the pins"
+  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins, (c) the fuzzed binding differs from the signed pins: each ERROR; (d) all consistent: $CLOSED_STATE, the closure naming the signed pins file; red: without the coupling check, (a)-(c) each close ($CLOSED_STATE)"
 else
   echo "c146_close_ton_pins WRONG ${r% } (see $W)"; exit 1
 fi
