@@ -2,22 +2,68 @@
 
 `summary.txt` holds the one-line verdict of each acceptance control, `rehearsal.log` the task
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
-implementation language. They come from `tests/harness_fv_controls/run_controls.sh`,
-`tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run once on one gate host (Ubuntu,
-4 cores reserved, 3 h 2 min, of which the control suite took 2 h 35 min), with `FV_REQUIRE_LANGS="rust python evm tron-tvm"`, so every language control ran and
-none could SKIP.
+implementation language and each of the six signed TON-TVM wallet specs. They come from
+`tests/harness_fv_controls/run_controls.sh`, `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run
+once on one gate host (Ubuntu, 4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm"`, so
+every language control ran and none could SKIP. The run took 11 h 17 min (2026-12-06, 06:51:06 to 18:08:41 +04): the
+control suite 9 h 49 min, of which the TON-TVM block about 6 h 39 min (from the end of the classification block's
+output to the end of `ton.out`; the suite logs no time per block), then the rehearsals.
 
-The run was on 68d0ac2, deployed with its `DEPLOYED_MANIFEST.sha256`, so the harness record reads clean
-(`"dirty": false`) before and after the run. The release head differs from 68d0ac2 only in this directory and in
-`CHANGELOG.md`, which the suite does not read: at 68d0ac2, `git grep -l -E 'evidence' -- tests scripts fuzz prover config examples
-':!tests/harness_fv_controls/evidence'` names only `scripts/disk_guard.sh`, whose match is a comment. Both rehearsal
-logs start with their run identifier and the harness commit.
+The run was on c663b94, a clean deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`); the host's
+`config/hosts.env` was copied in after the manifest, so the harness record, printed in the run's queue log before and
+after the run, reads `"dirty": false` with `"extra": ["config/hosts.env"]` both times (the rehearsal logs' RUN lines
+keep only the commit and `dirty`). The release head differs from c663b94 only in this directory and in documentation
+the suite does not read (`CHANGELOG.md`, `docs/TON-TVM-REFERENCE.md`, `docs/USAGE.md`). Both rehearsal logs start with
+their run identifier and the harness commit. In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT` (6
+places); nothing else is changed. A first start on the same commit was stopped after about a minute, because that
+deployment's manifest had included the host's `config/hosts.env`; nothing from it is used.
 
-Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 9164 MiB above the
-start (1089 samples; `df` on zfs with lz4, so compressed bytes; the v0.3.4 run's peak, 8491 MiB, was about 20 GB in
-apparent size). On the hosted CI runner
-(ext4), where most language toolchains are absent, the suite took about 13 GiB (27 GiB free before it, 14 GiB after,
-measured on 2d05bf0).
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 10584 MiB above the
+start (4062 samples; `df` on zfs with lz4, so compressed bytes).
+
+`classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run (126 OK,
+158 NO): every PASS record has a complete classification except the controls whose subject is a classification or
+retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d)
+and c124's first run, whose subject is the source record or the environment; c124's caller sets
+`FV_NO_CLASSIFY=1`, recorded; c111, whose `classes.py` raises on purpose: the verdict stays PASS and the
+classification is refused), and the fuzz records that c115 (f), c119, c121, c122, c125, c132 and c146 write by hand
+(no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
+controls' own refusals and reds.
+
+Result: 138 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
+The state-machine rehearsal passed every step (20 OK). Every language (cpp, rust, python, evm, tron-tvm) reached
+CLOSED, with the closure naming its language and implementation, and its drift implementation reached CPP_BUGFIX;
+the six TON-TVM wallet specs (v1 r3, v2 r2, v3 r2, v4 r2, v5 r1, highload v3), under their signed locks, each
+reached CLOSED.
+
+## Controls added and changed in v0.4.0
+
+The reds are in `red-v040.txt`: c127, c128, c136, c139 to c145, each run against the code without its feature
+(mostly the parent of the commit that brought it), with the WRONG line it gave, and the greens of the same control
+files. Controls whose red runs inside the control itself, in every suite run, name it in their `summary.txt` line:
+c78 (e) and (l), c127 (d), c129, c130 (b), (d) and (f), c133 (a), (d)-(g), c134 and c146. The TON-TVM controls
+(c76 to c87, c110, c111) are themselves drift and refusal checks: each wrong wallet must FAIL and each refused input
+must be BLOCKED or ERROR. CI has no TON-TVM install and skips them, so this run is their evidence. c135 (the gate's
+child environment) came with v0.3.4, c137 and c138 with v0.3.5 (`red-v035.txt`).
+
+The history of the v0.4.0 line was rewritten before this run (commit messages, and three comment lines of
+`tests/presign_rehearsal.sh` in the commits that had them; every tree otherwise the same). Some reds ran on
+deployments made from the same trees before the rewrite; `red-v040.txt` names them by the rewritten commits and
+says where a tree differs.
+
+Eight commit messages of this release name a commit of the line as it was before the rewrite; the messages are not
+changed. Read each through this list (the name before the rewrite, then the commit in this history):
+
+| message of | names | read as |
+|---|---|---|
+| 0ab95c4 | 6886366 | d426340 |
+| af84361 | c6b2484 | 5a1c5e7 |
+| 2536a18 | 50063cd | 3b258be |
+| b9fa502, 5a5c96d | 3f458f3 | 47f670c |
+| 25b1ff6, 777c928 | 20c2691 | 49c7e87 |
+| 7604bb6 | 760cc40, 2fbfa12 | 9a87265, 0af67fe |
+
+## Commit names in red-v034.txt
 
 Every commit this directory cites for a run is in the release history; the draft commits in the table and the
 paragraph below are named only to map them. Some reds of v0.3.4 ran on commits of an earlier draft of this branch
@@ -40,22 +86,12 @@ Five commit messages of this history still name draft commits (the history is no
 d67d5b5 names c4bbbfe, ab0437f names cfcec03, 57072ae names 4a32f23, and 7502280 names 5ffb6f4 and 681a5d5. Read
 each through the table above.
 
-`classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run: every PASS
-record has a complete classification except the controls whose subject is a classification or retention error or a
-skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d) and c124's first run, whose subject is the
-source record or the environment; c124's caller sets `FV_NO_CLASSIFY=1`, recorded), and the fuzz records c115 (f),
-c119, c121, c122 and c125 write by hand (no classes) to test CLOSE.
-
-`clang18-and-red.txt` (from v0.3.4, run on 89838a2; not run again for v0.3.5): c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
+`clang18-and-red.txt` (from v0.3.4, run on 89838a2; not run again for v0.3.5 or v0.4.0): c89, c112 and c116 on a clang 18 host, as on the hosted runner where v0.3.2's CI failed
 (ubuntu:24.04, pinned by digest, workflow A1's packages, no network after the install). Before the recorded current
 input the stop was ERROR (fail-closed); with it, c89 and c112 FAIL as on the gate host, and c116 is ERROR for a trap,
 an AddressSanitizer, a LeakSanitizer and an UndefinedBehaviorSanitizer stop and the target calling `exit()`. Also c116's
 reds on the gate host: the fail-closed rule removed (a trap: PASS), and the earlier narrow stop rule (the other four:
 PASS, in `red-v033.txt`).
-
-Result: 106 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
-The rehearsal passed every step. Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure
-naming its language and implementation, and its drift implementation reached CPP_BUGFIX.
 
 ## Controls added and changed in v0.3.5
 
@@ -79,7 +115,7 @@ and c67 only gained a bound: c40's red was made by removing its SIGINT, and c66 
 - c40, c66 and c67 wait at most 60 s for the worker after `guard.stop`, sending SIGINT again every second. On v0.3.4,
   c40 waited on a batch nobody signalled until the red's 300 s cap; with the bound, the same case is WRONG after 60 s.
 
-Note on three commit messages of this release. All three call CI run 46805747279, whose job was cancelled at the 2 h
+Note on three commit messages of v0.3.5. All three call CI run 46805747279, whose job was cancelled at the 2 h
 limit inside c40, "public CI"; it was an internal CI run. c2c088a also calls the race c137 tests "the race behind
 the c40 stall", and ff177fa says c40 waited on a batch the SIGINT never reached. Neither cause is established: c40
 stops only after a RESUME and a running batch, both candidate mechanisms are bounded by 600 s, and the stall lasted
@@ -258,6 +294,7 @@ tampered file or bundle, a fake reading) and requires the verdict that input cal
   c6, c7, c10 to c13 and c48's drift run find at the replay of the fixture corpus in every past run,
   so no search budget is involved.
 
-Host paths are replaced by `<harness>`, `<fv_root>` and `<home>`. Hosted CI runs the gate and C++
-controls; the language controls (c15–c29) are verified by runs like this one, on a host with the
-toolchains.
+In `red-v034.txt` and in this README's sections up to v0.3.4, host paths are replaced by `<harness>`,
+`<fv_root>` and `<home>`; in the v0.4.0 run's `summary.txt` the FV_ROOT path is written `FV_ROOT`. Hosted CI
+runs the gate and C++ controls; the language controls (c15–c29) are verified by runs like this one, on a host with
+the toolchains.

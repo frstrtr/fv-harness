@@ -81,8 +81,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   mis-counted action-phase balance, a cleanup at the wrong time, among others. Statements were added until every
   mutant was ruled out (230 of 230, none declared equivalent), each proved in the reference solution. Eight of the
   nine specs gained statements; the conservation fixture gained only its mutants and their kills. No implementation
-  was found wrong, and no model changed. All nine example locks are
-  signed with the FIXTURE-ONLY key; the old fixture key SHA256:R6l4… is retired.
+  was found wrong, and no model changed. All nine example locks are signed with the FIXTURE-ONLY key.
 - **Toolchain trees by digest.** The gate records the digest of the Lean toolchain tree it ran
   (`scripts/tree_digest.sh`) and BLOCKS when the host pins another (`FV_LEAN_TC_TREE_SHA256`); the campaign records
   the Lean and Python venv trees it built with (`env.trees`), and CLOSE refuses a record whose tree differs from the
@@ -164,14 +163,16 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   the end. Every git call of `formal_task.py` runs with `GIT_OPTIONAL_LOCKS=0`: in a harness that is a git checkout,
   `git status` (the harness record of CLOSE) refreshed the index and wrote `.git/index.lock` in the checkout, which
   c143 caught on the CI runner (a deployment has no `.git`).
-- **What ran for this release.** TO-CONFIRM-BEFORE-TAG: The evidence run ran on the release host, on a deployment of
-  the release commit without `.git`. It ran every control with all language toolchains required (`FV_REQUIRE_LANGS`:
-  Rust, Python, EVM, TRON-TVM, TON-TVM), so a missing toolchain there fails and is not skipped, then the state-machine
-  rehearsal and the language rehearsal of all eleven targets: C++, Rust, Python, EVM, TRON-TVM and the six TON-TVM
-  wallets. The CI run, on a git checkout, skips the controls that need the Rust, Python, EVM, TRON-TVM or TON-TVM
-  toolchains (all TON-TVM controls among them: c76–c87, c110, c111), the ssh controls whose test sshd needs a user
-  systemd manager (c46, c58, c141), c65 (a build sysroot) and c88 (gpg); the evidence run ran all of them. Only CI
-  covers the git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence deployment has no `.git`.
+- **What ran for this release.** The evidence run ran on the gate host, on a deployment without `.git` of c663b94 (the
+  release commit differs from it only in documentation and the evidence directory), in 11 h 17 min (2026-12-06). It
+  ran every control with all language toolchains required (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM),
+  so a missing toolchain there fails and is not skipped: 138 top-level controls OK, none WRONG or skipped; then the
+  state-machine rehearsal (20 OK) and the language rehearsal with all eleven targets CLOSED: C++, Rust, Python, EVM,
+  TRON-TVM and the six TON-TVM wallets. The CI run, on a git checkout, skips the controls that need the Rust, Python,
+  EVM, TRON-TVM or TON-TVM toolchains (all TON-TVM controls among them: c76–c87, c110, c111), the ssh controls whose
+  test sshd needs a user systemd manager (c46, c58, c141), c65 (a build sysroot) and c88 (gpg); the evidence run ran
+  all of them. Only CI covers the git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence
+  deployment has no `.git`.
 - **The emulator's settings are checked.** `fuzz/ton-tvm/fv_ton_tvm.py` stops with an executor ERROR when the
   emulator refuses the fixed time, the random seed or the logical time; before, a refusal left the emulator's own
   default in place.
@@ -224,8 +225,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - Some TON-TVM contract defects (a malformed out-list, an account left inactive, a libFuzzer timeout) end in an
     executor ERROR, not a FAIL with a reproducer. They fail closed.
   - The pre-sign rehearsal's toolchain copies are hard links of the real trees; they are not made read-only.
-  - `fuzz/ton-tvm/tycho-driver/Cargo.toml` still carries a project-internal label in a comment. The file is pinned
-    (`FV_TON_TVM_TYCHO_SRC_SHA256`), so the comment is corrected together with that pin in v0.4.1.
+  - `fuzz/ton-tvm/tycho-driver/Cargo.toml` has a comment that cites a rule name not defined in this repository. The
+    file is pinned (`FV_TON_TVM_TYCHO_SRC_SHA256`), so the comment is corrected together with that pin in v0.4.1.
 
 ## Changes in v0.3.5
 

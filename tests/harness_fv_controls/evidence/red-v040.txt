@@ -1,13 +1,87 @@
-# v0.4.0 reds: each new or changed control run against the code without its feature. WRONG is the expected result
-# here. Entries are added as the reds run; a red run inside a pre-sign rehearsal is rehearsal material (never
-# evidence) and is re-run for the evidence after the operator signs the fixture locks.
+# v0.4.0 reds: each new or changed control run against the code without its feature (the parent of the commit that
+# brought it, or the release code with only that feature removed), on the gate host, cores 12-13 (reds) and 14-15
+# (greens), 2026-12-06. WRONG is the expected result here. Every commit named is in the release history.
 #
-# c128_falsify: committed in 760cc40 (2026-11-30) without its red/green pair. It never ran green on any host before
-# 2026-12-03: its first full run (the pre-sign rehearsal of 2026-12-02 on 2fbfa12) was WRONG on every case, because
-# prover/falsify.sh compiled FvFalsify.lean with the jail's working directory /tmp/home and Lean refused the input
-# ("must be contained in root directory"). The fix (falsify.sh --chdir) and c128's first green are on a later commit;
-# the 2fbfa12 run stands as its red.
-# With the falsifier building (aa3993e), c128 (c) still failed (green attempt on ed3ea34, pre-sign rehearsal
-# rh-20261203T085521-Z73asJ, 2026-12-03): FV_TEST_HOOK_FALSIFY_LIE=0 names one index, feeOf_le has more sampled
-# binders, and FvFalsify.lean read the missing ones with get! ("PANIC at List.get! ... invalid index", lean exit 134,
-# verdict error). A forced tuple now has one index per sampled binder (missing ones 0), each clamped to its list.
+# How they ran: each red is the control as released (its section cut from the suite script, preamble and section
+# verbatim) run on a clean deployment (git archive, no .git) of the base commit. The run directories are under
+# FV_ROOT/runs. The deployments were made from the same trees before the history was rewritten: a commit from bb6151a
+# to c1dac1a has the same tree as the one deployed except three comment lines of tests/presign_rehearsal.sh, which
+# only c140 (c) runs; the difference is comments only. Every other commit named has the same tree.
+#
+# Trust files: the bases from bb6151a up to the re-signing of the example locks (25b1ff6, 2026-12-04) carry a
+# conservation lock that no longer matched the unchanged fixtures/conservation, so a run there stopped at BLOCKED
+# ("spec project differs from its lock") before it reached the feature. Where an entry says "trust files from fb7477a",
+# exactly these four files were taken from fb7477a and nothing else (fixtures/conservation is the same in both):
+#   90bd766c35d23a4533e63c6b3db2019e4a84fcc77effe75a2ae71b6bda98bf73  config/signer_pins.txt
+#   fd41b28de34de77e7026f2d5f382e4af737dddd75466a638c60b7809cd8f6dbb  locks/conservation.sha256
+#   62b2b633f5a1dfd533c9d29f5361a42f10a8441c6f15912d1eda18f427a38bbb  locks/conservation.sha256.sig
+#   18e50a88cf9f925bea62c844e3b5d3d9bde4586e15531b33c00a3466782f79c5  locks/conservation.allowed_signers
+# Each WRONG line below comes from the stage under test, not from another stage (checked line by line); the one
+# qualification is c145 (c)'s symbolic-link case, noted at its entries.
+#
+# Greens: the same control files on fb7477a (runs/v040-reds.Z11B: c127, c128, c136, c139, c140, c141 with c46 and
+# c58, c142, c143, c144, each OK) and on f14aaf3 (runs/v040-r10.EBqs: c145, c146, c129-c131, c133, c134, each OK).
+# Lines are trimmed; "FV_ROOT/" stands for the gate host's FV_ROOT.
+
+# c127_toolchain_tree, base 7a346ad (parent of 31a58a3, which brought the toolchain tree digests); runs/v040-reds.Z11B.
+# (d) is the control's own red: its patch targets later code and does not apply on this base, so (d) is not part of
+# this red; (a), (b), (c) and (e) are.
+c127_toolchain_tree    WRONG  (a) exit=0 {"verdict":"PASS","toolchain_tree":null}; (b) exit=3 toolchain= lint=PASS; (c) exit=0 [no mismatch]; (d) the red patch did not apply; (e) exit=3 {"toolchain_tree":{"match":null,"sha256":null},"settings_overrides":null};
+# c127 (e), base 6b33b43 (parent of 468a58c, a caller's toolchain pin recorded as an override); trust files from
+# fb7477a; runs/v040-r10.EBqs. (a)-(d) pass there: the digest check is older.
+c127_toolchain_tree    WRONG  (e) exit=3 {"toolchain_tree":{"match":"yes","sha256":"36bf931bb0bfa5aa697f4a00c74f8e26c243a8eb3ee9ea8376df8e87744793d5"},"settings_overrides":[]};
+
+# c128_falsify: method (c) came in 9a87265 (2026-11-30) without a red/green pair. Its first full run failed on every
+# case: prover/falsify.sh compiled FvFalsify.lean with the jail's working directory and Lean refused the input. Fixed
+# in 7604bb6 (falsify.sh compiles from its output directory). Then (c) still failed: FV_TEST_HOOK_FALSIFY_LIE=0 names
+# one index, feeOf_le has more sampled binders, and FvFalsify.lean read the missing ones with get! (a panic, lean exit
+# 134). Fixed in 9656865 (a forced tuple has one index per sampled binder). The two reds are those parents.
+# Base fddee62 (parent of 7604bb6); trust files from fb7477a; runs/v040-r10.EBqs
+c128_falsify WRONG (a) feeOf_le=error transfer_source_le=error; (b) bad_succ=error; (c) lie=error {"detail":"the falsifier does not build ..."}; (d) on: {"state":"ERROR", ... "falsified":3,"refuted":0}
+# Base a766f58 (parent of 9656865); trust files from fb7477a; runs/v040-r10.EBqs
+c128_falsify WRONG (c) lie=error {"detail":"no falsifier verdict (exit 134; ...)"}
+
+# c136_gate_tmpdir, base 5003340 (parent of 6b33b43, the audit's temporary files in RUN/tmp); trust files from
+# fb7477a; runs/v040-r10.EBqs. The gate PASSes; its temporary files go to the host's /tmp.
+c136_gate_tmpdir       WRONG  (a) exit=0 tmp=missing left=[] inner.env TMPDIR=[]; (b) exit=0 created in /tmp: [/tmp/tmp.XXFEM0G2 /tmp/tmp.XXG6H54Y /tmp/tmp.XXJDFmOF /tmp/tmp.XXOLeB4Z /tmp/tmp.XXjRR1zK]; created in RUN/tmp: 0;
+
+# c139_fuzz_tmpdir, base 269ca19 (parent of 0af67fe, the campaign's temporary files in RUN/tmp); trust files from
+# fb7477a; runs/v040-r10.EBqs
+c139_fuzz_tmpdir WRONG exit=0 merge control file [/tmp/libFuzzerTemp.Merge3025839.txt] RUN/tmp mode [none] left [] {"verdict":"PASS","detail":"no mismatch","tmpdir":null}
+
+# c140_rehearsal_overrides, base 0af67fe (parent of 8a36ee1, FV_REHEARSAL_* not an override in a rehearsal's run);
+# trust files from fb7477a; runs/v040-r10.EBqs. (c) runs the rehearsal runner inside the control's own directory.
+c140_rehearsal_overrides WRONG (a) exit=0 {"verdict":"PASS","detail":"no mismatch","rehearsal":"c140-rehearsal-a","overrides":["FV_REHEARSAL_LINK_DIRS","FV_REHEARSAL_REAL_HARNESS","FV_REHEARSAL_SIGNER_FP"]}; (c) dangling: exit=1 [...] outside: exit=1 [...] rehearsal dir created;
+
+# c141_ssh_control_path, base 8a36ee1 (parent of fddee62, the ssh control socket in a short directory of its own);
+# trust files from fb7477a; runs/v040-r10.EBqs. c46 and c58 are OK on the same base.
+c141_ssh_control_path WRONG (a) --out of 105 chars: exit=3 {"verdict":"ERROR","detail":"cannot open the ssh connection to worker LOCALTEST","control_dir":null} left=[]; (b) no XDG_RUNTIME_DIR: exit=0 {"verdict":"PASS","detail":"no mismatch","control_dir":null}; (c) XDG_RUNTIME_DIR of 163 chars: exit=0 {"verdict":"PASS","detail":"no mismatch"} left=[];
+
+# c142_seed_replay, base 45d0086 (parent of 028e99a, the drawn seed recorded); trust files from fb7477a;
+# runs/v040-r10.EBqs
+c142_seed_replay WRONG (a) fuzz.json .seed is [absent]; (b) the drift: fuzz.json .seed is [absent];
+
+# c143_task_tmp, base a34246a (parent of eec3d18, each step's scratch in TASK/tmp); trust files from fb7477a;
+# runs/v040-r10.EBqs
+c143_task_tmp WRONG writes outside FV_ROOT or UNKNOWN: a-decompose: 2 /tmp/tmp.vs0BoQevj2 openat;1 /tmp/tmp.vs0BoQevj2 unlinkat; a-spec-lock: 2 /tmp/tmp.7G0seMygua openat;1 /tmp/tmp.7G0seMygua unlinkat; b-close: 2 /tmp/tmp.1qqucxPQiW openat;1 /tmp/tmp.1qqucxPQiW unlinkat; 41 successful syscall(s) on the decoy TMPDIR (...)
+# c143's git-checkout path, base 3b258be (parent of b202c2f, git without optional locks): the harness a git clone at
+# 3b258be outside a separate FV_ROOT (toolchains hard-linked); runs/v040-reds.Z11B. The green: a clone of fb7477a, OK.
+c143_task_tmp WRONG writes outside FV_ROOT or UNKNOWN: b-close: 1 .../clone-red/.git/index.lock openat;1 .../clone-red/.git/index.lock unlink;
+
+# c144_fetch_pinned on fb7477a with the digest comparison in scripts/fetch_pinned.sh replaced by "if false" (the
+# patch applied: 1 line); runs/v040-reds.Z11B
+c144_fetch_pinned WRONG  (b) exit 0 (want 1): fetch_pinned: .../t.bin sha256 6427a539b36d253c; (b) OUT written although the digest differs; (b) no 'digest mismatch' line; (c) exit 0 (want 1): ... (c) OUT written although the digest differs; ...
+
+# c145_task_concurrency (a)-(c), base da91afe (the code before the step lock), a clean deployment without .git, with
+# the control as released placed on it: the deployment's record shows tests/harness_fv_controls/c145_task_concurrency.sh
+# as extra (the base has no such file), sha256 eb198e3ca31d19a134994bf96df651f7aad108871e4c893e98d93df498adb006;
+# runs/v040-c145red.WwHo, after the evidence run.
+c145_task_concurrency WRONG (a) status removed the running step's TASK/tmp; (a) set removed the running step's TASK/tmp; (a) the second audit was not refused: exit 0 (want 4), audit-2 started: ...; (a) the refused second audit removed TASK/tmp; (b) the step lock is still held (or missing) after the step; (c) init of the name _c145-CP99: exit 0, task directory made (want 1, refused, absent): ...; (c) a step on a symbolic-link task directory: exit 3 (want 1, refused) ...
+# c145_task_concurrency (c), on fb7477a (the step lock before task names were checked), the control of f14aaf3;
+# runs/v040-r10.EBqs. (a) and (b) pass there. In both c145 reds the symbolic-link case ends exit 3 ("'audit' is not
+# legal in state COUPLE"): it shows that the old code does not refuse a linked task directory (exit 3, want 1), not
+# that a step runs there without the lock.
+c145_task_concurrency WRONG (c) init of the name _c145-kvPF: exit 0, task directory made (want 1, refused, absent): ...; (c) a step on a symbolic-link task directory: exit 3 (want 1, refused), state.json unchanged: error: 'audit' is not legal in state COUPLE (legal from ['AUDIT']);
+
+# Controls whose red runs inside the control itself, in every suite run (their OK lines in summary.txt name the red):
+# c78 (e) and (l), c127 (d), c129, c130 (b), (d) and (f), c133 (a), (d)-(g), c134, c146.

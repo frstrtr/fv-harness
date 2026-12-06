@@ -1,4 +1,4 @@
-RUN 20261202T185848-4086556 harness {"commit":"68d0ac2135bd78e7fb4b3ca9c5e98a927d8b20a4","dirty":false}
+RUN 20261206T164207-4149377 harness {"commit":"c663b944d4836fd811a5a058c5e72092c1124e4f","dirty":false}
 OK    cpp: CLOSED, closure fuzz.lang cpp, impl 1 file(s) from cpp/impl
 OK    cpp: drift (cpp/impl-buggy) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    rust: CLOSED, closure fuzz.lang rust, impl 1 file(s) from impl
@@ -9,3 +9,9 @@ OK    evm: CLOSED, closure fuzz.lang evm, impl 1 file(s) from contract, evm pins
 OK    evm: drift (contract-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    tron-tvm: CLOSED, closure fuzz.lang tron-tvm, impl 1 file(s) from contract, tron-tvm pins recorded
 OK    tron-tvm: drift (contract-drift) -> CPP_BUGFIX: regression replay failed on the persisted corpus: oracle/implementation mismatch
+OK    ton-v1r3: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    ton-v2r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    ton-v3r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    ton-v4r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    ton-v5r1: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    ton-hl3: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
