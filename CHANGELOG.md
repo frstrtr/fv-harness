@@ -168,11 +168,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   ran every control with all language toolchains required (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM),
   so a missing toolchain there fails and is not skipped: 138 top-level controls OK, none WRONG or skipped; then the
   state-machine rehearsal (20 OK) and the language rehearsal with all eleven targets CLOSED: C++, Rust, Python, EVM,
-  TRON-TVM and the six TON-TVM wallets. The CI run, on a git checkout, skips the controls that need the Rust, Python,
-  EVM, TRON-TVM or TON-TVM toolchains (all TON-TVM controls among them: c76–c87, c110, c111), the ssh controls whose
-  test sshd needs a user systemd manager (c46, c58, c141), c65 (a build sysroot) and c88 (gpg); the evidence run ran
-  all of them. Only CI covers the git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence
-  deployment has no `.git`.
+  TRON-TVM and the six TON-TVM wallets. The hosted CI run, on a git checkout, skips the controls that need the Rust,
+  Python, EVM, TRON-TVM or TON-TVM toolchains (all TON-TVM controls among them: c76–c87, c110, c111) and c65 (a build
+  sysroot); it runs the ssh controls (c46, c58, c141) and c88 (gpg). The evidence run ran all of them. Only CI covers
+  the git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence deployment has no `.git`.
 - **The emulator's settings are checked.** `fuzz/ton-tvm/fv_ton_tvm.py` stops with an executor ERROR when the
   emulator refuses the fixed time, the random seed or the logical time; before, a refusal left the emulator's own
   default in place.
