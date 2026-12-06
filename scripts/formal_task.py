@@ -42,6 +42,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 import shutil
 import stat
 import subprocess
@@ -108,7 +109,7 @@ class Task:
         """Replace state.json atomically: a new file in the task directory, written and synced, then renamed over the old
         one, so a reader sees the old or the new state, never a partial file."""
         data = json.dumps(st, indent=2, ensure_ascii=False).encode()
-        tmp = self.dir / f".state.json.{os.getpid()}.tmp"
+        tmp = self.dir / f".state.json.{secrets.token_hex(8)}.tmp"   # a fresh name: never a stale file of a reused pid
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
         try:
             view = memoryview(data)
@@ -119,6 +120,11 @@ class Task:
             os.close(fd); os.unlink(tmp); raise
         os.close(fd)
         os.replace(tmp, self.file)
+        dfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)   # the rename itself survives a crash
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
 
     def move(self, st: dict, to: str, note: str, **art):
         st["history"].append({"t": now(), "from": st["state"], "to": to, "note": note, **art})
@@ -1233,9 +1239,11 @@ def main():
     # step lock, TASK/step.lock (flock, exclusive, released when the process ends); a second step on the same task is
     # refused (exit 4) and changes nothing. Every command refuses a task directory, or FV_ROOT/tasks, that is a
     # symbolic link; a step opens the task directory without following links and its lock relative to it, and checks
-    # that the path still names that directory once the lock is held. Holding the lock, the step uses TASK/tmp as its
-    # scratch: one that is still there was left by a step that was killed, and is cleared. state.json is replaced
-    # atomically (written beside it, then renamed).
+    # that the path still names that directory once the lock is held (once only: later operations use the path, and
+    # FV_ROOT/tasks is checked before the open, so a same-user swap after that check is not caught). Holding the lock,
+    # the step uses TASK/tmp as its scratch: one that is still there was left by a step that was killed, and is
+    # cleared. state.json is replaced atomically (written beside it under a fresh name, then renamed; the directory is
+    # synced).
     # init, tree, harness and a step on a task that does not exist use FV_ROOT/tmp/<command>.XXXXXX and never touch
     # TASK/tmp (control c145). status and set read and write state.json only and get no scratch, nor does harness when
     # FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.

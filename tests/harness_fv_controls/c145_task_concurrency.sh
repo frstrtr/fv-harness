@@ -7,9 +7,9 @@
 #       nothing; the first audit ends as it would alone: exit 0, the task in COUPLE, its verdict PASS;
 #   (b) afterwards no TASK/tmp is left, the step lock is free, and `status` still works;
 #   (c) no task without a step lock: `init` of a name outside the allowed set (here "_TASK") is refused (exit 1) and
-#       makes nothing; with the task's step lock held (as by a running step), a step that is legal in the task's state
-#       (`couple`), named through a symbolic link to the task directory, is refused (exit 1) and changes nothing: no
-#       scratch, no state change;
+#       makes nothing; with the task's step lock held (as by a running step; checked: a step on the task itself is
+#       refused with exit 4 meanwhile), a step that is legal in the task's state (`couple`), named through a symbolic
+#       link to the task directory, is refused (exit 1) and changes nothing: no scratch, no state change;
 #   (d) `set` through that link is refused (exit 1) and changes nothing;
 #   (e) a step lock that is a hard link to another file, or a FIFO, is refused (exit 1); the other file is unchanged;
 #   (f) with FV_ROOT/tasks itself a symbolic link (a separate FV_ROOT), `status` is refused (exit 1);
@@ -75,6 +75,8 @@ if [ -z "$why" ]; then
   ln -s "$TD" "$FV_ROOT/tasks/$LNK"; s0=$(sha256sum < "$TD/state.json")
   python3 -I -c 'import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); time.sleep(900)' \
     "$TD/step.lock" & HOLD=$!; sleep 1
+  (cd "$W" && "${FT[@]}" audit "$T") > "$W/audit-held.out" 2>&1; rh=$?   # the holder really holds the lock
+  { [ "$rh" = 4 ] && kill -0 "$HOLD" 2>/dev/null; } || why+="(c) the lock holder does not hold the step lock: a step on the task gave exit $rh (want 4): $(tail -1 "$W/audit-held.out" | cut -c1-120); "
   (cd "$W" && timeout 600 "${FT[@]}" couple "$LNK") > "$W/couple-link.out" 2>&1; rl=$?
   kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null; HOLD=""
   { [ "$rl" = 1 ] && grep -q "is a symbolic link" "$W/couple-link.out" && [ "$(sha256sum < "$TD/state.json")" = "$s0" ] \
@@ -99,7 +101,7 @@ if [ -z "$why" ]; then
     || why+="(f) status with a linked FV_ROOT/tasks: exit $rf (want 1, refused): $(tail -1 "$W/status-linked-tasks.out" | cut -c1-120); "
   if command -v strace > /dev/null; then
     (cd "$W" && strace -f -qq -o "$W/set.strace" -e trace=rename,renameat,renameat2 "${FT[@]}" set "$T" --budget 8) > "$W/set-trace.out" 2>&1; rg=$?
-    { [ "$rg" = 0 ] && grep -qE "rename(at2?)?\(.*\.state\.json\.[0-9]+\.tmp\".*state\.json\"" "$W/set.strace" \
+    { [ "$rg" = 0 ] && grep -qE "rename(at2?)?\(.*\.state\.json\.[0-9a-f]+\.tmp\".*state\.json\"" "$W/set.strace" \
       && [ "$(jq -r .budget "$TD/state.json")" = 8 ] && [ -z "$(find "$TD" -maxdepth 1 -name '.state.json.*' | head -1)" ]; } \
       || why+="(g) set: exit $rg, budget $(jq -r .budget "$TD/state.json" 2>/dev/null) (want 0, 8), renames [$(grep -c rename "$W/set.strace" 2>/dev/null)], left [$(find "$TD" -maxdepth 1 -name '.state.json.*' | head -1)]; "
     G=traced

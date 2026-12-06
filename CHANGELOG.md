@@ -27,9 +27,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   opens its step lock relative to it, and checks, once the lock is held, that the path still names that directory.
   `state.json` is written beside itself and renamed over the old file, so a reader sees the old or the new state,
   never a partial file (v0.4.0 stated that a `run` reloading the state while `set` wrote it could stop with a JSON
-  error). Control c145 gains (d) `set` through a link, (e) a step lock that is a hard link or a FIFO, (f) a linked
-  `FV_ROOT/tasks` and (g) the rename, traced; its (c) now holds the step lock and runs a step that is legal in the
-  task's state through the link.
+  error); the directory is synced after the rename. Control c145 gains (d) `set` through a link, (e) a step lock that
+  is a hard link or a FIFO, (f) a linked `FV_ROOT/tasks` and (g) the rename, traced (SKIP of (g) where strace is not
+  installed, as on the hosted CI runner if it lacks it); its (c) now holds the step lock (checked: a step on the task
+  itself is refused with exit 4 meanwhile) and runs a step that is legal in the task's state through the link.
+  Stated limit: the path is compared with the opened directory once, when the lock is taken; later operations use
+  the path, and `FV_ROOT/tasks` is checked before the open, so a swap by the same user after that is not caught.
 
 ## Changes in v0.4.0
 
