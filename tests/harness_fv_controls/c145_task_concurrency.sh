@@ -7,14 +7,22 @@
 #       nothing; the first audit ends as it would alone: exit 0, the task in COUPLE, its verdict PASS;
 #   (b) afterwards no TASK/tmp is left, the step lock is free, and `status` still works;
 #   (c) no task without a step lock: `init` of a name outside the allowed set (here "_TASK") is refused (exit 1) and
-#       makes nothing; a step on a task directory that is a symbolic link (to this task's) is refused (exit 1) and
-#       changes nothing: no scratch, no state change.
+#       makes nothing; with the task's step lock held (as by a running step), a step that is legal in the task's state
+#       (`couple`), named through a symbolic link to the task directory, is refused (exit 1) and changes nothing: no
+#       scratch, no state change;
+#   (d) `set` through that link is refused (exit 1) and changes nothing;
+#   (e) a step lock that is a hard link to another file, or a FIFO, is refused (exit 1); the other file is unchanged;
+#   (f) with FV_ROOT/tasks itself a symbolic link (a separate FV_ROOT), `status` is refused (exit 1);
+#   (g) `set` replaces state.json by a rename of a file written beside it (traced), and leaves no such file behind.
+#       SKIP of (g) only without strace.
 # `set` loads and saves the whole state.json without the step lock, so its change can be lost when a running step saves
 # later; that is not asserted here (stated limit).
 # Red (v0.4.0 before the step lock): every command took TASK/tmp and cleared one it found, so `status` removed the
 # running step's scratch: the audit ends in ERROR (its lock check cannot make a temporary file), and the second audit
-# is not refused. Red for (c) (the step lock before names were checked): init accepts "_TASK", and the step on the
-# symbolic-link directory runs without the lock. Prints one line "c145_task_concurrency OK|WRONG ...". The task is
+# is not refused. Red for (c) (the step lock before names were checked): init accepts "_TASK", and the step through
+# the link runs although the lock is held (the task leaves COUPLE). Red for (d), (f), (g): v0.4.0 (set writes through
+# the link; a linked FV_ROOT/tasks is used; state.json is written in place). Red for (e): this formal_task.py without its
+# step-lock file check (the other file is truncated). Prints one line "c145_task_concurrency OK|WRONG ...". The task is
 # removed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -24,7 +32,8 @@ FT=(python3 -I "$ROOT/scripts/formal_task.py")
 T="c145-$(basename "$W" | cut -d. -f2 | tr -c 'A-Za-z0-9\n' '-')"; TD="$FV_ROOT/tasks/$T"; BAD="_$T"; LNK="$T-link"
 P="$W/p"; cp -r "$ROOT/fixtures/conservation" "$P"; rm -rf "$P/.lake"; cp -r "$ROOT/fixtures/conservation_cpp" "$P-cpp"
 (cd "$P" && git init -q && git add -A && git -c user.name=c145 -c user.email=c145@localhost commit -qm c145)
-cleanup() { [ -n "${AUD:-}" ] && kill "$AUD" 2>/dev/null; rm -f "$FV_ROOT/tasks/$LNK"; rm -rf "${TD:?}" "${FV_ROOT:?}/tasks/${BAD:?}"; }
+cleanup() { [ -n "${AUD:-}" ] && kill "$AUD" 2>/dev/null; [ -n "${HOLD:-}" ] && kill "$HOLD" 2>/dev/null
+  rm -f "$FV_ROOT/tasks/$LNK"; rm -rf "${TD:?}" "${FV_ROOT:?}/tasks/${BAD:?}"; }
 trap cleanup EXIT
 st() { jq -r .state "$TD/state.json" 2>/dev/null; }
 step() { # step CMD WANT_STATE ARGS...
@@ -64,13 +73,40 @@ if [ -z "$why" ]; then
   { [ "$rb" = 1 ] && grep -q "task name '$BAD' refused" "$W/init-bad.out" && [ ! -e "$FV_ROOT/tasks/$BAD" ]; } \
     || why+="(c) init of the name $BAD: exit $rb, task directory $([ -e "$FV_ROOT/tasks/$BAD" ] && echo made || echo absent) (want 1, refused, absent): $(tail -1 "$W/init-bad.out" | cut -c1-120); "
   ln -s "$TD" "$FV_ROOT/tasks/$LNK"; s0=$(sha256sum < "$TD/state.json")
-  (cd "$W" && "${FT[@]}" audit "$LNK") > "$W/audit-link.out" 2>&1; rl=$?
-  { [ "$rl" = 1 ] && grep -q "is a symbolic link" "$W/audit-link.out" && [ "$(sha256sum < "$TD/state.json")" = "$s0" ] \
-    && [ ! -e "$TD/tmp" ]; } || why+="(c) a step on a symbolic-link task directory: exit $rl (want 1, refused), state.json $([ "$(sha256sum < "$TD/state.json")" = "$s0" ] && echo unchanged || echo changed): $(tail -1 "$W/audit-link.out" | cut -c1-120); "
+  python3 -I -c 'import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); time.sleep(900)' \
+    "$TD/step.lock" & HOLD=$!; sleep 1
+  (cd "$W" && timeout 600 "${FT[@]}" couple "$LNK") > "$W/couple-link.out" 2>&1; rl=$?
+  kill "$HOLD" 2>/dev/null; wait "$HOLD" 2>/dev/null; HOLD=""
+  { [ "$rl" = 1 ] && grep -q "is a symbolic link" "$W/couple-link.out" && [ "$(sha256sum < "$TD/state.json")" = "$s0" ] \
+    && [ ! -e "$TD/tmp" ]; } || why+="(c) couple through a symbolic link while the step lock is held: exit $rl (want 1, refused), state $(st), state.json $([ "$(sha256sum < "$TD/state.json")" = "$s0" ] && echo unchanged || echo changed): $(tail -1 "$W/couple-link.out" | cut -c1-120); "
+  s0=$(sha256sum < "$TD/state.json")
+  (cd "$W" && "${FT[@]}" set "$LNK" --budget 7) > "$W/set-link.out" 2>&1; rsl=$?
+  { [ "$rsl" = 1 ] && grep -q "is a symbolic link" "$W/set-link.out" && [ "$(sha256sum < "$TD/state.json")" = "$s0" ]; } \
+    || why+="(d) set through a symbolic link: exit $rsl (want 1, refused), state.json $([ "$(sha256sum < "$TD/state.json")" = "$s0" ] && echo unchanged || echo changed): $(tail -1 "$W/set-link.out" | cut -c1-120); "
   rm -f "$FV_ROOT/tasks/$LNK"
+  for kind in hardlink fifo; do
+    rm -f "$TD/step.lock"; printf 'keep\n' > "$W/other"
+    if [ "$kind" = hardlink ]; then ln "$W/other" "$TD/step.lock"; else mkfifo "$TD/step.lock"; fi
+    (cd "$W" && timeout 60 "${FT[@]}" audit "$T") > "$W/lock-$kind.out" 2>&1; rk=$?
+    { [ "$rk" = 1 ] && grep -q "is not a regular file with one link" "$W/lock-$kind.out" && [ "$(cat "$W/other")" = keep ] \
+      && [ "$(sha256sum < "$TD/state.json")" = "$s0" ]; } \
+      || why+="(e) a step lock that is a $kind: exit $rk (want 1, refused), other file [$(head -c 40 "$W/other" | tr '\n' ' ')]: $(tail -1 "$W/lock-$kind.out" | cut -c1-120); "
+  done
+  rm -f "$TD/step.lock"
+  mkdir -p "$W/fr" "$W/fr-tasks"; cp -r "$TD" "$W/fr-tasks/$T"; ln -s "$W/fr-tasks" "$W/fr/tasks"
+  (cd "$W" && FV_ROOT="$W/fr" "${FT[@]}" status "$T") > "$W/status-linked-tasks.out" 2>&1; rf=$?
+  { [ "$rf" = 1 ] && grep -q "tasks is a symbolic link" "$W/status-linked-tasks.out"; } \
+    || why+="(f) status with a linked FV_ROOT/tasks: exit $rf (want 1, refused): $(tail -1 "$W/status-linked-tasks.out" | cut -c1-120); "
+  if command -v strace > /dev/null; then
+    (cd "$W" && strace -f -qq -o "$W/set.strace" -e trace=rename,renameat,renameat2 "${FT[@]}" set "$T" --budget 8) > "$W/set-trace.out" 2>&1; rg=$?
+    { [ "$rg" = 0 ] && grep -qE "rename(at2?)?\(.*\.state\.json\.[0-9]+\.tmp\".*state\.json\"" "$W/set.strace" \
+      && [ "$(jq -r .budget "$TD/state.json")" = 8 ] && [ -z "$(find "$TD" -maxdepth 1 -name '.state.json.*' | head -1)" ]; } \
+      || why+="(g) set: exit $rg, budget $(jq -r .budget "$TD/state.json" 2>/dev/null) (want 0, 8), renames [$(grep -c rename "$W/set.strace" 2>/dev/null)], left [$(find "$TD" -maxdepth 1 -name '.state.json.*' | head -1)]; "
+    G=traced
+  else G="SKIP (no strace)"; fi
 fi
 if [ -z "$why" ]; then
-  echo "c145_task_concurrency OK during a running audit: status and set leave its scratch in place, a second audit is refused (exit 4) and starts nothing, the audit ends COUPLE with PASS; afterwards no scratch, the lock free; init of $BAD refused, a step on a symbolic-link task directory refused, nothing changed"
+  echo "c145_task_concurrency OK during a running audit: status and set leave its scratch in place, a second audit is refused (exit 4) and starts nothing, the audit ends COUPLE with PASS; afterwards no scratch, the lock free; init of $BAD refused; with the lock held, couple through a symbolic link refused, nothing changed; set through it refused; a hard-linked or FIFO step lock refused, the other file unchanged; a linked FV_ROOT/tasks refused; (g) set replaces state.json by a rename ($G)"
 else
   echo "c145_task_concurrency WRONG ${why% } (see $W)"; exit 1
 fi

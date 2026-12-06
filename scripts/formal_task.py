@@ -28,7 +28,8 @@ same unsolved goal, ...). The counters are kept in state.json "tier2_stats" and 
 
 Exit: 0 step done; 10 needs Tier 1 (DECOMPOSE); 11 needs a human (BLOCKED, or a CLOSE refused for reduced coverage); 12 C++ bugfix
 opened; 3 error or illegal transition; 4 another step is running on the task (nothing was changed); 1 a refused input
-(a task name outside the allowed set, a symbolic-link task directory, a missing task) or an unexpected error.
+(a task name outside the allowed set, a task directory or FV_ROOT/tasks that is a symbolic link, a step lock that is
+not a regular file with one link, a missing task) or an unexpected error.
 """
 from __future__ import annotations
 
@@ -104,7 +105,20 @@ class Task:
         return json.loads(self.file.read_text())
 
     def save(self, st: dict):
-        self.file.write_text(json.dumps(st, indent=2, ensure_ascii=False))
+        """Replace state.json atomically: a new file in the task directory, written and synced, then renamed over the old
+        one, so a reader sees the old or the new state, never a partial file."""
+        data = json.dumps(st, indent=2, ensure_ascii=False).encode()
+        tmp = self.dir / f".state.json.{os.getpid()}.tmp"
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view):]
+            os.fsync(fd)
+        except BaseException:
+            os.close(fd); os.unlink(tmp); raise
+        os.close(fd)
+        os.replace(tmp, self.file)
 
     def move(self, st: dict, to: str, note: str, **art):
         st["history"].append({"t": now(), "from": st["state"], "to": to, "note": note, **art})
@@ -1217,8 +1231,11 @@ def main():
     # letters, digits, '.', '_' and '-', starting with a letter or digit; any other name is refused by every command.
     # A step of an existing task (spec-lock, decompose, discharge, audit, couple, close, run) first takes the task's
     # step lock, TASK/step.lock (flock, exclusive, released when the process ends); a second step on the same task is
-    # refused (exit 4) and changes nothing; a task directory that is a symbolic link is refused. Holding the lock, the
-    # step uses TASK/tmp as its scratch: one that is still there was left by a step that was killed, and is cleared.
+    # refused (exit 4) and changes nothing. Every command refuses a task directory, or FV_ROOT/tasks, that is a
+    # symbolic link; a step opens the task directory without following links and its lock relative to it, and checks
+    # that the path still names that directory once the lock is held. Holding the lock, the step uses TASK/tmp as its
+    # scratch: one that is still there was left by a step that was killed, and is cleared. state.json is replaced
+    # atomically (written beside it, then renamed).
     # init, tree, harness and a step on a task that does not exist use FV_ROOT/tmp/<command>.XXXXXX and never touch
     # TASK/tmp (control c145). status and set read and write state.json only and get no scratch, nor does harness when
     # FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
@@ -1229,12 +1246,16 @@ def main():
         sys.exit(f"error: task name {task!r} refused: use letters, digits, '.', '_' and '-', "
                  "starting with a letter or digit")
     tdir = FV_ROOT / "tasks" / task if task else None
-    if tdir is not None and a.cmd in STEP_CMDS and tdir.is_symlink():
-        sys.exit(f"error: the task directory {tdir} is a symbolic link; a step runs only in a real task directory")
+    if tdir is not None:   # no command works through a link: neither FV_ROOT/tasks nor the task directory may be one
+        if (FV_ROOT / "tasks").is_symlink():
+            sys.exit(f"error: {FV_ROOT / 'tasks'} is a symbolic link; tasks are kept only in a real directory")
+        if tdir.is_symlink():
+            sys.exit(f"error: the task directory {tdir} is a symbolic link; no command runs on a linked task directory")
     if tdir is not None and a.cmd in STEP_CMDS and tdir.is_dir():
         lockf = tdir / "step.lock"
-        try:
-            fd = os.open(lockf, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:   # the directory itself, never through a link, and the lock relative to it
+            tdfd = os.open(tdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            fd = os.open("step.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=tdfd)
         except OSError as e:
             sys.exit(f"error: cannot open the task's step lock {lockf}: {e.strerror}")
         fs = os.fstat(fd)
@@ -1246,6 +1267,10 @@ def main():
             holder = os.pread(fd, 200, 0).decode(errors="replace").strip() or "unknown"
             print(f"error: another step is running on task {task} ({holder}); nothing was changed", file=sys.stderr)
             sys.exit(4)
+        ds, dl = os.fstat(tdfd), os.lstat(tdir)   # the path still names the directory whose lock is held
+        if (ds.st_dev, ds.st_ino) != (dl.st_dev, dl.st_ino):
+            sys.exit(f"error: the task directory {tdir} changed while its step lock was taken; nothing was changed")
+        os.close(tdfd)
         os.ftruncate(fd, 0)
         os.pwrite(fd, f"pid {os.getpid()}, {a.cmd}, since {datetime.datetime.now().astimezone().isoformat(timespec='seconds')}\n".encode(), 0)
         STEP_LOCK = fd   # held until this process ends

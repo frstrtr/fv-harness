@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.0 | this release (the signed tag carries its date) | |
+| v0.4.1 | not yet tagged | in development |
+| v0.4.0 | 2026-12-06 | |
 | v0.3.5 | 2026-12-03 | |
 | v0.3.4 | 2026-12-02 | |
 | v0.3.3 | 2026-11-27 | |
@@ -17,6 +18,18 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.4.1
+
+- **Task directories are never used through a link, and state.json is replaced atomically.** Every `formal_task.py`
+  command refuses a task directory, or `FV_ROOT/tasks`, that is a symbolic link (before, only a step refused a linked
+  task directory, and `set` and `status` worked through it). A step opens the task directory without following links,
+  opens its step lock relative to it, and checks, once the lock is held, that the path still names that directory.
+  `state.json` is written beside itself and renamed over the old file, so a reader sees the old or the new state,
+  never a partial file (v0.4.0 stated that a `run` reloading the state while `set` wrote it could stop with a JSON
+  error). Control c145 gains (d) `set` through a link, (e) a step lock that is a hard link or a FIFO, (f) a linked
+  `FV_ROOT/tasks` and (g) the rename, traced; its (c) now holds the step lock and runs a step that is legal in the
+  task's state through the link.
 
 ## Changes in v0.4.0
 
