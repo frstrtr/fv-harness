@@ -16,7 +16,7 @@ elif [ $grc -eq 1 ] && [ -z "$marks" ]; then echo "pretag_check: no TO-CONFIRM-B
 else echo "pretag_check: ERROR the marker search failed (git grep exit $grc): $(head -c 300 <<< "$marks")"; rc=2; fi
 mapfile -t ev < <(ls -d tests/*/evidence 2>/dev/null)
 if [ ${#ev[@]} -gt 0 ] && ! python3 -I -B scripts/evidence_guard.py "${ev[@]}"; then
-  echo "pretag_check: FAIL evidence_guard"; rc=1
+  echo "pretag_check: FAIL evidence_guard"; [ $rc -eq 2 ] || rc=1   # a failed marker search stays exit 2
 else echo "pretag_check: evidence_guard passes ${#ev[@]} evidence directories"; fi
-[ $rc -eq 0 ] && echo "pretag_check: OK" || echo "pretag_check: NOT READY TO TAG"
+case $rc in 0) echo "pretag_check: OK" ;; 1) echo "pretag_check: NOT READY TO TAG" ;; *) echo "pretag_check: NOT READY TO TAG (the check itself failed)" ;; esac
 exit $rc
