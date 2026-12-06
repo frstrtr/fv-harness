@@ -109,8 +109,8 @@ def sites(body: str, hdr_end: int):
                 continue
             if old in ("||", "&&") and (body[i + 2:i + 3] == old[0] or body[i - 1:i] == old[0]):
                 continue   # part of the bitwise ||| or &&&, not a Boolean or / and
-            if old[-1].isdigit() and re.match(r"[\w.]", body[m.end():m.end() + 1]):
-                continue   # the literal goes on (" + 10", " - 1_000", ":= 0x1f", " + 1.5"): not the literal 1 or 0
+            if old[-1].isdigit() and re.match(r"[\w.#]", body[m.end():m.end() + 1]):
+                continue   # the literal goes on (" + 10", " - 1_000", ":= 0x1f", " + 1.5", " + 1#8"): not the literal 1 or 0
             out.append((i, pid, old, new))
     out.sort()
     return out
