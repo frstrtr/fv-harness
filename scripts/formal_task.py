@@ -27,7 +27,8 @@ attempt failed the same way (same_failure in the dispatcher report: all Mathlib-
 same unsolved goal, ...). The counters are kept in state.json "tier2_stats" and the closure bundle.
 
 Exit: 0 step done; 10 needs Tier 1 (DECOMPOSE); 11 needs a human (BLOCKED, or a CLOSE refused for reduced coverage); 12 C++ bugfix
-opened; 3 error or illegal transition.
+opened; 3 error or illegal transition; 4 another step is running on the task (nothing was changed); 1 a refused input
+(a task name outside the allowed set, a symbolic-link task directory, a missing task) or an unexpected error.
 """
 from __future__ import annotations
 
@@ -41,6 +42,7 @@ import os
 import pathlib
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1211,24 +1213,33 @@ def main():
     p.add_argument("project")
     sub.add_parser("harness", help="print the harness record (commit, clean or dirty) of this harness")
     a = ap.parse_args()
-    # Temporary files go where this script says, never where the caller's TMPDIR points (control c143). Every command
-    # runs with a fresh mode-700 scratch directory, removed after it. A step of an existing task (spec-lock, decompose,
-    # discharge, audit, couple, close, run) first takes the task's step lock, TASK/step.lock (flock, exclusive, released
-    # when the process ends); a second step on the same task is refused (exit 4) and changes nothing. Holding the lock, the
-    # step uses TASK/tmp: one that is still there was left by a step that was killed, and is cleared. Every other command
-    # (init, set, status, tree, harness, a step naming no task or not a plain task name) uses FV_ROOT/tmp/<command>.XXXXXX
-    # and never touches TASK/tmp (control c145). The one case without a scratch is harness when FV_ROOT does not exist;
-    # there Python's temporary files fail, never fall back to /tmp.
+    # Temporary files go where this script says, never where the caller's TMPDIR points (control c143). A task name is
+    # letters, digits, '.', '_' and '-', starting with a letter or digit; any other name is refused by every command.
+    # A step of an existing task (spec-lock, decompose, discharge, audit, couple, close, run) first takes the task's
+    # step lock, TASK/step.lock (flock, exclusive, released when the process ends); a second step on the same task is
+    # refused (exit 4) and changes nothing; a task directory that is a symbolic link is refused. Holding the lock, the
+    # step uses TASK/tmp as its scratch: one that is still there was left by a step that was killed, and is cleared.
+    # init, tree, harness and a step on a task that does not exist use FV_ROOT/tmp/<command>.XXXXXX and never touch
+    # TASK/tmp (control c145). status and set read and write state.json only and get no scratch, nor does harness when
+    # FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
     os.environ.pop("TMPDIR", None); tempfile.tempdir = "/nonexistent/fv-no-scratch"
     global TASK_TMP, STEP_LOCK
     scratch = None; task = getattr(a, "task", None)
-    tdir = FV_ROOT / "tasks" / task if task and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", task) else None
-    if tdir is not None and a.cmd in STEP_CMDS and tdir.is_dir() and not tdir.is_symlink():
+    if task is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", task):
+        sys.exit(f"error: task name {task!r} refused: use letters, digits, '.', '_' and '-', "
+                 "starting with a letter or digit")
+    tdir = FV_ROOT / "tasks" / task if task else None
+    if tdir is not None and a.cmd in STEP_CMDS and tdir.is_symlink():
+        sys.exit(f"error: the task directory {tdir} is a symbolic link; a step runs only in a real task directory")
+    if tdir is not None and a.cmd in STEP_CMDS and tdir.is_dir():
         lockf = tdir / "step.lock"
         try:
             fd = os.open(lockf, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
         except OSError as e:
             sys.exit(f"error: cannot open the task's step lock {lockf}: {e.strerror}")
+        fs = os.fstat(fd)
+        if not stat.S_ISREG(fs.st_mode) or fs.st_nlink != 1:
+            sys.exit(f"error: the task's step lock {lockf} is not a regular file with one link")
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -1244,7 +1255,7 @@ def main():
         if scratch.exists():   # left by a step that was killed (this process holds the step lock): nothing else uses it
             shutil.rmtree(scratch)
         scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
-    elif a.cmd != "harness" or FV_ROOT.is_dir():
+    elif a.cmd not in ("status", "set") and (a.cmd != "harness" or FV_ROOT.is_dir()):
         base = FV_ROOT / "tmp"
         if base.is_symlink() or (base.exists() and not base.is_dir()):
             sys.exit(f"error: {base} is not a directory (the scratch directories' parent)")
