@@ -44,10 +44,12 @@ import pathlib
 import re
 import secrets
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HARNESS = pathlib.Path(__file__).resolve().parent.parent
@@ -826,6 +828,10 @@ def rehearsal_check(verdict: dict, fz: dict) -> tuple[str | None, str | None]:
 
 def cmd_close(a):
     t = Task(a.task); st = t.load(); guard(st, "close")
+    sth = st.get("test_hooks") or []
+    if sth:  # a step of this task ran with a test hook (controls only): the task is never countable
+        t.move(st, "ERROR", f"CLOSE refused: a step of this task ran with test hooks {', '.join(sth)}", test_hooks=sth)
+        return 3
     proj = pathlib.Path(st["project"])
     audit = pathlib.Path(st["last_audit"]); couple = pathlib.Path(st["last_couple"])
     verdict = json.loads((audit / "verdict.json").read_text())
@@ -1204,6 +1210,164 @@ def cmd_status(a):
     return 0
 
 
+STEP_GRACE = 10   # seconds between the TERM and the KILL of a step's process group
+
+
+def _descendants(root: int) -> list[int]:
+    """Every descendant of root, by walking /proc/<pid>/task/*/children (a process that left the step's process group,
+    such as one sudo started in a new session, is still a descendant)."""
+    out, todo = [], [root]
+    while todo:
+        p = todo.pop()
+        try:
+            tasks = os.listdir(f"/proc/{p}/task")
+        except OSError:
+            continue
+        for t in tasks:
+            try:
+                kids = open(f"/proc/{p}/task/{t}/children").read().split()
+            except OSError:
+                continue
+            for k in map(int, kids):
+                if k not in out:
+                    out.append(k); todo.append(k)
+    return out
+
+
+def _stop_scopes(pids: list[int]):
+    """Stop the systemd --user scopes (fv-run-*.scope) any of pids runs in: the scope is the first way to end a run that
+    has one; the walk below is the fallback."""
+    units = set()
+    for p in pids:
+        try:
+            m = re.search(r"/(fv-run-[A-Za-z0-9_.-]+\.scope)$", open(f"/proc/{p}/cgroup").read(), re.M)
+        except OSError:
+            continue
+        if m:
+            units.add(m.group(1))
+    for u in sorted(units):
+        try:
+            subprocess.run(["systemctl", "--user", "stop", u], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
+def _reap():
+    while True:
+        try:
+            if os.waitpid(-1, os.WNOHANG) == (0, 0):
+                return
+        except ChildProcessError:
+            return
+
+
+def _end_step(signum, frame):
+    """In the step's process (a child subreaper): end every descendant, then exit 128 + signum. Scopes first; then TERM
+    to each descendant (again to any that appears), KILL to what is left after STEP_GRACE s, and a last check after
+    another STEP_GRACE s. A descendant that cannot be signalled (another user's) is named on stderr."""
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, signal.SIG_IGN)
+    me = os.getpid()
+    _stop_scopes(_descendants(me))
+    termed, end = set(), time.monotonic() + STEP_GRACE
+    while True:
+        _reap()
+        left = _descendants(me)
+        if not left:
+            break
+        now = time.monotonic()
+        if now > end + STEP_GRACE:
+            print(f"formal_task: {len(left)} process(es) of the step could not be ended: {left[:10]}", file=sys.stderr)
+            break
+        for p in left:
+            if now > end or p not in termed:
+                try:
+                    os.kill(p, signal.SIGKILL if now > end else signal.SIGTERM)
+                except OSError:
+                    pass
+                termed.add(p)
+        time.sleep(0.2)
+    os._exit(128 + signum)
+
+
+def step_group():
+    """Run the rest of a step in a child process that ends every process the step started when it ends abnormally.
+    The process forks: the child makes its own process group, becomes a subreaper (PR_SET_CHILD_SUBREAPER: orphaned
+    descendants stay its descendants), asks the kernel for SIGTERM when its parent dies (PR_SET_PDEATHSIG) and checks
+    that its parent is still the one that forked it; then it runs the step. On TERM, INT or HUP it ends every
+    descendant, found by walking /proc (scopes first, then TERM, then KILL after STEP_GRACE s; a process that left the
+    group, such as sudo's command in a new session, is still found). The parent closes its copy of the step lock,
+    stays in the caller's group, forwards TERM, INT and HUP to the child, waits and exits with the child's code. A
+    `kill` of formal_task.py alone, with TERM or KILL, therefore ends the step's processes, and the step lock, held by
+    the child, is free only once they have ended (control c147)."""
+    import ctypes
+    global STEP_LOCK
+    parent = os.getpid()
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:
+        os.close(r)
+        os.setpgid(0, 0)
+        libc = ctypes.CDLL(None, use_errno=True)
+        why = ""
+        if libc.prctl(36, 1, 0, 0, 0) != 0:                       # PR_SET_CHILD_SUBREAPER
+            why = f"PR_SET_CHILD_SUBREAPER: {os.strerror(ctypes.get_errno())}"
+        elif libc.prctl(1, int(signal.SIGTERM), 0, 0, 0) != 0:    # PR_SET_PDEATHSIG
+            why = f"PR_SET_PDEATHSIG: {os.strerror(ctypes.get_errno())}"
+        else:
+            try:   # the descendant walk reads these files; without them it would see none and end nothing
+                open(f"/proc/self/task/{threading.get_native_id()}/children").close()
+            except OSError as e:
+                why = f"/proc/self/task/<tid>/children: {e.strerror}"
+        if why:
+            print(f"error: cannot track the step's descendants ({why}); refusing to run the step", file=sys.stderr)
+            os._exit(1)
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(sig, _end_step)
+        if os.getppid() != parent:   # the parent died before the request took effect: nothing of the step has started
+            os._exit(128 + signal.SIGTERM)
+        os.write(w, b"1"); os.close(w)
+        return
+    os.close(w)
+    os.close(STEP_LOCK); STEP_LOCK = None   # the child holds the lock; the parent's copy must not outlive it
+    os.read(r, 1); os.close(r)
+    def forward(signum, frame):
+        try:
+            os.kill(pid, signum)
+        except ProcessLookupError:
+            pass
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, forward)
+    while True:
+        try:
+            _, status = os.waitpid(pid, 0)
+            break
+        except ChildProcessError:
+            os._exit(1)
+    os._exit(os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+
+
+def step_escape_hook(task: str):
+    """Test hook (controls only, as the other FV_TEST_HOOK_*): FV_TEST_HOOK_STEP_ESCAPE=MARK makes the step start, before its
+    work, a descendant that leaves the step's session and process group (`setsid`, argv[0] "fv-escape-MARK", a 600 s
+    sleep), as sudo's command or a sandbox with its own session can. The hook is recorded in the task's history and in
+    its "test_hooks", so CLOSE refuses the task (control c147 (d))."""
+    mark = os.environ.get("FV_TEST_HOOK_STEP_ESCAPE")
+    if not mark:
+        return
+    if not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", mark):
+        sys.exit("error: FV_TEST_HOOK_STEP_ESCAPE is not an identifier of 8-64 [A-Za-z0-9._-]")
+    t = Task(task); st = t.load()
+    st["test_hooks"] = sorted(set(st.get("test_hooks") or []) | {"FV_TEST_HOOK_STEP_ESCAPE"})
+    st["history"].append({"t": now(), "event": "test hook FV_TEST_HOOK_STEP_ESCAPE (controls only; never countable)",
+                          "test_hooks": ["FV_TEST_HOOK_STEP_ESCAPE"]})
+    t.save(st)
+    if not os.access("/bin/sleep", os.X_OK):   # an absolute tool, never the caller's PATH
+        sys.exit("error: FV_TEST_HOOK_STEP_ESCAPE needs /bin/sleep")
+    subprocess.Popen([f"fv-escape-{mark}", "600"], executable="/bin/sleep", start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def main():
     ap = argparse.ArgumentParser(description="[FORMAL] task state machine")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -1296,6 +1460,9 @@ def main():
         scratch = pathlib.Path(tempfile.mkdtemp(prefix=f"{a.cmd}.", dir=base))
     if scratch is not None:
         TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
+    if STEP_LOCK is not None:
+        step_group()   # from here on this process is the step's own process-group leader (the caller's process waits)
+        step_escape_hook(task)
     try:
         if a.cmd == "tree":
             rec = closed_tree(pathlib.Path(a.project).resolve()); rec.pop("manifest", None)

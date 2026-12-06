@@ -806,6 +806,10 @@ collect c145 "$OUT/c145.out" $rc145 c145_task_concurrency
 # tests/harness_fv_controls/c146_close_ton_pins.sh).
 "$ROOT/tests/harness_fv_controls/c146_close_ton_pins.sh" "$OUT/c146" "$OUT/c1_clean" > "$OUT/c146.out" 2>&1; rc146=$?
 collect c146 "$OUT/c146.out" $rc146 c146_close_ton_pins
+# Control 147: a step's gate, campaign or dispatcher ends with formal_task.py, also when formal_task.py alone is
+# killed (tests/harness_fv_controls/c147_step_group.sh).
+"$ROOT/tests/harness_fv_controls/c147_step_group.sh" "$OUT/c147" > "$OUT/c147.out" 2>&1; rc147=$?
+collect c147 "$OUT/c147.out" $rc147 c147_step_group
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

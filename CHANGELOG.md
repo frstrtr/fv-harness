@@ -33,6 +33,26 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   itself is refused with exit 4 meanwhile) and runs a step that is legal in the task's state through the link.
   Stated limit: the path is compared with the opened directory once, when the lock is taken; later operations use
   the path, and `FV_ROOT/tasks` is checked before the open, so a swap by the same user after that is not caught.
+- **A step's processes end with it.** A step of `formal_task.py` now runs in a child process that ends everything the
+  step started when the step ends abnormally. The process forks after taking the step lock; the child leads a new
+  process group, becomes a subreaper (orphaned descendants stay its descendants), asks for SIGTERM when its parent
+  dies, checks that its parent is still the one that forked it, and runs the step. On TERM, INT or HUP it ends every
+  descendant, found by walking `/proc`: a `systemd --user` scope of the run first, then TERM, then KILL after 10 s,
+  so a process that left the group (sudo's command in a new session, a sandbox with its own session) is ended too.
+  The parent closes its copy of the step lock, stays in the caller's group, forwards TERM, INT and HUP, and exits with
+  the child's code. Before, killing `formal_task.py` alone (`kill PID`) left its gate or campaign running without the
+  step lock (a v0.4.0 stated limit); after such a kill, the lock is free only once the step's processes have ended (on
+  a normal end, a descendant the step left behind is not hunted, as before). Control c147:
+  formal_task.py killed alone with TERM and with KILL at the audit's network-namespace stage, with KILL at the start,
+  and with KILL while a descendant has left the step's session and process group (test hook
+  `FV_TEST_HOOK_STEP_ESCAPE`, controls only: recorded in the task's `test_hooks`, and CLOSE refuses such a task);
+  within 30 s no descendant is left (sudo's, its command's and the escaped one included), the lock is free, the task
+  is still in AUDIT, and the next step clears the killed step's scratch. Stated limits: this needs Linux with
+  `/proc/<pid>/task/<tid>/children` and the subreaper and parent-death settings; without them a step refuses to run
+  ("cannot track the step's descendants"), a refusal no control exercises. The pids signalled come from a fresh walk,
+  so a pid reused between the walk and the signal could be hit (a short window). Orphaned descendants stay zombies of
+  the step's process until it ends. A descendant of another user that does not end on its own (sudo relays TERM but
+  not KILL) is named on stderr and left.
 
 ## Changes in v0.4.0
 
