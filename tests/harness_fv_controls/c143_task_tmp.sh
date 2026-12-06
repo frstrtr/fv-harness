@@ -11,7 +11,7 @@
 # and allowed). No successful syscall names the decoy, no step leaves its scratch directory TASK/tmp behind, and
 # FV_ROOT/tmp (the scratch of init and tree) holds nothing afterwards.
 # AUDIT's own temporary files are control c136's (gate inner.env TMPDIR = audit-1/tmp). SKIP without strace.
-# Red (v0.4.0 at 82e9d42): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
+# Red (v0.4.0 at a34246a): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
 # temporary directories (the lock copies for the signature check, the git index) in the caller's TMPDIR, the decoy.
 # Prints one line "c143_task_tmp OK|WRONG|SKIP ...".
 set -uo pipefail

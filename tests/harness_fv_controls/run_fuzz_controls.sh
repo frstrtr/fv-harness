@@ -52,14 +52,14 @@
 #                 empty corpus (--runs 200000): FAIL with a reproducer and its seed recorded the same way. Both
 #                 campaigns run under setarch -R where it exists. Observation only, never pass or fail: each campaign
 #                 replayed by hand with its seed, same -runs, limits and corpus, also under setarch -R; a replay is not
-#                 guaranteed bit-exact (libFuzzer's feedback can depend on addresses). Red (v0.4.0 at 917b059): no
+#                 guaranteed bit-exact (libFuzzer's feedback can depend on addresses). Red (v0.4.0 at 45d0086): no
 #                 .seed, libFuzzer seeds from its clock.
 #   c140_rehearsal_overrides  the pre-sign rehearsal's own variables: (a) FV_REHEARSAL_* with
 #                 FV_TEST_HOOK_REHEARSAL_KEY set (a rehearsal run, recorded as one): PASS, no override recorded;
 #                 (b) FV_REHEARSAL_X without the key: recorded in .env.overrides (which CLOSE refuses); (c)
 #                 tests/presign_rehearsal.sh with a LINK_DIRS entry that is a symlink whose target is not listed
 #                 (tron-tvm -> tvm), and one pointing out of FV_ROOT: each refused before anything is created.
-#                 Red (v0.4.0 at 2fbfa12): (a) the three names recorded as overrides; (c) the run goes on with a
+#                 Red (v0.4.0 at 0af67fe): (a) the three names recorded as overrides; (c) the run goes on with a
 #                 dangling link.
 #   c39_remote_bundle  workers from a hash-pinned bundle (--remote local:K): (a) correct implementation,
 #                 1 local + 2 bundle workers: PASS, total executions include the bundle workers, fuzz.json
