@@ -15,9 +15,9 @@ The pipeline:
   them. These check that the proofs are valid, not that they prove the signed statements: that is the job of two
   statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
   master's `--compare`.
-- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity, or a TRON-TVM or TON-TVM contract)
-  and the proved model side by side, compares them after every step, and reports the first input where they differ.
-  This is testing, not proof.
+- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity, or a TRON-TVM or TON-TVM
+  contract) and the proved model side by side, compares them after every step, and reports the first input where
+  they differ. This is testing, not proof.
 
 ## What it checks, and what it does not
 
@@ -26,9 +26,11 @@ The pipeline:
   standard axioms are used. A solution that weakens or replaces a statement is refused. The stages, in order, are
   in "Gate stages" below.
 - **The statements.** A proof is only as good as what it proves, so the gate also checks the signed statements
-  (v0.4.0): their hypotheses must be satisfiable together (a proved `_sat` companion each), and every mutant of the
-  model, each mutation replacing a function everywhere it is used, must be ruled out by a kernel-checked
-  counterexample to one statement. A statement set that lets a mutant through FAILs the gate ("Gate stages").
+  (v0.4.0): their leading hypotheses must be satisfiable together (a proved `_sat` companion each), and every
+  mutant of the model, each mutation replacing a model function everywhere the model uses it, must be ruled out by a
+  kernel-checked counterexample to one statement. A statement set that lets a mutant through FAILs the gate ("Gate
+  stages"). These methods help an honest spec author; their limits (hypotheses inside a conjunction or a definition,
+  helpers outside the model file, a hostile author) are listed in the CHANGELOG.
 - **The code.** The fuzzer shows agreement on every input it ran, guided by coverage and by boundary values.
   "The implementation equals the model" is therefore evidence, not a theorem.
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against
@@ -201,6 +203,7 @@ A verified project is a Lake project with:
 
 | Stage | Check | Catches |
 |---|---|---|
+| `rehearsal` | Only in a pre-sign rehearsal (`FV_TEST_HOOK_REHEARSAL_KEY`, set by `tests/presign_rehearsal.sh`): the rehearsal ID is recorded in `verdict.json`; an ID that is not 8-64 `[A-Za-z0-9._-]` is BLOCKED; shown only when it fails | A rehearsal record passed off as a real one (CLOSE ends REHEARSED) |
 | `disk` | Free space on the filesystem of FV_ROOT is at or above the floor (`FV_DISK_FLOOR_GB`, config, 10 GiB by default), at the start and again before and after every step, the con-* checkers included; shown only when it fails. A disk ERROR wins over any FAIL (a failed write can look like a failed check). Not seen: a disk that fills and frees itself again between two checks | A run whose writes may fail (ERROR, never a verdict) |
 | `toolchain` | The digest of the Lean toolchain tree (`scripts/tree_digest.sh`) equals the host's pin (`FV_LEAN_TC_TREE_SHA256`), when set; shown only when it fails | Another Lean toolchain than the pinned one (BLOCKED) |
 | `lock` | `LOCK.sig` verifies, its signer matches the pinned fingerprint, and the trusted files equal the manifest (optional `--git-base` diff gate). Failure means BLOCKED and nothing is audited | Edits to the challenge or build config; a lock rewritten without the operator's key |
@@ -211,8 +214,8 @@ A verified project is a Lake project with:
 | `config` | `comparator.json`'s `permitted_axioms` equal the harness policy (`propext, Quot.sound, Classical.choice`); otherwise ERROR and the audit stages SKIP | A widened axiom whitelist |
 | `comparator_native` | `lake comparator --paranoid`: Lake builds and exports in bwrap, compares statements structurally, checks the axiom whitelist, then runs leanchecker, leanchecker-paranoid, lean4lean, nanoda, con-leche and con-ron | Weakened or shadowed statements, axioms, kernel bugs |
 | `export` | The gate's own bwrap builds. The challenge comes from a solution-free tree. Writes inert NDJSON exports | Solutions that do not build |
-| `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with hypotheses has a proved `<name>_sat` companion showing they hold together, with permitted axioms only; statements that `decide`/`rfl` close alone are listed. SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
-| `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model, is ruled out by a kernel-checked counterexample to one statement, or declared equivalent with a reason; every function with a mutation site is mutated; the copies are checked on the elaborated terms | Statements too weak to tell the model from a changed one |
+| `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with leading hypotheses has a proved `<name>_sat` companion showing they hold together (hypotheses inside a conjunction or behind a definition are not seen), with permitted axioms only; statements that `decide`/`rfl` close alone are listed. SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
+| `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model file (a helper outside it keeps the original), is ruled out by a kernel-checked counterexample to one statement, or declared equivalent with a reason; every function with a mutation site is mutated; the copies are checked on the elaborated terms | Statements too weak to tell the model from a changed one |
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
 | `con_leche`, `con_ron` | Bundled checkers on the solution export. PASS requires exit 0 and `accepted N declarations` | sorry, custom axioms, native_decide, kernel bugs |
 | `con_leche_compare` | con-leche master `--compare challenge solution` | Statement mismatch, shadowed definitions |
@@ -517,4 +520,4 @@ its file's sha256 on every start.
 | lean-lsp-mcp | 0.33.0 (leanclient 0.13.2, mcp 2.2.0, Python 3.14.4) | `uv tool install` under `$FV_ROOT/uv` |
 | llama.cpp | b12387 = a956a852c9c8bc1fb07206364838ddef299178c0, CUDA sm_86 | `$FV_ROOT/src/llama.cpp`, built with the web UI off |
 | Other | jq, python3, bc; passwordless `sudo` (only for `unshare --net`) | preinstalled |
-| Language toolchains (installed later) | Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md`, `docs/TRON-TVM-REFERENCE.md` and `docs/TON-TVM-REFERENCE.md` |
+| Language toolchains (installed later) | Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md` and `docs/TRON-TVM-REFERENCE.md`; the TON-TVM install is host-bound (pins and scope in `docs/TON-TVM-REFERENCE.md`) |

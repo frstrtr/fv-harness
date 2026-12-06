@@ -263,7 +263,7 @@ is BLOCKED before the build. A signed TON-TVM spec carries `spec/coupling.pins` 
 it): the binding, `classes.py` and `fv.toml`, the code hash and its source, the compiler, the emulator, the install
 tree, the config profile and the venv lock, each checked at COUPLE. An independent TON-TVM (tycho-vm) gives a second
 reading in the controls only (c80, c82). See `docs/TON-TVM-REFERENCE.md` for the pins, the source forms, what the
-wallet slices cover and their limits; controls c76–c87.
+wallet slices cover and their limits; controls c76–c87, c110 and c111.
 
 ## Recommended order
 

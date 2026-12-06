@@ -39,8 +39,8 @@ the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_co
 - **Drafts in the controls, signed specs in the release.** In the controls each wallet slice runs with
   `run_fuzz.sh --draft` against a manifest the control writes itself (`spec_lock.sh lock`, unsigned): it validates
   the coupling but never counts. The six signed specs (`locks/wallet-*.sha256`, `locks/highload-v3.sha256`, each with
-  its `spec/coupling.pins`) are coupled and closed by the language rehearsal (`tests/lang_rehearsal.sh`), which the
-  release's evidence run ran with all six CLOSED.
+  its `spec/coupling.pins`) are coupled and closed by the language rehearsal (`tests/lang_rehearsal.sh`).
+  TO-CONFIRM-BEFORE-TAG: The release's evidence run ran it with all six CLOSED.
 - **Compared:** outcome (accepted or not), exit code, the action list (kind, mode, message cell hash, in
   order), the action phase's result, the whole stored c4 cell (its hash against the cell the model's state
   serialises to, so trailing bits or references are seen) and the decoded fields, and the get-methods.

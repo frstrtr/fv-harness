@@ -7,9 +7,10 @@
 #
 # Conditions (all mandatory; each is checked by this runner or by the harness, and reported at the end):
 #   1. Its own FV_ROOT copy: R=$FV_ROOT/runs/presign-rehearsal.XXXXXX (mode 700). The harness is a fresh deployment of
-#      HEAD (git archive + scripts/deploy_manifest.sh) in R/root/harness; the toolchain trees are hard-linked
-#      read-only copies (cp -al, same inodes, so their pinned digests are unchanged); tasks, work, runs and the lock
-#      store are new and empty. Nothing outside R is written.
+#      HEAD (git archive + scripts/deploy_manifest.sh) in R/root/harness; the toolchain trees are hard-linked copies
+#      (cp -al, same inodes, so their pinned digests are unchanged; not made read-only, so the suite must not write to
+#      them); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
+#      of the real harness's record (formal_task.py harness makes and removes FV_ROOT/tmp/harness.XXXXXX).
 #   2. The key is generated in a mktemp mode-700 directory inside R/root, and shredded by an EXIT trap (on success,
 #      failure or a signal) right after the 9 locks are signed; the runner then checks that no key file remains.
 #   3. It is trusted only via the copy's own config/signer_pins.txt and locks/*.allowed_signers, written in R. The real

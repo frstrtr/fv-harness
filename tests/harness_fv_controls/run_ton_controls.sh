@@ -25,8 +25,8 @@
 #                       the allowlist the clean child loads it, and a second check in run_fuzz.sh refuses the run (ERROR)
 #                       Signed coupling pins (spec/coupling.pins in the locked project): (f) every item pinned as
 #                       used: DRAFT PASS, the keys recorded; (g) another binding.py hash, (h) another code hash, (i) a
-#                       missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k) a signed lock without
-#                       coupling pins: BLOCKED (c5d pattern: an ephemeral key made in the control's own mktemp dir,
+#                       missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k)
+#                       a signed lock without coupling pins: BLOCKED (c5d pattern: an ephemeral key made in the control's own mktemp dir,
 #                       shredded after signing or by an EXIT trap, trusted only through the control's temporary pins
 #                       file, the run marked by the recorded hook FV_TEST_HOOK_EPHEMERAL_KEY so CLOSE refuses it; then
 #                       no key file left and the real pins and allowed_signers unchanged); (l) red: (g) through a

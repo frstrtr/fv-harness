@@ -14,7 +14,8 @@ These notes record four changes and decisions that followed the review of the dr
   - `max_attempts`: attempts per stub;
   - `same_failure_wall`: on or off.
 - **Setting it.** Give it at `formal_task.py init --budget K --max-attempts N --same-failure-wall on|off`.
-  Change it at any time before CLOSED with `formal_task.py set TASK ...`. Each change is logged in the task history.
+  Change it before CLOSED, while no step of the task runs, with `formal_task.py set TASK ...` (a value set during a
+  step can be lost; CHANGELOG, stated limits). Each change is logged in the task history.
 - **Defaults.** They come from `config/tier2.env`:
   - `TIER2_BUDGET=4`;
   - `TIER2_MAX_ATTEMPTS=1`;

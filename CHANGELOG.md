@@ -58,17 +58,17 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     together on an instance, using only permitted axioms. A statement that `decide` or `rfl` closes on its own is
     listed (`spec_sat_trivial`); that probe is bounded and an exception in it never ends the run (control c129 (g)).
   - **(b) `spec_mutation`, mutation disproofs** (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): every model
-    function with a mutation site is mutated, one site at a time, deterministically. A mutant replaces its function
-    in the WHOLE model: every function that reaches it through calls is copied to call the mutant, and only free
-    references are renamed (a parameter or local of the same name is left alone). Each mutant must be ruled out by
-    a kernel-checked counterexample to one listed statement about that globally mutated model, or be declared
-    equivalent with a reason (signed with the lock). The checker also verifies the generated text on the elaborated
-    terms: each copy is its original with the substitution applied, no model function outside the copies reaches a
-    mutated name, and the mutant does not reach what it replaces (BADCOPY otherwise). A function with mutation sites
-    that is not declared, or a declared one without any, FAILs; the functions with no site are recorded
-    (`zero_mutant_functions`). The locked `Mutants.lean` must be the generator's output byte for byte. The patterns that
-    end in a literal (" + 1", " - 1", ":= 1", ":= 0") match only where the literal ends: " + 10" or " - 1_000" is
-    not mutated (control c130 (f)).
+    function with a mutation site is mutated, one site at a time, deterministically. A mutant replaces its function in
+    the WHOLE model: every function that reaches it through calls is copied to call the mutant, and only free
+    references are renamed (a parameter or local of the same name is left alone). Each mutant must be ruled out by a
+    kernel-checked counterexample to one listed statement about that globally mutated model, or be declared equivalent
+    with a reason (signed with the lock). The checker also verifies the generated text on the elaborated terms: each
+    copy is its original with the substitution applied, no model function outside the copies reaches a mutated name,
+    and the mutant does not reach what it replaces (BADCOPY otherwise). A function with mutation sites that is not
+    declared, or a declared one without any, FAILs; the functions with no site are recorded (`zero_mutant_functions`).
+    The locked `Mutants.lean` must be the generator's output byte for byte. The patterns that end in a literal
+    (" + 1", " - 1", ":= 1", ":= 0") match only where the literal ends: " + 10", " - 1_000" or " + 1#8" is not
+    mutated (control c130 (f)).
   - **(c) falsify before prove**: open stubs are evaluated on samples before any Tier 2 dispatch; a refuted stub goes
     back to DECOMPOSE with the kernel-checked counterexample (control c128).
 
@@ -144,31 +144,34 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   task's COUPLE 100,000 executions instead of 10 s. A 10 s campaign missed the EVM drift once in a pre-sign rehearsal
   (878 executions/s) and once in 20 seeded runs; the finds so far came at 4,646 to 9,204 executions. The clean tasks
   keep 10 s.
-- **Every `formal_task.py` command has its own scratch directory.** A fresh mode-700 directory, removed after the
-  command. A step of an existing task (spec-lock, decompose, discharge, audit, couple, close, run) first takes the
-  task's step lock (`TASK/step.lock`, an exclusive lock held for the step's lifetime) and then uses `TASK/tmp`; a
-  second step on the same task is refused (exit 4) and changes nothing. Every other command (init, set, status, tree,
-  harness) uses `FV_ROOT/tmp/<command>.XXXXXX` and never touches `TASK/tmp` (control c145: `status`, `set` and a
-  second audit during a running audit). It holds `formal_task.py`'s own temporary files (CLOSE's and tree's git index,
-  the lock copies for the signature check) and is passed as `TMPDIR` to the trusted side and to the fuzzing child
-  (`spec_lock.sh`'s temporary files follow). The caller's `TMPDIR` is ignored; `harness` without an `FV_ROOT`
-  directory has no scratch, and a temporary file there fails rather than fall back to `/tmp`. Before, `spec_lock.sh`
-  wrote its temporary files to the host's `/tmp` (SPEC_LOCK, DECOMPOSE, CLOSE), and CLOSE's and tree's temporary
-  directories followed the caller's `TMPDIR`. Control c143 runs init, the task cycle and tree under strace with a
-  decoy `TMPDIR`: nothing is written outside `FV_ROOT` and the control's directory, the decoy is never used, and no
-  scratch directory is left. Its trace includes `openat2`, `execveat`, `mknod`, `mknodat` and the path of a Unix
-  socket's `bind`, and it removes its two tasks at the end. Every git call of `formal_task.py` runs with
-  `GIT_OPTIONAL_LOCKS=0`: in a harness that is a git checkout, `git status` (the harness record of CLOSE) refreshed
-  the index and wrote `.git/index.lock` in the checkout, which c143 caught on the CI runner (a deployment has no
-  `.git`).
-- **What ran for this release.** The evidence run ran on the release host, on a deployment of the release commit
-  without `.git`. It ran every control with all language toolchains required (`FV_REQUIRE_LANGS`: Rust, Python, EVM,
-  TRON-TVM, TON-TVM), so a missing toolchain there fails and is not skipped, then the state-machine rehearsal and the
-  language rehearsal of all eleven targets: C++, Rust, Python, EVM, TRON-TVM and the six TON-TVM wallets. The CI run,
-  on a git checkout, skips the controls that need the Rust, Python, EVM, TRON-TVM or TON-TVM toolchains (all
-  TON-TVM controls among them: c76–c87, c110, c111), the ssh controls whose test sshd needs a user systemd manager
-  (c46, c58, c141), c65 (a build sysroot) and c88 (gpg); the evidence run ran all of them. Only CI covers the
-  git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence deployment has no `.git`.
+- **`formal_task.py` commands have their own scratch directory, and a task's steps are serialised.** A task name is
+  letters, digits, `.`, `_` and `-`, starting with a letter or digit; every command refuses any other name. A step of
+  an existing task (spec-lock, decompose, discharge, audit, couple, close, run) first takes the task's step lock
+  (`TASK/step.lock`, a regular file with one link, locked exclusively for the step's lifetime) and then uses a fresh
+  mode-700 `TASK/tmp`, removed after the step; a second step on the same task is refused (exit 4) and changes nothing,
+  and a task directory that is a symbolic link is refused. init, tree, harness and a step on a task that does not
+  exist use `FV_ROOT/tmp/<command>.XXXXXX`; status and set read and write `state.json` only and use no scratch. None
+  of them touches `TASK/tmp` (control c145: `status`, `set` and a second audit during a running audit; a refused name;
+  a step on a symbolic-link task directory). The scratch holds `formal_task.py`'s own temporary files (CLOSE's and
+  tree's git index, the lock copies for the signature check) and is passed as `TMPDIR` to the trusted side and to the
+  fuzzing child (`spec_lock.sh`'s temporary files follow). The caller's `TMPDIR` is ignored; `harness` without an
+  `FV_ROOT` directory has no scratch, and a temporary file there fails rather than fall back to `/tmp`. Before,
+  `spec_lock.sh` wrote its temporary files to the host's `/tmp` (SPEC_LOCK, DECOMPOSE, CLOSE), and CLOSE's and tree's
+  temporary directories followed the caller's `TMPDIR`. Control c143 runs init, spec-lock, decompose, discharge,
+  couple, close and tree under strace with a decoy `TMPDIR` (the audit runs untraced): nothing is written outside
+  `FV_ROOT` and the control's directory, the decoy is never used, and no scratch directory is left. Its trace includes
+  `openat2`, `execveat`, `mknod`, `mknodat` and the path of a Unix socket's `bind`, and it removes its two tasks at
+  the end. Every git call of `formal_task.py` runs with `GIT_OPTIONAL_LOCKS=0`: in a harness that is a git checkout,
+  `git status` (the harness record of CLOSE) refreshed the index and wrote `.git/index.lock` in the checkout, which
+  c143 caught on the CI runner (a deployment has no `.git`).
+- **What ran for this release.** TO-CONFIRM-BEFORE-TAG: The evidence run ran on the release host, on a deployment of
+  the release commit without `.git`. It ran every control with all language toolchains required (`FV_REQUIRE_LANGS`:
+  Rust, Python, EVM, TRON-TVM, TON-TVM), so a missing toolchain there fails and is not skipped, then the state-machine
+  rehearsal and the language rehearsal of all eleven targets: C++, Rust, Python, EVM, TRON-TVM and the six TON-TVM
+  wallets. The CI run, on a git checkout, skips the controls that need the Rust, Python, EVM, TRON-TVM or TON-TVM
+  toolchains (all TON-TVM controls among them: c76–c87, c110, c111), the ssh controls whose test sshd needs a user
+  systemd manager (c46, c58, c141), c65 (a build sysroot) and c88 (gpg); the evidence run ran all of them. Only CI
+  covers the git-checkout path of control c143 (`GIT_OPTIONAL_LOCKS`), because the evidence deployment has no `.git`.
 - **The emulator's settings are checked.** `fuzz/ton-tvm/fv_ton_tvm.py` stops with an executor ERROR when the
   emulator refuses the fixed time, the random seed or the logical time; before, a refusal left the emulator's own
   default in place.
@@ -178,6 +181,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     the kills in the Challenge; see `examples/` for the pattern. Kills are named `kill_<f>_mut<K>`.
   - `Mutants.lean` from a v0.4.0 development build before the global substitution must be regenerated, and its kills
     re-checked: a kill whose statement links the mutated function to one of its callers may no longer hold.
+  - Task names are checked: a task whose name is outside the set above (for example one starting with `_`, or
+    with a space) is refused by every command; finish it with the release that started it, or start it again
+    under a new name.
   - A TON-TVM spec needs `spec/coupling.pins`. A project that vendors a harness file cites the tag v0.4.0 in its
     header ("Vendored from fv-harness v0.4.0"); `fuzz/VENDORED.sha256` holds the v0.4.0 line for each such file.
 - **Stated limits.** Mutation covers the generator's patterns (comparisons, Boolean operators, ±1, min/max, stored
@@ -206,11 +212,20 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     and the FunC 0.2.0 build is pinned by its binary's sha256. The signed coupling pins of the six example specs bind
     the reference host's venv lock, and wallet v4 r2's also its FunC build, so on another host COUPLE refuses those
     examples until their owner re-signs them with that host's pins.
-  - `formal_task.py set` loads and saves the whole `state.json` without the step lock: a value set while a step runs
-    can be lost when the step saves. The save is not atomic.
+  - `formal_task.py set` loads and saves the whole `state.json` without the step lock, so a `set` during a step
+    races with it in both directions: the value set can be lost when the step saves later, or the step's own save
+    (its new state and history entry) can be overwritten by the `set`, so the task goes back to the earlier state and
+    the step runs again. The save is not atomic: a `run` that reloads the state while `set` writes it can stop with a
+    JSON error. Both fail safe (a repeated step or a stop). Use `set` only while no step runs.
+  - The step lock is held by `formal_task.py` itself, not by the gate or campaign it starts. If `formal_task.py` alone
+    is killed (`kill PID` during an audit or a campaign; Ctrl-C, `timeout` and a service stop end the whole process
+    group), its child goes on with the lock free: the next step clears `TASK/tmp` under it, and two gates or campaigns
+    of one task can overlap. The orphan's result is never recorded.
   - Some TON-TVM contract defects (a malformed out-list, an account left inactive, a libFuzzer timeout) end in an
     executor ERROR, not a FAIL with a reproducer. They fail closed.
   - The pre-sign rehearsal's toolchain copies are hard links of the real trees; they are not made read-only.
+  - `fuzz/ton-tvm/tycho-driver/Cargo.toml` still carries a project-internal label in a comment. The file is pinned
+    (`FV_TON_TVM_TYCHO_SRC_SHA256`), so the comment is corrected together with that pin in v0.4.1.
 
 ## Changes in v0.3.5
 
