@@ -228,7 +228,7 @@ PY
 HL="$W/lit-red"; mkdir -p "$HL"; sed '/the literal goes on/d; /if old\[-1\]\.isdigit() and re\.match/d' "$ROOT/scripts/spec_mutate.py" > "$HL/spec_mutate.py"
 lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
 [ "$lf" = "drop-plus1@+ 1 - drop-minus1@- 1" ] || r+="(f) literal sites [$lf], want only the literal 1 at the end; "
-[ "$(grep -c 'isdigit' "$HL/spec_mutate.py")" = 0 ] && [ "$(wc -w <<< "$lr")" -ge 7 ] || r+="(red f) without the rule: sites [$lr], expected the multi-digit literals too; "
+[ "$(grep -c 'isdigit' "$HL/spec_mutate.py")" = 0 ] && [ "$(grep -o 'drop-' <<< "$lr" | wc -l)" = 7 ] && grep -q 'drop-plus1@+ 1#8' <<< "$lr" || r+="(red f) without the rule: sites [$lr], expected the multi-digit literals too; "
 if [ -z "$r" ]; then
   echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are"
 else echo "c130_spec_mutation WRONG $r"; fi

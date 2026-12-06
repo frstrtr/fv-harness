@@ -778,7 +778,7 @@ collect classify "$OUT/classify.out" $rcc $CLS_IDS
 # WRONG when ton-tvm is in FV_REQUIRE_LANGS. About 7 hours on 4 cores.
 TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers
   c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3
-  c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c86_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1
+  c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c148_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1
   c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
 "$ROOT/tests/harness_fv_controls/run_ton_controls.sh" "$OUT/ton" > "$OUT/ton.out" 2>&1; rct=$?
 # shellcheck disable=SC2086

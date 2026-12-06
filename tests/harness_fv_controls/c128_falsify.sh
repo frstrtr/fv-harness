@@ -52,5 +52,5 @@ jq -e '.tier2_stats.dispatches >= 1 and .tier2_stats.refuted == 0' "$W/d-off.sta
 if [ -z "$r" ]; then
   echo "c128_falsify OK (a) a true stub not refuted, an unsampleable one not checked; (b) n + 1 ≤ n refuted at $(jq -r .sample "$W/b/result.json"), the kernel accepting the negation; (c) a claimed counterexample the kernel refuses: unconfirmed, hook recorded; (d) DISCHARGE with the false stub: DECOMPOSE, event refuted, 0 dispatches (falsify off: $(jq -r .tier2_stats.dispatches "$W/d-off.state.json") dispatches)"
 else
-  echo "c128_falsify WRONG $r"
+  echo "c128_falsify WRONG $r"; exit 1
 fi

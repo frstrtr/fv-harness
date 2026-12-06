@@ -25,7 +25,9 @@
 #                       the allowlist the clean child loads it, and a second check in run_fuzz.sh refuses the run (ERROR)
 #                       Signed coupling pins (spec/coupling.pins in the locked project): (f) every item pinned as
 #                       used: DRAFT PASS, the keys recorded; (g) another binding.py hash, (h) another code hash, (i) a
-#                       missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k)
+#                       missing key, (j) an unknown key, (m) a key with no value, and with the venv lock itself missing
+#                       (n) its pin empty ("has no value") and (o) its pin set ("could not be measured"): each BLOCKED
+#                       before the build; (k)
 #                       a signed lock without coupling pins: BLOCKED (c5d pattern: an ephemeral key made in the control's own mktemp dir,
 #                       shredded after signing or by an EXIT trap, trusted only through the control's temporary pins
 #                       file, the run marked by the recorded hook FV_TEST_HOOK_EPHEMERAL_KEY so CLOSE refuses it; then
@@ -77,7 +79,7 @@
 #                       source pins) from the source cache (code hash feb5ff68… as published) against its model,
 #                       externals and plugin internals: DRAFT PASS; three wrong wallets patched as in c85: (a) the
 #                       seqno check dropped, (b) no commit, (c) a funds request never refused: FAIL mismatch
-#   c86_ton_tvm_func_pin  a FunC 0.2.0 binary other than the pinned build: ERROR before any build
+#   c148_ton_tvm_func_pin  a FunC 0.2.0 binary other than the pinned build: ERROR before any build
 #   c87_ton_tvm_wallet_v5r1  wallet v5 r1 (W5) compiled by the release's func from the source cache (code hash
 #                       20834b7b… as published) against its model: signed externals and internals, extension
 #                       actions: DRAFT PASS; three wrong wallets patched as in c85: (a) the seqno check dropped,
@@ -92,7 +94,7 @@ OUT="$1"; mkdir -p "$OUT"
 EX="$ROOT/examples/wallet-v3r2-ton-tvm"
 TH="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/${FV_TON_TVM_RELEASE:-v2026.10}"
 PY="${FV_TON_PY:-$FV_ROOT/ton/venv/bin/python}"
-ALL="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c86_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1 c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
+ALL="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c148_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1 c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
 fails=0
 
 if ! { [ -f "$TH/emulator/libemulator.so" ] && [ -x "$PY" ]; }; then
@@ -292,7 +294,14 @@ for k in g h i j m; do pin_run "c78${k}_pins" "$P78/$k"; done
 jf="$OUT/c78f_pins_good/run/fuzz.json"
 jq -e '.verdict == "DRAFT PASS" and (.ton_tvm.coupling_pins.checked | length) >= 9' "$jf" > /dev/null 2>&1 \
   || r+="(f) exit=$(jq -r .exit "$jf" 2>/dev/null) [$(jq -r .detail "$jf" 2>/dev/null | cut -c1-90)]; "
-for c in "g:binding.py pinned" "h:code_hash pinned" "i:fv.toml not pinned" "j:unknown key extra_key" "m:venv_requirements_lock_sha256 has no value"; do
+# (n), (o): the item a pin names is missing (here the venv lock: a TON-TVM home, hard-linked from the real one, without
+# requirements.lock). (n) its pin empty: refused as "has no value" (before v0.4.0's fix an empty pin equalled the empty
+# measurement and the run went on); (o) its pin set: "could not be measured" (before: a mismatch against an empty value).
+TH78="$OUT/c78-tonhome"; fresh "$TH78"; tsrc="${FV_TON_TVM_HOME:-$FV_ROOT/ton}"
+for d in "${FV_TON_TVM_RELEASE:-v2026.10}" func-0.2.0; do [ -e "$tsrc/$d" ] && cp -al "$tsrc/$d" "$TH78/$d"; done
+FV_TON_TVM_HOME="$TH78" pin_run c78n_pins "$P78/m"; FV_TON_TVM_HOME="$TH78" pin_run c78o_pins "$P78/good"
+for c in "g:binding.py pinned" "h:code_hash pinned" "i:fv.toml not pinned" "j:unknown key extra_key" "m:venv_requirements_lock_sha256 has no value" \
+         "n:venv_requirements_lock_sha256 has no value" "o:venv_requirements_lock_sha256 could not be measured"; do
   k=${c%%:*}; want=${c#*:}; j="$OUT/c78${k}_pins/run/fuzz.json"
   { [ "$(jq -r .exit "$j" 2>/dev/null)" = 2 ] && jq -e --arg w "$want" '.detail | contains($w)' "$j" > /dev/null && [ ! -e "$OUT/c78${k}_pins/run/build" ]; } \
     || r+="($k) exit=$(jq -r .exit "$j" 2>/dev/null) [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
@@ -337,7 +346,7 @@ if grep -q 'c78 (l) red: the pin check removed' "$H/fuzz/run_fuzz.sh"; then
   jq -e '.verdict == "DRAFT PASS"' "$jl" > /dev/null 2>&1 || r+="(l) red did not pass without the check: exit=$(jq -r .exit "$jl" 2>/dev/null); "
 else r+="(l) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed; a canary library is loaded only by the three processes before the clean re-exec; red: kept by the allowlist, the clean child loads it and the run is ERROR); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key, (m) a key with no value: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
+  echo "c78_ton_tvm_pins OK (a) another code hash: BLOCKED before any build; (b) profile bytes, (c) emulator pin, (d) tree pin: each ERROR; (e) the caller's LD_PRELOAD never reaches the run (DRAFT PASS, the pinned emulator observed; a canary library is loaded only by the three processes before the clean re-exec; red: kept by the allowlist, the clean child loads it and the run is ERROR); coupling pins: (f) all pinned, DRAFT PASS; (g) the binding, (h) the code hash, (i) a missing key, (j) an unknown key, (m) a key with no value, the venv lock missing with (n) an empty pin and (o) a set pin: each BLOCKED before the build; (k) a signed lock without pins (ephemeral key, shredded, hook recorded; no key left, real pins unchanged): BLOCKED; (l) red: without the check, (g) passes"
 else
   echo "c78_ton_tvm_pins WRONG $r"; fails=1
 fi
@@ -553,7 +562,7 @@ func_suite c87_ton_tvm_wallet_v5r1 wallet-v5r1-ton-tvm 20834b7b72b112147e1b2fb45
   "wallet-contract-v5@88557ebc3304" "(a) the seqno check dropped, (b) no commit, (c) an external send without ignore-errors allowed, (d) the wallet id check dropped, (e) the expiry check dropped, (f) the signature-disabled lockout dropped" \
   "133 THROWIFNOT#1>>>DROP" "COMMIT#1>>>NOP" "137 THROWIF#1>>>DROP" "134 THROWIFNOT#1>>>DROP" "136 THROWIF#1>>>DROP" "132 THROWIF#1>>>DROP"
 
-# c86 (d): FunC 0.2.0 that is not the pinned build is refused before any build
+# c148 (before v0.4.1: a second c86 line): FunC 0.2.0 that is not the pinned build is refused before any build
 H="$OUT/c86d-harness"; hcopy "$H"; sed -i "s/^FV_TON_TVM_FUNC_0_2_0_SHA256=.*/FV_TON_TVM_FUNC_0_2_0_SHA256=\"$Z\"/" "$H/config/pins.env"
 fresh "$OUT/c86d"; cp -r "$ROOT/examples/wallet-v4r2-ton-tvm/lean" "$OUT/c86d/lean"; rm -rf "$OUT/c86d/lean/.lake"
 cp -r "$ROOT/examples/wallet-v4r2-ton-tvm/fuzz/corpus" "$OUT/c86d/corpus"
@@ -561,9 +570,9 @@ cp -r "$ROOT/examples/wallet-v4r2-ton-tvm/fuzz/corpus" "$OUT/c86d/corpus"
   --cmake-dir "$ROOT/examples/wallet-v4r2-ton-tvm/fuzz" --target diff_wallet --impl-dir "$ROOT/examples/wallet-v4r2-ton-tvm/contract" \
   --corpus "$OUT/c86d/corpus" --no-merge --out "$OUT/c86d/run" --runs 100 > "$OUT/c86d/run_fuzz.out" 2>&1; rc=$?
 if [ $rc -eq 3 ] && jq -e '.detail | contains("is not the pinned build")' "$OUT/c86d/run/fuzz.json" > /dev/null && [ ! -e "$OUT/c86d/run/build" ]; then
-  echo "c86_ton_tvm_func_pin OK FunC 0.2.0 with another sha256 pinned: ERROR before any build ($(jq -r '.detail | .[0:80]' "$OUT/c86d/run/fuzz.json"))"
+  echo "c148_ton_tvm_func_pin OK FunC 0.2.0 with another sha256 pinned: ERROR before any build ($(jq -r '.detail | .[0:80]' "$OUT/c86d/run/fuzz.json"))"
 else
-  echo "c86_ton_tvm_func_pin WRONG exit=$rc [$(jq -r .detail "$OUT/c86d/run/fuzz.json" 2>/dev/null | cut -c1-100)] build=$([ -e "$OUT/c86d/run/build" ] && echo yes || echo no)"; fails=1
+  echo "c148_ton_tvm_func_pin WRONG exit=$rc [$(jq -r .detail "$OUT/c86d/run/fuzz.json" 2>/dev/null | cut -c1-100)] build=$([ -e "$OUT/c86d/run/build" ] && echo yes || echo no)"; fails=1
 fi
 
 sr_env() { # sr_env CODE_BOC HASH: the client's environment for one wallet's code (c110 (f), c82)

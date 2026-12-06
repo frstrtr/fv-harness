@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """writes_outside.py STRACE_FILE INITIAL_CWD ALLOWED_PREFIX...: list every successful write-type file syscall
-(open/openat with a write or create flag, creat, mkdir*, rename*, link*, symlink*, unlink*, truncate, rmdir) in an
+(open/openat/openat2 with a write or create flag, creat, mkdir*, mknod*, rename*, link*, symlink*, unlink*, truncate,
+rmdir, and the path of a Unix socket's bind) in an
 `strace -f -y` log whose HOST path is not under an allowed prefix. Always allowed besides: /proc (procfs is not
 storage) and the device paths /dev/{null,zero,full,random,urandom,tty,ptmx,stdin,stdout,stderr}, /dev/pts/*, /dev/fd/*;
 anything else under /dev (/dev/shm and /dev/mqueue are host-shared storage, like /tmp) counts as outside.
@@ -9,7 +10,8 @@ Paths: an absolute path as given; a relative one against the dirfd strace decode
 process's tracked working directory (chdir/fchdir, inherited through clone/fork/vfork; bwrap's --chdir is a chdir the
 log shows). In a jail the tracked cwd is preferred to the -y decoration for AT_FDCWD.
 
-Jails: a process that executes bwrap (and its descendants) is in a jail whose mount table is parsed from bwrap's argv:
+Jails: a process that executes bwrap (execve, or execveat by path or by a descriptor of bwrap), and its descendants, is
+in a jail whose mount table is parsed from bwrap's argv:
   --bind/--bind-try/--dev-bind/--dev-bind-try/--ro-bind/--ro-bind-try SRC DEST   a host path: DEST/x is SRC/x
   --tmpfs DEST, --dev DEST, --proc DEST, --mqueue DEST                           private to the jail
   --dir DEST, --file FD DEST, --bind-data/--ro-bind-data FD DEST                 private (created in the jail's view)
@@ -18,7 +20,7 @@ A jailed path maps through the mount that covers it: of the mounts whose DEST is
 hidden by a LATER mount on the same DEST or a parent of it, the longest DEST. A bind maps to SRC (through the
 parent jail's table for a nested bwrap) and is then checked like any host write, even a read-only one (strace showed it
 succeed); a private mount is listed as "JAIL"; a path no mount covers is UNKNOWN (no tmpfs is assumed).
-bwrap's own setup (the jail's processes before the first successful execve inside the jail): writes under
+bwrap's own setup (the jail's processes before the first successful execve or execveat inside the jail): writes under
 /tmp/newroot, /tmp/oldroot (its base tmpfs) and /oldroot are "JAIL setup"; /newroot/P maps as P through the table
 (a mount point's own creation through the mounts above it), so setup writes into a bind still count. The same paths
 after the setup, or from any process outside the jail, are ordinary paths.
@@ -155,8 +157,13 @@ for raw in open(log, errors='replace'):
     name, args, ret = c.group(1), c.group(2), c.group(3)
     if name in ('clone', 'clone3', 'fork', 'vfork') and ret.isdigit() and int(ret) > 0:
         cwd[int(ret)] = cwd.get(pid); jail_of[int(ret)] = jail_of.get(pid); continue
-    if name == 'execve' and ret == '0':
-        if re.match(r'^"[^"]*/bwrap", \[', args):
+    if name in ('execve', 'execveat') and ret == '0':
+        if name == 'execve':
+            bw = re.match(r'^"[^"]*/bwrap", \[', args)
+        else:   # execveat(DIRFD<path>, "PATH", [argv], ...): bwrap by its path, or by DIRFD with an empty PATH
+            x = re.match(r'^(?:AT_FDCWD|\d+)(?:<([^>]*)>)?, "([^"]*)", \[', args)
+            bw = x and (x.group(2).endswith('/bwrap') or (x.group(2) == '' and (x.group(1) or '').endswith('/bwrap')))
+        if bw:
             jails[pid] = Jail(pid, jails.get(jail_of.get(pid)), args[args.index('['):])
             jail_of[pid] = pid
         elif jail_of.get(pid) in jails:

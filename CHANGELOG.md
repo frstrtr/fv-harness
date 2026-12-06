@@ -53,6 +53,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   so a pid reused between the walk and the signal could be hit (a short window). Orphaned descendants stay zombies of
   the step's process until it ends. A descendant of another user that does not end on its own (sudo relays TERM but
   not KILL) is named on stderr and left.
+- **Controls.** c128 exits 1 when it prints WRONG (it exited 0; the suite counted the line). c130 (f)'s red now
+  counts the generator's sites (seven, " + 1#8" among them) instead of words. c143 checks that the scratch
+  directories its own traced commands made under `FV_ROOT/tmp` are gone, instead of requiring `FV_ROOT/tmp` empty
+  (another command on the host could use it meanwhile), and first checks `writes_outside.py` on two synthetic traces:
+  bwrap started by `execveat` (by path, and by a descriptor with an empty path) must read as a jail; the parser now
+  reads `execveat` as it reads `execve` (before, a jail entered that way was missed, and its writes counted as
+  outside: fail closed, but wrong). c78 gains (n) and (o): with the venv lock itself missing, an empty pin is refused
+  as having no value and a set pin as not measurable. The FunC pin control, the second `c86`, is now c148. c141's
+  header names the base its red ran on.
 
 ## Changes in v0.4.0
 

@@ -31,7 +31,7 @@
 #                      Unix socket limit (108 bytes) still runs over ssh: PASS, under XDG_RUNTIME_DIR when the caller has
 #                      one; (b) without XDG_RUNTIME_DIR: PASS, under /tmp; each control directory is gone afterwards;
 #                      (c) an XDG_RUNTIME_DIR too long for the socket: ERROR naming the length, nothing left in it.
-#                      Red (v0.4.0 at 0af67fe and earlier): (a) "cannot open the ssh connection", no control_dir.
+#                      Red (v0.4.0 at 8a36ee1 and earlier): (a) "cannot open the ssh connection", no control_dir.
 #   c60_runs_time      --runs 0, --runs -5, --runs 1e6, --time 0 and values from 2^31 on are each refused (exit 3)
 #                      before any build:
 #                      a replay-only run never counts as a campaign.

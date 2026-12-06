@@ -8,9 +8,13 @@
 #   and the task-less command tree (CLOSE's tree record of a project) under strace.
 # Each trace is read by tests/harness_fv_controls/writes_outside.py with FV_ROOT and this control's directory allowed:
 # 0 writes outside, 0 UNKNOWN, 0 relative paths with an unknown cwd (bwrap's private mounts and setup are listed as JAIL
-# and allowed). No successful syscall names the decoy, no step leaves its scratch directory TASK/tmp behind, and
-# FV_ROOT/tmp (the scratch of init and tree) holds nothing afterwards.
+# and allowed). No successful syscall names the decoy, no step leaves its scratch directory TASK/tmp behind, and none of
+# the scratch directories the traced commands made under FV_ROOT/tmp (init's and tree's; read from the traces) is left
+# afterwards: other commands on the host may use FV_ROOT/tmp at the same time, so the check is the control's own.
+# First, writes_outside.py itself: a synthetic trace in which bwrap is started by execveat (by path, and by a
+# descriptor with an empty path) and the jailed child writes to a private tmpfs must read as a jail write (exit 0).
 # AUDIT's own temporary files are control c136's (gate inner.env TMPDIR = audit-1/tmp). SKIP without strace.
+# Red for the synthetic trace: writes_outside.py of v0.4.0, which parsed execve only, lists the write as outside.
 # Red (v0.4.0 at a34246a): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
 # temporary directories (the lock copies for the signature check, the git index) in the caller's TMPDIR, the decoy.
 # Prints one line "c143_task_tmp OK|WRONG|SKIP ...".
@@ -22,6 +26,19 @@ command -v strace > /dev/null || { echo "c143_task_tmp SKIP strace not installed
 FT=(python3 -I "$ROOT/scripts/formal_task.py")
 ST=(strace -f -qq -y -s 4096 -e trace=execve,execveat,open,openat,openat2,creat,mknod,mknodat,bind,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,truncate,rmdir,chdir,fchdir,clone,clone3,fork,vfork)
 DECOY="$W/decoy"; mkdir -m 700 "$DECOY"; mkdir -p "$W/strace"
+mkdir -p "$W/parser"   # writes_outside.py and execveat, on two synthetic traces (no strace needed)
+cat > "$W/parser/a.txt" <<'TR'
+100 execveat(AT_FDCWD</w>, "/usr/bin/bwrap", ["bwrap", "--tmpfs", "/scratch", "--", "/bin/true"], 0x7ffd /* 3 vars */, 0) = 0
+100 clone(child_stack=NULL, flags=CLONE_NEWNS|SIGCHLD) = 101
+101 execve("/bin/true", ["true"], 0x7ffd /* 3 vars */) = 0
+101 openat(AT_FDCWD</>, "/scratch/out.txt", O_WRONLY|O_CREAT|O_TRUNC, 0644) = 3</scratch/out.txt>
+TR
+sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap"|execveat(3</usr/bin/bwrap>, ""|; s|, 0) = 0$|, AT_EMPTY_PATH) = 0|' "$W/parser/a.txt" > "$W/parser/b.txt"
+for v in a b; do
+  python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$W/parser/$v.txt" /w /w > "$W/parser/$v.out" 2>&1; rp=$?
+  { [ "$rp" = 0 ] && grep -q '^JAIL pid 100: 1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
+    || why+="writes_outside.py on bwrap started by execveat ($v): exit $rp, $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+done
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 ID="c143-$(basename "$W" | tr -c 'A-Za-z0-9\n' '-')"
 step() { # step TASK LABEL TRACE(0|1) WANT_STATE: one formal_task step with the decoy TMPDIR; checks state and scratch
@@ -52,14 +69,17 @@ for f in "$W"/strace/*.txt; do
   jail=$((jail + $(grep -c '^JAIL ' "$f.outside")))
 done
 [ "$traces" = 7 ] || why+="$traces traces (want 7); "
-[ -z "$(find "$FV_ROOT/tmp" -mindepth 1 2>/dev/null | head -1)" ] || why+="FV_ROOT/tmp is not empty: $(find "$FV_ROOT/tmp" -mindepth 1 | head -3 | tr '\n' ' '); "
+mine=$(grep -hoE "mkdir(at)?\((AT_FDCWD(<[^>]*>)?, )?\"$FV_ROOT/tmp/[^\"/]+\"" "$W"/strace/*.txt 2>/dev/null | grep -oE "$FV_ROOT/tmp/[^\"/]+" | sort -u)
+left=""; for d in $mine; do [ -e "$d" ] && left+="$d "; done
+[ -n "$mine" ] || why+="no scratch directory under FV_ROOT/tmp seen in the traces (init and tree make one); "
+[ -z "$left" ] || why+="scratch left under FV_ROOT/tmp by this control's commands: $left; "
 [ -z "$outside" ] || why+="writes outside FV_ROOT or UNKNOWN: $outside"
 dec=$(grep -hE "\"$DECOY/" "$W"/strace/*.txt 2>/dev/null | grep -vcE '= -1 ')
 [ "$dec" = 0 ] || why+="$dec successful syscall(s) on the decoy TMPDIR ($DECOY): $(grep -hE "\"$DECOY/" "$W"/strace/*.txt | grep -vE '= -1 ' | head -2 | cut -c1-160 | tr '\n' ';'); "
 [ -z "$(find "$DECOY" -mindepth 1 | head -1)" ] || why+="the decoy TMPDIR is not empty; "
 rm -rf "${FV_ROOT:?}/tasks/a$ID" "${FV_ROOT:?}/tasks/b$ID"   # this control's two tasks (b ends CLOSED), not kept in FV_ROOT
 if [ -z "$why" ]; then
-  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; FV_ROOT/tmp empty"
+  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; its $(wc -w <<< "$mine") scratch directories under FV_ROOT/tmp gone; writes_outside.py reads bwrap started by execveat as a jail"
 else
   echo "c143_task_tmp WRONG ${why% } (see $W)"; exit 1
 fi
