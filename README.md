@@ -48,6 +48,12 @@ The pipeline:
   (`docs/CASE-STUDY-SUPERBLOCK-SUM.md`). The other case studies are anonymised and come from the
   harness's first runs: on its own fixture, on the tools it builds on, and on its first production
   specification (`docs/CASE-STUDIES.md`).
+- **In use.** The Dash coinbase value of [c2pool](https://github.com/frstrtr/c2pool) (block subsidy, platform share,
+  treasury budget, masternode payment and payee outputs) is specified in Lean 4 with its proofs, and the production
+  C++ is fuzzed differentially against an oracle built from the specification, through this harness's oracle bridge
+  (`fuzz/LeanOracle.cmake`, vendored from v0.3.4). Both are merged into c2pool's master (`proto/lean/dash-coinbase`,
+  `proto/lean/dash-coinbase-fuzz`, 2026-12-06), where a workflow runs the fuzzer on pull requests and pushes to master
+  that touch the covered sources.
 
 ## Languages
 
@@ -85,7 +91,15 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.0
+## In development: v0.4.1
+
+- `formal_task.py` never works through a linked task directory or `FV_ROOT/tasks`, takes the step lock relative to
+  the opened directory, and replaces `state.json` atomically (control c145).
+- A step's processes end with it, also those that left its process group: killing `formal_task.py` alone no longer
+  leaves its gate or campaign running without the lock (control c147).
+- Planned: the Go, Java/Kotlin and JavaScript/TypeScript language packs. Progress: `CHANGELOG.md`.
+
+## Latest release: v0.4.0 (tagged 2026-12-06)
 
 - TON-TVM contracts: the six standard TON wallets, each with a signed spec and signed coupling pins (the binding, the
   code and the TON toolchain under the owner's signature).
