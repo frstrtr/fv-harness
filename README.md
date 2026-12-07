@@ -66,7 +66,7 @@ The pipeline:
 | TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` | shipped |
 | TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | `examples/wallet-v1r3-ton-tvm` … `examples/highload-v3-ton-tvm` | shipped (v0.4.0) |
 
-Go, Java/Kotlin and JavaScript/TypeScript follow; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
+Go, Java/Kotlin and JavaScript/TypeScript follow in v0.4.2; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 
@@ -91,15 +91,15 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## In development: v0.4.1
+## Latest release: v0.4.1
 
 - `formal_task.py` never works through a linked task directory or `FV_ROOT/tasks`, takes the step lock relative to
   the opened directory, and replaces `state.json` atomically (control c145).
 - A step's processes end with it, also those that left its process group: killing `formal_task.py` alone no longer
   leaves its gate or campaign running without the lock (control c147).
-- Planned: the Go, Java/Kotlin and JavaScript/TypeScript language packs. Progress: `CHANGELOG.md`.
+- Upgrading from v0.4.0: `CHANGELOG.md`. Next, in v0.4.2: the Go, Java/Kotlin and JavaScript/TypeScript language packs.
 
-## Latest release: v0.4.0 (tagged 2026-12-06)
+### v0.4.0 (tagged 2026-12-06)
 
 - TON-TVM contracts: the six standard TON wallets, each with a signed spec and signed coupling pins (the binding, the
   code and the TON toolchain under the owner's signature).

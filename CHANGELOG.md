@@ -4,7 +4,7 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.1 | not yet tagged | in development |
+| v0.4.1 | this release (the signed tag carries its date) | |
 | v0.4.0 | 2026-12-06 | |
 | v0.3.5 | 2026-12-03 | |
 | v0.3.4 | 2026-12-02 | |
@@ -62,6 +62,19 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   outside: fail closed, but wrong). c78 gains (n) and (o): with the venv lock itself missing, an empty pin is refused
   as having no value and a set pin as not measurable. The FunC pin control, the second `c86`, is now c148. c141's
   header names the base its red ran on.
+- **What ran for this release.** TO-CONFIRM-BEFORE-TAG: The evidence run ran on the gate host, on a deployment without
+  `.git` of the commit before the evidence commit, on two cores, with all language toolchains required
+  (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM): every top-level control OK, none WRONG or skipped; then
+  the state-machine rehearsal and the language rehearsal with all eleven targets CLOSED. The reds of c145, c147 and
+  the changed controls are in `tests/harness_fv_controls/evidence/red-v041.txt`.
+- **Upgrading from v0.4.0:**
+  - A task directory or `FV_ROOT/tasks` that is a symbolic link is refused by every command: make it a real directory.
+  - A step needs Linux with `/proc/<pid>/task/<tid>/children` (and the subreaper and parent-death settings); without
+    them it refuses to run.
+  - `state.json` is replaced by a rename, so a tool that kept it open sees the old file.
+  - The FunC pin control is c148 (it was the second c86).
+- **Next.** The Go, Java/Kotlin and JavaScript/TypeScript language packs move to v0.4.2, with the spec-method
+  hardening and the dependency audit.
 
 ## Changes in v0.4.0
 
