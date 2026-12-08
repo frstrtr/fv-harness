@@ -94,21 +94,25 @@ your project".
 
 ## Latest release: v0.4.1
 
-- `formal_task.py` never works through a linked task directory or `FV_ROOT/tasks`, takes the step lock relative to
-  the opened directory, and replaces `state.json` atomically (control c145).
-- A step's processes end with it, also those that left its process group: killing `formal_task.py` alone no longer
-  leaves its gate or campaign running without the lock (control c147).
+- `formal_task.py` refuses a task directory or `FV_ROOT/tasks` that is a symbolic link, takes the step lock relative
+  to the opened directory (checking the path once, when the lock is taken), and replaces `state.json` atomically
+  (control c145).
+- When the `formal_task.py` process the user started gets TERM, INT or HUP, or dies, KILL included, its step's
+  processes are ended, also those that left the step's process group, before the lock is free; one that cannot be
+  ended within 20 s is named and left, and the lock is then free (control c147). Not covered: a KILL or a crash of the
+  step's own process, a second `formal_task.py` (the gate's or campaign's parent; `pkill -9 -f formal_task.py` hits it
+  too), which leaves the step's processes running without the lock, as in v0.4.0 (`CHANGELOG.md`).
 - Upgrading from v0.4.0: `CHANGELOG.md`. Next, in v0.4.2: the Go, Java/Kotlin and JavaScript/TypeScript language packs.
 
 ### v0.4.0 (tagged 2026-12-06)
 
 - TON-TVM contracts: the six standard TON wallets, each with a signed spec and signed coupling pins (the binding, the
   code and the TON toolchain under the owner's signature).
-- The gate checks the statements themselves: satisfiable hypotheses (`spec_sat`) and every model mutant ruled out
-  (`spec_mutation`, each mutant in place everywhere in the model). Eight of the nine shipped specs gained statements
-  (the earlier ones did not rule out several bug classes); the conservation fixture gained its mutants and kills. No
-  implementation was found wrong; no model changed. The methods help an honest spec author find gaps; they do not
-  protect against a hostile one (`CHANGELOG.md`, "Stated limits").
+- The gate checks the statements themselves: satisfiable hypotheses (`spec_sat`) and every model mutant ruled out or
+  declared equivalent (`spec_mutation`, each mutant in place everywhere in the model). Eight of the nine shipped specs
+  gained statements (the earlier ones did not rule out several bug classes); the conservation fixture gained its
+  mutants and kills. No implementation was found wrong; no model changed. The methods help an honest spec author find
+  gaps; they do not protect against a hostile one (`CHANGELOG.md`, "Stated limits").
 - Toolchain trees (Lean, the Python venvs) are recorded by digest and pinned per host.
 - The owner signs only what has already run green: a pre-sign rehearsal with a one-time key, never countable.
 - Upgrading from v0.3.5: `CHANGELOG.md`.

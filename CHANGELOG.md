@@ -21,47 +21,54 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.1
 
-- **Task directories are never used through a link, and state.json is replaced atomically.** Every `formal_task.py`
-  command refuses a task directory, or `FV_ROOT/tasks`, that is a symbolic link (before, only a step refused a linked
-  task directory, and `set` and `status` worked through it). A step opens the task directory without following links,
-  opens its step lock relative to it, and checks, once the lock is held, that the path still names that directory.
+- **A linked task directory is refused, and state.json is replaced atomically.** Every `formal_task.py` command
+  refuses a task directory, or `FV_ROOT/tasks`, that is a symbolic link (before, only a step refused a linked task
+  directory, and `set` and `status` worked through it). A step opens the task directory without following links, opens
+  its step lock relative to it, and checks, once the lock is held, that the path still names that directory.
   `state.json` is written beside itself and renamed over the old file, so a reader sees the old or the new state,
   never a partial file (v0.4.0 stated that a `run` reloading the state while `set` wrote it could stop with a JSON
   error); the directory is synced after the rename. Control c145 gains (d) `set` through a link, (e) a step lock that
   is a hard link or a FIFO, (f) a linked `FV_ROOT/tasks` and (g) the rename, traced (SKIP of (g) where strace is not
   installed, as on the hosted CI runner if it lacks it); its (c) now holds the step lock (checked: a step on the task
-  itself is refused with exit 4 meanwhile) and runs a step that is legal in the task's state through the link.
-  Stated limit: the path is compared with the opened directory once, when the lock is taken; later operations use
-  the path, and `FV_ROOT/tasks` is checked before the open, so a swap by the same user after that is not caught.
-- **A step's processes end with it.** A step of `formal_task.py` now runs in a child process that ends everything the
-  step started when the step ends abnormally. The process forks after taking the step lock; the child leads a new
-  process group, becomes a subreaper (orphaned descendants stay its descendants), asks for SIGTERM when its parent
-  dies, checks that its parent is still the one that forked it, and runs the step. On TERM, INT or HUP it ends every
-  descendant, found by walking `/proc`: a `systemd --user` scope of the run first, then TERM, then KILL after 10 s,
-  so a process that left the group (sudo's command in a new session, a sandbox with its own session) is ended too.
-  The parent closes its copy of the step lock, stays in the caller's group, forwards TERM, INT and HUP, and exits with
-  the child's code. Before, killing `formal_task.py` alone (`kill PID`) left its gate or campaign running without the
-  step lock (a v0.4.0 stated limit); after such a kill, the lock is free only once the step's processes have ended (on
-  a normal end, a descendant the step left behind is not hunted, as before). Control c147:
-  formal_task.py killed alone with TERM and with KILL at the audit's network-namespace stage, with KILL at the start,
-  and with KILL while a descendant has left the step's session and process group (test hook
+  itself is refused with exit 4 meanwhile) and runs a step that is legal in the task's state through the link. Stated
+  limit: the path is compared with the opened directory once, when the lock is taken; later operations use the path,
+  and `FV_ROOT/tasks` is checked before the open, so a swap by the same user after that is not caught.
+- **A step's processes end when the formal_task.py the user started gets TERM, INT or HUP, or dies.** A step of
+  `formal_task.py` now runs in a child process. The process the user started forks after taking the step lock; the
+  child leads a new process group, becomes a subreaper (orphaned descendants stay its descendants), asks for SIGTERM
+  when its parent dies, checks that its parent is still the one that forked it, and runs the step. When
+  `formal_task.py` (the parent) gets TERM, INT or HUP, or dies, KILL included, the child ends every descendant, found
+  by walking `/proc`: TERM, then KILL after 10 s (a `systemd --user` fv-run-* scope a descendant runs in would be
+  stopped first; no step creates one: only `run_fuzz.sh --remote ssh:…` does, on the worker, and no step passes
+  `--remote`), so a process that left the group (sudo's command in a new session, a sandbox with its own session) is
+  ended too. The parent closes its copy of the step lock, stays in the caller's group, forwards TERM, INT and HUP, and
+  exits with the child's code. Before, killing `formal_task.py` alone (`kill PID`) left its gate or campaign running
+  without the step lock (a v0.4.0 stated limit); after such a signal the child holds the lock while it ends the step's
+  processes. Not covered: a KILL or another fatal signal (QUIT, SEGV, the OOM killer) sent to the step's own child
+  process, or an unhandled exception in it, ends nothing: its descendants go on without the lock, as in v0.4.0 (`pkill
+  -9 -f formal_task.py` hits both processes). On a normal end, a descendant the step left behind is not hunted, as
+  before. Control c147: formal_task.py killed alone with TERM and with KILL at the audit's network-namespace stage,
+  with KILL at the start, and with KILL while a descendant has left the step's session and process group (test hook
   `FV_TEST_HOOK_STEP_ESCAPE`, controls only: recorded in the task's `test_hooks`, and CLOSE refuses such a task);
-  within 30 s no descendant is left (sudo's, its command's and the escaped one included), the lock is free, the task
-  is still in AUDIT, and the next step clears the killed step's scratch. Stated limits: this needs Linux with
+  within 30 s no descendant is left (sudo's, its command's and the escaped one included) and the lock is free (the
+  control polls both every 0.5 s until they hold, for at most 30 s; it does not check which came first); then the task
+  is still in AUDIT, and the next step leaves no `TASK/tmp`. Stated limits: this needs Linux with
   `/proc/<pid>/task/<tid>/children` and the subreaper and parent-death settings; without them a step refuses to run
-  ("cannot track the step's descendants"), a refusal no control exercises. The pids signalled come from a fresh walk,
-  so a pid reused between the walk and the signal could be hit (a short window). Orphaned descendants stay zombies of
-  the step's process until it ends. A descendant of another user that does not end on its own (sudo relays TERM but
-  not KILL) is named on stderr and left.
-- **Controls.** c128 exits 1 when it prints WRONG (it exited 0; the suite counted the line). c130 (f)'s red now
-  counts the generator's sites (seven, " + 1#8" among them) instead of words. c143 checks that the scratch
-  directories its own traced commands made under `FV_ROOT/tmp` are gone, instead of requiring `FV_ROOT/tmp` empty
-  (another command on the host could use it meanwhile), and first checks `writes_outside.py` on two synthetic traces:
-  bwrap started by `execveat` (by path, and by a descriptor with an empty path) must read as a jail; the parser now
-  reads `execveat` as it reads `execve` (before, a jail entered that way was missed, and its writes counted as
-  outside: fail closed, but wrong). c78 gains (n) and (o): with the venv lock itself missing, an empty pin is refused
-  as having no value and a set pin as not measurable. The FunC pin control, the second `c86`, is now c148. c141's
-  header names the base its red ran on.
+  ("cannot track the step's descendants"), a refusal no control exercises. The walk gives up after 20 s: a descendant
+  it cannot end (another user's that does not end on its own, since sudo relays TERM but not KILL; a process of the
+  same user in uninterruptible sleep) is named on stderr and left, and the lock is then free. A KILL or crash of the
+  step's own child process: see above. The pids signalled come from a fresh walk, so a pid reused between the walk and
+  the signal could be hit (a short window). Orphaned descendants stay zombies of the step's process until it ends.
+- **Controls.** c128 exits 1 when it prints WRONG (it exited 0; the suite counted the line). c130 (f)'s red now counts
+  the generator's sites (seven, " + 1#8" among them) instead of words. c143 checks that the scratch directories its
+  own traced commands made under `FV_ROOT/tmp` are gone, instead of requiring `FV_ROOT/tmp` empty (another command on
+  the host could use it meanwhile), and first checks `writes_outside.py` on two synthetic traces: bwrap started by
+  `execveat` (by path, and by a descriptor with an empty path) must read as a jail; the parser now reads `execveat` as
+  it reads `execve`, by a path that ends in `/bwrap`, and also by a descriptor of bwrap with an empty path (before, a
+  jail entered by `execveat` was missed, and its writes counted as outside: fail closed, but wrong); a bare `bwrap`
+  relative to a directory descriptor is still not recognised, which also fails closed. c78 gains (n) and (o): with the
+  venv lock itself missing, an empty pin is refused as having no value and a set pin as not measurable. The FunC pin
+  control, the second `c86`, is now c148. c141's header names the base its red ran on.
 - **What ran for this release.** The evidence run ran on the gate host, on a deployment without `.git` of c1dd7b3 (the
   release commit differs from it only in documentation and the evidence directory), on two cores, in 11 h 19 min
   (2026-12-07/08), with all language toolchains required (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM):
@@ -74,8 +81,18 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     them it refuses to run.
   - `state.json` is replaced by a rename, so a tool that kept it open sees the old file.
   - The FunC pin control is c148 (it was the second c86).
+  - A step handles TERM, INT and HUP even when they were ignored at its start: `nohup formal_task.py run …` now ends
+    on a hangup (the terminal or the ssh connection closing; exit 129, it fails safe), and a step started in the
+    background of a non-interactive script ends on a Ctrl-C to the script.
+  - The step runs outside the terminal's foreground process group: Ctrl-Z stops only the parent, while the step runs
+    on.
+  - Other signals sent to the caller's process group (TSTP, STOP, CONT, USR1, USR2) reach only the parent, not the
+    step's processes; one whose default action ends the parent (USR1, USR2) ends the step as any death of the parent
+    does.
+  - The step lock's holder text names the parent's pid.
 - **Next.** The Go, Java/Kotlin and JavaScript/TypeScript language packs move to v0.4.2, with the spec-method
-  hardening and the dependency audit.
+  hardening and the dependency audit. The correction of the tycho driver's `Cargo.toml` comment, promised for v0.4.1
+  in v0.4.0's notes, moves to v0.4.2, with its pin.
 
 ## Changes in v0.4.0
 
