@@ -4,37 +4,49 @@
 state-machine rehearsal, and `lang_rehearsal.log` the state machine run end to end for every
 implementation language and each of the six signed TON-TVM wallet specs. They come from
 `tests/harness_fv_controls/run_controls.sh`, `tests/state_machine_rehearsal.sh` and `tests/lang_rehearsal.sh`, run
-once on one gate host (Ubuntu, 4 cores reserved), with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm"`, so
-every language control ran and none could SKIP. The run took 11 h 17 min (2026-12-06, 06:51:06 to 18:08:41 +04): the
-control suite 9 h 49 min, of which the TON-TVM block about 6 h 39 min (from the end of the classification block's
-output to the end of `ton.out`; the suite logs no time per block), then the rehearsals.
+once on one gate host (Ubuntu, 2 cores reserved: 14-15), with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm"`,
+so every language control ran and none could SKIP. The run took 11 h 19 min (2026-12-07 19:42:22 to 2026-12-08
+07:01:51 +04): the control suite 9 h 47 min, of which the TON-TVM block about 6 h 20 min (from the end of the
+classification block's output to the end of `ton.out`; the suite logs no time per block), then the rehearsals.
 
-The run was on c663b94, a clean deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`); the host's
+The run was on c1dd7b3, a clean deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`); the host's
 `config/hosts.env` was copied in after the manifest, so the harness record, printed in the run's queue log before and
 after the run, reads `"dirty": false` with `"extra": ["config/hosts.env"]` both times (the rehearsal logs' RUN lines
-keep only the commit and `dirty`). The release head differs from c663b94 only in this directory and in documentation
-the suite does not read (`CHANGELOG.md`, `docs/TON-TVM-REFERENCE.md`, `docs/USAGE.md`). Both rehearsal logs start with
-their run identifier and the harness commit. In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT` (6
-places); nothing else is changed. A first start on the same commit was stopped after about a minute, because that
-deployment's manifest had included the host's `config/hosts.env`; nothing from it is used.
+keep only the commit and `dirty`). Before the run, c145 and c147 ran on the same deployment (both OK). The release
+head differs from c1dd7b3 only in this directory and in documentation the suite does not read (`CHANGELOG.md`,
+`README.md`, `docs/USAGE.md`). Both rehearsal logs start with their run identifier and the harness commit. In
+`summary.txt` the gate host's FV_ROOT is written as `FV_ROOT` (6 places); nothing else is changed.
 
-Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 10584 MiB above the
-start (4062 samples; `df` on zfs with lz4, so compressed bytes).
+Disk: free space on the harness's filesystem was sampled every 10 s during the run; the peak was 10583 MiB above the
+start (4071 samples; `df` on zfs with lz4, so compressed bytes).
 
 `classes-check.txt` is `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same run (126 OK,
-158 NO): every PASS record has a complete classification except the controls whose subject is a classification or
+160 NO): every PASS record has a complete classification except the controls whose subject is a classification or
 retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a), (b), and c120 (a), c123 (b)-(d)
 and c124's first run, whose subject is the source record or the environment; c124's caller sets
 `FV_NO_CLASSIFY=1`, recorded; c111, whose `classes.py` raises on purpose: the verdict stays PASS and the
 classification is refused), and the fuzz records that c115 (f), c119, c121, c122, c125, c132 and c146 write by hand
 (no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
-controls' own refusals and reds.
+controls' own refusals and reds. Against v0.4.0's run (158 NO) the two more are c78 (n) and (o), two DRAFT BLOCKED
+records refused at the coupling pins before any build.
 
-Result: 138 controls, 0 misbehaved, 0 skipped; c114 found nothing new in the harness root or the caller's directory.
-The state-machine rehearsal passed every step (20 OK). Every language (cpp, rust, python, evm, tron-tvm) reached
-CLOSED, with the closure naming its language and implementation, and its drift implementation reached CPP_BUGFIX;
-the six TON-TVM wallet specs (v1 r3, v2 r2, v3 r2, v4 r2, v5 r1, highload v3), under their signed locks, each
-reached CLOSED.
+Result: 139 controls, 0 misbehaved, 0 skipped (v0.4.0's 138, c147 added; the FunC pin control, the second c86, is now
+c148); c114 found nothing new in the harness root or the caller's directory. The state-machine rehearsal passed every
+step (20 OK). Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, with the closure naming its language
+and implementation, and its drift implementation reached CPP_BUGFIX; the six TON-TVM wallet specs (v1 r3, v2 r2, v3
+r2, v4 r2, v5 r1, highload v3), under their signed locks, each reached CLOSED.
+
+## Controls added and changed in v0.4.1
+
+The reds are in `red-v041.txt`: c145 (d)-(g), (c) and (e), c147 (against the code before the step's process group,
+and against this release with only the step's process group ended, where the descendant that left the session
+survives), c128's exit code, c143's parser and own-scratch checks, and c78 (n) and (o). c130 (f)'s red runs inside the
+control. v0.4.0's run, its reds and its notes follow.
+
+## The v0.4.0 run
+
+v0.4.0's evidence: one run on c663b94, 2026-12-06 06:51:06 to 18:08:41 +04 (11 h 17 min; the control suite 9 h 49
+min), 138 controls OK, the six TON-TVM wallet specs CLOSED. Its reds are in `red-v040.txt`.
 
 ## Controls added and changed in v0.4.0
 

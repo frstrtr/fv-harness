@@ -1,0 +1,36 @@
+# v0.4.1 reds: each new or changed control run against the code without its feature, on the gate host, cores 12-15 or
+# 14-15, 2026-12-06 to 2026-12-08. WRONG is the expected result here. Every commit named is in the release history.
+# Each red is a clean deployment (git archive, no .git; the host's config/hosts.env copied after the manifest) of its
+# base, with the control as released placed on it where the base has an older one (the record then shows the control
+# as changed or extra). Run directories are under FV_ROOT/runs. Lines are trimmed; "..." marks a cut.
+
+# c145_task_concurrency (d)-(g), the control of fe1e02f on 0e1a3e1 (v0.4.0); runs/v041-a1.S6Ge. (c) and (e) pass
+# there: v0.4.0 already refuses a step on a linked task directory and checks the step-lock file.
+c145_task_concurrency WRONG (d) set through a symbolic link: exit 0 (want 1, refused), state.json changed: ...; (f) status with a linked FV_ROOT/tasks: exit 0 (want 1, refused): ...; (g) set: exit 0, budget 8 (want 0, 8), renames [0], left [];
+# c145 (c), the control of fe1e02f on fb7477a (before task names were checked): the step through the link ran to
+# CLOSE while the step lock was held. (d)-(g) fail there too.
+c145_task_concurrency WRONG (c) init of the name _c145-sRy0: exit 0, task directory made (want 1, refused, absent): ...; (c) couple through a symbolic link while the step lock is held: exit 0 (want 1, refused), state CLOSE, state.json changed: [c145-sRy0] COUPLE -> CLOSE: fuzz PASS: ...
+# c145 (e), the control of fe1e02f on fe1e02f with the step-lock file check removed (patch applied: 1 line): the
+# hard-linked lock let the other file be overwritten; the FIFO ended in an unhandled error.
+c145_task_concurrency WRONG (e) a step lock that is a hardlink: exit 3 (want 1, refused), other file [pid 331651, audit, since 2026-12-06T23:1]: ...; (e) a step lock that is a fifo: exit 1 (want 1, refused), other file [keep ]: OSError: [Errno 22] Invalid argument;
+
+# c147_step_group, the control of c1dd7b3 on b444b40 (before the step's process group): the gate goes on after
+# formal_task.py is killed; runs/v041-a2.Z0ct (the green on c1dd7b3 in the same run: OK).
+c147_step_group WRONG (a, TERM) 6 process(es) of the step alive 30 s after formal_task.py was killed: /bin/bash -p FV_ROOT/runs/v041-a2.Z0ct/h-red/scripts/ve; sudo -n unshare --net -- setpriv ...; /bin/bash -p .../scripts/ga; bwrap --unshare-all --die-with-parent --new-session ...; bwrap ...; ...; (a) the step's process (2324201) did not lead its own process group (pgid 2320006); (b, KILL) 6 process(es) of the step alive ...; (b) ... did not lead its own process group ...; (c, KILL) 5 process(es) of the step alive ...; (d) the escape hook started no descendant ...; (d, KILL) ... alive ...; (d) the hook is not in the task's test_hooks; (d) CLOSE after the hook: exit 1 (want 3, refused): ...
+# c147, the control of c1dd7b3 on c1dd7b3 with _descendants() returning the step's process group only (no walk; patch
+# applied): only the descendant that left the session survives; runs/v041-a2g.EnKr.
+c147_step_group WRONG (d, KILL) 1 process(es) of the step alive 30 s after formal_task.py was killed: fv-escape-c147esc-aJWl 600 ; ;
+
+# c128_falsify, the control of cd0a20e on fddee62 (the falsifier that does not build; the conservation lock and signer
+# pins from fb7477a, as in red-v040.txt): WRONG now exits 1 (exit 0 before cd0a20e); runs/v041-a3.r7jL.
+c128_falsify WRONG (a) feeOf_le=error transfer_source_le=error; (b) bad_succ=error; (c) lie=error {"detail":"the falsifier does not build ..."}; (d) on: {"state":"ERROR", ...}   [exit 1]
+# c143_task_tmp, the control of cd0a20e with v0.4.0's writes_outside.py (execve only); runs/v041-a3.r7jL.
+c143_task_tmp WRONG writes_outside.py on bwrap started by execveat (a): exit 1, 1 /scratch/out.txt openat;; writes_outside.py on bwrap started by execveat (b): exit 1, 1 /scratch/out.txt openat;;
+# c143, the control of 0e1a3e1 (FV_ROOT/tmp must be empty) with another directory in FV_ROOT/tmp during the run;
+# the control of cd0a20e passes the same case (it checks only its own scratch); runs/v041-a3.r7jL.
+c143_task_tmp WRONG FV_ROOT/tmp is not empty: FV_ROOT/tmp/foreign.Arcc ;
+# c78_ton_tvm_pins (n), (o), the control of cd0a20e on 4fd2c9b (before the empty-pin fix): with the venv lock missing,
+# an empty pin equalled the empty measurement and the run went on; a set pin read as a mismatch; runs/v041-a3.r7jL.
+c78_ton_tvm_pins WRONG (m) exit=2 [spec/coupling.pins: venv_requirements_lock_sha256 pinned , used 61579c0e4c72313d4219; not ]; (n) exit=0 [no mismatch]; (o) exit=2 [spec/coupling.pins: venv_requirements_lock_sha256 pinned 61579c0e4c72313d4219, used ; not ];
+# c130 (f)'s red (seven sites, " + 1#8" among them), c78 (e) and (l), c127 (d), c129, c133, c134 and c146 run their
+# reds inside the control in every suite run (summary.txt names them).

@@ -26,11 +26,12 @@ The pipeline:
   standard axioms are used. A solution that weakens or replaces a statement is refused. The stages, in order, are
   in "Gate stages" below.
 - **The statements.** A proof is only as good as what it proves, so the gate also checks the signed statements
-  (v0.4.0): their leading hypotheses must be satisfiable together (a proved `_sat` companion each), and every
-  mutant of the model, each mutation replacing a model function everywhere the model uses it, must be ruled out by a
-  kernel-checked counterexample to one statement. A statement set that lets a mutant through FAILs the gate ("Gate
-  stages"). These methods help an honest spec author; their limits (hypotheses inside a conjunction or a definition,
-  helpers outside the model file, a hostile author) are listed in the CHANGELOG.
+  (v0.4.0): their leading hypotheses must be satisfiable together (a proved `_sat` companion each), and every mutant
+  of the model, each mutation replacing a model function everywhere the model uses it, must be ruled out by a
+  kernel-checked counterexample to one statement (or declared equivalent, with a reason signed with the lock). A
+  statement set that lets a mutant through FAILs the gate ("Gate stages"). These methods help an honest spec author;
+  their limits (hypotheses inside a conjunction or a definition, helpers outside the model file, a hostile author) are
+  listed in the CHANGELOG.
 - **The code.** The fuzzer shows agreement on every input it ran, guided by coverage and by boundary values.
   "The implementation equals the model" is therefore evidence, not a theorem.
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against

@@ -62,11 +62,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   outside: fail closed, but wrong). c78 gains (n) and (o): with the venv lock itself missing, an empty pin is refused
   as having no value and a set pin as not measurable. The FunC pin control, the second `c86`, is now c148. c141's
   header names the base its red ran on.
-- **What ran for this release.** TO-CONFIRM-BEFORE-TAG: The evidence run ran on the gate host, on a deployment without
-  `.git` of the commit before the evidence commit, on two cores, with all language toolchains required
-  (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM): every top-level control OK, none WRONG or skipped; then
-  the state-machine rehearsal and the language rehearsal with all eleven targets CLOSED. The reds of c145, c147 and
-  the changed controls are in `tests/harness_fv_controls/evidence/red-v041.txt`.
+- **What ran for this release.** The evidence run ran on the gate host, on a deployment without `.git` of c1dd7b3 (the
+  release commit differs from it only in documentation and the evidence directory), on two cores, in 11 h 19 min
+  (2026-12-07/08), with all language toolchains required (`FV_REQUIRE_LANGS`: Rust, Python, EVM, TRON-TVM, TON-TVM):
+  139 top-level controls OK, none WRONG or skipped; then the state-machine rehearsal (20 OK) and the language
+  rehearsal with all eleven targets CLOSED. The reds of c145, c147 and the changed controls are in
+  `tests/harness_fv_controls/evidence/red-v041.txt`.
 - **Upgrading from v0.4.0:**
   - A task directory or `FV_ROOT/tasks` that is a symbolic link is refused by every command: make it a real directory.
   - A step needs Linux with `/proc/<pid>/task/<tid>/children` (and the subreaper and parent-death settings); without
