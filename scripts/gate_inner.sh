@@ -277,6 +277,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
        equiv: [.mutation.equivalent // [] | .[] | $ns + "." + .mutant],
        eqProofs: [.mutation.equivalent // [] | .[] | select(has("proof")) | $ns + "." + .mutant + "@" + $ns + "." + .proof],
        required: $required, modelModule: $modelmod, mutantsModule: $mmod}' "$cfg" > "$SM/args.json"
+    # Exit 4 (a SPEC-MUT-CONFIG line) when the challenge does not import mutation.module.
     sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" \
       --env FV_OWN_LIB "$RUN/trusted/.lake/build/lib/lean" -- "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
   ) > "$RUN/stages/spec_mutation.log" 2>&1

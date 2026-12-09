@@ -383,6 +383,10 @@ def run (path : String) : IO UInt32 := do
   let some root := bin.parent | throw <| IO.userError "no toolchain directory"
   initSearchPath root sp
   let env ← importModules #[{ module := a.challenge.toName }] {}
+  -- the mutants are reachable only through the challenge's imports: without them every mutant would read NOMUTANT
+  unless env.header.moduleNames.contains a.mutantsModule.toName do
+    IO.println s!"SPEC-MUT-CONFIG the challenge module {a.challenge} does not import the mutation module {a.mutantsModule} (directly or transitively)"
+    return 4
   let mut own : NameSet := {}
   for mod in env.header.moduleNames do
     if ← (modToFilePath ownLib mod "olean").pathExists then own := own.insert mod
