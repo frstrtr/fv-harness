@@ -45,6 +45,7 @@
 #   c131 every shipped spec (fixtures/conservation, examples/*/lean) declares spec_methods ["sat", "mutation"]: the
 #        release gate on the methods. Each missing one is named.
 set -uo pipefail
+rc_all=0   # 1 when any of c129-c131, c133, c134 is WRONG: the script exits 1 then
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"
@@ -200,7 +201,7 @@ left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || 
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
 if [ -z "$r" ]; then
   echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged"
-else echo "c129_spec_sat WRONG $r"; fi
+else echo "c129_spec_sat WRONG $r"; rc_all=1; fi
 r129="$r"
 
 # c130
@@ -231,7 +232,7 @@ lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
 [ "$(grep -c 'isdigit' "$HL/spec_mutate.py")" = 0 ] && [ "$(grep -o 'drop-' <<< "$lr" | wc -l)" = 7 ] && grep -q 'drop-plus1@+ 1#8' <<< "$lr" || r+="(red f) without the rule: sites [$lr], expected the multi-digit literals too; "
 if [ -z "$r" ]; then
   echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are"
-else echo "c130_spec_mutation WRONG $r"; fi
+else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution
 r=""
@@ -265,7 +266,7 @@ if [ $redok = 1 ]; then
 else r+="(red) a red patch did not apply; "; fi
 if [ -z "$r" ]; then
   echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check"
-else echo "c133_spec_mutation_global WRONG $r"; fi
+else echo "c133_spec_mutation_global WRONG $r"; rc_all=1; fi
 
 # c134: coverage
 r=""
@@ -280,7 +281,7 @@ if [ $redok = 1 ]; then
 else r+="(red) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
   echo "c134_spec_mutation_coverage OK (a) zero_mutant_functions [twice] recorded; (b) an undeclared function with sites: FAIL; (c) a declared function with no site: FAIL; red: (b), (c) PASS without the coverage rule"
-else echo "c134_spec_mutation_coverage WRONG $r"; fi
+else echo "c134_spec_mutation_coverage WRONG $r"; rc_all=1; fi
 
 # c131: every shipped spec declares both methods.
 r=""
@@ -289,4 +290,5 @@ for c in "$ROOT"/fixtures/conservation/comparator.json "$ROOT"/examples/*/lean/c
     || r+="${c#$ROOT/} "
 done
 if [ -z "$r" ]; then echo "c131_spec_methods_declared OK every shipped spec declares spec_methods [sat, mutation] with a mutation section"
-else echo "c131_spec_methods_declared WRONG without both methods: $r"; fi
+else echo "c131_spec_methods_declared WRONG without both methods: $r"; rc_all=1; fi
+exit $rc_all

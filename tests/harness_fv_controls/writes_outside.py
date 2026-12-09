@@ -10,8 +10,10 @@ Paths: an absolute path as given; a relative one against the dirfd strace decode
 process's tracked working directory (chdir/fchdir, inherited through clone/fork/vfork; bwrap's --chdir is a chdir the
 log shows). In a jail the tracked cwd is preferred to the -y decoration for AT_FDCWD.
 
-Jails: a process that executes bwrap (execve, or execveat by path or by a descriptor of bwrap), and its descendants, is
-in a jail whose mount table is parsed from bwrap's argv:
+Jails: a process that executes the pinned bwrap (its real path is /usr/bin/bwrap's, or one of WO_BWRAP's), by execve
+or by execveat (a path, a name relative to a directory descriptor, or a descriptor of bwrap with an empty path), and
+its descendants, are in a jail whose mount table is parsed from bwrap's argv (another program named bwrap is an
+ordinary program, whose writes count):
   --bind/--bind-try/--dev-bind/--dev-bind-try/--ro-bind/--ro-bind-try SRC DEST   a host path: DEST/x is SRC/x
   --tmpfs DEST, --dev DEST, --proc DEST, --mqueue DEST                           private to the jail
   --dir DEST, --file FD DEST, --bind-data/--ro-bind-data FD DEST                 private (created in the jail's view)
@@ -32,6 +34,9 @@ Output: "N path syscall" (outside), "JAIL pid J: N path syscall [setup]", "UNKNO
 import os, re, sys
 log, cwd0 = sys.argv[1], sys.argv[2]
 allowed = [a.rstrip('/') + '/' for a in sys.argv[3:]] + ['/proc/']
+# The bwrap the harness runs (its real path): only that program makes a jail. WO_BWRAP (colon-separated) overrides it
+# for a synthetic trace; the default is /usr/bin/bwrap.
+BWRAP_PATHS = {os.path.realpath(b) for b in (os.environ.get("WO_BWRAP") or "/usr/bin/bwrap").split(":") if b}
 DEVS = {'/dev/' + d for d in ('null', 'zero', 'full', 'random', 'urandom', 'tty', 'ptmx', 'stdin', 'stdout', 'stderr')}
 line_re = re.compile(r'^(\d+) +(.*)$')
 call_re = re.compile(r'^([a-z0-9_]+)\((.*)\) += (-?\d+|\?)')
@@ -158,11 +163,19 @@ for raw in open(log, errors='replace'):
     if name in ('clone', 'clone3', 'fork', 'vfork') and ret.isdigit() and int(ret) > 0:
         cwd[int(ret)] = cwd.get(pid); jail_of[int(ret)] = jail_of.get(pid); continue
     if name in ('execve', 'execveat') and ret == '0':
+        # The program executed, as a host path: execve's PATH (relative: against the tracked cwd); execveat's PATH
+        # against its DIRFD (AT_FDCWD: the cwd), or DIRFD itself when PATH is empty (AT_EMPTY_PATH). Only the pinned
+        # bwrap (BWRAP_PATHS) makes a jail: another file named bwrap is an ordinary program whose writes count.
+        prog = None
         if name == 'execve':
-            bw = re.match(r'^"[^"]*/bwrap", \[', args)
-        else:   # execveat(DIRFD<path>, "PATH", [argv], ...): bwrap by its path, or by DIRFD with an empty PATH
-            x = re.match(r'^(?:AT_FDCWD|\d+)(?:<([^>]*)>)?, "([^"]*)", \[', args)
-            bw = x and (x.group(2).endswith('/bwrap') or (x.group(2) == '' and (x.group(1) or '').endswith('/bwrap')))
+            x = re.match(r'^"((?:[^"\\]|\\.)*)", \[', args)
+            if x: prog = resolve(pid, 'AT_FDCWD', None, unesc(x.group(1)))
+        else:
+            x = re.match(r'^(AT_FDCWD|\d+)(?:<([^>]*)>)?, "((?:[^"\\]|\\.)*)", \[', args)
+            if x:
+                name_ = unesc(x.group(3))
+                prog = norm(x.group(2)) if (name_ == '' and x.group(2)) else resolve(pid, '' if x.group(1) == 'AT_FDCWD' else x.group(1), x.group(2), name_) if name_ else None
+        bw = prog is not None and os.path.realpath(prog) in BWRAP_PATHS
         if bw:
             jails[pid] = Jail(pid, jails.get(jail_of.get(pid)), args[args.index('['):])
             jail_of[pid] = pid

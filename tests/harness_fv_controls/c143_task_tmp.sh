@@ -11,10 +11,13 @@
 # and allowed). No successful syscall names the decoy, no step leaves its scratch directory TASK/tmp behind, and none of
 # the scratch directories the traced commands made under FV_ROOT/tmp (init's and tree's; read from the traces) is left
 # afterwards: other commands on the host may use FV_ROOT/tmp at the same time, so the check is the control's own.
-# First, writes_outside.py itself: a synthetic trace in which bwrap is started by execveat (by path, and by a
-# descriptor with an empty path) and the jailed child writes to a private tmpfs must read as a jail write (exit 0).
+# First, writes_outside.py itself, on synthetic traces: bwrap started by execveat (by path, by a name relative to a
+# directory descriptor, by a descriptor with an empty path) whose jailed child writes to a private tmpfs must read as a
+# jail write (exit 0); a program named bwrap that is not the pinned one (/usr/bin/bwrap) is no jail, and the same
+# write counts as outside (exit 1).
 # AUDIT's own temporary files are control c136's (gate inner.env TMPDIR = audit-1/tmp). SKIP without strace.
-# Red for the synthetic trace: writes_outside.py of v0.4.0, which parsed execve only, lists the write as outside.
+# Red for the synthetic traces: writes_outside.py of v0.4.0 (execve only) lists the jailed writes as outside; that of
+# v0.4.1 misses the relative name and takes the other bwrap for a jail.
 # Red (v0.4.0 at a34246a): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
 # temporary directories (the lock copies for the signature check, the git index) in the caller's TMPDIR, the decoy.
 # Prints one line "c143_task_tmp OK|WRONG|SKIP ...".
@@ -34,10 +37,17 @@ cat > "$W/parser/a.txt" <<'TR'
 101 openat(AT_FDCWD</>, "/scratch/out.txt", O_WRONLY|O_CREAT|O_TRUNC, 0644) = 3</scratch/out.txt>
 TR
 sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap"|execveat(3</usr/bin/bwrap>, ""|; s|, 0) = 0$|, AT_EMPTY_PATH) = 0|' "$W/parser/a.txt" > "$W/parser/b.txt"
-for v in a b; do
-  python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$W/parser/$v.txt" /w /w > "$W/parser/$v.out" 2>&1; rp=$?
-  { [ "$rp" = 0 ] && grep -q '^JAIL pid 100: 1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
-    || why+="writes_outside.py on bwrap started by execveat ($v): exit $rp, $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap"|execveat(4</usr/bin>, "bwrap"|' "$W/parser/a.txt" > "$W/parser/c.txt"   # a name relative to a directory descriptor
+sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("/tmp/other/bwrap", \1) = 0|' "$W/parser/a.txt" > "$W/parser/d.txt"   # not the pinned bwrap
+for v in a b c d; do
+  WO_BWRAP=/usr/bin/bwrap python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$W/parser/$v.txt" /w /w > "$W/parser/$v.out" 2>&1; rp=$?
+  if [ "$v" = d ]; then   # another program named bwrap is no jail: its write counts as outside (exit 1)
+    { [ "$rp" = 1 ] && grep -q '^1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
+      || why+="writes_outside.py on a program named bwrap that is not the pinned one: exit $rp (want 1, the write outside), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+  else
+    { [ "$rp" = 0 ] && grep -q '^JAIL pid 100: 1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
+      || why+="writes_outside.py on bwrap started by execveat ($v): exit $rp, $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+  fi
 done
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 ID="c143-$(basename "$W" | tr -c 'A-Za-z0-9\n' '-')"
@@ -64,7 +74,7 @@ step b audit 0 COUPLE audit; step b couple 0 CLOSE couple; step b close 1 "$CLOS
 traces=0; outside=""; jail=0
 for f in "$W"/strace/*.txt; do
   [ -f "$f" ] || continue; traces=$((traces + 1))
-  python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$f" "$W" "$FV_ROOT" "$W" > "$f.outside" 2> "$f.summary" \
+  WO_BWRAP="$(command -v bwrap)" python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$f" "$W" "$FV_ROOT" "$W" > "$f.outside" 2> "$f.summary" \
     || outside+="$(basename "$f" .txt): $(grep -v '^JAIL ' "$f.outside" | head -4 | tr '\n' ';' | cut -c1-300) "
   jail=$((jail + $(grep -c '^JAIL ' "$f.outside")))
 done
