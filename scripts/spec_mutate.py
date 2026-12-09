@@ -93,13 +93,31 @@ def def_block(src: str, name: str) -> tuple[int, int]:
     return start, off
 
 
+def pattern_mask(text: str) -> list[bool]:
+    """True where a character is in a match-arm pattern: from an arm's `|` (at the start of a line, or after `with` or
+    `fun`; never part of `||`) to its `=>`. A mutation there (`| n + 1 =>` to `| n =>`) would not change the model's
+    arithmetic but its patterns, and would not elaborate (overlapping or missing cases), so no site is taken there."""
+    mask = [False] * len(text)
+    for m in re.finditer(r"(?:^[ \t]*|\bwith[ \t]*|\bfun[ \t]*)(\|)(?!\|)", text, re.M):
+        i = m.start(1)
+        if i > 0 and text[i - 1] == "|":
+            continue
+        j = text.find("=>", i)
+        if j < 0:
+            continue
+        for k in range(i, j):
+            mask[k] = True
+    return mask
+
+
 def sites(body: str, hdr_end: int):
     mask = code_mask(body)
+    pmask = pattern_mask(body)
     out = []
     for pid, old, new in PATTERNS:
         for m in re.finditer(re.escape(old), body):
             i = m.start()
-            if i < hdr_end or not all(mask[i:m.end()]):
+            if i < hdr_end or not all(mask[i:m.end()]) or any(pmask[i:m.end()]):
                 continue
             if old in ("<", ">"):
                 ctx = body[max(0, i - 1):i + 2]
