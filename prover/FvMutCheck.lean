@@ -43,17 +43,34 @@ def auxProof (n : Name) : Bool :=
     | _ => false
 
 /-- A term in the form two copies are compared in. Lean shares a matcher, or an auxiliary proof, between definitions
-whose matches or obligations are the same, so a copy may use its original's (or another copy's) `o.match_1` or
-`o._proof_1`: every matcher is replaced by its definition, and every auxiliary proof constant by one placeholder (proofs
-are irrelevant; the rest of the term fixes what they prove). -/
-def inlineMatchers (env : Environment) (e : Expr) : Expr :=
+whose matches or obligations are the same, so a copy may use its original's (or another copy's) `o.match_1`,
+`o._sparseCasesOn_1` or `o._proof_1`: every matcher and `_sparseCasesOn` helper is replaced by its definition, and
+every auxiliary proof constant by one placeholder (proofs are irrelevant; the rest of the term fixes what they
+prove). -/
+def sparseCasesOn (n : Name) : Bool :=
+  match n with
+  | .str _ s => s.startsWith "_sparseCasesOn"
+  | _ => false
+
+def inlineOnce (env : Environment) (e : Expr) : Expr :=
   e.replace fun x => match x with
     | .const n ls =>
-      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>
+      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>
         if ci.hasValue then some (ci.instantiateValueLevelParams! ls) else none
       else if auxProof n then some (mkConst `FvMutCheck.auxProof)
       else none
     | _ => none
+
+/-- `inlineOnce` until no matcher or `_sparseCasesOn` helper is left (a matcher's value uses a `_sparseCasesOn`
+helper, which Lean also shares by name: `g`'s matcher may be `f.match_1`, whose value calls `f._sparseCasesOn_1`), at
+most eight rounds. -/
+def inlineMatchers (env : Environment) (e : Expr) : Expr := Id.run do
+  let mut x := e
+  for _ in [0:8] do
+    let y := inlineOnce env x
+    if y == x then break
+    x := y
+  return x
 
 /-- The constants of the namespace `ns` a constant reaches: its value's constants, and theirs, transitively. Compiler
 auxiliaries (matchers, `_sparseCasesOn`, `_f`, `_sunfold`, where-helpers, ...) are followed by value like any other

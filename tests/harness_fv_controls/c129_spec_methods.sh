@@ -37,7 +37,11 @@
 #        shapeA.match_1); shapeA is mutated, shapeB calls nothing mapped: PASS, no BADCOPY. Red: a checker that judges
 #        a constant under a mapped name as a call of it reports BADCOPY.
 #        (g) A caller whose only call of inc is in its where-helper (scaled.go), not copied: FAIL BADCOPY CALLER through
-#        the helper. Red: a checker that does not follow auxiliaries passes it. The red of (a) is the
+#        the helper. Red: a checker that does not follow auxiliaries passes it.
+#        (h) A caller with a match whose arms include a literal constructor pattern (`| .junk | .sun 0`), copied for two
+#        mutants of the function it calls: the copies share the original's matcher and its `_sparseCasesOn` helper by
+#        name; both mutants SURVIVE (no kills), neither is BADCOPY. Red: a copy check that inlines matchers only (not
+#        their helpers) reports BADCOPY COPY. The red of (a) is the
 #        tool before global substitution in full: that generator with a checker without the copy check.
 #   c134 coverage: (a) the variant of c133 (c) records zero_mutant_functions ["twice"]; (b) a model function with
 #        mutation sites missing from mutation.functions: FAIL; (c) a declared function with no site: FAIL. Red: (b) and
@@ -140,11 +144,19 @@ jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": ""}]' "$W/me/proje
 variant mf; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/mf/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "control only: declared equivalent to test the mechanism"}]' "$W/mf/project/comparator.json" > "$W/mf/c.json" && mv "$W/mf/c.json" "$W/mf/project/comparator.json"
 
+# c133 (h): a model function with a match whose arms include a constructor with a literal argument (`| .junk | .sun 0`),
+# calling a function with two mutants: its two copies share one matcher, and the matcher's value calls a shared
+# `_sparseCasesOn` helper by the original's name. No kills: both mutants SURVIVE, and neither is BADCOPY.
+variant gh
+sed -i 's|^end SM$|inductive Pr where\n  \| junk\n  \| sun (n : Nat)\n  \| moon (n : Nat)\n\ndef price (x : Nat) : Nat := x + 1\n\ndef norm (p : Pr) : Nat :=\n  match p with\n  \| .junk \| .sun 0 => 0\n  \| _ => price 5\n\nend SM|' "$W/gh/project/spec/challenge/SM/Model.lean"
+jq '.mutation.functions += ["price"]' "$W/gh/project/comparator.json" > "$W/gh/c.json" && mv "$W/gh/c.json" "$W/gh/project/comparator.json"
+regen gh
+
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -164,7 +176,8 @@ for h in "$HG" "$HB1N" "$HB2N"; do sed -i 's/^  if let some why ← copyCheck m 
 sed -i 's/^  let hits (c : Name) : Bool := dom.contains c$/  let hits (c : Name) : Bool := dom.any (·.isPrefixOf c)   -- c133 red: by name prefix/' "$HPF/prover/FvMutCheck.lean"
 cp "$HB1/scripts/spec_mutate.py" "$HDR/scripts/spec_mutate.py"   # the same wrong output as (e1): scaled not copied
 sed -i 's/^      let r := reach env ns \[g\] {}$/      let r : NameSet := ((((env.find? g).bind (·.value?)).map (·.getUsedConstants.toList)).getD []).foldl (fun s n => s.insert n) {}   -- c133 red: no auxiliaries followed/' "$HDR/prover/FvMutCheck.lean"
-redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0
+sed -i 's/^      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>$/      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>   -- c133 red: matchers only/' "$HSC/prover/FvMutCheck.lean"
+redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no auxiliaries followed' "$HDR/prover/FvMutCheck.lean" || redok=0
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
@@ -174,7 +187,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf ga gb gc gd gf cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -273,7 +286,11 @@ x=$(gate gf); [ "$x" = 0 ] && [ "$(lg gf spec_mutation | grep -cE '^SPEC-MUT SM.
   || r+="(f) exit=$x [$(lg gf spec_mutation | grep -E 'shapeA|BADCOPY|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate gg "$HB1"); [ "$x" = 1 ] && lg gg spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches SM\.inc but is not copied' \
   || r+="(g) exit=$x [$(lg gg spec_mutation red | grep inc_mut1 | head -1)]; "
+x=$(gate gh); [ "$x" = 1 ] && [ "$(lg gh spec_mutation | grep -cE '^SPEC-MUT SM.price_mut[12] SURVIVES$')" = 2 ] && ! lg gh spec_mutation | grep -q BADCOPY \
+  || r+="(h) exit=$x [$(lg gh spec_mutation | grep -E 'price|BADCOPY|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
 if [ $redok = 1 ]; then
+  x=$(gate gh "$HSC" matchers); [ "$x" = 1 ] && lg gh spec_mutation matchers | grep -qE '^SPEC-MUT SM.price_mut[12] BADCOPY COPY SM.norm_price_mut[12] is not SM.norm with the substitution' \
+    || r+="(red h) a copy check that inlines matchers only: exit=$x [$(lg gh spec_mutation matchers | grep price | head -1)], expected BADCOPY COPY; "
   x=$(gate gf "$HPF"); [ "$x" = 1 ] && lg gf spec_mutation red | grep -qE '^SPEC-MUT SM.shapeA_mut[12] BADCOPY' \
     || r+="(red f) a checker by name prefix: exit=$x, expected BADCOPY; "
   x=$(gate gg "$HDR" direct); [ "$x" = 0 ] || r+="(red g) a checker that does not follow auxiliaries: exit=$x, expected PASS; "
@@ -285,7 +302,7 @@ if [ $redok = 1 ]; then
   x=$(gate ge2 "$HB2N" nocheck); [ "$x" = 0 ] || r+="(red e2) without the copy check: exit=$x, expected PASS; "
 else r+="(red) a red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check"
+  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check; (h) a match with a literal constructor pattern in two copies (a shared matcher and \`_sparseCasesOn\` helper): both SURVIVES, no BADCOPY, red: a copy check inlining matchers only reports BADCOPY COPY"
 else echo "c133_spec_mutation_global WRONG $r"; rc_all=1; fi
 
 # c134: coverage
