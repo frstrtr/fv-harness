@@ -21,12 +21,13 @@ cpus_expand() {
     seq "$a" "$b"
   done
 }
-cpuset_why() { # nothing if FV_CPUSET is a well-formed subset of FV_CPUSET_INHERITED, else why not
-  local want have extra
-  want=$(cpus_expand "$FV_CPUSET") || { echo "FV_CPUSET '$FV_CPUSET' is not a CPU list"; return; }
+cpuset_why() { # cpuset_why [LIST NAME]: nothing if LIST (default FV_CPUSET) is a well-formed subset of
+  # FV_CPUSET_INHERITED, else why not
+  local list="${1-$FV_CPUSET}" name="${2:-FV_CPUSET}" want have extra
+  want=$(cpus_expand "$list") || { echo "$name '$list' is not a CPU list"; return; }
   have=$(cpus_expand "$FV_CPUSET_INHERITED") || { echo "the inherited CPU set '$FV_CPUSET_INHERITED' is not a CPU list"; return; }
   extra=$(comm -23 <(sort -u <<< "$want") <(sort -u <<< "$have") | sort -n | paste -sd, -)
-  [ -z "$extra" ] || echo "FV_CPUSET $FV_CPUSET reaches CPUs $extra outside the inherited affinity $FV_CPUSET_INHERITED"
+  [ -z "$extra" ] || echo "$name $list reaches CPUs $extra outside the inherited affinity $FV_CPUSET_INHERITED"
 }
 
 # Run a command at the configured CPU and priority caps; never on a CPU outside the inherited set.

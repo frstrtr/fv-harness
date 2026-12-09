@@ -30,6 +30,7 @@ alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 
 case "$cmd" in
   start)
+    cpuw=$(cpuset_why "$TIER2_CPUSET" TIER2_CPUSET); [ -z "$cpuw" ] || { echo "CONFIG FAIL: $cpuw" >&2; exit 3; }
     [ -x "$TIER2_SERVER_BIN" ] || die "llama-server not built: $TIER2_SERVER_BIN"
     alive "$PIDF" && { echo "tier2 $prof already running (pid $(cat "$PIDF"))"; exit 0; }
     for other in "$RUNDIR"/tier2*.pid; do
