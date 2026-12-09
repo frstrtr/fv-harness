@@ -810,6 +810,9 @@ collect c146 "$OUT/c146.out" $rc146 c146_close_ton_pins
 # killed (tests/harness_fv_controls/c147_step_group.sh).
 "$ROOT/tests/harness_fv_controls/c147_step_group.sh" "$OUT/c147" > "$OUT/c147.out" 2>&1; rc147=$?
 collect c147 "$OUT/c147.out" $rc147 c147_step_group
+# Control 149: TERM, INT and HUP ignored at the start stay ignored by a step (tests/harness_fv_controls/c149_signal_ignore.sh).
+"$ROOT/tests/harness_fv_controls/c149_signal_ignore.sh" "$OUT/c149" > "$OUT/c149.out" 2>&1; rc149=$?
+collect c149 "$OUT/c149.out" $rc149 c149_signal_ignore
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

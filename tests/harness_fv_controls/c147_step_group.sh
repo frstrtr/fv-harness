@@ -5,16 +5,23 @@
 #   (a) TERM and (b) KILL once the audit has reached its network-namespace stage (a descendant running
 #       gate_inner.sh, under sudo and unshare); (c) KILL within 0.2 s of the start (before or while the step forks);
 #   (d) KILL at the network-namespace stage of an audit run with the test hook FV_TEST_HOOK_STEP_ESCAPE=MARK: the step
-#       has started a descendant in a session and process group of its own (`setsid`, argv[0] fv-escape-MARK), as
-#       sudo's command or a sandbox with its own session can; it too must be gone within 30 s. The hook is recorded
-#       (the task's "test_hooks" and history), and CLOSE then refuses the task.
+#       has started a descendant in a session and process group of its own and orphaned it (double fork, setsid,
+#       argv[0] fv-escape-MARK), as a daemonising tool, sudo's command or a sandbox with its own session can; it too
+#       must be gone within 30 s. The hook is recorded (the task's "test_hooks" and history), and CLOSE then refuses
+#       the task;
+#   (e) KILL at the network-namespace stage sent to the step's own process (the second formal_task.py, FP's child),
+#       not to formal_task.py: the caller-side process ends what the step left.
+# In every case the step lock must never be free while a process of the step is alive (polled every 0.2 s); (c) logs
+# whether its KILL came before or after the fork.
 # After each, within 30 s (a hard bound): none of the descendants seen before the signal is alive (sudo's and its
 # command's included, matched by pid and start time), no process names the task's audit run directory, the step's own
 # process is gone, the step lock is free, and the task is still in AUDIT; then a step that is not legal in AUDIT is
 # refused (exit 3) and leaves no TASK/tmp (a killed step's scratch is cleared by the next step). In (a) and (b) the
 # step's process also led its own process group.
-# Red (v0.4.1 before the step's process group): the gate goes on after formal_task.py is killed. Red variant: this
-# formal_task.py ending only the step's process group, not every descendant: (d)'s escaped descendant survives. Prints one line "c147_step_group OK|WRONG ...". The task is removed at the end, and any process
+# Red (v0.4.1 before the step's process group): the gate goes on after formal_task.py is killed. Red variants of this
+# formal_task.py: ending only the step's process group, not every descendant ((d)'s escaped descendant survives); no
+# subreaper ((d)'s orphan is lost to the walk); v0.4.1's step group ((e): the step's processes go on, and the lock is
+# free at once). Prints one line "c147_step_group OK|WRONG ...". The task is removed at the end, and any process
 # left by a red is ended.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -82,7 +89,7 @@ step spec-lock DECOMPOSE; step decompose DISCHARGE --by c147; step discharge AUD
 lockfree() { python3 -I -c 'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$TD/step.lock" 2> /dev/null; }
 res=""
 setup="$why"
-for case in a:TERM b:KILL c:KILL d:KILL; do
+for case in a:TERM b:KILL c:KILL d:KILL e:KILL; do
   [ -z "$setup" ] || break
   k=${case%%:*} sig=${case#*:} esc=""; [ "$k" = d ] && esc="$MARK"
   [ "$(st)" = AUDIT ] || { why+="($k) not run: the task is in $(st), not AUDIT; "; continue; }
@@ -109,14 +116,21 @@ for case in a:TERM b:KILL c:KILL d:KILL; do
     fi
     leader=$(ps -o pid= --ppid "$FP" | head -1 | tr -d ' '); lpg=$(ps -o pgid= -p "${leader:-0}" 2>/dev/null | tr -d ' ')
   fi
-  kill -"$sig" "$FP"; wait "$FP" 2>/dev/null
-  left="" lk=held; t0=$(date +%s)
+  if [ "$k" = c ]; then   # did the KILL land before or after the fork? (the step's process, if any, is FP's child)
+    ps -o pid=,pgid=,args= --ppid "$FP" > "$W/c-ppid.txt" 2>&1; cfork=$([ -s "$W/c-ppid.txt" ] && echo "after the fork" || echo "before the fork")
+  fi
+  if [ "$k" = e ]; then kill -"$sig" "$leader"; else kill -"$sig" "$FP"; fi   # (e): the step's own process, not FP
+  wait "$FP" 2>/dev/null
+  # Poll every 0.2 s for up to 30 s. The lock must never be free while a process of the step is alive (the order).
+  left="" lk=held early=""; t0=$(date +%s)
   while :; do
     left="$(alive "$snap") $(procs "$TD/audit-")"; left=$(tr ' ' '\n' <<< "$left" | sort -u | tr '\n' ' '); left=${left# }; left=${left% }
     lockfree && lk=free || lk=held
+    [ "$lk" = free ] && [ -n "$left" ] && [ -z "$early" ] && early="$left"
     [ -z "$left" ] && [ "$lk" = free ] && break
-    [ $(( $(date +%s) - t0 )) -ge 30 ] && break; sleep 0.5
+    [ $(( $(date +%s) - t0 )) -ge 30 ] && break; sleep 0.2
   done
+  [ -z "$early" ] || why+="($k, $sig) the step lock was free while $(wc -w <<< "$early") process(es) of the step were alive: $(cmdof "$early"); "
   [ -z "$left" ] || why+="($k, $sig) $(wc -w <<< "$left") process(es) of the step alive 30 s after formal_task.py was killed: $(cmdof "$left"); "
   [ "$lk" = free ] || why+="($k, $sig) the step lock is still held 30 s after formal_task.py was killed$( [ -n "$leader" ] && echo "; the step's process $leader: $(cut -d' ' -f3 "/proc/$leader/stat" 2>/dev/null || echo gone)"); "
   [ "$(st)" = AUDIT ] || why+="($k, $sig) state $(st) (want AUDIT: the killed step records nothing); "
@@ -133,11 +147,11 @@ for case in a:TERM b:KILL c:KILL d:KILL; do
   fi
   (cd "$W" && "${FT[@]}" decompose "$T" --by c147) > "$W/next-$k.out" 2>&1; rn=$?
   { [ "$rn" = 3 ] && [ ! -e "$TD/tmp" ] && [ "$(st)" = AUDIT ]; } || why+="($k) the next step: exit $rn (want 3), TASK/tmp $([ -e "$TD/tmp" ] && echo left || echo gone), state $(st); "
-  res+="($k) $sig: nothing left, "
+  res+="($k) $sig$([ "$k" = e ] && echo " to the step's own process")$([ "$k" = c ] && echo " ($cfork)"): nothing left, "
   [ -z "$left" ] || kill -KILL $left 2>/dev/null
 done
 if [ -z "$why" ]; then
-  echo "c147_step_group OK formal_task.py alone killed during an audit, (a) TERM and (b) KILL at the network-namespace stage, (c) KILL at the start, (d) KILL with a descendant that left the session (test hook): within 30 s no descendant (sudo's, its command's and the escaped one included) and no process of the run left, the step lock free, the task still in AUDIT, the next step clears TASK/tmp; the step led its own process group; the hook is recorded and CLOSE refuses the task [${res%, }]"
+  echo "c147_step_group OK formal_task.py alone killed during an audit, (a) TERM and (b) KILL at the network-namespace stage, (c) KILL at the start, (d) KILL with an orphaned descendant that left the session (test hook), (e) KILL to the step's own process: within 30 s no descendant (sudo's, its command's and the escaped one included) and no process of the run left, the step lock free (never while one was alive), the task still in AUDIT, the next step clears TASK/tmp; the step led its own process group; the hook is recorded and CLOSE refuses the task [${res%, }]"
 else
   echo "c147_step_group WRONG ${why% } (see $W)"; exit 1
 fi

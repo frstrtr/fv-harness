@@ -29,7 +29,9 @@ same unsolved goal, ...). The counters are kept in state.json "tier2_stats" and 
 Exit: 0 step done; 10 needs Tier 1 (DECOMPOSE); 11 needs a human (BLOCKED, or a CLOSE refused for reduced coverage); 12 C++ bugfix
 opened; 3 error or illegal transition; 4 another step is running on the task (nothing was changed); 1 a refused input
 (a task name outside the allowed set, a task directory or FV_ROOT/tasks that is a symbolic link, a step lock that is
-not a regular file with one link, a missing task) or an unexpected error.
+not a regular file with one link, a task directory that changed while its lock was taken, a task that appeared after
+the lock check, a host that cannot track a step's descendants, a missing task) or an unexpected error; 128+N a step
+ended by signal N (its processes ended first, as far as they could be).
 """
 from __future__ import annotations
 
@@ -105,23 +107,33 @@ class Task:
     def load(self) -> dict:
         if not self.file.is_file():
             sys.exit(f"error: no task {self.dir.name}; run init first")
-        return json.loads(self.file.read_text())
+        return json.loads(self.file.read_text(encoding="utf-8"))
 
     def save(self, st: dict):
         """Replace state.json atomically: a new file in the task directory, written and synced, then renamed over the old
         one, so a reader sees the old or the new state, never a partial file."""
-        data = json.dumps(st, indent=2, ensure_ascii=False).encode()
+        data = json.dumps(st, indent=2, ensure_ascii=False).encode("utf-8")
         tmp = self.dir / f".state.json.{secrets.token_hex(8)}.tmp"   # a fresh name: never a stale file of a reused pid
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
         try:
+            try:   # keep the mode an existing state.json has (0600, say); a new one gets 0666 less the umask
+                os.fchmod(fd, stat.S_IMODE(os.stat(self.file, follow_symlinks=False).st_mode))
+            except FileNotFoundError:
+                pass
             view = memoryview(data)
             while view:
                 view = view[os.write(fd, view):]
             os.fsync(fd)
+            os.close(fd); fd = -1
+            os.replace(tmp, self.file)
         except BaseException:
-            os.close(fd); os.unlink(tmp); raise
-        os.close(fd)
-        os.replace(tmp, self.file)
+            if fd >= 0:
+                os.close(fd)
+            try:
+                os.unlink(tmp)
+            except FileNotFoundError:
+                pass
+            raise
         dfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)   # the rename itself survives a crash
         try:
             os.fsync(dfd)
@@ -1210,46 +1222,65 @@ def cmd_status(a):
     return 0
 
 
-STEP_GRACE = 10   # seconds between the TERM and the KILL of a step's process group
+STEP_GRACE = 10   # seconds between the TERM and the KILL of a step's processes; the walk gives up after twice that
+STEP_SIGS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)   # the signals a step forwards and ends on
+PDEATH_SIG = signal.SIGRTMIN + 1   # the child's parent-death signal: its own, so an ignored TERM cannot hide it
 
 
-def _descendants(root: int) -> list[int]:
-    """Every descendant of root, by walking /proc/<pid>/task/*/children (a process that left the step's process group,
-    such as one sudo started in a new session, is still a descendant)."""
-    out, todo = [], [root]
-    while todo:
-        p = todo.pop()
+def _children(pid: int) -> list[int]:
+    try:
+        tasks = os.listdir(f"/proc/{pid}/task")
+    except OSError:
+        return []
+    out = []
+    for t in tasks:
         try:
-            tasks = os.listdir(f"/proc/{p}/task")
+            out += [int(k) for k in open(f"/proc/{pid}/task/{t}/children").read().split()]
         except OSError:
-            continue
-        for t in tasks:
-            try:
-                kids = open(f"/proc/{p}/task/{t}/children").read().split()
-            except OSError:
-                continue
-            for k in map(int, kids):
-                if k not in out:
-                    out.append(k); todo.append(k)
+            pass
     return out
 
 
-def _stop_scopes(pids: list[int]):
-    """Stop the systemd --user scopes (fv-run-*.scope) any of pids runs in: the scope is the first way to end a run that
-    has one; the walk below is the fallback."""
-    units = set()
-    for p in pids:
+def _descendants(root: int) -> list[tuple[int, int]]:
+    """(pid, parent pid) of every descendant of root, walking /proc/<pid>/task/*/children (a process that left the
+    step's process group, such as one sudo started in a new session, is still a descendant)."""
+    out, seen, todo = [], {root}, [root]
+    while todo:
+        p = todo.pop()
+        for k in _children(p):
+            if k not in seen:
+                seen.add(k); out.append((k, p)); todo.append(k)
+    return out
+
+
+def _parent_of(pid: int) -> int | None:
+    try:
+        return int(open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[1])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _signal_tree(tree: list[tuple[int, int]], sig: int):
+    """Signal each (pid, parent) through a pidfd, opened first and then checked against the recorded parent, so a pid
+    reused between the walk and the signal is not hit; without pidfd support, by pid after the same check."""
+    for pid, ppid in tree:
+        fd = None
         try:
-            m = re.search(r"/(fv-run-[A-Za-z0-9_.-]+\.scope)$", open(f"/proc/{p}/cgroup").read(), re.M)
+            fd = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
         except OSError:
-            continue
-        if m:
-            units.add(m.group(1))
-    for u in sorted(units):
+            continue   # gone already
         try:
-            subprocess.run(["systemctl", "--user", "stop", u], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
-        except (OSError, subprocess.SubprocessError):
+            if _parent_of(pid) != ppid:
+                continue   # not the process the walk found
+            if fd is not None:
+                signal.pidfd_send_signal(fd, sig)
+            else:
+                os.kill(pid, sig)
+        except OSError:
             pass
+        finally:
+            if fd is not None:
+                os.close(fd)
 
 
 def _reap():
@@ -1261,111 +1292,164 @@ def _reap():
             return
 
 
-def _end_step(signum, frame):
-    """In the step's process (a child subreaper): end every descendant, then exit 128 + signum. Scopes first; then TERM
-    to each descendant (again to any that appears), KILL to what is left after STEP_GRACE s, and a last check after
-    another STEP_GRACE s. A descendant that cannot be signalled (another user's) is named on stderr."""
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(sig, signal.SIG_IGN)
-    me = os.getpid()
-    _stop_scopes(_descendants(me))
-    termed, end = set(), time.monotonic() + STEP_GRACE
+def _end_tree(why: str) -> int:
+    """End every descendant of this process (a subreaper): TERM, then KILL after STEP_GRACE s, until none is left or
+    2 x STEP_GRACE s have passed; then a descendant that could not be ended (another user's; one in uninterruptible
+    sleep) is named on stderr. Returns how many were left."""
+    me, start = os.getpid(), time.monotonic()
+    termed = set()
     while True:
         _reap()
-        left = _descendants(me)
-        if not left:
-            break
-        now = time.monotonic()
-        if now > end + STEP_GRACE:
-            print(f"formal_task: {len(left)} process(es) of the step could not be ended: {left[:10]}", file=sys.stderr)
-            break
-        for p in left:
-            if now > end or p not in termed:
-                try:
-                    os.kill(p, signal.SIGKILL if now > end else signal.SIGTERM)
-                except OSError:
-                    pass
-                termed.add(p)
+        tree = _descendants(me)
+        if not tree:
+            return 0
+        now = time.monotonic() - start
+        if now > 2 * STEP_GRACE:
+            print(f"formal_task: {why}: {len(tree)} process(es) of the step could not be ended: {[p for p, _ in tree][:10]}",
+                  file=sys.stderr)
+            return len(tree)
+        if now > STEP_GRACE:
+            _signal_tree(tree, signal.SIGKILL)
+        else:
+            _signal_tree([t for t in tree if t[0] not in termed], signal.SIGTERM); termed |= {p for p, _ in tree}
         time.sleep(0.2)
-    os._exit(128 + signum)
+
+
+def _end_step(signum, frame):
+    """The step's process (a subreaper) on TERM, INT or HUP (those not ignored at the start) or its parent-death
+    signal: end every descendant, then exit 128 + signum, whatever happens in between."""
+    try:
+        for sig in STEP_SIGS + (PDEATH_SIG,):
+            signal.signal(sig, signal.SIG_IGN)
+        _end_tree(f"signal {signum}")
+    finally:
+        os._exit(128 + signum)
 
 
 def step_group():
-    """Run the rest of a step in a child process that ends every process the step started when it ends abnormally.
-    The process forks: the child makes its own process group, becomes a subreaper (PR_SET_CHILD_SUBREAPER: orphaned
-    descendants stay its descendants), asks the kernel for SIGTERM when its parent dies (PR_SET_PDEATHSIG) and checks
-    that its parent is still the one that forked it; then it runs the step. On TERM, INT or HUP it ends every
-    descendant, found by walking /proc (scopes first, then TERM, then KILL after STEP_GRACE s; a process that left the
-    group, such as sudo's command in a new session, is still found). The parent closes its copy of the step lock,
-    stays in the caller's group, forwards TERM, INT and HUP to the child, waits and exits with the child's code. A
-    `kill` of formal_task.py alone, with TERM or KILL, therefore ends the step's processes, and the step lock, held by
-    the child, is free only once they have ended (control c147)."""
+    """Run the rest of a step in a child process, with the caller-side formal_task.py (the parent) watching it, so
+    that the processes the step started are ended when the step ends abnormally.
+    Both processes become subreapers (PR_SET_CHILD_SUBREAPER: orphaned descendants stay theirs). The child makes its own
+    process group, asks the kernel for PDEATH_SIG when its parent dies (PR_SET_PDEATHSIG) and checks that its parent is
+    still the one that forked it; then it runs the step. TERM, INT and HUP that were ignored at the start stay ignored
+    in both processes (nohup, a background job of a script); the others make the child end every descendant (_end_tree)
+    and exit 128+N, and the parent forwards them to the child. When the child ends by a signal, or with exit 1 (an
+    unhandled exception or a refusal), the parent ends whatever is left of the step (orphans of a KILLed child become
+    the parent's), before it exits. Both processes hold the step lock (one open file), so it is free only when both
+    have ended: after the step's processes, except one that could not be ended within 2 x STEP_GRACE s (named on
+    stderr). A step that ends normally leaves no hunt for leftovers. Control c147."""
     import ctypes
-    global STEP_LOCK
+    libc = ctypes.CDLL(None, use_errno=True)
+    def prctl(op, arg, what):
+        if libc.prctl(op, arg, 0, 0, 0) != 0:
+            return f"{what}: {os.strerror(ctypes.get_errno())}"
+        return ""
+    why = prctl(36, 1, "PR_SET_CHILD_SUBREAPER (parent)")
+    if not why:
+        try:   # the descendant walk reads these files; without them it would see none and end nothing
+            open(f"/proc/self/task/{threading.get_native_id()}/children").close()
+        except OSError as e:
+            why = f"/proc/self/task/<tid>/children: {e.strerror}"
+    if why:
+        print(f"error: cannot track the step's descendants ({why}); refusing to run the step", file=sys.stderr)
+        sys.exit(1)
+    handled = [sig for sig in STEP_SIGS if signal.getsignal(sig) != signal.SIG_IGN]
     parent = os.getpid()
     r, w = os.pipe()
     pid = os.fork()
     if pid == 0:
         os.close(r)
         os.setpgid(0, 0)
-        libc = ctypes.CDLL(None, use_errno=True)
-        why = ""
-        if libc.prctl(36, 1, 0, 0, 0) != 0:                       # PR_SET_CHILD_SUBREAPER
-            why = f"PR_SET_CHILD_SUBREAPER: {os.strerror(ctypes.get_errno())}"
-        elif libc.prctl(1, int(signal.SIGTERM), 0, 0, 0) != 0:    # PR_SET_PDEATHSIG
-            why = f"PR_SET_PDEATHSIG: {os.strerror(ctypes.get_errno())}"
-        else:
-            try:   # the descendant walk reads these files; without them it would see none and end nothing
-                open(f"/proc/self/task/{threading.get_native_id()}/children").close()
-            except OSError as e:
-                why = f"/proc/self/task/<tid>/children: {e.strerror}"
+        why = prctl(36, 1, "PR_SET_CHILD_SUBREAPER") or prctl(1, int(PDEATH_SIG), "PR_SET_PDEATHSIG")
         if why:
             print(f"error: cannot track the step's descendants ({why}); refusing to run the step", file=sys.stderr)
             os._exit(1)
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for sig in handled + [PDEATH_SIG]:
             signal.signal(sig, _end_step)
         if os.getppid() != parent:   # the parent died before the request took effect: nothing of the step has started
-            os._exit(128 + signal.SIGTERM)
+            os._exit(128 + int(PDEATH_SIG))
         os.write(w, b"1"); os.close(w)
         return
     os.close(w)
-    os.close(STEP_LOCK); STEP_LOCK = None   # the child holds the lock; the parent's copy must not outlive it
     os.read(r, 1); os.close(r)
     def forward(signum, frame):
         try:
             os.kill(pid, signum)
         except ProcessLookupError:
             pass
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    for sig in handled:
         signal.signal(sig, forward)
     while True:
         try:
             _, status = os.waitpid(pid, 0)
             break
         except ChildProcessError:
-            os._exit(1)
-    os._exit(os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+            status = None
+            break
+    code = 1 if status is None else (os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
+    if status is None or os.WIFSIGNALED(status) or code == 1:
+        for sig in handled:
+            signal.signal(sig, signal.SIG_IGN)
+        try:
+            _end_tree("the step's process ended " + ("by a signal" if status is not None and os.WIFSIGNALED(status) else f"with exit {code}"))
+        finally:
+            os._exit(code)
+    os._exit(code)
+
+
+def taskdir_swap_hook(tdir: pathlib.Path, when: str) -> bool:
+    """Test hook (controls only): FV_TEST_HOOK_TASKDIR_SWAP=link moves the task directory aside (TASK.swapped) and puts
+    a symbolic link to it at its path, after the link checks and before the directory is opened; =dir moves it aside
+    once its step lock is held and makes an empty directory at its path. Either way the moved task records the hook in
+    its "test_hooks" first, so CLOSE refuses it. The open without following links, and the check that the path still
+    names the locked directory, must then refuse the step (control c145 (h), (i))."""
+    hv = os.environ.get("FV_TEST_HOOK_TASKDIR_SWAP")
+    if hv != when:
+        return False
+    t = Task(tdir.name); st = t.load()
+    st["test_hooks"] = sorted(set(st.get("test_hooks") or []) | {"FV_TEST_HOOK_TASKDIR_SWAP"})
+    st["history"].append({"t": now(), "event": f"test hook FV_TEST_HOOK_TASKDIR_SWAP={hv} (controls only; never countable)",
+                          "test_hooks": ["FV_TEST_HOOK_TASKDIR_SWAP"]})
+    t.save(st)
+    moved = tdir.with_name(tdir.name + ".swapped")
+    os.rename(tdir, moved)
+    if hv == "link":
+        os.symlink(moved, tdir)
+    else:
+        os.mkdir(tdir)
+    return True
 
 
 def step_escape_hook(task: str):
     """Test hook (controls only, as the other FV_TEST_HOOK_*): FV_TEST_HOOK_STEP_ESCAPE=MARK makes the step start, before its
-    work, a descendant that leaves the step's session and process group (`setsid`, argv[0] "fv-escape-MARK", a 600 s
-    sleep), as sudo's command or a sandbox with its own session can. The hook is recorded in the task's history and in
-    its "test_hooks", so CLOSE refuses the task (control c147 (d))."""
+    work, a descendant that leaves the step's session and process group and is orphaned at once (a double fork with
+    setsid; argv[0] "fv-escape-MARK", a 600 s sleep), as a daemonising tool, sudo's command or a sandbox with its own
+    session can: only a subreaper keeps it a descendant. The hook is recorded in the task's history and in its
+    "test_hooks", so CLOSE refuses the task (control c147 (d))."""
     mark = os.environ.get("FV_TEST_HOOK_STEP_ESCAPE")
     if not mark:
         return
     if not re.fullmatch(r"[A-Za-z0-9._-]{8,64}", mark):
         sys.exit("error: FV_TEST_HOOK_STEP_ESCAPE is not an identifier of 8-64 [A-Za-z0-9._-]")
+    if not os.access("/bin/sleep", os.X_OK):   # an absolute tool, never the caller's PATH
+        sys.exit("error: FV_TEST_HOOK_STEP_ESCAPE needs /bin/sleep")
     t = Task(task); st = t.load()
     st["test_hooks"] = sorted(set(st.get("test_hooks") or []) | {"FV_TEST_HOOK_STEP_ESCAPE"})
     st["history"].append({"t": now(), "event": "test hook FV_TEST_HOOK_STEP_ESCAPE (controls only; never countable)",
                           "test_hooks": ["FV_TEST_HOOK_STEP_ESCAPE"]})
     t.save(st)
-    if not os.access("/bin/sleep", os.X_OK):   # an absolute tool, never the caller's PATH
-        sys.exit("error: FV_TEST_HOOK_STEP_ESCAPE needs /bin/sleep")
-    subprocess.Popen([f"fv-escape-{mark}", "600"], executable="/bin/sleep", start_new_session=True,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    pid = os.fork()
+    if pid == 0:
+        try:
+            os.setsid()
+            if os.fork() == 0:
+                nul = os.open(os.devnull, os.O_RDWR)
+                for fd in (0, 1, 2):
+                    os.dup2(nul, fd)
+                os.execv("/bin/sleep", [f"fv-escape-{mark}", "600"])
+        finally:
+            os._exit(0)
+    os.waitpid(pid, 0)
 
 
 def main():
@@ -1425,6 +1509,7 @@ def main():
             sys.exit(f"error: the task directory {tdir} is a symbolic link; no command runs on a linked task directory")
     if tdir is not None and a.cmd in STEP_CMDS and tdir.is_dir():
         lockf = tdir / "step.lock"
+        swap = taskdir_swap_hook(tdir, "link")   # test hook (controls only): the path becomes a link after the checks
         try:   # the directory itself, never through a link, and the lock relative to it
             tdfd = os.open(tdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
             fd = os.open("step.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=tdfd)
@@ -1439,6 +1524,7 @@ def main():
             holder = os.pread(fd, 200, 0).decode(errors="replace").strip() or "unknown"
             print(f"error: another step is running on task {task} ({holder}); nothing was changed", file=sys.stderr)
             sys.exit(4)
+        swap = swap or taskdir_swap_hook(tdir, "dir")   # test hook: another directory at the path once the lock is held
         ds, dl = os.fstat(tdfd), os.lstat(tdir)   # the path still names the directory whose lock is held
         if (ds.st_dev, ds.st_ino) != (dl.st_dev, dl.st_ino):
             sys.exit(f"error: the task directory {tdir} changed while its step lock was taken; nothing was changed")
@@ -1460,8 +1546,10 @@ def main():
         scratch = pathlib.Path(tempfile.mkdtemp(prefix=f"{a.cmd}.", dir=base))
     if scratch is not None:
         TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
+    if a.cmd in STEP_CMDS and task is not None and STEP_LOCK is None and (FV_ROOT / "tasks" / task / "state.json").exists():
+        sys.exit(f"error: task {task} appeared after the step-lock check; nothing was changed, run the step again")
     if STEP_LOCK is not None:
-        step_group()   # from here on this process is the step's own process-group leader (the caller's process waits)
+        step_group()   # from here on this process is the step's child; the caller-side process waits for it
         step_escape_hook(task)
     try:
         if a.cmd == "tree":

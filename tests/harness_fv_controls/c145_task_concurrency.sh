@@ -13,7 +13,10 @@
 #   (d) `set` through that link is refused (exit 1) and changes nothing;
 #   (e) a step lock that is a hard link to another file, or a FIFO, is refused (exit 1); the other file is unchanged;
 #   (f) with FV_ROOT/tasks itself a symbolic link (a separate FV_ROOT), `status` is refused (exit 1);
-#   (g) `set` replaces state.json by a rename of a file written beside it (traced), and leaves no such file behind.
+#   (g) `set` replaces state.json by a rename of a file written beside it (traced), and leaves no such file behind;
+#   (h), (i) with the test hook FV_TEST_HOOK_TASKDIR_SWAP the task directory is swapped after the link checks, (h) for
+#       a link to it before the open, (i) for another directory once the lock is held: the step is refused (exit 1)
+#       by the open that does not follow links, and by the check that the path still names the locked directory.
 #       SKIP of (g) only without strace.
 # `set` loads and saves the whole state.json without the step lock, so its change can be lost when a running step saves
 # later; that is not asserted here (stated limit).
@@ -22,8 +25,10 @@
 # is not refused. Red for (c) (the step lock before names were checked): init accepts "_TASK", and the step through
 # the link runs although the lock is held (the task leaves COUPLE). Red for (d), (f), (g): v0.4.0 (set writes through
 # the link; a linked FV_ROOT/tasks is used; state.json is written in place). Red for (e): this formal_task.py without its
-# step-lock file check (the other file is truncated). Prints one line "c145_task_concurrency OK|WRONG ...". The task is
-# removed at the end.
+# step-lock file check (the other file is truncated). Red for (h): this formal_task.py opening the task directory
+# without O_NOFOLLOW and without the check that the path still names the locked directory (either one alone refuses a
+# link); for (i): without that check (the step runs). Prints one line "c145_task_concurrency OK|WRONG ...". The task
+# is removed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
@@ -33,6 +38,7 @@ T="c145-$(basename "$W" | cut -d. -f2 | tr -c 'A-Za-z0-9\n' '-')"; TD="$FV_ROOT/
 P="$W/p"; cp -r "$ROOT/fixtures/conservation" "$P"; rm -rf "$P/.lake"; cp -r "$ROOT/fixtures/conservation_cpp" "$P-cpp"
 (cd "$P" && git init -q && git add -A && git -c user.name=c145 -c user.email=c145@localhost commit -qm c145)
 cleanup() { [ -n "${AUD:-}" ] && kill "$AUD" 2>/dev/null; [ -n "${HOLD:-}" ] && kill "$HOLD" 2>/dev/null
+  [ -L "$TD" ] && rm -f "$TD"; [ -d "$TD.swapped" ] && rm -rf "${TD:?}.swapped"
   rm -f "$FV_ROOT/tasks/$LNK"; rm -rf "${TD:?}" "${FV_ROOT:?}/tasks/${BAD:?}"; }
 trap cleanup EXIT
 st() { jq -r .state "$TD/state.json" 2>/dev/null; }
@@ -99,6 +105,21 @@ if [ -z "$why" ]; then
   (cd "$W" && FV_ROOT="$W/fr" "${FT[@]}" status "$T") > "$W/status-linked-tasks.out" 2>&1; rf=$?
   { [ "$rf" = 1 ] && grep -q "tasks is a symbolic link" "$W/status-linked-tasks.out"; } \
     || why+="(f) status with a linked FV_ROOT/tasks: exit $rf (want 1, refused): $(tail -1 "$W/status-linked-tasks.out" | cut -c1-120); "
+  # (h), (i): the path swapped after the link checks (test hook FV_TEST_HOOK_TASKDIR_SWAP): to a link before the open,
+  # to another directory once the lock is held. The step is refused (exit 1) and the moved task is not changed but for
+  # the hook's record; then the task is put back.
+  for m in h:link i:dir; do
+    k=${m%%:*} hv=${m#*:}; s1=$(jq -c 'del(.history, .test_hooks)' "$TD/state.json")
+    (cd "$W" && FV_TEST_HOOK_TASKDIR_SWAP=$hv "${FT[@]}" audit "$T") > "$W/swap-$hv.out" 2>&1; rs=$?
+    want=$([ "$hv" = link ] && echo "cannot open the task's step lock" || echo "changed while its step lock was taken")
+    { [ "$rs" = 1 ] && grep -q "$want" "$W/swap-$hv.out" && [ -d "$TD.swapped" ] \
+      && [ "$(jq -c 'del(.history, .test_hooks)' "$TD.swapped/state.json")" = "$s1" ] && [ ! -e "$TD.swapped/tmp" ]; } \
+      || why+="($k) the task directory swapped to a $hv: exit $rs (want 1, refused: $want), moved task $([ -d "$TD.swapped" ] && echo present || echo absent): $(tail -1 "$W/swap-$hv.out" | cut -c1-120); "
+    if [ -d "$TD.swapped" ]; then
+      if [ -L "$TD" ]; then rm -f "$TD"; elif [ -d "$TD" ]; then rm -f "$TD/step.lock"; rmdir "$TD" 2>/dev/null || rm -rf "${TD:?}"; fi
+      mv "$TD.swapped" "$TD"; jq 'del(.test_hooks)' "$TD/state.json" > "$W/st.json" && cat "$W/st.json" > "$TD/state.json"
+    fi
+  done
   if command -v strace > /dev/null; then
     (cd "$W" && strace -f -qq -o "$W/set.strace" -e trace=rename,renameat,renameat2 "${FT[@]}" set "$T" --budget 8) > "$W/set-trace.out" 2>&1; rg=$?
     { [ "$rg" = 0 ] && grep -qE "rename(at2?)?\(.*\.state\.json\.[0-9a-f]+\.tmp\".*state\.json\"" "$W/set.strace" \
@@ -108,7 +129,7 @@ if [ -z "$why" ]; then
   else G="SKIP (no strace)"; fi
 fi
 if [ -z "$why" ]; then
-  echo "c145_task_concurrency OK during a running audit: status and set leave its scratch in place, a second audit is refused (exit 4) and starts nothing, the audit ends COUPLE with PASS; afterwards no scratch, the lock free; init of $BAD refused; with the lock held, couple through a symbolic link refused, nothing changed; set through it refused; a hard-linked or FIFO step lock refused, the other file unchanged; a linked FV_ROOT/tasks refused; (g) set replaces state.json by a rename ($G)"
+  echo "c145_task_concurrency OK during a running audit: status and set leave its scratch in place, a second audit is refused (exit 4) and starts nothing, the audit ends COUPLE with PASS; afterwards no scratch, the lock free; init of $BAD refused; with the lock held, couple through a symbolic link refused, nothing changed; set through it refused; a hard-linked or FIFO step lock refused, the other file unchanged; a linked FV_ROOT/tasks refused; (g) set replaces state.json by a rename ($G); (h) a link and (i) another directory swapped in after the checks: refused"
 else
   echo "c145_task_concurrency WRONG ${why% } (see $W)"; exit 1
 fi
