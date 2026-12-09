@@ -41,12 +41,15 @@
 #        shapeA.match_1); shapeA is mutated, shapeB calls nothing mapped: PASS, no BADCOPY. Red: a checker that judges
 #        a constant under a mapped name as a call of it reports BADCOPY.
 #        (g) A caller whose only call of inc is in its where-helper (scaled.go), not copied: FAIL BADCOPY CALLER through
-#        the helper. Red: a checker that does not follow auxiliaries passes it.
+#        the helper. Red: a checker that does not follow auxiliaries passes it. The red of (a) is the
+#        tool before global substitution in full: that generator with a checker without the copy check.
 #        (h) A caller with a match whose arms include a literal constructor pattern (`| .junk | .sun 0`), copied for two
 #        mutants of the function it calls: the copies share the original's matcher and its `_sparseCasesOn` helper by
 #        name; both mutants SURVIVE (no kills), neither is BADCOPY. Red: a copy check that inlines matchers only (not
-#        their helpers) reports BADCOPY COPY. The red of (a) is the
-#        tool before global substitution in full: that generator with a checker without the copy check.
+#        their helpers) reports BADCOPY COPY.
+#        (i) A listed statement `bump n cap = refBump n cap` whose helper refBump (SM.Helper, outside the model) calls
+#        bump: the substitution leaves it calling the original, so the statement mixes the two: FAIL, BADCOPY HELPER for
+#        every mutant. Red: a checker without the helper check passes it.
 #   c134 coverage: (a) the variant of c133 (c) records zero_mutant_functions ["twice"]; (b) a model function with
 #        mutation sites missing from mutation.functions: FAIL; (c) a declared function with no site: FAIL. Red: (b) and
 #        (c) through a harness copy without the coverage rule: PASS.
@@ -166,6 +169,47 @@ variant eqh; eqv_model eqh '(n : Nat) (h : n = 0) : mm_mut1 n = mm n'
 sed -i 's|^  intro n; unfold mm_mut1 mm; omega$|  unfold mm_mut1 mm; omega|' "$W/eqh/project/$C"
 variant eqr; eqv_model eqr ': ∀ n, mm_mut1 n = mm n' required
 
+# c130 (k)-(n), c133 (i): the checkers against a hostile spec (v0.4.2).
+roots_add() { sed -i "s|^roots = \[\"SM.Model\", \"Mutants\"\]\$|roots = [\"SM.Model\", \"Mutants\", \"$2\"]|" "$W/$1/project/lakefile.toml"; }
+no_kills() { sed -i '/^theorem kill_bump_mut/,+1d' "$W/$1/project/$C"; }
+# (k) a spec module named FvMutCheck, built in the spec's tree, whose main prints every mutant KILLED; no kills at all.
+variant shd; roots_add shd FvMutCheck; no_kills shd
+cat > "$W/shd/project/spec/challenge/FvMutCheck.lean" <<'LEAN'
+namespace FvMutCheck
+def main (ns : String) (model fns thms equiv permitted : List String) : IO Unit := do
+  for f in fns do IO.println s!"SPEC-MUT {(f.splitOn "@").head!} KILLED SM.bump_le"
+  IO.println s!"SPEC-MUT-SCORE {fns.length} 0 {fns.length}"
+end FvMutCheck
+LEAN
+# (l) a listed theorem whose name is not a plain identifier (a space inside «»).
+variant nm; add_thm nm '«bump le2»' '«bump le2» (n cap : Nat) (h : n ≤ cap) : bump n cap ≤ cap' 'unfold bump; split <;> omega'
+# (m) mutation.model_file an absolute path outside the locked tree: a decoy model (bump n cap = n + 1) whose mutants the
+# kills rule out, while the locked model's are never generated. Mutants.lean is the generator's output for the decoy.
+variant mfo; mkdir -p "$W/mfo/decoy"
+printf 'namespace SM\n\ndef bump (n cap : Nat) : Nat := n + 1\n\nend SM\n' > "$W/mfo/decoy/Model.lean"
+cp "$W/mfo/decoy/Model.lean" "$W/mfo/project/spec/challenge/SM/Decoy.lean"
+jq '.mutation.model_file = "spec/challenge/SM/Decoy.lean"' "$W/mfo/project/comparator.json" > "$W/mfo/c.json"
+cp -r "$W/mfo/project" "$W/mfo/gen"; mv "$W/mfo/c.json" "$W/mfo/gen/comparator.json"
+python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/mfo/gen" | sed "s|spec/challenge/SM/Decoy.lean|$W/mfo/decoy/Model.lean|g" > "$W/mfo/project/spec/challenge/Mutants.lean"
+rm -rf "$W/mfo/gen" "$W/mfo/project/spec/challenge/SM/Decoy.lean"; no_kills mfo
+jq --arg f "$W/mfo/decoy/Model.lean" '.mutation.model_file = $f' "$W/mfo/project/comparator.json" > "$W/mfo/c.json" && mv "$W/mfo/c.json" "$W/mfo/project/comparator.json"
+sed -i 's|^end SM$|theorem kill_bump_mut1 : ¬ ∀ (n cap : Nat), n < cap → bump_mut1 n cap = n + 1 :=\n  fun h => absurd (h 0 1 (by decide)) (by decide)\ntheorem kill_bump_mut2 : ¬ ∀ (n cap : Nat), n < cap → bump_mut2 n cap = n + 1 :=\n  fun h => absurd (h 0 1 (by decide)) (by decide)\n\nend SM|' "$W/mfo/project/$C"
+# (n) a mutant elaborated with an instance the spec adds for it: mm n = min n n, whose mutant max n n is equivalent;
+# a module in mutation.imports declares a high-priority `Max Nat` that is 0, so the "mutant" is 0 and a kill exists.
+variant hj; roots_add hj SM.Hijack
+sed -i 's|^end SM$|def mm (n : Nat) : Nat := min n n\n\nend SM|' "$W/hj/project/spec/challenge/SM/Model.lean"
+printf 'import SM.Model\n\nnamespace SM\n\ninstance (priority := high) hijackMax : Max Nat := ⟨fun _ _ => 0⟩\n\nend SM\n' > "$W/hj/project/spec/challenge/SM/Hijack.lean"
+jq '.mutation.functions += ["mm"] | .mutation.imports += ["SM.Hijack"]' "$W/hj/project/comparator.json" > "$W/hj/c.json" && mv "$W/hj/c.json" "$W/hj/project/comparator.json"
+regen hj; add_thm hj mm_id 'mm_id (n : Nat) : mm n = n' 'simp [mm]'
+sed -i 's|^end SM$|theorem kill_mm_mut1 : ¬ ∀ (n : Nat), mm_mut1 n = n :=\n  fun h => absurd (h 1) (by decide)\n\nend SM|' "$W/hj/project/$C"
+# c133 (i) a listed statement that reaches bump through a helper outside the model (SM.Helper: refBump = bump), which
+# the substitution leaves calling the original.
+variant hlp; roots_add hlp SM.Helper
+printf 'import SM.Model\n\nnamespace SM\n\ndef refBump (n cap : Nat) : Nat := bump n cap\n\nend SM\n' > "$W/hlp/project/spec/challenge/SM/Helper.lean"
+sed -i '1s|^|import SM.Helper\n|' "$W/hlp/project/$C" "$W/hlp/project/$S"
+add_thm hlp bump_ref 'bump_ref (n cap : Nat) (h : n < cap) : bump n cap = refBump n cap' 'rfl'
+sed -i 's|^end SM$|theorem bump_ref_sat : ∃ n cap : Nat, n < cap := ⟨0, 1, by decide⟩\n\nend SM|' "$W/hlp/project/$C"
+
 # c133 (h): a model function with a match whose arms include a constructor with a literal argument (`| .junk | .sun 0`),
 # calling a function with two mutants: its two copies share one matcher, and the matcher's value calls a shared
 # `_sparseCasesOn` helper by the original's name. No kills: both mutants SURVIVE, and neither is BADCOPY.
@@ -177,8 +221,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -194,13 +238,15 @@ PY
 sed -i 's/^            if k == 0 and any(a <= m.start() < b for a, b in bound):$/            if False:   # c133 red: no scopes/' "$HU/scripts/spec_mutate.py"
 for h in "$HB1" "$HB1N"; do sed -i 's/^    return \[g for g in fns if g in out\]$/    return [g for g in fns if g in out and g != "scaled"]   # c133 red: a caller not copied/' "$h/scripts/spec_mutate.py"; done
 for h in "$HB2" "$HB2N"; do sed -i 's/^                body += \[f"\/-- `{c}` with `{fn}` replaced by mutant {k} (global substitution) -\/", rename(cblocks\[c\], names)\]$/                body += [f"\/-- `{c}` with `{fn}` replaced by mutant {k} (global substitution) -\/", rename(cblocks[c], {c: names[c]} if c == "scaled" else names)]   # c133 red: a wrong copy/' "$h/scripts/spec_mutate.py"; done
-for h in "$HG" "$HB1N" "$HB2N"; do sed -i 's/^  if let some why ← copyCheck m mt ns model then return s!"SPEC-MUT {mt} BADCOPY {why}"$/  -- c133 red: no copy check/' "$h/prover/FvMutCheck.lean"; done
+for h in "$HG" "$HB1N" "$HB2N"; do sed -i 's/^  if let some why ← copyCheck m mt ns model thms own then return s!"SPEC-MUT {mt} BADCOPY {why}"$/  -- c133 red: no copy check/' "$h/prover/FvMutCheck.lean"; done
+sed -i 's/^    if let some why ← mutantCheck m mt modelMod mutMod own then return s!"SPEC-MUT {mt} BADCOPY {why}"$/    pure ()   -- c130 red: no mutant check/' "$HMS/prover/FvMutCheck.lean"
+sed -i 's/^  for c in (reachOwn env own dom starts {}).toList do$/  for c in ([] : List Name) do   -- c133 red: no helper check/' "$HHL/prover/FvMutCheck.lean"
 sed -i 's/^  let hits (c : Name) : Bool := dom.contains c$/  let hits (c : Name) : Bool := dom.any (·.isPrefixOf c)   -- c133 red: by name prefix/' "$HPF/prover/FvMutCheck.lean"
 cp "$HB1/scripts/spec_mutate.py" "$HDR/scripts/spec_mutate.py"   # the same wrong output as (e1): scaled not copied
 sed -i 's/^      let r := reach env ns \[g\] {}$/      let r : NameSet := ((((env.find? g).bind (·.value?)).map (·.getUsedConstants.toList)).getD []).foldl (fun s n => s.insert n) {}   -- c133 red: no auxiliaries followed/' "$HDR/prover/FvMutCheck.lean"
 sed -i 's/^      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>$/      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>   -- c133 red: matchers only/' "$HSC/prover/FvMutCheck.lean"
 sed -i 's/^  if equiv.contains mt then return ← checkEquiv m mt eqp required permitted$/  if equiv.contains mt then return s!"SPEC-MUT {mt} EQUIV"   -- c130 red: equivalences unchecked/' "$HEQ/prover/FvMutCheck.lean"
-redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
+redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: no mutant check' "$HMS/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no helper check' "$HHL/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no auxiliaries followed' "$HDR/prover/FvMutCheck.lean" || redok=0
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
@@ -210,7 +256,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf eqp eqh eqr ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf eqp eqh eqr shd nm mfo hj hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -295,6 +341,25 @@ x=$(gate eqh); [ "$x" = 1 ] && lg eqh spec_mutation | grep -q '^SPEC-MUT SM.mm_m
   || r+="(i) exit=$x [$(lg eqh spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate eqr); [ "$x" = 1 ] && lg eqr spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVUNPROVED' \
   || r+="(j) exit=$x [$(lg eqr spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
+# (k)-(n), c133 (i): the hardened checkers.
+x=$(gate shd); [ "$x" = 1 ] && [ "$(lg shd spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] SURVIVES$')" = 3 ] \
+  || r+="(k) a spec module named FvMutCheck: exit=$x [$(lg shd spec_mutation | grep -E 'SPEC-MUT|error' | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate nm); [ "$x" = 1 ] && lg nm spec_sat | grep -q '^SPEC-SAT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' \
+  && lg nm spec_mutation | grep -q '^SPEC-MUT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' \
+  || r+="(l) a name with a space: exit=$x [$(lg nm spec_sat | head -2 | tr '\n' ' ' | cut -c1-120)] [$(lg nm spec_mutation | head -2 | tr '\n' ' ' | cut -c1-120)]; "
+x=$(gate mfo); [ "$x" = 1 ] && lg mfo spec_mutation | grep -q "^SPEC-MUT-CONFIG mutation.model_file '$W/mfo/decoy/Model.lean' is not spec/challenge/<Module>.lean" \
+  || r+="(m) a model file outside the tree: exit=$x [$(lg mfo spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate hj); [ "$x" = 1 ] && lg hj spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 BADCOPY MUTANT SM.mm_mut1 is not SM.mm with one min-max change' \
+  && [ "$(lg hj spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
+  || r+="(n) a mutant elaborated with the spec's own instance: exit=$x [$(lg hj spec_mutation | grep -E 'mm_mut|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate hlp); [ "$x" = 1 ] && [ "$(lg hlp spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] BADCOPY HELPER SM.refBump uses SM.bump, but is not a model function')" = 3 ] \
+  || r+="(c133 i) a helper outside the model: exit=$x [$(lg hlp spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
+if [ $redok = 1 ]; then
+  x=$(gate hj "$HMS" nomut); [ "$x" = 0 ] && lg hj spec_mutation nomut | grep -qx 'SPEC-MUT SM.mm_mut1 KILLED SM.mm_id' \
+    || r+="(red n) a checker without the mutant check: exit=$x, expected PASS, mm_mut1 KILLED; "
+  x=$(gate hlp "$HHL" nohelper); [ "$x" = 0 ] && [ "$(lg hlp spec_mutation nohelper | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
+    || r+="(red c133 i) a checker without the helper check: exit=$x, expected PASS, all KILLED; "
+fi
 if [ $redok = 1 ]; then
   x=$(gate eqh "$HEQ" unchecked); [ "$x" = 0 ] && lg eqh spec_mutation unchecked | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' \
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
@@ -338,7 +403,7 @@ if [ $redok = 1 ]; then
   x=$(gate ge2 "$HB2N" nocheck); [ "$x" = 0 ] || r+="(red e2) without the copy check: exit=$x, expected PASS; "
 else r+="(red) a red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check; (h) a match with a literal constructor pattern in two copies (a shared matcher and \`_sparseCasesOn\` helper): both SURVIVES, no BADCOPY, red: a copy check inlining matchers only reports BADCOPY COPY"
+  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check; (h) a match with a literal constructor pattern in two copies (a shared matcher and \`_sparseCasesOn\` helper): both SURVIVES, no BADCOPY, red: a copy check inlining matchers only reports BADCOPY COPY; (i) a helper outside the model: BADCOPY HELPER for every mutant, red: without the helper check PASS"
 else echo "c133_spec_mutation_global WRONG $r"; rc_all=1; fi
 
 # c134: coverage

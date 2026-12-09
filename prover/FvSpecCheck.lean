@@ -16,6 +16,11 @@ Output, one line per theorem, parsed by the gate:
 and a last line "SPEC-SAT-DONE <n>". The gate's verdict: FAIL if any line is MISSING, TYPE, AXIOMS, DEPENDENT or
 NOTHEOREM; TRIVIAL is recorded. DEPENDENT: a hypothesis whose type mentions an earlier hypothesis (unsupported
 shape: the spec owner restates it).
+
+Run as `lean --run FvSpecCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone and
+imports the Challenge at run time (FV_CHALLENGE_PATH), so no module, macro or elaborator of the spec applies to its
+code, and its inputs are JSON values, never Lean source. (The TRIVIAL probes run tactics in the Challenge's
+environment, which may define its own: they give labels only.)
 -/
 import Lean
 
@@ -102,4 +107,28 @@ def main (names : List String) (permitted : List String) : TermElabM Unit := do
     IO.println line
   IO.println s!"SPEC-SAT-DONE {names.length}"
 
+/-- The gate's inputs (one JSON file written with jq). -/
+structure Args where
+  challenge : String
+  thms : List String
+  permitted : List String
+  deriving FromJson
+
+/-- Import the Challenge at run time (FV_CHALLENGE_PATH) and check. -/
+def run (path : String) : IO UInt32 := do
+  let a : Args ← IO.ofExcept ((Json.parse (← IO.FS.readFile path)).bind fromJson?)
+  let sp := ((← IO.getEnv "FV_CHALLENGE_PATH").getD "").splitOn ":" |>.filter (· != "") |>.map System.FilePath.mk
+  let some bin := (← IO.appPath).parent | throw <| IO.userError "no toolchain directory"
+  let some root := bin.parent | throw <| IO.userError "no toolchain directory"
+  initSearchPath root sp
+  let env ← importModules #[{ module := a.challenge.toName }] {}
+  let x : TermElabM Unit := main a.thms a.permitted
+  discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvSpecCheck>", fileMap := default } { env }
+  return 0
+
 end FvSpecCheck
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | [p] => FvSpecCheck.run p
+  | _ => IO.eprintln "usage: lean --run FvSpecCheck.lean ARGS.json"; return 2

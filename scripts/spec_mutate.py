@@ -256,7 +256,19 @@ def main() -> int:
     mu = cfg.get("mutation")
     if not mu:
         raise SystemExit("spec_mutate: comparator.json has no mutation section")
-    src = (proj / mu["model_file"]).read_text()
+    mf = mu.get("model_file")
+    # The model is a module of the locked challenge tree: a relative spec/challenge/<Module>.lean path, every part a
+    # plain module name (no "..", no absolute path), and no symbolic link on the way (a decoy outside the tree).
+    if not isinstance(mf, str) or not re.fullmatch(r"spec/challenge/[A-Z][A-Za-z0-9_]*(/[A-Z][A-Za-z0-9_]*)*\.lean", mf):
+        raise SystemExit(f"spec_mutate: mutation.model_file {mf!r} is not spec/challenge/<Module>.lean")
+    p = proj
+    for part in mf.split("/"):
+        p = p / part
+        if p.is_symlink():
+            raise SystemExit(f"spec_mutate: mutation.model_file {mf!r}: {part} is a symbolic link")
+    if not p.is_file():
+        raise SystemExit(f"spec_mutate: mutation.model_file {mf!r} is not a regular file")
+    src = p.read_text()
     ns = mu["namespace"]
     allf = model_functions(src)
     body, index = [], []

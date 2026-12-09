@@ -177,6 +177,13 @@ if [ "$(stage_get export)" != PASS ]; then
 fi
 C="$RUN/exports/challenge.ndjson"; S="$RUN/exports/solution.ndjson"
 
+# Names the spec methods pass to their checkers and parse back from their output: plain dotted Lean identifiers only
+# (no «», spaces or quotes), so a name can neither change a checker's input nor hide from the FAIL patterns.
+PLAIN_NAME="^[A-Za-z_][A-Za-z0-9_']*([.][A-Za-z_][A-Za-z0-9_']*)*\$"
+plain_names() { # plain_names FILE JQ-EXPR -> the values that are not plain names (one per line), nothing if all are
+  jq -r --arg re "$PLAIN_NAME" "[$2] | flatten | .[] | select(type != \"string\" or (test(\$re) | not)) | tostring" "$1"
+}
+
 # ---- spec_sat (method (a)): no vacuous hypotheses ------------------------------------------------
 # Every listed theorem with hypotheses needs a proved spec-side companion <name>_sat whose type is its hypotheses
 # holding together on an instance (prover/FvSpecCheck.lean, run against the built solution-free tree). A spec opts in
@@ -186,17 +193,19 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
   check_trees spec_sat trusted:1
   SS="$RUN/spec_sat"; mkdir -p "$SS"
   (   # a subshell: an early exit ends this stage's checks, not the gate
+    bad=$(plain_names "$cfg" '.challenge_module, .theorem_names, .permitted_axioms')
+    [ -z "$bad" ] || { echo "SPEC-SAT-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
-    cp "$HERE/../prover/FvSpecCheck.lean" "$SS/FvSpecCheck.lean"   # lean compiles only a file inside its working directory
-    sbx --rw "$SS" --chdir "$SS" -- "$LEAN_TC/bin/lean" -o "$SS/FvSpecCheck.olean" FvSpecCheck.lean || exit 3
-    { echo "import $chal_mod"; echo "import FvSpecCheck"
-      echo "#eval FvSpecCheck.main [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
-    } > "$SS/Run.lean"
-    sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env LEAN_PATH "$lp:$SS" -- "$LEAN_TC/bin/lean" Run.lean
+    cp "$HERE/../prover/FvSpecCheck.lean" "$SS/FvSpecCheck.lean"
+    jq '{challenge: .challenge_module, thms: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SS/args.json"
+    # The checker is elaborated against the toolchain alone (no LEAN_PATH) and imports the Challenge at run time.
+    sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env FV_CHALLENGE_PATH "$lp" -- \
+      "$LEAN_TC/bin/lean" --run FvSpecCheck.lean "$SS/args.json"
   ) > "$RUN/stages/spec_sat.log" 2>&1
   rc=$?
   n=$(jq '.theorem_names | length' "$cfg")
-  if [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
+  if [ $rc -eq 4 ]; then stage_set spec_sat FAIL
+  elif [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
   elif grep -qE '^SPEC-SAT [^ ]+ (MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM)' "$RUN/stages/spec_sat.log"; then stage_set spec_sat FAIL
   else stage_set spec_sat PASS; fi
   grep -E '^SPEC-SAT [^ ]+ .*TRIVIAL' "$RUN/stages/spec_sat.log" | awk '{print $2}' > "$RUN/spec_sat_trivial.txt"
@@ -219,6 +228,13 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   mmod=$(jq -r .mutation.module "$cfg"); mns=$(jq -r .mutation.namespace "$cfg")
   (   # a subshell, as for spec_sat
     [[ "$mmod" =~ ^[A-Z][A-Za-z0-9_.]*$ ]] || { echo "SPEC-MUT-CONFIG bad mutation.module '$mmod'"; exit 4; }
+    bad=$(plain_names "$cfg" '.challenge_module, .theorem_names, .permitted_axioms, .mutation.namespace, .mutation.functions, [.mutation.equivalent // [] | .[] | .mutant]')
+    [ -z "$bad" ] || { echo "SPEC-MUT-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
+    # The model file: a module of the locked challenge tree (spec_mutate.py refuses any other path as well).
+    mfile=$(jq -r .mutation.model_file "$cfg")
+    [[ "$mfile" =~ ^spec/challenge/([A-Z][A-Za-z0-9_]*(/[A-Z][A-Za-z0-9_]*)*)\.lean$ ]] \
+      || { echo "SPEC-MUT-CONFIG mutation.model_file '$mfile' is not spec/challenge/<Module>.lean"; exit 4; }
+    modelmod=${BASH_REMATCH[1]//\//.}
     python3 -I -B "$HERE/spec_mutate.py" "$RUN/trusted" > "$SM/generated.lean" || exit 3
     if ! cmp -s "$SM/generated.lean" "$RUN/trusted/spec/challenge/${mmod//.//}.lean"; then
       echo "SPEC-MUT-CONFIG the locked spec/challenge/${mmod//.//}.lean is not spec_mutate.py's output for this model (a mutant dropped or edited)"; exit 4
@@ -249,15 +265,20 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     # The generator's index: one "-- mutant: <mutant> <function>><image>,..." line per mutant (its substitution map).
     fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/generated.lean" | paste -sd, -)
     [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
-    eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
-    eqps=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | select(has("proof")) | "\"" + $ns + "." + .mutant + "@" + $ns + "." + .proof + "\""] | join(", ")' "$cfg")
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
-    sbx --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" FvMutCheck.lean || exit 3
-    { echo "import $chal_mod"; echo "import FvMutCheck"
-      echo "#eval FvMutCheck.main \"$mns\" [$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/.*/\"$mns.&\"/" | paste -sd, -)] [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqps] $eqreq"
-    } > "$SM/Run.lean"
-    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" Run.lean
+    # The checker's inputs as JSON (no name is pasted into Lean source); the checker is elaborated against the toolchain
+    # alone and imports the Challenge at run time; the spec's own modules are those built in its tree.
+    jq --arg ns "$mns" --arg model "$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/^/$mns./" | paste -sd' ' -)" \
+       --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/generated.lean" | paste -sd' ' -)" \
+       --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" '
+      {challenge: .challenge_module, ns: $ns, model: ($model | split(" ") | map(select(. != ""))),
+       fns: ($fns | split(" ") | map(select(. != ""))), thms: .theorem_names, permitted: .permitted_axioms,
+       equiv: [.mutation.equivalent // [] | .[] | $ns + "." + .mutant],
+       eqProofs: [.mutation.equivalent // [] | .[] | select(has("proof")) | $ns + "." + .mutant + "@" + $ns + "." + .proof],
+       required: $required, modelModule: $modelmod, mutantsModule: $mmod}' "$cfg" > "$SM/args.json"
+    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" \
+      --env FV_OWN_LIB "$RUN/trusted/.lake/build/lib/lean" -- "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL

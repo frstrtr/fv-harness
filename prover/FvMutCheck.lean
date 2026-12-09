@@ -18,8 +18,15 @@ Output, one line per mutant, parsed by the gate:
   SPEC-MUT <mutant> KILLED <theorem> | EQUIV | EQUIV PROVED <theorem> | EQUIVBAD <why> | EQUIVUNPROVED | SURVIVES |
   WRONGTYPE | AXIOMS <list> | NOMUTANT | BADCOPY <why>
 then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS, NOMUTANT,
-BADCOPY, EQUIVBAD or EQUIVUNPROVED. BADCOPY: the generator's text did not give the globally mutated model (a copy that is not its original with
-the substitution, a caller not copied, a mutant that still reaches what it replaces), whatever local names it met.
+BADCOPY, EQUIVBAD or EQUIVUNPROVED. BADCOPY: the generator's text did not give the globally mutated model (a copy
+that is not its original with the substitution, a caller not copied, a helper of a listed statement outside the model
+that reaches a mutated function, a mutant that still reaches what it replaces, a mutant that is not its original with
+one change of its kind, a mapped constant declared in another module), whatever local names it met.
+
+Run as `lean --run FvMutCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone, and
+imports the Challenge at run time (FV_CHALLENGE_PATH: the built tree's search path; FV_OWN_LIB: the tree's own build
+directory). So no module, macro or elaborator of the spec applies to the checker's code, and its inputs are JSON
+values, never Lean source.
 -/
 import Lean
 
@@ -90,10 +97,165 @@ partial def reach (env : Environment) (ns : Name) (todo : List Name) (seen : Nam
       | none => []
     reach env ns (used.filter (ns.isPrefixOf ·) ++ rest) (seen.insert c)
 
+/-- The constants reached from `todo` through constants declared in the spec's own modules (`own`): a definition outside
+the model (a helper in the Challenge, an instance) that a listed statement uses, and what it uses in turn. Constants
+of the toolchain or of a dependency are not followed: they cannot name the spec's model. Mapped names (`stop`) are
+reached but not followed. -/
+partial def reachOwn (env : Environment) (own : NameSet) (stop : List Name) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | c :: rest =>
+    if seen.contains c then reachOwn env own stop rest seen else
+    let mine := match env.getModuleIdxFor? c with
+      | some i => own.contains (env.header.moduleNames[i.toNat]!)
+      | none => false
+    let used := if !mine || stop.contains c then [] else match env.find? c with
+      | some ci => (ci.value?.map (fun (v : Expr) => v.getUsedConstants.toList)).getD []
+      | none => []
+    reachOwn env own stop (used ++ rest) (seen.insert c)
+
+/-- The module that declares `n`, if imported. -/
+def moduleOf (env : Environment) (n : Name) : Option Name :=
+  (env.getModuleIdxFor? n).map fun i => env.header.moduleNames[i.toNat]!
+
+/-- Whether a constant is declared in one of the spec's own modules. -/
+def isOwn (env : Environment) (own : NameSet) (c : Name) : Bool :=
+  match moduleOf env c with
+  | some m => own.contains m
+  | none => false
+
+mutual
+/-- Where two terms differ: `none` if they are equal up to what a mutation changes as a consequence (proof arguments,
+binder types, and instance arguments that differ only in the toolchain's or a dependency's instances, such as
+`Nat.decLe` for `Nat.decLt`); else the smallest pair of subterms that holds every difference. `strict`: instance
+arguments are compared too. An instance argument that differs in a constant of the spec's own modules is a
+difference (a mutant elaborated with an instance the spec added for it). -/
+partial def diffNode (own : NameSet) (strict : Bool) (a b : Expr) : MetaM (Option (Expr × Expr)) := do
+  if a == b then return none
+  match a, b with
+  | .mdata _ x, _ => diffNode own strict x b
+  | _, .mdata _ y => diffNode own strict a y
+  | .lam _ _ x _, .lam _ _ y _ => diffNode own strict x y
+  | .forallE _ _ x _, .forallE _ _ y _ => diffNode own strict x y
+  | .letE _ _ v x _, .letE _ _ w y _ => diffMany own strict #[(v, w), (x, y)] a b
+  | .proj s i x, .proj t j y => if s == t && i == j then diffNode own strict x y else return some (a, b)
+  | .app .., .app .. =>
+    let f := a.getAppFn; let g := b.getAppFn; let xs := a.getAppArgs; let ys := b.getAppArgs
+    if f != g || xs.size != ys.size then return some (a, b)
+    let info ← if f.isConst then (try some <$> getFunInfoNArgs f xs.size catch _ => pure none) else pure none
+    let mut pairs := #[]
+    for i in [0:xs.size] do
+      let pi := info.bind (·.paramInfo[i]?)
+      if (pi.map (·.isProp)).getD false then continue
+      if !strict && (pi.map (fun p => p.isInstImplicit || p.isDecInst)).getD false then
+        if ← consequential own xs[i]! ys[i]! then continue
+      pairs := pairs.push (xs[i]!, ys[i]!)
+    diffMany own strict pairs a b
+  | _, _ => return some (a, b)
+
+partial def diffMany (own : NameSet) (strict : Bool) (pairs : Array (Expr × Expr)) (a b : Expr) :
+    MetaM (Option (Expr × Expr)) := do
+  let mut found : Option (Expr × Expr) := none
+  for (x, y) in pairs do
+    if let some d ← diffNode own strict x y then
+      if found.isSome then return some (a, b)
+      found := some d
+  return found
+
+/-- Two instance arguments that differ only as a consequence of the mutation: where they differ, no constant of the
+spec's own modules is involved. -/
+partial def consequential (own : NameSet) (u v : Expr) : MetaM Bool := do
+  let env ← getEnv
+  match ← diffNode own true u v with
+  | none => return true
+  | some (x, y) =>
+    let mine (e : Expr) := e.getUsedConstants.any (isOwn env own)
+    return !(mine x) && !(mine y)
+end
+
+/-- The literal `k` (a raw literal, or `OfNat.ofNat _ k _`). -/
+def natLit? (e : Expr) : Option Nat :=
+  match e.consumeMData with
+  | .lit (.natVal k) => some k
+  | x => if x.isAppOfArity ``OfNat.ofNat 3 then
+      match (x.getArg! 1).consumeMData with
+      | .lit (.natVal k) => some k
+      | _ => none
+    else none
+
+/-- The operator pairs of the generator's kinds (scripts/spec_mutate.py PATTERNS): the original's head and the
+mutant's head at the one place they differ. -/
+def swaps : List (String × Name × Name) :=
+  [("le-lt", ``LE.le, ``LT.lt), ("lt-le", ``LT.lt, ``LE.le), ("ge-gt", ``GE.ge, ``GT.gt), ("gt-ge", ``GT.gt, ``GE.ge),
+   ("and-or", ``and, ``or), ("or-and", ``or, ``and), ("ne-eq", ``bne, ``BEq.beq), ("eq-ne", ``BEq.beq, ``bne),
+   ("plus-minus", ``HAdd.hAdd, ``HSub.hSub), ("minus-plus", ``HSub.hSub, ``HAdd.hAdd),
+   ("min-max", ``Min.min, ``Max.max), ("max-min", ``Max.max, ``Min.min), ("neq-eq", ``Ne, ``Eq)]
+
+/-- The explicit arguments of an application. -/
+def explicitArgs (e : Expr) : MetaM (Array Expr) := do
+  let fi ← getFunInfoNArgs e.getAppFn e.getAppNumArgs
+  let mut out := #[]
+  for i in [0:e.getAppNumArgs] do
+    if (fi.paramInfo[i]?.map (·.binderInfo.isExplicit)).getD true then out := out.push (e.getArg! i)
+  return out
+
+/-- Whether the one difference `(x, y)` between the original (substituted) and the mutant is a change of kind `pid`. -/
+def changeOfKind (own : NameSet) (pid : String) (x y : Expr) : MetaM Bool := do
+  let x := x.consumeMData; let y := y.consumeMData
+  if let some (_, f, g) := swaps.find? (·.1 == pid) then
+    unless x.getAppFn.isConstOf f && y.getAppFn.isConstOf g do return false
+    let ex ← explicitArgs x; let ey ← explicitArgs y
+    unless ex.size == ey.size do return false
+    for (u, v) in ex.zip ey do
+      if (← diffNode own false u v).isSome then return false
+    -- the new operator's instances: the original's, or ones that involve no constant of the spec's own modules
+    if x.getAppNumArgs == y.getAppNumArgs then
+      let fy ← getFunInfoNArgs y.getAppFn y.getAppNumArgs
+      for i in [0:y.getAppNumArgs] do
+        if (fy.paramInfo[i]?.map (fun p => p.isInstImplicit)).getD false then
+          unless ← consequential own (x.getArg! i) (y.getArg! i) do return false
+    return true
+  match pid with
+  | "true-false" | "btrue-bfalse" => return x.isConstOf ``Bool.true && y.isConstOf ``Bool.false
+  | "false-true" | "bfalse-btrue" => return x.isConstOf ``Bool.false && y.isConstOf ``Bool.true
+  | "one-zero" => return natLit? x == some 1 && natLit? y == some 0
+  | "zero-one" => return natLit? x == some 0 && natLit? y == some 1
+  | "drop-plus1" | "drop-minus1" =>
+    let op := if pid == "drop-plus1" then ``HAdd.hAdd else ``HSub.hSub
+    unless x.isAppOfArity op 6 && natLit? (x.getArg! 5) == some 1 do return false
+    return (← diffNode own false (x.getArg! 4) y).isNone
+  | _ => return false
+
+/-- The generator's kind of a mutant, from its doc comment ("mutant K of `f`: <kind> at <file>:<line>: ..."). -/
+def kindOf (doc : String) : Option String :=
+  match doc.splitOn "`: " with
+  | _ :: rest :: _ => (rest.splitOn " at ").head?
+  | _ => none
+
+/-- Every mapped constant comes from the module it must (originals from the model's, images from the Mutants module),
+and the mutant is its original with the substitution and one change of its kind. -/
+def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (own : NameSet) : MetaM (Option String) := do
+  let env ← getEnv
+  for (o, l) in m do
+    unless moduleOf env o == some modelMod do return some s!"MODULE {o} is not declared in {modelMod}"
+    unless moduleOf env l == some mutMod do return some s!"MODULE {l} is not declared in {mutMod}"
+  let some o := (m.find? (·.2 == mt)).map (·.1) | return some s!"MUTANT {mt} has no original"
+  let some doc ← findDocString? env mt | return some s!"MUTANT {mt} has no generator comment"
+  let some pid := kindOf doc | return some s!"MUTANT {mt}: no kind in its generator comment"
+  match (env.find? o).bind (·.value?), (env.find? mt).bind (·.value?) with
+  | some ov, some mv =>
+    match ← diffNode own false (substAll m (inlineMatchers env ov)) (inlineMatchers env mv) with
+    | none => return some s!"MUTANT {mt} does not differ from {o}"
+    | some (x, y) =>
+      unless ← changeOfKind own pid x y do return some s!"MUTANT {mt} is not {o} with one {pid} change"
+      return none
+  | _, _ => return some s!"OPAQUE {o} or {mt} has no value to compare"
+
 /-- The generator's copies, checked on the elaborated terms (whatever the text did with local names): each copy `l` of
 `o` is exactly `o`'s value with the substitution applied; no model function outside the map reaches a mapped name (a
 caller not copied); the mutant does not reach the names it replaces. `none` if all hold. -/
-def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) : MetaM (Option String) := do
+def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name := [])
+    (own : NameSet := {}) : MetaM (Option String) := do
   let env ← getEnv
   let dom := m.map (·.1)
   -- only a mapped model function itself counts as reached (exact names); auxiliaries are followed by `reach`
@@ -110,6 +272,14 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
       let r := reach env ns [g] {}
       if let some c := r.toList.find? (fun c => c != g && hits c) then
         return some s!"CALLER {g} reaches {c} but is not copied"
+  -- a definition outside the model that a listed statement uses (directly or through others) must not use a mapped
+  -- function: the substitution would leave it calling the original, and the statement would mix the two
+  let starts := thms.flatMap fun t => ((env.find? t).map (·.type.getUsedConstants.toList)).getD []
+  for c in (reachOwn env own dom starts {}).toList do
+    unless dom.contains c || model.contains c do
+      let used := ((env.find? c).bind (·.value?)).map (·.getUsedConstants.toList) |>.getD []
+      if let some d := used.find? hits then
+        return some s!"HELPER {c} uses {d}, but is not a model function (not copied with the mutant)"
   let r := reach env ns [mt] {}
   if let some c := r.toList.find? hits then return some s!"MUTANT {mt} still reaches {c}, which it replaces"
   return none
@@ -137,10 +307,14 @@ def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name))
     unless axs.all (fun a => permitted.contains a) do return s!"SPEC-MUT {mt} EQUIVBAD {pn} uses axioms {axs.toList}"
     return s!"SPEC-MUT {mt} EQUIV PROVED {pn}"
 
-def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name) (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) : TermElabM String := do
+def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name)
+    (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) (own : NameSet := {})
+    (mods : Option (Name × Name) := none) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
-  if let some why ← copyCheck m mt ns model then return s!"SPEC-MUT {mt} BADCOPY {why}"
+  if let some why ← copyCheck m mt ns model thms own then return s!"SPEC-MUT {mt} BADCOPY {why}"
+  if let some (modelMod, mutMod) := mods then
+    if let some why ← mutantCheck m mt modelMod mutMod own then return s!"SPEC-MUT {mt} BADCOPY {why}"
   if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
@@ -158,7 +332,8 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
 /-- `fns`: one string per mutant, "ns.fn_mutK@ns.fn>ns.fn_mutK,ns.g>ns.g_fn_mutK,..." (the mutant and its
 substitution map, from the generator's index). -/
 def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String)
-    (eqProofs : List String := []) (required : Bool := false) : TermElabM Unit := do
+    (eqProofs : List String := []) (required : Bool := false) (own : NameSet := {})
+    (mods : Option (Name × Name) := none) : TermElabM Unit := do
   let eqp := eqProofs.filterMap fun p => match p.splitOn "@" with
     | [a, b] => some (a.toName, b.toName)
     | _ => none
@@ -176,11 +351,49 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
       if !(pairs.any (·.2 == mt.toName)) then   -- the map must put the mutant itself in place
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
-        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required
+        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line
     | _ => IO.println s!"SPEC-MUT {f} NOMUTANT"
   IO.println s!"SPEC-MUT-SCORE {killed} {eqv} {total}"
 
+/-- The gate's inputs (one JSON file written with jq). -/
+structure Args where
+  challenge : String
+  ns : String
+  model : List String
+  fns : List String
+  thms : List String
+  equiv : List String
+  permitted : List String
+  eqProofs : List String
+  required : Bool
+  modelModule : String
+  mutantsModule : String
+  deriving FromJson
+
+/-- Import the Challenge at run time (FV_CHALLENGE_PATH) and check; the spec's own modules are those whose .olean is in
+FV_OWN_LIB. -/
+def run (path : String) : IO UInt32 := do
+  let a : Args ← IO.ofExcept ((Json.parse (← IO.FS.readFile path)).bind fromJson?)
+  let sp := ((← IO.getEnv "FV_CHALLENGE_PATH").getD "").splitOn ":" |>.filter (· != "") |>.map System.FilePath.mk
+  let some ownLib ← IO.getEnv "FV_OWN_LIB" | throw <| IO.userError "FV_OWN_LIB is not set"
+  let some bin := (← IO.appPath).parent | throw <| IO.userError "no toolchain directory"
+  let some root := bin.parent | throw <| IO.userError "no toolchain directory"
+  initSearchPath root sp
+  let env ← importModules #[{ module := a.challenge.toName }] {}
+  let mut own : NameSet := {}
+  for mod in env.header.moduleNames do
+    if ← (modToFilePath ownLib mod "olean").pathExists then own := own.insert mod
+  let x : TermElabM Unit := main a.ns a.model a.fns a.thms a.equiv a.permitted a.eqProofs a.required own
+    (some (a.modelModule.toName, a.mutantsModule.toName))
+  discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvMutCheck>", fileMap := default } { env }
+  return 0
+
 end FvMutCheck
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | [p] => FvMutCheck.run p
+  | _ => IO.eprintln "usage: lean --run FvMutCheck.lean ARGS.json"; return 2
