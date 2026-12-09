@@ -5,7 +5,12 @@
 #   c155 (a) a step in the foreground (spec-lock, which writes to the terminal): it completes within the cap, the task
 #        moves on; (c) an audit in the foreground: INT to the foreground process group once the audit has reached its
 #        network-namespace stage: within 30 s no process of the audit run is left, the step lock is free, the task is
-#        still in AUDIT.
+#        still in AUDIT. The INT goes to one process group only, and only to the test's own: the target is the process
+#        group of the caller-side formal_task.py of that audit (found by its argv: python3, formal_task.py, "audit", the
+#        task; its parent is not a formal_task.py), and it is signalled only if that group's session differs from the
+#        control's own session (script(1) starts the step in a new session on its pseudo-terminal, so the runner's and the
+#        control's groups, which are in the control's session, can never be the target), and the group differs from the
+#        control's own group.
 #   c155b (b) the step started as a background job of a job-control shell (set -m) on that terminal: after 8 s `jobs -l`
 #        shows the job Stopped (tty output), not Running; then `stty -tostop` and `kill -CONT %1`: it completes (exit 0)
 #        and the step lock is free.
@@ -87,7 +92,9 @@ if [ "$(st "$T")" = DECOMPOSE ]; then
     if [ -z "$fp" ]; then fg_why+="(c) the audit did not reach its network-namespace stage in 300 s; "
     else
       pg=$(ps -o pgid= -p "$fp" | tr -d ' '); me=$(ps -o pgid= -p $$ | tr -d ' ')
-      if [ -z "$pg" ] || [ "$pg" = "$me" ]; then fg_why+="(c) the audit's process group ($pg) is not separate from the control's ($me); "
+      tsid=$(ps -o sid= -p "$fp" | tr -d ' '); mysid=$(ps -o sid= -p $$ | tr -d ' ')
+      if [ -z "$pg" ] || [ "$pg" = "$me" ] || [ -z "$tsid" ] || [ "$tsid" = "$mysid" ]; then
+        fg_why+="(c) refused to signal: the audit's group $pg (session $tsid) is not separate from the control's group $me (session $mysid); "
       else kill -INT -- "-$pg"; fi
       t0=$(date +%s); left="x"; lk=held
       while [ $(( $(date +%s) - t0 )) -lt 30 ]; do
