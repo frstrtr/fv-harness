@@ -1329,8 +1329,12 @@ def _end_step(signum, frame):
 def step_group():
     """Run the rest of a step in a child process, with the caller-side formal_task.py (the parent) watching it, so
     that the processes the step started are ended when the step ends abnormally.
-    Both processes become subreapers (PR_SET_CHILD_SUBREAPER: orphaned descendants stay theirs). The child makes its own
-    process group, asks the kernel for PDEATH_SIG when its parent dies (PR_SET_PDEATHSIG) and checks that its parent is
+    Both processes become subreapers (PR_SET_CHILD_SUBREAPER: orphaned descendants stay theirs). When no standard
+    stream is a terminal, the child makes its own process group, so TERM, INT, HUP and TSTP sent to the caller's group
+    reach only the parent; when one is (an interactive run, also a background job on a terminal), the child stays in the
+    caller's job, so the shell's job control applies to the whole step (Ctrl-Z stops it, fg resumes it, a background
+    step that writes under `stty tostop` shows as "Stopped (tty output)") instead of a child stopping on the terminal in
+    a group no shell owns while its parent waits (v0.4.1; controls c155, c155b). The child asks the kernel for PDEATH_SIG when its parent dies (PR_SET_PDEATHSIG) and checks that its parent is
     still the one that forked it; then it runs the step. TERM, INT and HUP that were ignored at the start stay ignored
     in both processes (nohup, a background job of a script); the others make the child end every descendant (_end_tree)
     and exit 128+N, and the parent forwards them to the child. When the child ends by a signal, or with exit 1 (an
@@ -1354,12 +1358,14 @@ def step_group():
         print(f"error: cannot track the step's descendants ({why}); refusing to run the step", file=sys.stderr)
         sys.exit(1)
     handled = [sig for sig in STEP_SIGS if signal.getsignal(sig) != signal.SIG_IGN]
+    on_tty = any(os.isatty(fd) for fd in (0, 1, 2))
     parent = os.getpid()
     r, w = os.pipe()
     pid = os.fork()
     if pid == 0:
         os.close(r)
-        os.setpgid(0, 0)
+        if not on_tty:
+            os.setpgid(0, 0)
         why = prctl(36, 1, "PR_SET_CHILD_SUBREAPER") or prctl(1, int(PDEATH_SIG), "PR_SET_PDEATHSIG")
         if why:
             print(f"error: cannot track the step's descendants ({why}); refusing to run the step", file=sys.stderr)

@@ -821,6 +821,10 @@ collect c153 "$OUT/c153.out" $rc153 c153_pretag_check
 # Control 154: the CPU cap stays inside the caller's affinity (value-only; taskset is a recorder on PATH).
 "$ROOT/tests/harness_fv_controls/c154_cpuset_scope.sh" "$OUT/c154" > "$OUT/c154.out" 2>&1; rc154=$?
 collect c154 "$OUT/c154.out" $rc154 c154_cpuset_scope
+
+# Controls 155, 155b: a step on a terminal stays in the caller's job (foreground and background, stty tostop).
+"$ROOT/tests/harness_fv_controls/c155_tty_job.sh" "$OUT/c155" > "$OUT/c155.out" 2>&1; rc155=$?
+collect c155 "$OUT/c155.out" $rc155 c155_tty_foreground c155b_tty_background
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

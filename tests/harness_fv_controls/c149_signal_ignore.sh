@@ -72,7 +72,7 @@ if [ -z "$why" ]; then
   # formal_task.py started with HUP and INT ignored (an exec keeps an ignored disposition)
   (cd "$W" && exec python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGHUP, signal.SIG_IGN); signal.signal(signal.SIGINT, signal.SIG_IGN)
-os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") > "$W/audit.out" 2>&1 & FP=$!
+os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") < /dev/null > "$W/audit.out" 2>&1 & FP=$!
   seen=""; for _ in $(seq 1200); do
     snap=$(desc "$FP"); grep -q gate_inner.sh <<< "$(cmdall "$(alive "$snap")")" && { seen=1; break; }
     kill -0 "$FP" 2>/dev/null || break; sleep 0.5

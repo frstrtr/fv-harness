@@ -17,7 +17,8 @@
 # command's included, matched by pid and start time), no process names the task's audit run directory, the step's own
 # process is gone, the step lock is free, and the task is still in AUDIT; then a step that is not legal in AUDIT is
 # refused (exit 3) and leaves no TASK/tmp (a killed step's scratch is cleared by the next step). In (a) and (b) the
-# step's process also led its own process group.
+# step's process also led its own process group (no standard stream is a terminal: the audit runs with /dev/null and
+# files; on a terminal the step stays in the caller's job, controls c155, c155b).
 # Red (v0.4.1 before the step's process group): the gate goes on after formal_task.py is killed. Red variants of this
 # formal_task.py: ending only the step's process group, not every descendant ((d)'s escaped descendant survives); no
 # subreaper ((d)'s orphan is lost to the walk); v0.4.1's step group ((e): the step's processes go on, and the lock is
@@ -97,8 +98,8 @@ for case in a:TERM b:KILL c:KILL d:KILL e:KILL; do
   [ -z "$setup" ] || break
   k=${case%%:*} sig=${case#*:} esc=""; [ "$k" = d ] && esc="$MARK"
   [ "$(st)" = AUDIT ] || { why+="($k) not run: the task is in $(st), not AUDIT; "; continue; }
-  if [ -n "$esc" ]; then (cd "$W" && exec env FV_TEST_HOOK_STEP_ESCAPE="$esc" "${FT[@]}" audit "$T") > "$W/audit-$k.out" 2>&1 & FP=$!
-  else (cd "$W" && exec "${FT[@]}" audit "$T") > "$W/audit-$k.out" 2>&1 & FP=$!; fi
+  if [ -n "$esc" ]; then (cd "$W" && exec env FV_TEST_HOOK_STEP_ESCAPE="$esc" "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
+  else (cd "$W" && exec "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!; fi
   snap="" leader="" lpg=""
   if [ "$k" = c ]; then
     sleep 0.1
