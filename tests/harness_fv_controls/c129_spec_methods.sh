@@ -327,24 +327,36 @@ lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
 [ "$(grep -c 'isdigit' "$HL/spec_mutate.py")" = 0 ] && [ "$(grep -o 'drop-' <<< "$lr" | wc -l)" = 7 ] && grep -q 'drop-plus1@+ 1#8' <<< "$lr" || r+="(red f) without the rule: sites [$lr], expected the multi-digit literals too; "
 # (g) no site in a match-arm pattern: `| n + 1 =>` is a pattern, not arithmetic (a mutant there would not elaborate,
 # and the Challenge imports the mutants, so the gate's export would end ERROR); the same ` + 1` in the arm's body is a
-# site. Red: the generator without its pattern mask takes the pattern's ` + 1` too.
+# site. Five bodies (spec_mutate.py's sites, text only), each with one ` + 1` before its first `=>` and one after:
+# an arm at the start of a line, after `with`, after `fun` (the first is a pattern: no site); a `|>.` pipeline line and
+# a line of a block comment starting with `|` (neither is an arm: both are sites). Reds: the generator without its pattern mask
+# takes the three patterns too; the mask of v0.4.2 before this fix (from any line-start `|` to the next `=>` anywhere
+# later) loses the pipeline's and the comment's first site (this control on 578f6e8, red-v042.txt).
 pat() { python3 -I - "$1" <<'PY'
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("sm", sys.argv[1]); sm = importlib.util.module_from_spec(sp); sp.loader.exec_module(sm)
-b = "def f (t : Nat) : Nat → Nat\n  | 0 => t\n  | n + 1 => t + 1\n"
-arrow = b.index("=> t + 1")
-print(" ".join(("body" if i > arrow else "pattern") for i, p, o, n in sm.sites(b, b.index("Nat → Nat") + 9) if p == "drop-plus1"))
+cases = [("arm", "def f (t : Nat) : Nat → Nat\n  | 0 => t\n  | n + 1 => t + 1\n", "Nat → Nat"),
+         ("with", "def f (t : Nat) : Nat := match t with | n + 1 => n + 1\n  | 0 => 0\n", ":="),
+         ("fun", "def f : Nat → Nat := fun | n + 1 => n + 1\n  | 0 => 0\n", ":="),
+         ("pipe", "def f (xs : List Nat) : Nat :=\n  xs\n  |>.map (· + 1)\n  |>.foldl (fun acc x => acc + x + 1) 0\n", ":="),
+         ("comment", "def f (n : Nat) : Nat :=\n  /- n, f n:\n  | 0 | 1 |\n  -/\n  let m := n + 1\n  (fun x => x + 1) m\n", ":=")]
+out = []
+for name, b, hdr in cases:
+    arrow = b.index("=>", b.index(" + 1"))
+    got = [("after" if i > arrow else "before") for i, p, o, n in sm.sites(b, b.index(hdr) + len(hdr)) if p == "drop-plus1"]
+    out.append(name + ":" + "+".join(got))
+print(" ".join(out))
 PY
 }
 HP="$W/pat-red"; mkdir -p "$HP"; python3 -I - "$ROOT/scripts/spec_mutate.py" "$HP/spec_mutate.py" <<'PY'
 import sys
-s = open(sys.argv[1]).read(); o = " or any(pmask[i:m.end()])"; o2 = "pmask = pattern_mask(body)"
+s = open(sys.argv[1]).read(); o = " or any(pmask[i:m.end()])"; o2 = "pmask = pattern_mask(body"
 assert s.count(o) == 1 and s.count(o2) == 1
-open(sys.argv[2], "w").write(s.replace(o, "").replace(o2, o2 + "   # c130 red: no pattern mask (unused)"))
+open(sys.argv[2], "w").write(s.replace(o, "   # c130 red: no pattern mask"))
 PY
 pf=$(pat "$ROOT/scripts/spec_mutate.py"); pr=$(pat "$HP/spec_mutate.py")
-[ "$pf" = "body" ] || r+="(g) sites [$pf] in a function with an \`n + 1\` arm, want only the body's; "
-{ grep -q 'c130 red: no pattern mask' "$HP/spec_mutate.py" && [ "$pr" = "pattern body" ]; } || r+="(red g) without the pattern mask: sites [$pr], expected the pattern's too; "
+[ "$pf" = "arm:after with:after fun:after pipe:before+after comment:before+after" ] || r+="(g) drop-plus1 sites [$pf], want none in the three patterns and both of the pipeline's and the comment's; "
+{ grep -q 'c130 red: no pattern mask' "$HP/spec_mutate.py" && [ "$pr" = "arm:before+after with:before+after fun:before+after pipe:before+after comment:before+after" ]; } || r+="(red g) without the pattern mask: sites [$pr], expected the patterns' too; "
 # (h)-(j) proved equivalences: (h) "proof" names a theorem stating `∀ n, mm_mut1 n = mm n`: PASS, EQUIV PROVED; (i) the
 # named theorem carries a hypothesis (`n = 0`): FAIL EQUIVBAD; (j) "equivalent_proofs": "required" and no proof: FAIL
 # EQUIVUNPROVED. Red: a checker that accepts a declared equivalence on its reason alone passes (i) (EQUIV).
@@ -382,7 +394,7 @@ if [ $redok = 1 ]; then
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
 fi
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\`), red: without the pattern mask it is one; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i); (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i); (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution

@@ -93,18 +93,30 @@ def def_block(src: str, name: str) -> tuple[int, int]:
     return start, off
 
 
-def pattern_mask(text: str) -> list[bool]:
-    """True where a character is in a match-arm pattern: from an arm's `|` (at the start of a line, or after `with` or
-    `fun`; never part of `||`) to its `=>`. A mutation there (`| n + 1 =>` to `| n =>`) would not change the model's
-    arithmetic but its patterns, and would not elaborate (overlapping or missing cases), so no site is taken there."""
+ARM = re.compile(r"(?:^[ \t]*|\bwith[ \t]*|\bfun[ \t]*)(\|)(?![|>])", re.M)
+
+
+def pattern_mask(text: str, code: list[bool]) -> list[bool]:
+    """True where a character is in a match-arm pattern: from an arm's `|` (code, at the start of a line or after `with`
+    or `fun`; never part of `||` or of the pipeline `|>`) to that arm's own `=>`: the first `=>` in code before the next
+    arm or blank line. An arm with no `=>` there (an alternative continued on the next line) is masked to the end of
+    its line only. A mutation in a pattern (`| n + 1 =>` to `| n =>`) would not change the model's arithmetic but its
+    patterns, and would not elaborate (overlapping or missing cases), so no site is taken there. Nothing else is
+    masked: a `|` in a comment or a string, or a `|>` line, opens no mask (v0.4.2 before this masked from there to the
+    next `=>` anywhere later, and dropped the sites between)."""
     mask = [False] * len(text)
-    for m in re.finditer(r"(?:^[ \t]*|\bwith[ \t]*|\bfun[ \t]*)(\|)(?!\|)", text, re.M):
-        i = m.start(1)
-        if i > 0 and text[i - 1] == "|":
-            continue
-        j = text.find("=>", i)
+    arms = [m.start(1) for m in ARM.finditer(text) if code[m.start(1)] and text[m.start(1) - 1:m.start(1)] != "|"]
+    for n, i in enumerate(arms):
+        lim = arms[n + 1] if n + 1 < len(arms) else len(text)
+        blank = re.compile(r"\n[ \t]*\n").search(text, i, lim)
+        if blank:
+            lim = blank.start()
+        j = text.find("=>", i, lim)
+        while j >= 0 and not (code[j] and code[j + 1]):
+            j = text.find("=>", j + 1, lim)
         if j < 0:
-            continue
+            j = text.find("\n", i, lim)
+            j = lim if j < 0 else j
         for k in range(i, j):
             mask[k] = True
     return mask
@@ -112,7 +124,7 @@ def pattern_mask(text: str) -> list[bool]:
 
 def sites(body: str, hdr_end: int):
     mask = code_mask(body)
-    pmask = pattern_mask(body)
+    pmask = pattern_mask(body, mask)
     out = []
     for pid, old, new in PATTERNS:
         for m in re.finditer(re.escape(old), body):
