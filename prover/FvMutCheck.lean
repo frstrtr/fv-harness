@@ -124,6 +124,35 @@ def isOwn (env : Environment) (own : NameSet) (c : Name) : Bool :=
   | some m => own.contains m
   | none => false
 
+/-- Which of the first `n` parameters of `f` have a type that is, after `whnfR`, `Decidable p` (also `DecidableEq`,
+`DecidableRel`, ... applied, which unfold to it). `Decidable p` is a subsingleton, so the value of `ite`, `dite` or
+`decide` does not depend on which instance appears: a mutation that changes `p` changes the instance as a consequence,
+and the instance is never counted as a difference (the proposition itself is compared as an explicit argument). No
+other class is exempt. -/
+def decParams (f : Expr) (n : Nat) : MetaM (Array Bool) := do
+  try
+    forallBoundedTelescope (← inferType f) n fun xs _ => xs.mapM fun x => do
+      return (← whnfR (← inferType x)).isAppOf ``Decidable
+  catch _ => return #[]
+
+/-- `e` written as its structure's constructor applied to its projections (structure eta), when `c` is that
+structure's constructor applied to its parameters and fields: Lean elaborates `{ s with f := s.f }` to `s` itself, so
+a mutant that drops the only change of a field update is `s` while its original reads `S.mk (s.f + 1) (s.g) ...`.
+Definitional (eta for structures), so the comparison's meaning is unchanged. `none` if `c` is not such an
+application. -/
+def etaStruct? (c e : Expr) : MetaM (Option Expr) := do
+  let .const cn lvls := c.getAppFn | return none
+  let env ← getEnv
+  let some (.ctorInfo ci) := env.find? cn | return none
+  unless isStructure env ci.induct do return none
+  if e.getAppFn.isConstOf cn then return none
+  let params := c.getAppArgs[:ci.numParams].toArray
+  let mut fields := #[]
+  for f in getStructureFields env ci.induct do
+    let some pf := getProjFnForField? env ci.induct f | return none
+    fields := fields.push (mkAppN (mkConst pf lvls) (params.push e))
+  return some (mkAppN (mkConst cn lvls) (params ++ fields))
+
 mutual
 /-- Where two terms differ: `none` if they are equal up to what a mutation changes as a consequence (proof arguments,
 binder types, and instance arguments that differ only in the toolchain's or a dependency's instances, such as
@@ -131,6 +160,7 @@ binder types, and instance arguments that differ only in the toolchain's or a de
 arguments are compared too. An instance argument that differs in a constant of the spec's own modules is a
 difference (a mutant elaborated with an instance the spec added for it). -/
 partial def diffNode (own : NameSet) (strict : Bool) (a b : Expr) : MetaM (Option (Expr × Expr)) := do
+  -- (Decidable p arguments are never a difference: see decParams.)
   if a == b then return none
   match a, b with
   | .mdata _ x, _ => diffNode own strict x b
@@ -141,17 +171,25 @@ partial def diffNode (own : NameSet) (strict : Bool) (a b : Expr) : MetaM (Optio
   | .proj s i x, .proj t j y => if s == t && i == j then diffNode own strict x y else return some (a, b)
   | .app .., .app .. =>
     let f := a.getAppFn; let g := b.getAppFn; let xs := a.getAppArgs; let ys := b.getAppArgs
-    if f != g || xs.size != ys.size then return some (a, b)
+    if f != g || xs.size != ys.size then
+      if let some b' ← etaStruct? a b then return ← diffNode own strict a b'
+      if let some a' ← etaStruct? b a then return ← diffNode own strict a' b
+      return some (a, b)
     let info ← if f.isConst then (try some <$> getFunInfoNArgs f xs.size catch _ => pure none) else pure none
+    let decs ← if f.isConst then decParams f xs.size else pure #[]
     let mut pairs := #[]
     for i in [0:xs.size] do
       let pi := info.bind (·.paramInfo[i]?)
       if (pi.map (·.isProp)).getD false then continue
-      if !strict && (pi.map (fun p => p.isInstImplicit || p.isDecInst)).getD false then
+      if decs[i]?.getD false then continue
+      if !strict && (pi.map (·.isInstImplicit)).getD false then
         if ← consequential own xs[i]! ys[i]! then continue
       pairs := pairs.push (xs[i]!, ys[i]!)
     diffMany own strict pairs a b
-  | _, _ => return some (a, b)
+  | _, _ =>
+    if let some b' ← etaStruct? a b then return ← diffNode own strict a b'
+    if let some a' ← etaStruct? b a then return ← diffNode own strict a' b
+    return some (a, b)
 
 partial def diffMany (own : NameSet) (strict : Bool) (pairs : Array (Expr × Expr)) (a b : Expr) :
     MetaM (Option (Expr × Expr)) := do
@@ -373,6 +411,24 @@ structure Args where
   mutantsModule : String
   deriving FromJson
 
+/-- The spec's own matchers, registered from the matcher extension's per-module entries of the imported environment
+(after a run-time import the extension's state is not loaded, so `Meta.isMatcherCore` knows none of them; no state is
+loaded and nothing of the spec is initialised here). An entry is accepted only when its constant is named
+`<decl>.match_<n>`, is declared in the module that registered the entry, and that module is one of the spec's own.
+Inlining a matcher only unfolds it (semantics-preserving); the limits keep a crafted entry from steering the copy check. -/
+def ownMatchers (env : Environment) (own : NameSet) : Environment := Id.run do
+  let isMatchName (n : Name) : Bool := match n with
+    | .str _ s => s.startsWith "match_" && !(s.drop 6).isEmpty && (s.drop 6).all Char.isDigit
+    | _ => false
+  let mut e := env
+  for i in [0:env.header.moduleNames.size] do
+    let mod := env.header.moduleNames[i]!
+    if own.contains mod then
+      for ent in Match.Extension.extension.getModuleEntries env i do
+        if isMatchName ent.name && (env.getModuleIdxFor? ent.name).map (·.toNat) == some i then
+          e := Match.Extension.addMatcherInfo e ent.name ent.info
+  return e
+
 /-- Import the Challenge at run time (FV_CHALLENGE_PATH) and check; the spec's own modules are those whose .olean is in
 FV_OWN_LIB. -/
 def run (path : String) : IO UInt32 := do
@@ -390,6 +446,7 @@ def run (path : String) : IO UInt32 := do
   let mut own : NameSet := {}
   for mod in env.header.moduleNames do
     if ← (modToFilePath ownLib mod "olean").pathExists then own := own.insert mod
+  let env := ownMatchers env own
   let x : TermElabM Unit := main a.ns a.model a.fns a.thms a.equiv a.permitted a.eqProofs a.required own
     (some (a.modelModule.toName, a.mutantsModule.toName))
   discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvMutCheck>", fileMap := default } { env }
