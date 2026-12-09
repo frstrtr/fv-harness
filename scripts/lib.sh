@@ -11,8 +11,29 @@ note() { echo "[$(date +%H:%M:%S)] $*"; }
 # Paths of a project that belong to the agent. Everything else is locked.
 FV_SOLUTION_REL="spec/solution"
 
-# Run a command at the configured CPU and priority caps.
-capped() { taskset -c "$FV_CPUSET" nice -n "$FV_NICE" "$@"; }
+# The CPU cap must lie within the CPUs this process inherited (config/pins.env): taskset could otherwise move the work
+# onto CPUs the caller was not given. cpus_expand LIST: one CPU number per line ("" for a malformed list).
+cpus_expand() {
+  local part a b
+  [[ "$1" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || return 1
+  for part in ${1//,/ }; do
+    a=${part%-*}; b=${part#*-}; [ "$a" -le "$b" ] || return 1
+    seq "$a" "$b"
+  done
+}
+cpuset_why() { # nothing if FV_CPUSET is a well-formed subset of FV_CPUSET_INHERITED, else why not
+  local want have extra
+  want=$(cpus_expand "$FV_CPUSET") || { echo "FV_CPUSET '$FV_CPUSET' is not a CPU list"; return; }
+  have=$(cpus_expand "$FV_CPUSET_INHERITED") || { echo "the inherited CPU set '$FV_CPUSET_INHERITED' is not a CPU list"; return; }
+  extra=$(comm -23 <(sort -u <<< "$want") <(sort -u <<< "$have") | sort -n | paste -sd, -)
+  [ -z "$extra" ] || echo "FV_CPUSET $FV_CPUSET reaches CPUs $extra outside the inherited affinity $FV_CPUSET_INHERITED"
+}
+
+# Run a command at the configured CPU and priority caps; never on a CPU outside the inherited set.
+capped() {
+  local w; w=$(cpuset_why); [ -z "$w" ] || { echo "CONFIG FAIL: $w" >&2; return 125; }
+  taskset -c "$FV_CPUSET" nice -n "$FV_NICE" "$@"
+}
 # The same caps inside a fresh network namespace: builds, package managers, toolchain auto-downloads and
 # telemetry have no network interface but lo, whatever their environment says. The file system is shared
 # (--dev-bind / /), so host Unix sockets stay reachable. Not for a command that enters a namespace itself
@@ -46,6 +67,7 @@ sbx() {
   done
   [ "${1:-}" = "--" ] || die "sbx: missing --"
   shift
+  local w; w=$(cpuset_why); [ -z "$w" ] || { echo "CONFIG FAIL: $w" >&2; return 125; }
   taskset -c "$FV_CPUSET" nice -n "$FV_NICE" bwrap "${a[@]}" -- "$@"
 }
 

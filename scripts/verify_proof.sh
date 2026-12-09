@@ -44,6 +44,7 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
+cpuw=$(cpuset_why); [ -z "$cpuw" ] || { echo "CONFIG FAIL: $cpuw (no verdict reached)" >&2; exit 3; }
 
 proj=""; lock=""; out=""; git_base=""; expect_fp=""
 LOCK_SUMS_SHA=""   # set only once the lock copies are hashed below, never taken from the environment

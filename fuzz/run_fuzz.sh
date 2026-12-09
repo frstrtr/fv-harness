@@ -363,6 +363,9 @@ trap kill_local EXIT; trap 'exit 130' INT TERM HUP
 rm -rf -- "$RUN/tmp" && mkdir -m 700 -- "$RUN/tmp" && [ ! -L "$RUN/tmp" ] || die "cannot create $RUN/tmp"
 export TMPDIR="$RUN/tmp"
 ENV_JSON=$(jq -c --arg t "$TMPDIR" '.tmpdir = $t' <<< "$ENV_JSON")
+# The CPUs: the set this run inherited and the set it uses (FV_CPUSET must lie within the inherited one).
+ENV_JSON=$(jq -c --arg i "$FV_CPUSET_INHERITED" --arg u "$FV_CPUSET" '.cpuset = {inherited: $i, used: $u}' <<< "$ENV_JSON")
+cpuw=$(cpuset_why); [ -z "$cpuw" ] || verdict 3 ERROR "CONFIG FAIL: $cpuw"
 LOG="$RUN/fuzz.log"; : > "$LOG"
 if [ -n "$rname" ] && ! [[ "fv-$(basename "$RUN")" =~ ^[A-Za-z0-9._-]+$ ]]; then  # checked before anything is built
   jq -n --arg d "run name 'fv-$(basename "$RUN")' has characters other than A-Z a-z 0-9 . _ -" '{verdict: "ERROR", exit: 3, detail: $d}' > "$RUN/fuzz.json"
