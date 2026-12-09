@@ -139,12 +139,17 @@ def decParams (f : Expr) (n : Nat) : MetaM (Array Bool) := do
 structure's constructor applied to its parameters and fields: Lean elaborates `{ s with f := s.f }` to `s` itself, so
 a mutant that drops the only change of a field update is `s` while its original reads `S.mk (s.f + 1) (s.g) ...`.
 Definitional (eta for structures), so the comparison's meaning is unchanged. `none` if `c` is not such an
-application. -/
+application, or its type is recursive or has more than one constructor (no eta there). The expansion only rewrites
+`e`; its fields are then compared with `c`'s like any arguments, so a field of `c` that is not that projection of `e`
+(another value, or a projection of a different term) is a difference. -/
 def etaStruct? (c e : Expr) : MetaM (Option Expr) := do
   let .const cn lvls := c.getAppFn | return none
   let env ← getEnv
   let some (.ctorInfo ci) := env.find? cn | return none
   unless isStructure env ci.induct do return none
+  -- only a structure with one constructor that is not recursive (the kernel's own structure eta)
+  let some (.inductInfo iv) := env.find? ci.induct | return none
+  if iv.isRec || iv.ctors.length != 1 then return none
   if e.getAppFn.isConstOf cn then return none
   let params := c.getAppArgs[:ci.numParams].toArray
   let mut fields := #[]

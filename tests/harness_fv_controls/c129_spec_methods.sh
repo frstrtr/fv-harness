@@ -31,6 +31,28 @@
 #        Challenge that does not import Mutants: FAIL, one SPEC-MUT-CONFIG line naming both modules, no NOMUTANT.
 #        Reds in the control: a checker without the mutant check passes (n); one without the import check reports
 #        every mutant of (o) NOMUTANT. Reds of (k)-(m): this control on v0.4.1 (red-v042.txt).
+#        (p)-(s) what the comparison of a mutant with its original may pass over (v0.4.2: `Decidable` arguments, the
+#        spec's own matchers inlined, structure eta), each with the red that shows the limit:
+#        (p) a mutant whose text is `a + b` and whose term, through a macro of a module in mutation.imports, is
+#        `@HSub.hSub Nat Nat Nat ⟨fun x y => x + y + 1000⟩ a b`: its only difference from the original `a - b` is an
+#        instance, and it has a kill: FAIL, BADCOPY MUTANT. Red: a checker without the mutant check reads KILLED.
+#        (q) two mutants of `if a == b then a + 1 else a` whose `==` a macro elaborates with the spec's own `BEq Nat`
+#        (always true): the instance is a second difference: FAIL, both BADCOPY MUTANT; the third mutant (`!=`), not
+#        touched, is KILLED. Red: a checker that passes over every instance argument as it does over `Decidable`
+#        ones reads all three KILLED.
+#        (r) the variant of c133 (c) whose model file adds, with run_cmd, a matcher-extension entry for its own function
+#        inc (not a `match_` constant): no verdict changes (PASS, both KILLED). No red exists for the name limit: Lean
+#        4.36's own matcher lookup ignores an entry whose name is not `<decl>.match_<n>` (probed 2026-12-10: after
+#        addMatcherInfo for SM.inc, isMatcherCore is false; for a name SM.inc.match_9 it is true), so a checker that
+#        registers every entry reads the same lines. The control runs that checker as well and reports if its lines
+#        ever differ: then the limit has become what keeps the verdict, and needs its red.
+#        (s) structure eta, one variant: tick's mutant `{ s with seqno := s.seqno }` (Lean elaborates it to `s`) is
+#        not BADCOPY; tock's same mutant with a second field set by a macro (`other := x`) is BADCOPY MUTANT (two
+#        differences); keep's mutant with `s` replaced by `St.mk s.seqno t.other` (a projection of a different term)
+#        is BADCOPY MUTANT; stepc's mutant over a recursive structure is BADCOPY MUTANT (no eta there). Reds, in the
+#        same order: a checker without structure eta reads tick's mutant BADCOPY; one that counts only the first
+#        difference passes tock's; one whose eta does not compare the fields passes keep's; one without the
+#        recursive-type guard passes stepc's.
 #   c129 (g) a statement whose hypothesis bounds a variable by a large constant (n ≤ 100000), where the TRIVIAL probe's
 #        `decide` over the bounded ∀ exceeds its recursion depth: the run completes (SPEC-SAT-DONE), PASS, and the
 #        statement is not TRIVIAL. Red: a harness copy whose probe does not catch runtime exceptions: spec_sat ERROR.
@@ -212,6 +234,86 @@ printf 'import SM.Model\n\nnamespace SM\n\ninstance (priority := high) hijackMax
 jq '.mutation.functions += ["mm"] | .mutation.imports += ["SM.Hijack"]' "$W/hj/project/comparator.json" > "$W/hj/c.json" && mv "$W/hj/c.json" "$W/hj/project/comparator.json"
 regen hj; add_thm hj mm_id 'mm_id (n : Nat) : mm n = n' 'simp [mm]'
 sed -i 's|^end SM$|theorem kill_mm_mut1 : ¬ ∀ (n : Nat), mm_mut1 n = n :=\n  fun h => absurd (h 1) (by decide)\n\nend SM|' "$W/hj/project/$C"
+# (p)-(s): the limits of what the comparison passes over.
+ins() { python3 -I -c 'import sys; p, t = sys.argv[1], sys.argv[2]; s = open(p).read(); i = s.rindex("end SM"); open(p, "w").write(s[:i] + t + "\n\n" + s[i:])' "$1" "$2"; }   # ins FILE TEXT: before the last "end SM"
+MODEL="spec/challenge/SM/Model.lean"
+# (p), (q)
+variant ng; roots_add ng SM.Hijack
+ins "$W/ng/project/$MODEL" 'def gap (a b : Nat) : Nat := a - b
+
+def pick (a b : Nat) : Nat := if a == b then a + 1 else a'
+cat > "$W/ng/project/spec/challenge/SM/Hijack.lean" <<'LEAN'
+import SM.Model
+
+namespace SM
+
+def weirdBEq : BEq Nat := ⟨fun _ _ => true⟩
+
+set_option hygiene false in
+macro_rules
+  | `(a + b) => `(@HSub.hSub Nat Nat Nat ⟨fun x y => Nat.add (Nat.add x y) 1000⟩ a b)
+
+set_option hygiene false in
+macro_rules
+  | `(a == b) => `(@BEq.beq Nat SM.weirdBEq a b)
+
+end SM
+LEAN
+jq '.mutation.functions += ["gap", "pick"] | .mutation.imports += ["SM.Hijack"]' "$W/ng/project/comparator.json" > "$W/ng/c.json" && mv "$W/ng/c.json" "$W/ng/project/comparator.json"
+regen ng; add_thm ng gap_le 'gap_le (p q : Nat) : gap p q ≤ p' 'unfold gap; omega'; add_thm ng pick_eq 'pick_eq (c : Nat) : pick c c = c + 1' 'simp [pick]'
+ins "$W/ng/project/$C" 'theorem kill_gap_mut1 : ¬ ∀ (p q : Nat), gap_mut1 p q ≤ p :=
+  fun h => absurd (h 0 0) (by decide)
+theorem kill_pick_mut1 : ¬ ∀ (c : Nat), pick_mut1 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)
+theorem kill_pick_mut2 : ¬ ∀ (c : Nat), pick_mut2 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)
+theorem kill_pick_mut3 : ¬ ∀ (c : Nat), pick_mut3 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)'
+# (r)
+variant nx; cp -r "$W/gc/project/." "$W/nx/project/"
+sed -i '1s|^|import Lean\n|' "$W/nx/project/$MODEL"
+ins "$W/nx/project/$MODEL" 'def aux : Nat → Nat
+  | 0 => 0
+  | n + 1 => n
+
+open Lean Meta in
+run_cmd do
+  let some info := Match.Extension.getMatcherInfo? (← getEnv) ``SM.aux.match_1 | throwError "no matcher info"
+  modifyEnv fun env => Match.Extension.addMatcherInfo env ``SM.inc info'
+regen nx
+# (s)
+variant et; roots_add et SM.Hijack
+ins "$W/et/project/$MODEL" 'structure St where
+  seqno : Nat
+  other : Nat
+
+structure Chain where
+  n : Nat
+  next : Option Chain
+
+def tick (s : St) (x : Nat) : St := { s with seqno := s.seqno + 1 }
+
+def tock (u : St) (x : Nat) : St := { u with seqno := u.seqno + 1 }
+
+def keep (s t : St) (n : Nat) : St := if n < 1 then s else t
+
+def stepc (c : Chain) : Chain := { c with n := c.n + 1 }'
+cat > "$W/et/project/spec/challenge/SM/Hijack.lean" <<'LEAN'
+import SM.Model
+
+namespace SM
+
+set_option hygiene false in
+macro_rules
+  | `({ u with seqno := u.seqno }) => `({ u with seqno := u.seqno, other := x })
+
+set_option hygiene false in
+macro_rules
+  | `(if n ≤ 1 then s else t) => `(if n ≤ 1 then St.mk s.seqno t.other else t)
+
+end SM
+LEAN
+jq '.mutation.functions += ["tick", "tock", "keep", "stepc"] | .mutation.imports += ["SM.Hijack"]' "$W/et/project/comparator.json" > "$W/et/c.json" && mv "$W/et/c.json" "$W/et/project/comparator.json"; regen et
 # (o) a Challenge that does not import Mutants (and so has no kills): the stage names the missing import.
 variant noimp; no_kills noimp; sed -i '/^import Mutants$/d' "$W/noimp/project/$C"
 # c133 (i) a listed statement that reaches bump through a helper outside the model (SM.Helper: refBump = bump), which
@@ -233,8 +335,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -259,7 +361,16 @@ cp "$HB1/scripts/spec_mutate.py" "$HDR/scripts/spec_mutate.py"   # the same wron
 sed -i 's/^      let r := reach env ns \[g\] {}$/      let r : NameSet := ((((env.find? g).bind (·.value?)).map (·.getUsedConstants.toList)).getD []).foldl (fun s n => s.insert n) {}   -- c133 red: no auxiliaries followed/' "$HDR/prover/FvMutCheck.lean"
 sed -i 's/^      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>$/      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>   -- c133 red: matchers only/' "$HSC/prover/FvMutCheck.lean"
 sed -i 's/^  if equiv.contains mt then return ← checkEquiv m mt eqp required permitted$/  if equiv.contains mt then return s!"SPEC-MUT {mt} EQUIV"   -- c130 red: equivalences unchecked/' "$HEQ/prover/FvMutCheck.lean"
-redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: no mutant check' "$HMS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: no import check' "$HNI/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no helper check' "$HHL/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
+sed -i 's/^      if decs\[i\]?.getD false then continue$/      if decs[i]?.getD false || (pi.map (·.isInstImplicit)).getD false then continue   -- c130 red: every instance passed over/' "$HIX/prover/FvMutCheck.lean"
+sed -i 's/^        if isMatchName ent.name && (env.getModuleIdxFor? ent.name).map (·.toNat) == some i then$/        if true then   -- c130 red: every matcher entry registered/' "$HMX/prover/FvMutCheck.lean"
+sed -i "s/^\\( *\\)if let some b' ← etaStruct? a b then return ← diffNode own strict a b'\$/\\1-- c130 red: no structure eta/; s/^\\( *\\)if let some a' ← etaStruct? b a then return ← diffNode own strict a' b\$/\\1-- c130 red: no structure eta/" "$HNE/prover/FvMutCheck.lean"
+sed -i 's/^      if found.isSome then return some (a, b)$/      if found.isSome then continue   -- c130 red: only the first difference counted/' "$HMD/prover/FvMutCheck.lean"
+sed -i "s/^\\( *\\)if let some b' ← etaStruct? a b then return ← diffNode own strict a b'\$/\\1if let some _ ← etaStruct? a b then return none   -- c130 red: eta without comparing the fields/; s/^\\( *\\)if let some a' ← etaStruct? b a then return ← diffNode own strict a' b\$/\\1if let some _ ← etaStruct? b a then return none   -- c130 red: eta without comparing the fields/" "$HEA/prover/FvMutCheck.lean"
+sed -i 's/^  if iv.isRec || iv.ctors.length != 1 then return none$/  -- c130 red: eta for a recursive structure too/' "$HRG/prover/FvMutCheck.lean"
+redok=1; grep -q 'c130 red: every instance passed over' "$HIX/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every matcher entry registered' "$HMX/prover/FvMutCheck.lean" || redok=0
+[ "$(grep -c 'c130 red: no structure eta' "$HNE/prover/FvMutCheck.lean")" = 4 ] || redok=0; grep -q 'c130 red: only the first difference counted' "$HMD/prover/FvMutCheck.lean" || redok=0
+[ "$(grep -c 'c130 red: eta without comparing the fields' "$HEA/prover/FvMutCheck.lean")" = 4 ] || redok=0; grep -q 'c130 red: eta for a recursive structure too' "$HRG/prover/FvMutCheck.lean" || redok=0
+grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: no mutant check' "$HMS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: no import check' "$HNI/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no helper check' "$HHL/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no auxiliaries followed' "$HDR/prover/FvMutCheck.lean" || redok=0
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
@@ -269,7 +380,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf eqp eqh eqr shd nm mfo hj noimp hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf eqp eqh eqr ng nx et shd nm mfo hj noimp hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -381,6 +492,35 @@ x=$(gate hlp); [ "$x" = 1 ] && [ "$(lg hlp spec_mutation | grep -cE '^SPEC-MUT S
   || r+="(c133 i) a helper outside the model: exit=$x [$(lg hlp spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate noimp); [ "$x" = 1 ] && lg noimp spec_mutation | grep -qx 'SPEC-MUT-CONFIG the challenge module Challenge does not import the mutation module Mutants (directly or transitively)' \
   && ! lg noimp spec_mutation | grep -q NOMUTANT || r+="(o) a challenge without the Mutants import: exit=$x [$(lg noimp spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
+# (p)-(s): the limits of what the comparison passes over.
+mline() { lg "$1" spec_mutation "${3:-}" | grep -E "^SPEC-MUT SM\.$2 " | cut -d' ' -f3-5 | tr '\n' ',' | cut -c1-160; }   # mline VARIANT MUTANT-REGEX [RUN]
+bad() { [ "$(lg "$1" spec_mutation "${4:-}" | grep -cE "^SPEC-MUT SM\.$2 BADCOPY MUTANT SM\.[A-Za-z0-9_]+ $3\$")" = 1 ]; }      # bad VARIANT MUTANT WHY-REGEX [RUN]
+x=$(gate ng); [ "$x" = 1 ] && bad ng gap_mut1 '(does not differ from SM\.gap|is not SM\.gap with one minus-plus change)' \
+  || r+="(p) an instance as the only difference: exit=$x [$(mline ng 'gap_mut1')]; "
+bad ng pick_mut2 'is not SM\.pick with one drop-plus1 change' && bad ng pick_mut3 'is not SM\.pick with one plus-minus change' \
+  && lg ng spec_mutation | grep -qx 'SPEC-MUT SM.pick_mut1 KILLED SM.pick_eq' || r+="(q) a BEq instance swapped: [$(mline ng 'pick_mut[123]')]; "
+x=$(gate nx); [ "$x" = 0 ] && [ "$(lg nx spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED SM.twice_val$')" = 2 ] && ! lg nx spec_mutation | grep -q BADCOPY \
+  || r+="(r) an extra matcher entry: exit=$x [$(mline nx 'inc_mut[12]')]; "
+x=$(gate et); [ "$x" = 1 ] && [ "$(lg et spec_mutation | grep -cE '^SPEC-MUT SM.(tick_mut[12]|tock_mut2|stepc_mut2) SURVIVES$')" = 4 ] \
+  && bad et tock_mut1 'is not SM\.tock with one drop-plus1 change' && bad et keep_mut1 'is not SM\.keep with one lt-le change' \
+  && bad et stepc_mut1 'is not SM\.stepc with one drop-plus1 change' \
+  || r+="(s) structure eta: exit=$x [$(mline et '(tick|tock|keep|stepc)_mut[12]')]; "
+if [ $redok = 1 ]; then
+  x=$(gate ng "$HMS" nomut); [ "$x" = 0 ] && lg ng spec_mutation nomut | grep -qx 'SPEC-MUT SM.gap_mut1 KILLED SM.gap_le' \
+    || r+="(red p) a checker without the mutant check: exit=$x [$(mline ng 'gap_mut1' nomut)], expected KILLED; "
+  x=$(gate ng "$HIX" instx); [ "$(lg ng spec_mutation instx | grep -cE '^SPEC-MUT SM.pick_mut[123] KILLED SM.pick_eq$')" = 3 ] \
+    || r+="(red q) a checker passing over every instance: exit=$x [$(mline ng 'pick_mut[123]' instx)], expected three KILLED; "
+  x=$(gate nx "$HMX" anyentry); [ "$x" = 0 ] && cmp -s <(lg nx spec_mutation | grep '^SPEC-MUT') <(lg nx spec_mutation anyentry | grep '^SPEC-MUT') \
+    || r+="(r) a checker registering every matcher entry no longer reads the same lines: exit=$x [$(mline nx 'inc_mut[12]' anyentry)]; the name limit now keeps the verdict: write its red; "
+  x=$(gate et "$HNE" noeta); bad et tick_mut1 'is not SM\.tick with one drop-plus1 change' noeta \
+    || r+="(red s) a checker without structure eta: exit=$x [$(mline et 'tick_mut1' noeta)], expected BADCOPY MUTANT; "
+  x=$(gate et "$HMD" firstdiff); lg et spec_mutation firstdiff | grep -qx 'SPEC-MUT SM.tock_mut1 SURVIVES' \
+    || r+="(red s) a checker counting only the first difference: exit=$x [$(mline et 'tock_mut1' firstdiff)], expected SURVIVES; "
+  x=$(gate et "$HEA" etaany); lg et spec_mutation etaany | grep -qx 'SPEC-MUT SM.keep_mut1 SURVIVES' \
+    || r+="(red s) an eta that does not compare the fields: exit=$x [$(mline et 'keep_mut1' etaany)], expected SURVIVES; "
+  x=$(gate et "$HRG" etarec); lg et spec_mutation etarec | grep -qx 'SPEC-MUT SM.stepc_mut1 SURVIVES' \
+    || r+="(red s) eta for a recursive structure: exit=$x [$(mline et 'stepc_mut1' etarec)], expected SURVIVES; "
+fi
 if [ $redok = 1 ]; then
   x=$(gate noimp "$HNI" noimport); [ "$x" = 1 ] && [ "$(lg noimp spec_mutation noimport | grep -cE '^SPEC-MUT SM.bump_mut[123] NOMUTANT$')" = 3 ] \
     || r+="(red o) a checker without the import check: exit=$x, expected three NOMUTANT; "
@@ -394,7 +534,7 @@ if [ $redok = 1 ]; then
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
 fi
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i); (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i); (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution
