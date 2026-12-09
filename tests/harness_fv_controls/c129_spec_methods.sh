@@ -17,6 +17,10 @@
 #        unmutated model: FAIL, WRONGTYPE; (d) a mutant (and its kill) dropped from Mutants.lean: FAIL (the file is not
 #        the generator's output); (e) a mutant declared equivalent without a reason: FAIL; with a reason and no kill:
 #        PASS, EQUIV. Red: (b) and (d) through a harness copy without the spec_mutation stage: PASS.
+#        (h)-(j) a model function `mm n = min n n` whose one mutant (max n n) is equivalent, declared with a proof:
+#        (h) a theorem `∀ n, mm_mut1 n = mm n`: PASS, EQUIV PROVED; (i) a theorem with a hypothesis (n = 0): FAIL
+#        EQUIVBAD; (j) "equivalent_proofs": "required" and no proof: FAIL EQUIVUNPROVED. Red: a checker accepting a
+#        declared equivalence on its reason alone passes (i).
 #   c129 (g) a statement whose hypothesis bounds a variable by a large constant (n ≤ 100000), where the TRIVIAL probe's
 #        `decide` over the bounded ∀ exceeds its recursion depth: the run completes (SPEC-SAT-DONE), PASS, and the
 #        statement is not TRIVIAL. Red: a harness copy whose probe does not catch runtime exceptions: spec_sat ERROR.
@@ -144,6 +148,24 @@ jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": ""}]' "$W/me/proje
 variant mf; sed -i '/^theorem kill_bump_mut1/,+1d' "$W/mf/project/$C"
 jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "control only: declared equivalent to test the mechanism"}]' "$W/mf/project/comparator.json" > "$W/mf/c.json" && mv "$W/mf/c.json" "$W/mf/project/comparator.json"
 
+# c130 (h)-(j): proved equivalences. The model gains `mm n = min n n`, whose one mutant `max n n` is equivalent.
+eqv_model() { # eqv_model NAME PROOF-STATEMENT [REQUIRED]: mm and its mutant, the equivalence declared with a proof
+  local p="$W/$1/project"
+  sed -i 's|^end SM$|def mm (n : Nat) : Nat := min n n\n\nend SM|' "$p/spec/challenge/SM/Model.lean"
+  jq '.mutation.functions += ["mm"]' "$p/comparator.json" > "$p/c.json" && mv "$p/c.json" "$p/comparator.json"; regen "$1"
+  sed -i "s|^end SM\$|theorem equiv_mm_mut1 $2 := by\n  intro n; unfold mm_mut1 mm; omega\n\nend SM|" "$p/$C"
+  if [ "${3:-}" = required ]; then
+    jq '.mutation.equivalent = [{"mutant": "mm_mut1", "reason": "max n n and min n n are both n"}] | .mutation.equivalent_proofs = "required"' "$p/comparator.json" > "$p/c.json"
+  else
+    jq '.mutation.equivalent = [{"mutant": "mm_mut1", "reason": "max n n and min n n are both n", "proof": "equiv_mm_mut1"}]' "$p/comparator.json" > "$p/c.json"
+  fi
+  mv "$p/c.json" "$p/comparator.json"
+}
+variant eqp; eqv_model eqp ': ∀ n, mm_mut1 n = mm n'
+variant eqh; eqv_model eqh '(n : Nat) (h : n = 0) : mm_mut1 n = mm n'
+sed -i 's|^  intro n; unfold mm_mut1 mm; omega$|  unfold mm_mut1 mm; omega|' "$W/eqh/project/$C"
+variant eqr; eqv_model eqr ': ∀ n, mm_mut1 n = mm n' required
+
 # c133 (h): a model function with a match whose arms include a constructor with a literal argument (`| .junk | .sun 0`),
 # calling a function with two mutants: its two copies share one matcher, and the matcher's value calls a shared
 # `_sparseCasesOn` helper by the original's name. No kills: both mutants SURVIVE, and neither is BADCOPY.
@@ -155,8 +177,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -177,7 +199,8 @@ sed -i 's/^  let hits (c : Name) : Bool := dom.contains c$/  let hits (c : Name)
 cp "$HB1/scripts/spec_mutate.py" "$HDR/scripts/spec_mutate.py"   # the same wrong output as (e1): scaled not copied
 sed -i 's/^      let r := reach env ns \[g\] {}$/      let r : NameSet := ((((env.find? g).bind (·.value?)).map (·.getUsedConstants.toList)).getD []).foldl (fun s n => s.insert n) {}   -- c133 red: no auxiliaries followed/' "$HDR/prover/FvMutCheck.lean"
 sed -i 's/^      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>$/      if Meta.isMatcherCore env n then (env.find? n).bind fun ci =>   -- c133 red: matchers only/' "$HSC/prover/FvMutCheck.lean"
-redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
+sed -i 's/^  if equiv.contains mt then return ← checkEquiv m mt eqp required permitted$/  if equiv.contains mt then return s!"SPEC-MUT {mt} EQUIV"   -- c130 red: equivalences unchecked/' "$HEQ/prover/FvMutCheck.lean"
+redok=1; grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no auxiliaries followed' "$HDR/prover/FvMutCheck.lean" || redok=0
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
@@ -187,7 +210,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf eqp eqh eqr ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -263,8 +286,21 @@ PY
 pf=$(pat "$ROOT/scripts/spec_mutate.py"); pr=$(pat "$HP/spec_mutate.py")
 [ "$pf" = "body" ] || r+="(g) sites [$pf] in a function with an \`n + 1\` arm, want only the body's; "
 { grep -q 'c130 red: no pattern mask' "$HP/spec_mutate.py" && [ "$pr" = "pattern body" ]; } || r+="(red g) without the pattern mask: sites [$pr], expected the pattern's too; "
+# (h)-(j) proved equivalences: (h) "proof" names a theorem stating `∀ n, mm_mut1 n = mm n`: PASS, EQUIV PROVED; (i) the
+# named theorem carries a hypothesis (`n = 0`): FAIL EQUIVBAD; (j) "equivalent_proofs": "required" and no proof: FAIL
+# EQUIVUNPROVED. Red: a checker that accepts a declared equivalence on its reason alone passes (i) (EQUIV).
+x=$(gate eqp); [ "$x" = 0 ] && lg eqp spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV PROVED SM.equiv_mm_mut1' \
+  || r+="(h) exit=$x [$(lg eqp spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate eqh); [ "$x" = 1 ] && lg eqh spec_mutation | grep -q '^SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 does not state' \
+  || r+="(i) exit=$x [$(lg eqh spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate eqr); [ "$x" = 1 ] && lg eqr spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVUNPROVED' \
+  || r+="(j) exit=$x [$(lg eqr spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
+if [ $redok = 1 ]; then
+  x=$(gate eqh "$HEQ" unchecked); [ "$x" = 0 ] && lg eqh spec_mutation unchecked | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' \
+    || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
+fi
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\`), red: without the pattern mask it is one"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\`), red: without the pattern mask it is one; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i)"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution

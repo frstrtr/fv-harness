@@ -9,12 +9,16 @@ mutant and of every model function that reaches `<fn>` through calls by its copy
 substitution map). So the kill is a kernel-checked proof that the statement S rules out the model with the mutant in
 place everywhere; a kill about the unmutated model, or with the mutant in some places only, has another type and does
 not count (WRONGTYPE). It must use only the permitted axioms (no sorryAx). A mutant the spec owner declares
-equivalent (comparator.json mutation.equivalent, signed with the lock) needs no kill.
+equivalent (comparator.json mutation.equivalent, signed with the lock) needs no kill. An equivalence may name a proof
+("proof": a theorem `<ns>.<name>`): it must state exactly `∀ args, mutant args = original args` (the original's binders,
+no hypotheses) and use only the permitted axioms (EQUIV PROVED, else EQUIVBAD). With "equivalent_proofs": "required"
+in the mutation section, an equivalence without a proof is EQUIVUNPROVED.
 
 Output, one line per mutant, parsed by the gate:
-  SPEC-MUT <mutant> KILLED <theorem> | EQUIV | SURVIVES | WRONGTYPE | AXIOMS <list> | NOMUTANT | BADCOPY <why>
-then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS, NOMUTANT or
-BADCOPY. BADCOPY: the generator's text did not give the globally mutated model (a copy that is not its original with
+  SPEC-MUT <mutant> KILLED <theorem> | EQUIV | EQUIV PROVED <theorem> | EQUIVBAD <why> | EQUIVUNPROVED | SURVIVES |
+  WRONGTYPE | AXIOMS <list> | NOMUTANT | BADCOPY <why>
+then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS, NOMUTANT,
+BADCOPY, EQUIVBAD or EQUIVUNPROVED. BADCOPY: the generator's text did not give the globally mutated model (a copy that is not its original with
 the substitution, a caller not copied, a mutant that still reaches what it replaces), whatever local names it met.
 -/
 import Lean
@@ -110,11 +114,34 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
   if let some c := r.toList.find? hits then return some s!"MUTANT {mt} still reaches {c}, which it replaces"
   return none
 
-def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name) (permitted : List Name) : TermElabM String := do
+/-- The statement a proof of equivalence must have: `∀ args, mt args = o args`, with the original's own binders and
+nothing else (no hypotheses), compared up to reducible definitional equality. -/
+def equivType (o mt : Name) : MetaM Expr := do
+  let ci ← getConstInfo o
+  let us := ci.levelParams.map mkLevelParam
+  forallTelescope ci.type fun xs _ => do
+    mkForallFVars xs (← mkEq (mkAppN (mkConst mt us) xs) (mkAppN (mkConst o us) xs))
+
+/-- A declared equivalence: with a proof named, the proof must exist, have exactly the type `equivType`, and use only
+the permitted axioms (EQUIV PROVED); without one, EQUIV, or EQUIVUNPROVED when the lock requires proofs. -/
+def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name)) (required : Bool) (permitted : List Name) : MetaM String := do
+  match eqp.lookup mt with
+  | none => return if required then s!"SPEC-MUT {mt} EQUIVUNPROVED" else s!"SPEC-MUT {mt} EQUIV"
+  | some pn =>
+    let some o := (m.find? (·.2 == mt)).map (·.1) | return s!"SPEC-MUT {mt} EQUIVBAD no original for the mutant"
+    let some pci := (← getEnv).find? pn | return s!"SPEC-MUT {mt} EQUIVBAD no theorem {pn}"
+    let want ← equivType o mt
+    unless ← withReducible (isDefEq pci.type want) do
+      return s!"SPEC-MUT {mt} EQUIVBAD {pn} does not state ∀ args, {mt} args = {o} args (no hypotheses)"
+    let axs ← collectAxioms pn
+    unless axs.all (fun a => permitted.contains a) do return s!"SPEC-MUT {mt} EQUIVBAD {pn} uses axioms {axs.toList}"
+    return s!"SPEC-MUT {mt} EQUIV PROVED {pn}"
+
+def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name) (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
   if let some why ← copyCheck m mt ns model then return s!"SPEC-MUT {mt} BADCOPY {why}"
-  if equiv.contains mt then return s!"SPEC-MUT {mt} EQUIV"
+  if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
   let mut hit : Option Name := none
@@ -130,7 +157,11 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
 
 /-- `fns`: one string per mutant, "ns.fn_mutK@ns.fn>ns.fn_mutK,ns.g>ns.g_fn_mutK,..." (the mutant and its
 substitution map, from the generator's index). -/
-def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String) : TermElabM Unit := do
+def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String)
+    (eqProofs : List String := []) (required : Bool := false) : TermElabM Unit := do
+  let eqp := eqProofs.filterMap fun p => match p.splitOn "@" with
+    | [a, b] => some (a.toName, b.toName)
+    | _ => none
   let ts := thms.map String.toName
   let eq := equiv.map String.toName
   let ps := permitted.map String.toName
@@ -145,7 +176,7 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
       if !(pairs.any (·.2 == mt.toName)) then   -- the map must put the mutant itself in place
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
-        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps
+        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line

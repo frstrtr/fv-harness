@@ -226,6 +226,13 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     if jq -e '[.mutation.equivalent // [] | .[] | select((.reason // "") | length < 10)] | length > 0' "$cfg" > /dev/null; then
       echo "SPEC-MUT-CONFIG an equivalent mutant without a reason"; exit 4
     fi
+    # An equivalence may name its proof ("proof": a theorem name in the mutation namespace); "equivalent_proofs":
+    # "required" makes one mandatory for every equivalence. FvMutCheck checks each proof's statement and axioms.
+    if jq -e '[.mutation.equivalent // [] | .[] | select(has("proof") and ((.proof | type) != "string" or (.proof | test("^[A-Za-z_][A-Za-z0-9_'"'"']*$") | not)))] | length > 0' "$cfg" > /dev/null; then
+      echo "SPEC-MUT-CONFIG an equivalence proof that is not a plain theorem name"; exit 4
+    fi
+    eqreq=$(jq -r '.mutation.equivalent_proofs // "optional"' "$cfg")
+    case "$eqreq" in required) eqreq=true ;; optional) eqreq=false ;; *) echo "SPEC-MUT-CONFIG mutation.equivalent_proofs must be \"required\" or absent"; exit 4 ;; esac
     # Coverage: "-- coverage: fn:sites ..." for every model function, "-- declared: fn ..." for mutation.functions.
     # Every function with a mutation site must be declared (mutated), and every declared one must have a site.
     cov=$(sed -n 's/^-- coverage: //p' "$SM/generated.lean" | tr ' ' '\n'); decl=$(sed -n 's/^-- declared: //p' "$SM/generated.lean" | tr ' ' '\n')
@@ -243,18 +250,19 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/generated.lean" | paste -sd, -)
     [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
     eqs=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | "\"" + $ns + "." + .mutant + "\""] | join(", ")' "$cfg")
+    eqps=$(jq -r --arg ns "$mns" '[.mutation.equivalent // [] | .[] | select(has("proof")) | "\"" + $ns + "." + .mutant + "@" + $ns + "." + .proof + "\""] | join(", ")' "$cfg")
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     sbx --rw "$SM" --chdir "$SM" -- "$LEAN_TC/bin/lean" -o "$SM/FvMutCheck.olean" FvMutCheck.lean || exit 3
     { echo "import $chal_mod"; echo "import FvMutCheck"
-      echo "#eval FvMutCheck.main \"$mns\" [$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/.*/\"$mns.&\"/" | paste -sd, -)] [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")]"
+      echo "#eval FvMutCheck.main \"$mns\" [$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/.*/\"$mns.&\"/" | paste -sd, -)] [$fns] [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqs] [$(jq -r '.permitted_axioms | map("\"" + . + "\"") | join(", ")' "$cfg")] [$eqps] $eqreq"
     } > "$SM/Run.lean"
     sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env LEAN_PATH "$lp:$SM" -- "$LEAN_TC/bin/lean" Run.lean
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
-  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT|BADCOPY)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
+  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT|BADCOPY|EQUIVBAD|EQUIVUNPROVED)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
