@@ -8,8 +8,9 @@
 # Conditions (all mandatory; each is checked by this runner or by the harness, and reported at the end):
 #   1. Its own FV_ROOT copy: R=$FV_ROOT/runs/presign-rehearsal.XXXXXX (mode 700). The harness is a fresh deployment of
 #      HEAD (git archive + scripts/deploy_manifest.sh) in R/root/harness; the toolchain trees are hard-linked copies
-#      (cp -al, same inodes, so their pinned digests are unchanged; not made read-only, so the suite must not write to
-#      them); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
+#      (cp -al, same inodes, so their pinned digests are unchanged; not made read-only, since a mode change would reach
+#      the real trees through the shared inodes; instead the runner lists every file of the real trees (inode, size,
+#      mode, mtime, ctime) after linking and again at the end, and a difference is WRONG); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
 #      of the real harness's record (formal_task.py harness makes and removes FV_ROOT/tmp/harness.XXXXXX).
 #   2. The key is generated in a mktemp mode-700 directory inside R/root, and shredded by an EXIT trap (on success,
 #      failure or a signal) right after the 9 locks are signed; the runner then checks that no key file remains.
@@ -97,6 +98,11 @@ for d in "${LINK_DIRS[@]}"; do
   say "link: $d/framework-test-classpath.txt rewritten for R ($(tr ':' '\n' < "$f" | grep -c .) entries)"
 done
 
+# The real toolchain trees, as the suite must leave them: any write through a hard link changes a listed field.
+tree_state() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$FV_ROOT/$d" ] || continue
+  find "$FV_ROOT/$d/" -printf '%p %i %s %m %T@ %C@\n' 2>&1; done | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
+TREES_BEFORE=$(tree_state); say "real toolchain trees listed: $TREES_BEFORE"
+
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
 K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
 shred_key() { [ -d "$K" ] && { find "$K" -type f -exec shred -u -- {} + 2>/dev/null; rmdir "$K" 2>/dev/null; }; return 0; }
@@ -147,6 +153,9 @@ say "tasks: $rehearsed REHEARSED, $closed CLOSED (must be 0)"
 AFTER=$(real_sums)
 if [ "$BEFORE" = "$AFTER" ]; then say "real config/signer_pins.txt and locks/*: unchanged ($(wc -l <<< "$AFTER") files)"
 else say "WRONG: the real trust files changed: $(diff <(echo "$BEFORE") <(echo "$AFTER") | head -5 | tr '\n' ' ')"; fails=$((fails + 1)); fi
+TREES_AFTER=$(tree_state)
+if [ "$TREES_BEFORE" = "$TREES_AFTER" ]; then say "real toolchain trees: unchanged (inode, size, mode, mtime, ctime)"
+else say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?)"; fails=$((fails + 1)); fi
 # Everything in R but the hard-linked toolchains: no file named like a key, none with a private key's first line.
 prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
 left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)

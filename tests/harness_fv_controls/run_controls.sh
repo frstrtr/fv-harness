@@ -813,6 +813,10 @@ collect c147 "$OUT/c147.out" $rc147 c147_step_group
 # Control 149: TERM, INT and HUP ignored at the start stay ignored by a step (tests/harness_fv_controls/c149_signal_ignore.sh).
 "$ROOT/tests/harness_fv_controls/c149_signal_ignore.sh" "$OUT/c149" > "$OUT/c149.out" 2>&1; rc149=$?
 collect c149 "$OUT/c149.out" $rc149 c149_signal_ignore
+
+# Control 153: scripts/pretag_check.sh exits 2 when it checked nothing or its guard did not run, never OK.
+"$ROOT/tests/harness_fv_controls/c153_pretag_check.sh" "$OUT/c153" > "$OUT/c153.out" 2>&1; rc153=$?
+collect c153 "$OUT/c153.out" $rc153 c153_pretag_check
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

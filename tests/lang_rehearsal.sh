@@ -27,7 +27,7 @@ CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=RE
 langs=("$@"); [ ${#langs[@]} -gt 0 ] || langs=(cpp rust python evm tron-tvm)
 fails=0; rm -rf "${W:?}"; mkdir -p "$W" "$TASKS"
 # A run identifier first, so a reader can tell one run's log from another's.
-echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty}')"
+echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, extra}')"
 for lang in "${langs[@]}"; do
   case "$lang" in
     cpp) ex=risk-limit; lean=risk-limit/lean; lock=risk-limit; fz=cpp/fuzz; good=cpp/impl; bad=cpp/impl-buggy; tgt=diff_risk; given=1 ;;

@@ -12,7 +12,8 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
   - an allowed_signers line for a rehearsal principal (rehearsal-ID@fv-harness), a signer-pins file that starts
     "# PRE-SIGN REHEARSAL", and every SSH signature (*.sig) in a directory that holds such a file: a rehearsal's
     locks copied elsewhere.
-Exit 0: nothing found; 1: refused (each finding printed); 2: usage or a path that does not exist.
+Exit 0: nothing found; 1: refused (each finding printed); 2: usage, a path that does not exist, or an error that
+stopped the check (a file it cannot read).
 """
 import json
 import os
@@ -85,4 +86,8 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Exception as e:   # a crash is "the check did not complete" (2), never "refused" (1)
+        print(f"evidence_guard: error: {type(e).__name__}: {e}", file=sys.stderr)
+        sys.exit(2)

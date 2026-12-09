@@ -11,7 +11,7 @@ FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/rehearsal"; TASKS="$FV_ROOT/tasks"
 fails=0
 # A run identifier first, so a reader can tell one run's log from another's.
-echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty}')"
+echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, extra}')"
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED

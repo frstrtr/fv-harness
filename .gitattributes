@@ -1,0 +1,2 @@
+# Fuzzing corpus files are opaque bytes (seeds, reproducers): no text conversion, diff or merge.
+**/fuzz/corpus/** binary
