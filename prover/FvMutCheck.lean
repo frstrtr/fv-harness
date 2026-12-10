@@ -34,13 +34,17 @@ The site (v0.4.2, after the review of 5fbf4d7). The kind of a mutant and its sit
 them from the generator's own output (ARGS.json `sites`), never from the elaborated doc comment.
 - The syntax guard: no own module that the mutation module imports, directly or through others (the model's module,
   the modules of mutation.imports, and their own imports), may declare syntax: a notation, a syntax, a macro, an
-  elaborator, macro_rules, elab_rules (`customSyntax`, read from the environment). SPEC-MUT-CONFIG otherwise. Only
-  such a declaration can make a mutant's text mean another change than the one the text shows.
+  elaborator, macro_rules, elab_rules, nor an initializer (`customSyntax`, read from the environment).
+  SPEC-MUT-CONFIG otherwise. The guard reads the declarations that the built modules hold. What the spec's code
+  does while it is built is not its matter: the gate's spec lint (scripts/spec_lint.py) refuses code that runs at
+  build time, and the kernel replay (scripts/gate_inner.sh, `spec_replay`) checks every accepted proof again.
 - An operator kind (a comparison, a Boolean operator, +, -, min, max, a dropped + 1 or - 1): the model function must
-  hold exactly as many occurrences of the operator as the text has sites of the kind, and the change must be at the
-  occurrence with the site's number, in the text's order (`markSites`). A count that differs (an operator written
-  without the generator's spacing, `a+b`; an operator the text does not show) is `ERROR SITES`, the stage's ERROR:
-  no verdict. Two mutants of one operator kind can therefore not be the same change.
+  hold exactly as many occurrences of the operator as the text has sites of the kind, and the mutants take the
+  occurrences one to one: each mutant's change at an occurrence (`markSites`), no two mutants of the kind at the
+  same one (the second reads BADCOPY and names the first). A count that differs (an operator written without the
+  generator's spacing, `a+b`; an operator the text does not show) is `ERROR SITES`, the stage's ERROR: no verdict.
+  The rule binds the set of sites, not the mutant numbers: Lean puts a structure instance's fields in the
+  declaration's order, so the text's second `min` can be the term's first.
 - A literal kind (`:= 1`, `:= 0`, `= true`, `= false`, `, true,`, `, false,`): the change must turn a literal of the
   kind's value into the other, at a place after the function's previous literal mutant (distinct places, the text's
   order). The elaborated function holds more such literals than the text has sites, so the site's number cannot be
@@ -477,22 +481,27 @@ partial def markSites (pid : String) (e : Expr) : StateT (Nat × Nat) MetaM Expr
   | _ => return wrap (← reserve e) e
 
 /-- The gate's site of a mutant: its kind, and for the function it mutates the number `k` of this site among the
-`n` sites of that kind in the text (scripts/spec_mutate.py's order), all from the generator's own output. -/
+`n` sites of that kind in the text (scripts/spec_mutate.py's order), all from the generator's own output. Only `n`
+is checked: the number `k` follows the text, and Lean's term need not (a structure instance's fields come in the
+order of the declaration, whatever order the text writes them in). -/
 structure Site where
   kind : String
   k : Nat
   n : Nat
 
 /-- Every mapped constant comes from the module it must (originals from the model's, images from the Mutants module),
-and the mutant is its original with the substitution and one change of its kind, at its site. The kind and the site
-are the gate's (`site`, from the generator's output), never the elaborated doc comment's. An operator kind: the
-original must hold exactly as many occurrences of the operator as the text has sites of the kind (`SITES ...`
-otherwise: the gate's ERROR), and the change must be at the k-th. A literal kind (`literalKinds`): the change must be
-at a literal of the kind's value, after the place of the function's previous literal mutant (`lits`: distinct places,
-in the text's order); that the literal is the text's own is not checked here, and rests on the syntax guard
-(`customSyntax`). `ienv`: the environment the matchers are inlined in. -/
+and the mutant is its original with the substitution and one change of its kind, at a site of its own. The kind and
+the site count are the gate's (`site`, from the generator's output), never the elaborated doc comment's. An operator
+kind: the original must hold exactly as many occurrences of the operator as the text has sites of the kind
+(`SITES ...` otherwise: the gate's ERROR), the change must be at one of them, and no earlier mutant of that kind of
+the function may have changed the same one (`used`). So the mutants of a kind and the operator's occurrences match
+one to one: the rule binds the SET of sites, not which mutant number has which (the order of a term's arguments is
+Lean's: `{ s with b := .., a := .. }` is the constructor with `a` first). A literal kind (`literalKinds`): the change
+must be at a literal of the kind's value, and no earlier mutant of that kind of the function may have changed the
+same literal (no order is asked: a structure instance's fields again); that the literal is the text's own is not checked here, and rests on the syntax guard (`customSyntax`). `ienv`: the
+environment the matchers are inlined in. -/
 def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (tc : Environment) (ienv : Environment)
-    (site : Option Site) (lits : IO.Ref (List (Name × Nat))) : MetaM (Option String) := do
+    (site : Option Site) (used : IO.Ref (List (Name × String × Nat × Name))) : MetaM (Option String) := do
   let env ← getEnv
   for (o, l) in m do
     unless moduleOf env o == some modelMod do return some s!"MODULE {o} is not declared in {modelMod}"
@@ -507,6 +516,10 @@ def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (
     match oci.value?, mci.value? with
     | some ov, some mv =>
       let (marked, (_, count)) ← (markSites pid ov).run (0, 0)
+      -- an operator kind: the count first, so that every mutant of the kind reads it, whatever else is wrong with one
+      let countOk := literalKinds.contains pid || count == site.n
+      unless countOk do
+        return some s!"SITES {o} has {count} occurrence(s) of what {pid} changes, the text has {site.n} site(s): the site of {mt} cannot be placed"
       match ← diffNode (substAll m (← inlineMatchers ienv marked)) (← inlineMatchers ienv mv) with
       | none => return some s!"MUTANT {mt} does not differ from {o}"
       | some (x, y, lctx) =>
@@ -514,16 +527,20 @@ def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (
         let (occ, pos) := match x with
           | .mdata d _ => (d.getNat `fvocc 0, d.getNat `fvpos 0)
           | _ => (0, 0)
+        -- the earlier mutants of this kind of this function: (occurrence or place, mutant)
+        let seen := (← used.get).filterMap fun (f, k, at_, other) => if f == o && k == pid then some (at_, other) else none
         if literalKinds.contains pid then
           if occ == 0 then return some s!"MUTANT {mt} has its {pid} change at no literal the comparison reads"
-          let prev := ((← lits.get).lookup o).getD 0
-          unless pos > prev do return some s!"MUTANT {mt} has its {pid} change not after the place of the previous literal mutant of {o}"
-          lits.modify ((o, pos) :: ·)
+          let sharedLit := seen.find? (·.1 == pos)
+          if let some (_, other) := sharedLit then
+            return some s!"MUTANT {mt} has its {pid} change at the literal that {other} changes too"
+          used.modify ((o, pid, pos, mt) :: ·)
           return none
-        unless count == site.n do
-          return some s!"SITES {o} has {count} occurrence(s) of what {pid} changes, the text has {site.n} site(s): the site of {mt} cannot be placed"
-        unless occ == site.k do
-          return some s!"MUTANT {mt} has its {pid} change at occurrence {occ} of {count}, the generator's site is number {site.k}"
+        if occ == 0 then return some s!"MUTANT {mt} has its {pid} change at no occurrence the comparison reads"
+        let shared := seen.find? (·.1 == occ)
+        if let some (_, other) := shared then
+          return some s!"MUTANT {mt} has its {pid} change at occurrence {occ} of {count}, which {other} changes too"
+        used.modify ((o, pid, occ, mt) :: ·)
         return none
     | _, _ => return some s!"OPAQUE {o} or {mt} has no value to compare"
   | _, _ => return some s!"OPAQUE {o} or {mt} has no value to compare"
@@ -591,15 +608,15 @@ def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name))
 def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name)
     (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) (own : NameSet := {})
     (mods : Option (Name × Name × Environment × Environment) := none) (site : Option Site := none)
-    (lits : Option (IO.Ref (List (Name × Nat))) := none) : TermElabM String := do
+    (used : Option (IO.Ref (List (Name × String × Nat × Name))) := none) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
   if let some why ← copyCheck m mt ns model thms own (mods.map (·.2.2.2)) then return s!"SPEC-MUT {mt} BADCOPY {why}"
   if let some (modelMod, mutMod, tc, ienv) := mods then
-    let lits ← match lits with
+    let used ← match used with
       | some r => pure r
       | none => IO.mkRef []
-    if let some why ← mutantCheck m mt modelMod mutMod tc ienv site lits then
+    if let some why ← mutantCheck m mt modelMod mutMod tc ienv site used then
       -- a site count that does not match the text is no verdict on the mutant: the gate reads ERROR
       return if why.startsWith "SITES " then s!"SPEC-MUT {mt} ERROR {why}" else s!"SPEC-MUT {mt} BADCOPY {why}"
   if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
@@ -626,7 +643,7 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
   let siteOfMt (mt : String) : Option Site := sites.findSome? fun x => match x.splitOn "@" with
     | [a, kind, k, n] => if a == mt then (k.toNat?.bind fun k => n.toNat?.map fun n => { kind, k, n }) else none
     | _ => none
-  let lits ← IO.mkRef ([] : List (Name × Nat))
+  let used ← IO.mkRef ([] : List (Name × String × Nat × Name))
   let eqp := eqProofs.filterMap fun p => match p.splitOn "@" with
     | [a, b] => some (a.toName, b.toName)
     | _ => none
@@ -644,7 +661,7 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
       if !(pairs.any (·.2 == mt.toName)) then   -- the map must put the mutant itself in place
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
-        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods (siteOfMt mt) (some lits)
+        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods (siteOfMt mt) (some used)
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line
@@ -701,10 +718,16 @@ partial def ownClosure (env : Environment) (own : NameSet) (todo : List Name) (s
 from the text): an entry of the parser extension (every `syntax`, `notation`, `infix`, `macro`, `elab`,
 `declare_syntax_cat` declaration adds one: a token, a syntax kind, a category or a parser), an entry of the macro,
 term-elaborator, command-elaborator or tactic attributes (`macro_rules`, `elab_rules`, `@[macro k]`, ...), or a
-constant whose type is a parser description, a parser, a macro or an elaborator. A macro or an elaborator of the
+constant whose type is a parser description, a parser, a macro or an elaborator; and an entry of the initializer
+attributes (`initialize`, `@[init]`): an initializer runs in every process that imports its module, the compiler of
+the Mutants module among them, and can register a macro there that leaves no entry. A macro or an elaborator of the
 spec that applies when the Mutants module is elaborated can give a mutant's text another meaning than the model's
-text has (the change at another site, a second change): nothing else can move a site. -/
+text has (the change at another site, a second change). This reads declarations the guard can see; code that runs
+during the build is refused by the gate's spec lint. -/
 def customSyntax (env : Environment) (i : Nat) : Option String := Id.run do
+  let inits := (Lean.regularInitAttr.ext.getModuleEntries env i).size + (Lean.builtinInitAttr.ext.getModuleEntries env i).size
+  if inits > 0 then
+    return some "an initializer (it runs while the mutants are compiled, and can register syntax that leaves no entry)"
   if (Lean.Parser.parserExtension.ext.getModuleEntries env i).size > 0 then return some "a syntax, notation, macro or elab declaration (a parser entry)"
   if (Lean.Elab.macroAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a macro (macro_rules or the macro attribute)"
   if (Lean.Elab.Term.termElabAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a term elaborator"

@@ -77,7 +77,8 @@ def checkOne (n : Name) (permitted : List Name) : TermElabM String := do
     let some sci := env.find? satN | return s!"SPEC-SAT {n} MISSING{tr}"
     -- the companion must be a theorem: the only kind of constant whose value the kernel has checked as a proof and
     -- that cannot be unsafe or partial (`unsafe def x_sat : ∃ n, n < 0 := x_sat` has the type, no axioms, no proof)
-    unless sci matches .thmInfo _ do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"
+    let isThm := sci matches .thmInfo _
+    unless isThm do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"
     unless ← isDefEq sci.type want do return s!"SPEC-SAT {n} TYPE{tr}"
     let axs ← collectAxioms satN
     unless axs.all (fun a => permitted.contains a) do
