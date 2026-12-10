@@ -120,6 +120,30 @@ Core harness. (The language packs and the dependency audit have their own entrie
     kernel that does not accept, a missing name or another count is `SPEC-REPLAY ERROR`, the stage's ERROR
     (`stages/<stage>.replay.log` has the kernels' output and the seconds). Controls c129 (l), (m), (n), c130 (z6),
     (z7), (z9).
+  - The replay's added names. The export also names seven Nat operations of the toolchain, a fixed list of the
+    harness and never the spec's: `Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod` (`REPLAY_ADDED` in
+    `scripts/gate_inner.sh`). They only add the toolchain's own definitions to the exported stream; the count
+    binding and the theorem check stay on the accepted names. Before the export, `prover/FvInitNames.lean` checks
+    each against the Challenge as exported: a constant declared in a module whose root is `Init`, read from the
+    toolchain's library directory (with links resolved, inside the toolchain). Anything else is `SPEC-REPLAY ERROR`
+    naming the name, and nothing is exported. Why: con-leche installs a certified Nat operation (`Nat.land`,
+    `Nat.lor`, `Nat.xor`, the shifts, `Nat.gcd`, `Nat.div`, `Nat.mod`) only when the operations its install guard
+    reads are already in the stream; otherwise both kernels decline with "unsupported Nat.div/mod environment". An
+    export from the accepted names alone can lack them. Example: a match with overlapping arms and a catch-all
+    (`| [] | [x] | _`) is compiled through a sparse casesOn helper that reaches `Nat.land`, whose certificate is
+    spelled over `Nat.mul`, which nothing of the spec reaches. So an honest kill was refused. Measured (value only,
+    2026-12-10): the kills alone, or with `Nat.div` and `Nat.mod`, are refused by both kernels; a match whose arms do
+    not overlap (`| [] | [x] | _ :: _ :: _`, or a nested match) needs no helper and is accepted.
+    - Where the set comes from: the added set is con-leche's `natOpDeps` union
+      (`ConLeche/Kernel/CoreDefs.lean:529`, read with `divModEnvGuard`, `Checker.lean:300` and 416-424, and
+      `natOpGuard`, `CoreDefs.lean:626`), read at con-leche checkout 5ea446d (2026-11-21). The toolchain's binaries
+      are dated 11-16, so that checkout is not proven to be their source.
+    - con-ron's own set could not be read: only its binary is on the host, though its symbols show the same guard.
+    - Measured accepted by both kernels with the set: kills reaching `Nat.land`, `Nat.lor` and `Nat.shiftRight`.
+      Without it, `Nat.land` and `Nat.lor` are refused and `Nat.shiftRight` alone is accepted.
+    Controls c133 (f), (n), (o) (honest replays), (red p) (without the added names: ERROR), (q) (a look-alike
+    `Nat.mul` declared by a spec module, or by a module named under `Init` outside the toolchain: NOTINIT; through
+    the gate, a spec constant among the added names: ERROR), (red q).
   - v0.4.2 development only (never released): the syntax guard did not see a macro that an `initialize` block of a
     module in `mutation.imports` registers while the mutants are compiled (N1), and an `#eval` in the Challenge
     could put another module's built file in the place of the macro module's, so that the guard read no syntax
@@ -158,6 +182,11 @@ Core harness. (The language packs and the dependency audit have their own entrie
     each of those inputs (c129 (l)), and the layer behind is read on the copy without the lint.
 - **The control suite keeps a control's `ERROR` line as `ERROR`.** `run_controls.sh` took only OK, WRONG and SKIP
   for a verdict word, so such a control was reported WRONG twice more. Control c161.
+- **A control's own failure is `ERROR <case> setup`, never `WRONG`.** c129, c130, c133, c134 (a red patch that did
+  not apply, with the control's line numbers), c161, and c147 (g). c147 (g) no longer crashes when the function
+  under test has already ended a child (its clean-up took the gone process for an error). A child that is not
+  running before a call is a setup failure. Each WRONG of (g) names what it saw: the child gone or alive, after
+  which signal, and the calls made.
 - **Signal controls refuse a start with HUP, INT or QUIT ignored.** c40, c66, c67, c137, c145, c147, c149 and c155
   print the mask their commands inherit and give `ERROR`, not a verdict, when one of the three is ignored (a job
   started by a script without job control): a signal the control sends would be dropped, which read as `WRONG`.
