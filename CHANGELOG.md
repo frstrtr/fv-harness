@@ -62,9 +62,10 @@ Core harness. (The language packs and the dependency audit have their own entrie
     fields. For a recursive structure Lean elaborates the same no-op update to `c` as well, and the comparison does
     not follow it: such a mutant reads `BADCOPY` (fail closed). The only remedy is to write the update so that it is
     not a field copied to itself (a declared equivalence does not rescue a `BADCOPY`). Control c130 (s).
-- **A hostile spec could get a false KILLED or a false `spec_sat` OK (v0.4.1: all three; v0.4.0: the third).**
-  Each needs a spec author who writes the spec to deceive its own
-  checks. Each was reproduced on v0.4.1 through the gate before it was fixed.
+- **A hostile spec could get a false KILLED or a false `spec_sat` OK.** Affected: v0.4.1 by the three findings
+  below and by the two unchecked-proof findings (N2a, N2b) further down; v0.4.0 by the third below and by N2a and
+  N2b (by reasoning; not run on v0.4.0). Each needs a spec author who writes the spec to deceive its own checks. Each was
+  reproduced on v0.4.1 through the gate before it was fixed.
   - Graded MEDIUM: a macro of the spec moved a mutant's change to another site. The mutant text is fixed by the lock,
     but a macro in the model's module or in a module of `mutation.imports` applied when that text was elaborated: the
     text of mutant 1 (`a - b + 2`, which the statement does not rule out) became mutant 2's change (`a + b - 2`,
@@ -74,12 +75,15 @@ Core harness. (The language packs and the dependency audit have their own entrie
     syntax in the model or the mutation imports`. Syntax in a module only the Challenge imports is not concerned.
     (2) The kind and the site of a mutant come from the generator's output through the gate, not from the elaborated
     doc comment. For an operator kind the model function must hold exactly as many occurrences of the operator as
-    the text has sites, and the change must be at the occurrence with the site's number; a count that differs
-    (`a+b` written without the spaces the generator looks for) is `ERROR SITES`, stage ERROR. For the six literal
+    the text has sites, and the mutants of the kind take the occurrences one to one: each change at an occurrence,
+    no two mutants at the same one (the second is BADCOPY and names the first); a count that differs (`a+b` written
+    without the spaces the generator looks for) is `ERROR SITES`, stage ERROR. The rule binds the set of sites, not
+    which mutant number has which: Lean puts the fields of a structure instance in the declaration's order, so the
+    text's second site can be the term's first (examples/risk-limit has that shape; control c130 (z5)). For the six literal
     kinds (`:= 1`, `:= 0`, `= true`, `= false`, `, true,`, `, false,`) the sites cannot be counted (the elaborated
     function holds every literal 1, not only the text's `:= 1`): the change must be at a literal of the kind's value
-    and after the previous literal mutant's place, and its binding to the text's site rests on the syntax guard.
-    (3) The mutant must have its original's type. Controls c130 (z0), (z1), (z1b), (z1c).
+    and no two literal mutants of a kind at the same literal, and its binding to the text's site rests on the syntax guard.
+    (3) The mutant must have its original's type. Controls c130 (z0), (z1), (z3), (z4), (z5).
   - Graded MEDIUM: data named like an auxiliary proof was not compared. Every constant with a name component
     starting `_proof` or `_auxLemma` was replaced by one placeholder, so `k._proofA` (x + 1) and `k._proofB` (0),
     two functions, compared equal, and a second change went unseen (also in v0.4.1's copy check). Now only a theorem
@@ -90,12 +94,55 @@ Core harness. (The language packs and the dependency audit have their own entrie
     <name>_sat`, FAIL. Control c129 (k). The TRIVIAL label did not catch it and is not meant to: it lists what
     `decide` or `rfl` closes, a hint for the reader, never the check for vacuous hypotheses (it missed `(hf : False)`
     beside a satisfiable hypothesis).
-  - Nothing shipped is affected: every `_sat` companion and every kill in the repository's specs is a theorem, none
-    declares syntax in the model or the mutation imports, and none has data under such names; their `SPEC-MUT` and
-    `SPEC-SAT` lines are the same as under v0.4.1.
+  - Graded HIGH (N2a) and MEDIUM (N2b): a theorem the kernel never checked (v0.4.0 and v0.4.1). The spec's own code
+    runs while the spec is built. A `run_cmd` in the Challenge can add a declaration with `debug.skipKernelTC` set:
+    it is stored as a theorem, has the right type and no axioms, and its value is anything (`True.intro`). As a
+    `_sat` companion it read `OK` for hypotheses that never hold (N2a); as a kill it read `KILLED` for a mutant
+    that survives (N2b). No later stage checked these proofs: the exports hold the listed theorems only. Now, two
+    layers. (1) The spec lint (`scripts/spec_lint.py`), first in both spec stages, over every `.lean` file under
+    `spec/challenge`, comments removed: it refuses `import Lean*` and `import Lake*`, `#eval`, `#exit`, `run_cmd`,
+    `run_elab`, `run_meta`, `initialize`, `builtin_initialize`, `set_option debug.*`, `skipKernelTC`,
+    `implemented_by`, `extern`, `unsafe`, and every syntax declaration (`syntax`, `macro`, `macro_rules`, `elab`,
+    `elab_rules`, `notation`, `infix`, `infixl`, `infixr`, `prefix`, `postfix`, `declare_syntax_cat`). A finding is
+    `SPEC-LINT <file>:<line>: <what>` and the stage's ERROR. It fails closed: a line whose comments cannot be told
+    from its strings (a comment marker after a string quote, a string left open) is a finding. (2) The kernel
+    replay: every accepted companion (`OK`), kill (`KILLED`) and equivalence proof (`EQUIV PROVED`) is exported from
+    the solution-free tree with all it rests on and checked by con-leche and con-ron, the kernels the solution goes
+    through. The list must be the accepted lines' names, one each, and each must be a theorem of the export; a
+    kernel that does not accept, a missing name or another count is `SPEC-REPLAY ERROR`, the stage's ERROR
+    (`stages/<stage>.replay.log` has the kernels' output and the seconds). Controls c129 (l), (m), c130 (z7), (z9).
+  - v0.4.2 development only (never released): the syntax guard did not see a macro that an `initialize` block of a
+    module in `mutation.imports` registers while the mutants are compiled (N1), and an `#eval` in the Challenge
+    could put another module's built file in the place of the macro module's, so that the guard read no syntax
+    (N2c). Now the guard also refuses an own module with an initializer entry (`SPEC-MUT-CONFIG`), and the lint
+    refuses both texts. The rewritten build file is closed by the lint alone: the replay would catch it only if
+    the forged environment no longer checked, and in the control it does check. Controls c130 (z6), (z8).
+  - What the lint does not read: dependency packages (`.lake/packages`) and the lakefile. A spec with a dependency
+    that declares syntax reads `SPEC-MUT-CONFIG` from the guard when the model or the mutation imports reach it.
+  - Honest specs that read ERROR or CONFIG (all fail closed, none a verdict). `ERROR SITES`: an operator of the
+    text in a place the comparison does not walk (the type of a `have`, `let` or `show`, a type ascription, a
+    named implicit argument), or an occurrence the text does not show (a default argument value filled in at each
+    call, the motive of a dependent match, `a+b` without spaces). `SPEC-MUT-CONFIG`: any syntax declaration or
+    initializer in an own module the model or the mutation imports reach, a dependency package's included.
+    `SPEC-LINT`: any of the words above outside comments, also as an identifier (`extern`, `unsafe`), and a comment
+    after a string on one line. Not mutated at all, and not reported: logic inside an instance body or inside a
+    helper that is no model function. A `_sat` companion, a kill and an equivalence proof must be declared with
+    `theorem`: a `def` of the same type reads NOTHEOREM.
+  - Nothing shipped is affected: every `_sat` companion and every kill in the repository's specs is a theorem that
+    both kernels accept, none holds a construct the lint refuses, none declares syntax in the model or the mutation
+    imports, and none has data under such names; their `SPEC-MUT` and `SPEC-SAT` lines are the same as under v0.4.1.
   - Smaller, same checker: the instance check's heartbeat limit counts from the check, not from the start of the
     process; the spec's matcher entries are used for inlining only, not in the environment the kill and the
     equivalence are compared in; the probe's own module comes first on its search path.
+  - Stated gaps: three of these changes have no control, because no input is known that the code before them got
+    wrong: the heartbeat limit's starting point, the matcher entries kept out of the comparison environment, and the
+    comparison of the mutant's type with its original's. And the instance and eta rules of c130 (p), (t), (u), (v)
+    and of (s) for a second field or another term's projection can only be reached by a spec with a macro, which the
+    lint and then the syntax guard refuse first: those cases are controlled on gate copies without the lint (one
+    changed line) and without the guard (one more), both diffs printed by the control, while (n), (q2), (s2) and
+    (w2) reach the same rules through the gate itself. The same holds for the other layers behind the lint
+    (NOTHEOREM for an `unsafe def`, the guard's CONFIG, the replay's ERROR): the gate itself reads `SPEC-LINT` for
+    each of those inputs (c129 (l)), and the layer behind is read on the copy without the lint.
 - **Signal controls refuse a start with HUP, INT or QUIT ignored.** c40, c66, c67, c137, c145, c147, c149 and c155
   print the mask their commands inherit and give `ERROR`, not a verdict, when one of the three is ignored (a job
   started by a script without job control): a signal the control sends would be dropped, which read as `WRONG`.
