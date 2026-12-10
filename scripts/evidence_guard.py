@@ -12,8 +12,12 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
   - an allowed_signers line for a rehearsal principal (rehearsal-ID@fv-harness), a signer-pins file that starts
     "# PRE-SIGN REHEARSAL", and every SSH signature (*.sig) in a directory that holds such a file: a rehearsal's
     locks copied elsewhere.
-Exit 0: nothing found; 1: refused (each finding printed); 2: usage, a path that does not exist, or an error that
-stopped the check (a file it cannot read).
+The last line of output says how many files were checked and how many entries were passed over (links and what is
+not a regular file, each named in a "SKIPPED" line).
+Exit 0: nothing found, and at least one file checked under every PATH; 1: refused (each finding printed; a file that
+cannot be read is a finding); 2: usage, a path that does not exist, a PATH under which no file was checked (an empty
+directory, links only: nothing was checked, which is never "passes"), a directory that cannot be listed, or any other
+error that stopped the check.
 """
 import json
 import os
@@ -58,18 +62,25 @@ def main(argv: list[str]) -> int:
     if not argv:
         print(__doc__.strip().splitlines()[0], file=sys.stderr)
         return 2
-    bad = 0
+    bad = checked = skipped = 0
+    empty = []
+    def stop(e):   # os.walk passes over a directory it cannot list unless told otherwise
+        raise e
     for a in argv:
         root = pathlib.Path(a)
         if not root.exists() and not root.is_symlink():
             print(f"evidence_guard: no such path: {a}", file=sys.stderr)
             return 2
         files = [root] if not root.is_dir() or root.is_symlink() else \
-            [pathlib.Path(d) / f for d, _, fs in os.walk(root) for f in sorted(fs)]
+            [pathlib.Path(d) / f for d, _, fs in os.walk(root, onerror=stop) for f in sorted(fs)]
         reh_dirs = set()
+        before = checked
         for f in files:
             if f.is_symlink() or not f.is_file():
+                print(f"SKIPPED {f}: {'a link' if f.is_symlink() else 'not a regular file'}")
+                skipped += 1
                 continue
+            checked += 1
             for why in check_file(f):
                 print(f"REFUSED {f}: {why}")
                 bad += 1
@@ -79,9 +90,15 @@ def main(argv: list[str]) -> int:
             if f.parent in reh_dirs and f.name.endswith(".sig") and f.is_file() and not f.is_symlink():
                 print(f"REFUSED {f}: a signature beside a pre-sign rehearsal's signers")
                 bad += 1
+        if checked == before:
+            empty.append(a)
+    print(f"evidence_guard: {checked} file(s) checked, {skipped} passed over (links, not regular files)")
     if bad:
         print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal material is never evidence")
         return 1
+    if empty:
+        print(f"evidence_guard: no file was checked under: {' '.join(empty)}", file=sys.stderr)
+        return 2
     return 0
 
 

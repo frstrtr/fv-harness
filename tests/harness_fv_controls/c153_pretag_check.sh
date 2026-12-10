@@ -5,8 +5,13 @@
 #   (b) a tracked file with the pre-tag marker (an unconfirmed statement): exit 1, NOT READY TO TAG;
 #   (c) no evidence directory at all: exit 2 (nothing was checked, never OK);
 #   (d) scripts/evidence_guard.py missing, so the guard cannot run: exit 2 (it did not complete; never "refused" or OK).
-#   (An unreadable evidence file is a finding of the guard, exit 1: it fails closed.)
-# Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Prints one line "c153_pretag_check OK|WRONG ...".
+#   (e) every evidence directory there but empty: exit 2 (the guard checked no file; never "passes");
+#   (f) an evidence file that cannot be read (mode 000): a finding of the guard, exit 1 (it fails closed);
+#   (g) an evidence subdirectory that cannot be listed (mode 000): exit 2, the guard did not complete;
+#   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line.
+#   (f) and (g) are SKIP when run as root (which reads through any mode).
+# Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): b3e61a4 (exit 0, OK); of (g) with the guard's
+# own error handler removed: exit 1 (a traceback), red-v042.txt. Prints one line "c153_pretag_check OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -27,6 +32,24 @@ c=$(copy c); rm -rf "$c"/tests/*/evidence; (cd "$c" && git add -A && git -c user
 x=$(pc "$c"); [ "$x" = 2 ] && grep -q 'no evidence directory' "$c.out" || why+="(c) no evidence directory: exit $x (want 2) [$(tail -1 "$c.out")]; "
 d=$(copy d); rm -f "$d/scripts/evidence_guard.py"; (cd "$d" && git add -A && git -c user.name=c153 -c user.email=c153@localhost commit -qm g)
 x=$(pc "$d"); [ "$x" = 2 ] && grep -q 'evidence_guard did not complete' "$d.out" || why+="(d) the guard missing: exit $x (want 2) [$(tail -1 "$d.out")]; "
+e=$(copy e); for d in "$e"/tests/*/evidence; do find "$d" -mindepth 1 -delete; done
+x=$(pc "$e"); [ "$x" = 2 ] && grep -q 'no file was checked under' "$e.out" && ! grep -q 'evidence_guard passes' "$e.out" \
+  || why+="(e) empty evidence directories: exit $x (want 2) [$(tail -2 "$e.out" | tr '\n' ' ')]; "
+fg="(f), (g) SKIP (root)"
+if [ "$(id -u)" != 0 ]; then
+  f=$(copy f); ef=$(ls -d "$f"/tests/*/evidence | head -1); echo c153 > "$ef/c153-unreadable.txt"; chmod 000 "$ef/c153-unreadable.txt"
+  x=$(pc "$f"); chmod 600 "$ef/c153-unreadable.txt"
+  [ "$x" = 1 ] && grep -q 'REFUSED .*c153-unreadable.txt: unreadable' "$f.out" || why+="(f) an unreadable evidence file: exit $x (want 1, REFUSED) [$(tail -2 "$f.out" | tr '\n' ' ')]; "
+  g=$(copy g); eg=$(ls -d "$g"/tests/*/evidence | head -1); mkdir "$eg/c153-closed"; echo c153 > "$eg/c153-closed/x.txt"; chmod 000 "$eg/c153-closed"
+  x=$(pc "$g"); chmod 700 "$eg/c153-closed"
+  [ "$x" = 2 ] && grep -q 'evidence_guard: error: PermissionError' "$g.out" && grep -q 'evidence_guard did not complete (exit 2)' "$g.out" \
+    || why+="(g) an evidence directory that cannot be listed: exit $x (want 2, the guard's own error) [$(tail -3 "$g.out" | tr '\n' ' ' | cut -c1-240)]; "
+  fg="(f) an unreadable evidence file: 1, REFUSED; (g) an evidence directory that cannot be listed: 2"
+fi
+mkdir -p "$W/h"; ln -s /etc/hostname "$W/h/link"
+python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/h" > "$W/h.out" 2>&1; x=$?
+[ "$x" = 2 ] && grep -q "^SKIPPED $W/h/link: a link" "$W/h.out" && grep -q '0 file(s) checked, 1 passed over' "$W/h.out" \
+  || why+="(h) the guard on a directory holding only a link: exit $x (want 2, SKIPPED) [$(tr '\n' ' ' < "$W/h.out" | cut -c1-200)]; "
 if [ -z "$why" ]; then
-  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete)"
+  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link: 2, SKIPPED"
 else echo "c153_pretag_check WRONG $why"; exit 1; fi
