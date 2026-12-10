@@ -108,6 +108,18 @@ def run (path : String) : IO UInt32 := do
   let some root := bin.parent | throw <| IO.userError "no toolchain directory"
   initSearchPath root sp
   let env ← importModules #[{ module := a.challenge.toName }] {}
+  -- No module of the spec may import a module of the compiler (Lean, Lake): code that adds declarations or runs at
+  -- build time needs such an import. Read from the imported modules' headers, whatever the text lint saw. Every
+  -- module whose name does not start with Init, Std, Lean or Lake counts as the spec's.
+  let compiler : List Name := [`Lean, `Lake]
+  for i in [0:env.header.moduleNames.size] do
+    let m := env.header.moduleNames[i]!
+    unless compiler.contains m.getRoot || [`Init, `Std].contains m.getRoot do
+      for imp in env.header.moduleData[i]!.imports do
+        let compilerImport := compiler.contains imp.module.getRoot
+        if compilerImport then
+          IO.println s!"SPEC-SAT-CONFIG the spec module {m} imports {imp.module}, a module of the compiler"
+          return 4
   let x : TermElabM Unit := main a.thms a.permitted
   discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvSpecCheck>", fileMap := default } { env }
   return 0

@@ -723,7 +723,9 @@ attributes (`initialize`, `@[init]`): an initializer runs in every process that 
 the Mutants module among them, and can register a macro there that leaves no entry. A macro or an elaborator of the
 spec that applies when the Mutants module is elaborated can give a mutant's text another meaning than the model's
 text has (the change at another site, a second change). This reads declarations the guard can see; code that runs
-during the build is refused by the gate's spec lint. -/
+during the build is refused by the gate's spec lint. A constant is recognised by its type's head constant alone
+(`Lean.Macro`, not a type that unfolds to it): a spec cannot name these types at all, because no own module may
+import a module of the compiler (`run`, below). -/
 def customSyntax (env : Environment) (i : Nat) : Option String := Id.run do
   let inits := (Lean.regularInitAttr.ext.getModuleEntries env i).size + (Lean.builtinInitAttr.ext.getModuleEntries env i).size
   if inits > 0 then
@@ -796,6 +798,16 @@ def run (path : String) : IO UInt32 := do
         else "is not among the modules the challenge imports"
       IO.println s!"SPEC-MUT-CONFIG the {what} module {mod} {why}"
       return 4
+  -- No own module may import a module of the compiler (the toolchain's modules other than Init and Std: Lean, Lake):
+  -- elaborator and environment code needs such an import, and a spec has no use for one. Read from the imported
+  -- modules' headers, whatever the text lint saw. A dependency package's modules are own modules as well.
+  for mod in own.toList do
+    if let some i := env.getModuleIdx? mod then
+      for imp in env.header.moduleData[i.toNat]!.imports do
+        let compilerImport := !own.contains imp.module && ![`Init, `Std].contains imp.module.getRoot
+        if compilerImport then
+          IO.println s!"SPEC-MUT-CONFIG the spec module {mod} imports {imp.module}, a module of the compiler"
+          return 4
   -- The syntax guard, ahead of every check on the mutants: no own module that the mutation module imports (the
   -- model's module, the modules of mutation.imports, and what they import in turn) may declare syntax.
   for mod in (ownClosure env own [a.mutantsModule.toName] {}).toList do
