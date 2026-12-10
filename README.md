@@ -188,7 +188,7 @@ before this repository's single root commit.
 | `examples/*-ton-tvm/` | The six standard TON wallets (v1r3, v2r2, v3r2, v4r2, W5 v5r1, highload v3), each with a signed spec and signed coupling pins |
 | `docs/TON-TVM-REFERENCE.md` | TON-TVM scope notes: what runs, the pins, what the wallet slices cover and what they do not |
 | `scripts/spec_mutate.py`, `prover/FvSpecCheck.lean`, `prover/FvMutCheck.lean` | The spec methods: the mutant generator, and the `spec_sat` and `spec_mutation` checkers |
-| `scripts/spec_lint.py` | The spec lint, first in both spec stages: no code that runs at build time, no syntax of its own, nothing unsafe under `spec/challenge` (`SPEC-LINT`, stage ERROR) |
+| `scripts/spec_lint.py` | The spec lint, on the trusted tree before anything is built (a finding: no build, gate ERROR, exit 3) and again first in both spec stages: no code that runs at build time, no syntax of its own, nothing unsafe in any `.lean` file of the trusted tree; a plain `lakefile.toml` (no `lakefile.lean`, no `require`, no compiler options) and no dependency package (`SPEC-LINT`, both spec stages ERROR, every other stage `not run: spec lint refused`). A spec that needs an option outside the list: ask; the allow-list changes only by release |
 | `prover/FvFalsify.lean`, `prover/falsify.sh` | Falsify before prove: open stubs evaluated on samples before any Tier 2 dispatch |
 | `scripts/coupling_pins.sh` | Prints a TON-TVM spec's `spec/coupling.pins` from what a campaign checks |
 | `scripts/fetch_pinned.sh`, `scripts/tree_digest.sh` | A download written only when its sha256 equals the pin; one digest over a toolchain tree |

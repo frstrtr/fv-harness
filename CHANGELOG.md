@@ -99,33 +99,46 @@ Core harness. (The language packs and the dependency audit have their own entrie
     it is stored as a theorem, has the right type and no axioms, and its value is anything (`True.intro`). As a
     `_sat` companion it read `OK` for hypotheses that never hold (N2a); as a kill it read `KILLED` for a mutant
     that survives (N2b). No later stage checked these proofs: the exports hold the listed theorems only. Now, two
-    layers. (1) The spec lint (`scripts/spec_lint.py`), first in both spec stages, over every `.lean` file under
-    `spec/challenge`, comments removed: it refuses `import Lean*` and `import Lake*`, `#eval`, `#exit`, `run_cmd`,
+    layers. (1) The spec lint (`scripts/spec_lint.py`), on the trusted tree before the gate's first `lake`
+    invocation (spec or solution: Lake runs what a spec holds, a `lakefile.lean` or an `#eval`, at the first build),
+    and again first in both spec stages, over every `.lean` file of the trusted tree (outside `.lake`), comments removed: it refuses `import Lean*` and `import Lake*`, `#eval`, `#exit`, `run_cmd`,
     `run_elab`, `run_meta`, `initialize`, `builtin_initialize`, `set_option debug.*`, `skipKernelTC`,
     `implemented_by`, `extern`, `unsafe`, and every syntax declaration (`syntax`, `macro`, `macro_rules`, `elab`,
     `elab_rules`, `notation`, `infix`, `infixl`, `infixr`, `prefix`, `postfix`, `declare_syntax_cat`). A finding is
-    `SPEC-LINT <file>:<line>: <what>` and the stage's ERROR. It fails closed: a line whose comments cannot be told
-    from its strings (a comment marker after a string quote, a string left open) is a finding. (2) The kernel
+    `SPEC-LINT <file>:<line>: <what>`: nothing is built, both spec stages are ERROR with these lines as their log,
+    every other audit stage reads `not run: spec lint refused` (SKIP), and the gate is ERROR, exit 3. It fails closed: a line whose comments cannot be told
+    from its strings (a comment marker after a string quote, a string left open) is a finding. The lakefile is the
+    spec author's too and steers the build: a `lakefile.lean` is refused (Lake runs it), a `lakefile.toml` may hold
+    only `name`, `version`, `defaultTargets` and `[[lean_lib]]` tables with `name`, `srcDir`, `roots`, `globs` (no
+    `require`, no compiler options, arguments or plugins), and `lake-manifest.json` must list no package. An honest spec
+    that needs an option outside this list is refused too: ask; the allow-list changes only by release. Behind
+    the lint, read from the built modules and not from the text: a module of the spec that imports a module of
+    the compiler (`Lean`, `Lake`) is `SPEC-SAT-CONFIG` and `SPEC-MUT-CONFIG`, FAIL. (2) The kernel
     replay: every accepted companion (`OK`), kill (`KILLED`) and equivalence proof (`EQUIV PROVED`) is exported from
     the solution-free tree with all it rests on and checked by con-leche and con-ron, the kernels the solution goes
     through. The list must be the accepted lines' names, one each, and each must be a theorem of the export; a
     kernel that does not accept, a missing name or another count is `SPEC-REPLAY ERROR`, the stage's ERROR
-    (`stages/<stage>.replay.log` has the kernels' output and the seconds). Controls c129 (l), (m), c130 (z7), (z9).
+    (`stages/<stage>.replay.log` has the kernels' output and the seconds). Controls c129 (l), (m), (n), c130 (z6),
+    (z7), (z9).
   - v0.4.2 development only (never released): the syntax guard did not see a macro that an `initialize` block of a
     module in `mutation.imports` registers while the mutants are compiled (N1), and an `#eval` in the Challenge
     could put another module's built file in the place of the macro module's, so that the guard read no syntax
-    (N2c). Now the guard also refuses an own module with an initializer entry (`SPEC-MUT-CONFIG`), and the lint
-    refuses both texts. The rewritten build file is closed by the lint alone: the replay would catch it only if
-    the forged environment no longer checked, and in the control it does check. Controls c130 (z6), (z8).
-  - What the lint does not read: dependency packages (`.lake/packages`) and the lakefile. A spec with a dependency
-    that declares syntax reads `SPEC-MUT-CONFIG` from the guard when the model or the mutation imports reach it.
+    (N2c). Now the guard also refuses an own module with an initializer entry (`SPEC-MUT-CONFIG`), the module that
+    registers a macro needs the compiler's modules and is refused for that import, and the lint refuses both
+    texts. The guard still recognises a macro or elaborator constant by its type's head constant only; a type that
+    merely unfolds to one cannot be written without importing the compiler, which is refused. The rewritten build
+    file is closed by the lint alone: the replay would catch it only if the forged environment no longer checked,
+    and in the control it does check. Controls c130 (z6), (za), (z8).
+  - A spec with a dependency package is refused (`SPEC-LINT`: the manifest lists a package): a package's code is
+    built with the spec and is not read by the lint.
   - Honest specs that read ERROR or CONFIG (all fail closed, none a verdict). `ERROR SITES`: an operator of the
     text in a place the comparison does not walk (the type of a `have`, `let` or `show`, a type ascription, a
     named implicit argument), or an occurrence the text does not show (a default argument value filled in at each
     call, the motive of a dependent match, `a+b` without spaces). `SPEC-MUT-CONFIG`: any syntax declaration or
     initializer in an own module the model or the mutation imports reach, a dependency package's included.
-    `SPEC-LINT`: any of the words above outside comments, also as an identifier (`extern`, `unsafe`), and a comment
-    after a string on one line. Not mutated at all, and not reported: logic inside an instance body or inside a
+    `SPEC-LINT`: any of the words above outside comments, also as an identifier (`extern`, `unsafe`), a comment
+    after a string on one line, a `.lean` file anywhere in the trusted tree, a `lakefile.lean`, any lakefile key
+    or table outside the short list, any dependency. Not mutated at all, and not reported: logic inside an instance body or inside a
     helper that is no model function. A `_sat` companion, a kill and an equivalence proof must be declared with
     `theorem`: a `def` of the same type reads NOTHEOREM.
   - Nothing shipped is affected: every `_sat` companion and every kill in the repository's specs is a theorem that
@@ -143,6 +156,8 @@ Core harness. (The language packs and the dependency audit have their own entrie
     (w2) reach the same rules through the gate itself. The same holds for the other layers behind the lint
     (NOTHEOREM for an `unsafe def`, the guard's CONFIG, the replay's ERROR): the gate itself reads `SPEC-LINT` for
     each of those inputs (c129 (l)), and the layer behind is read on the copy without the lint.
+- **The control suite keeps a control's `ERROR` line as `ERROR`.** `run_controls.sh` took only OK, WRONG and SKIP
+  for a verdict word, so such a control was reported WRONG twice more. Control c161.
 - **Signal controls refuse a start with HUP, INT or QUIT ignored.** c40, c66, c67, c137, c145, c147, c149 and c155
   print the mask their commands inherit and give `ERROR`, not a verdict, when one of the three is ignored (a job
   started by a script without job control): a signal the control sends would be dropped, which read as `WRONG`.
