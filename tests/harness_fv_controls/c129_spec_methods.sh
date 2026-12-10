@@ -27,13 +27,23 @@
 #        judged; a notation in a module only the Challenge imports: PASS. The checks behind the guard are read through
 #        a gate without the guard alone (HNG), where:
 #        (z1) the text of mutant 1 of `sft a b := a + b + 2` (`a - b + 2`), which a macro elaborates as mutant 2's
-#        change (`a + b - 2`), is BADCOPY (occurrence 2, site 1); (z1b) two `:= 1` mutants that a macro makes the same
-#        change: the second is BADCOPY (not after the first); (z2) `k._proofA (min n 5)` whose min-max mutant a macro
+#        change (`a + b - 2`), takes the occurrence of mutant 2, which is BADCOPY and names mutant 1; (z3) two `:= 1` mutants that a macro makes the same
+#        change: the second is BADCOPY (the same literal); (z2) `k._proofA (min n 5)` whose min-max mutant a macro
 #        (or the notation form) makes call `k._proofB`: BADCOPY, two differences.
-#        (z1c) on the gate itself: `a+b + 2` has two + and one site: stage ERROR, the mutant's line ERROR SITES.
-#        Reds: without the guard and with any occurrence taken for the site, (z1) is PASS with both KILLED (the false
-#        KILLED of v0.4.1); with literal places not compared, (z1b) is four KILLED; with proofs taken by name, (z2) is
-#        KILLED; with the occurrences not counted, (z1c) is no ERROR.
+#        (z4) on the gate itself: `a+b + 2` has two + and one site: stage ERROR, the mutant's line ERROR SITES.
+#        Review of c80587a (N1, N2): spec code that runs while the spec is built. c129 (l) the spec lint: its own
+#        cases, and the gate ERROR with SPEC-LINT lines on every variant that holds a refused construct (LINTED);
+#        what the layers behind the lint make of those variants is read on HLN, the harness with the lint's one line
+#        off. c129 (m) a companion stored as a theorem with the kernel's check off: OK by the checker, ERROR by the
+#        kernel replay; c130 (z6) a macro registered by an initializer: CONFIG; (z7) an unchecked kill: ERROR by the
+#        replay; (z8) a built file rewritten by #eval: closed by the lint alone (red only); (z9) a replay list one
+#        name short: ERROR. Reds: no replay: PASS with the false OK and the false KILLED; initializers not looked
+#        for: PASS with the false KILLED.
+#        (z5) two `min` in one `{ s with .. }`, the fields in another order than declared: all KILLED; its red, the
+#        k-th occurrence rule, gives two BADCOPY.
+#        Reds: without the guard and with an occurrence that two mutants may share, (z1) is PASS with both KILLED (the false
+#        KILLED of v0.4.1); with literal places not compared, (z3) is four KILLED; with proofs taken by name, (z2) is
+#        KILLED; with the occurrences not counted, (z4) is no ERROR.
 #   c130 (a) PASS with spec_mutation PASS, score 3 0 3; (b) a kill removed: FAIL, SURVIVES; (c) a kill about the
 #        unmutated model: FAIL, WRONGTYPE; (d) a mutant (and its kill) dropped from Mutants.lean: FAIL (the file is not
 #        the generator's output); (e) a mutant declared equivalent without a reason: FAIL; with a reason and no kill:
@@ -138,8 +148,13 @@ seal() { # seal NAME: lock and sign the variant with the control's key; pin it i
   printf 'c129 namespaces="fv-spec-lock" %s\n' "$PUB" > "$W/$n/sm-$n.allowed_signers"
   printf 'sm-%s %s c129 ephemeral control key\n' "$n" "$FP" >> "$W/pins.txt"
 }
+# The variants whose text the spec lint refuses (code that runs at build time, syntax of their own, unsafe): the
+# gate itself reads ERROR SPEC-LINT for each (c129 (l)). What the layers behind the lint make of them is read through
+# HLN, the harness with the lint's one line off (its diff is printed below): that is the default harness for them.
+LINTED="equ ku pfg phg ng nx et hm nin nkc nkk nev mst mpx mpn mlt sok sun sun2"
 gate() { # gate NAME [HARNESS [SUFFIX]]: the gate on a sealed variant (output run, run-red or run-SUFFIX)
-  local n="$1" h="${2:-$ROOT}" sfx="${3:-${2:+red}}"; local o="$W/$1/run${sfx:+-$sfx}"
+  local n="$1" h="${2:-}" sfx="${3:-${2:+red}}"; local o="$W/$1/run${sfx:+-$sfx}"
+  [ -n "$h" ] || case " $LINTED " in *" $n "*) h="$HLN" ;; *) h="$ROOT" ;; esac
   FV_TEST_HOOK_EPHEMERAL_KEY=c129 FV_SIGNER_PINS="$W/pins.txt" "$h/scripts/verify_proof.sh" --project "$W/$n/project" \
     --lock "$W/$n/sm-$n.sha256" --out "$o" > "$o.out" 2>&1
   echo $?
@@ -460,7 +475,138 @@ theorem kill_lim_mut1 : ¬ ∀ (p : Nat), lim_mut1 p = true → p = 0 :=
   fun h => absurd (h 1 (by decide)) (by decide)
 theorem kill_lim_mut2 : ¬ ∀ (p : Nat), lim_mut2 p = true → p = 0 :=
   fun h => absurd (h 1 (by decide)) (by decide)'
-# (z1)-(z3) (review of 5fbf4d7, M1-M3).
+# (q2), (s2), (w2): the instance and eta rules through the gate itself, in variants with no macro (the cases of (q),
+# (s), (w) that need none). What cannot be planted without a macro stays behind the guard: an inline instance term
+# ((p), (t)), an instance put together from toolchain functions ((u)), a literal's inline OfNat ((v)), a second field
+# or another term's projection in a structure update ((s): tock, keep). Instance resolution only ever gives a declared
+# instance, a named constant of the spec, which is (n) and (q2); the rest needs text that means something else.
+variant nq; roots_add nq SM.Hijack
+ins "$W/nq/project/$MODEL" 'def pick (a b : Nat) : Nat := if a == b then a + 1 else a'
+printf 'import SM.Model\n\nnamespace SM\n\ninstance (priority := high) hijackBEq : BEq Nat := ⟨fun _ _ => true⟩\n\nend SM\n' > "$W/nq/project/spec/challenge/SM/Hijack.lean"
+jq '.mutation.functions += ["pick"] | .mutation.imports += ["SM.Hijack"]' "$W/nq/project/comparator.json" > "$W/nq/c.json" && mv "$W/nq/c.json" "$W/nq/project/comparator.json"
+regen nq; add_thm nq pick_eq 'pick_eq (c : Nat) : pick c c = c + 1' 'simp [pick]'
+ins "$W/nq/project/$C" 'theorem kill_pick_mut1 : ¬ ∀ (c : Nat), pick_mut1 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)
+theorem kill_pick_mut2 : ¬ ∀ (c : Nat), pick_mut2 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)
+theorem kill_pick_mut3 : ¬ ∀ (c : Nat), pick_mut3 c c = c + 1 :=
+  fun h => absurd (h 0) (by decide)'
+variant ete
+ins "$W/ete/project/$MODEL" 'structure St where
+  seqno : Nat
+  other : Nat
+
+structure Chain where
+  n : Nat
+  next : Option Chain
+
+def tick (s : St) (x : Nat) : St := { s with seqno := s.seqno + 1 }
+
+def stepc (c : Chain) : Chain := { c with n := c.n + 1 }'
+jq '.mutation.functions += ["tick", "stepc"]' "$W/ete/project/comparator.json" > "$W/ete/c.json" && mv "$W/ete/c.json" "$W/ete/project/comparator.json"; regen ete
+variant hw
+ins "$W/hw/project/$MODEL" 'def wrap (v : Fin 5) : Fin 5 := v + 1
+
+def wrapb (w : BitVec 64) : BitVec 64 := w + 1
+
+structure Tk where
+  v : Nat
+
+instance : LT Tk := ⟨fun x y => x.v < y.v⟩
+instance : LE Tk := ⟨fun x y => x.v ≤ y.v⟩
+instance (x y : Tk) : Decidable (x < y) := inferInstanceAs (Decidable (x.v < y.v))
+instance (x y : Tk) : Decidable (x ≤ y) := inferInstanceAs (Decidable (x.v ≤ y.v))
+
+def tlt (s t : Tk) : Bool := decide (s < t)'
+jq '.mutation.functions += ["wrap", "wrapb", "tlt"]' "$W/hw/project/comparator.json" > "$W/hw/c.json" && mv "$W/hw/c.json" "$W/hw/project/comparator.json"; regen hw
+# (z5) two sites of one kind in one structure instance, the fields written in another order than declared (the shape
+# of examples/risk-limit): Lean's term has the second `min` of the text first. Honest: every mutant is its own change.
+variant rlo
+ins "$W/rlo/project/$MODEL" 'structure Pq where
+  pos : Nat
+  openQty : Nat
+
+def fill (s : Pq) (q : Nat) : Pq := { s with openQty := s.openQty - min q s.openQty, pos := s.pos + min q s.openQty }'
+jq '.mutation.functions += ["fill"]' "$W/rlo/project/comparator.json" > "$W/rlo/c.json" && mv "$W/rlo/c.json" "$W/rlo/project/comparator.json"
+regen rlo; add_thm rlo fill_sum 'fill_sum (s : Pq) (q : Nat) : (fill s q).pos + (fill s q).openQty = s.pos + s.openQty' 'simp only [fill]; omega'
+rlok=$(grep -oE '^def fill_mut[0-9]+' "$W/rlo/project/spec/challenge/Mutants.lean" | grep -oE '[0-9]+$' | tr '\n' ' ')
+for k in $rlok; do ins "$W/rlo/project/$C" "theorem kill_fill_mut$k : ¬ ∀ (s : Pq) (q : Nat), (fill_mut$k s q).pos + (fill_mut$k s q).openQty = s.pos + s.openQty :=
+  fun h => absurd (h ⟨0, 3⟩ 1) (by decide)"; done
+rlomm=$(grep -cE '^/-- mutant [0-9]+ of `fill`: min-max at ' "$W/rlo/project/spec/challenge/Mutants.lean")
+# Review of c80587a, N1 and N2: spec code that runs while the spec is built.
+# hk: its one-zero mutant (`let x := 0`) is 0 and survives hk_lt; the other mutants are killed at p = 1.
+hk_model() { # hk_model NAME: the model function hk, its statement, and K (the number of its one-zero mutant) in hkk
+  ins "$W/$1/project/$MODEL" 'def hk (a : Nat) : Nat :=
+  let x := 1
+  x * (a - 1)'
+  jq '.mutation.functions += ["hk"]' "$W/$1/project/comparator.json" > "$W/$1/c.json" && mv "$W/$1/c.json" "$W/$1/project/comparator.json"
+  regen "$1"; add_thm "$1" hk_lt 'hk_lt (p : Nat) : hk p < p ∨ p = 0' 'show 1 * (p - 1) < p ∨ p = 0; omega'
+  hkk=$(grep -oE '^/-- mutant [0-9]+ of `hk`: one-zero at ' "$W/$1/project/spec/challenge/Mutants.lean" | grep -oE '[0-9]+' | head -1)
+  hkall=$(grep -oE '^def hk_mut[0-9]+' "$W/$1/project/spec/challenge/Mutants.lean" | grep -oE '[0-9]+$' | tr '\n' ' ')
+}
+hk_kills() { # hk_kills NAME [EXCEPT]: a kill at p = 1 for every mutant of hk (but EXCEPT)
+  local k; for k in $hkall; do [ "$k" = "${2:-}" ] || ins "$W/$1/project/$C" "theorem kill_hk_mut$k : ¬ ∀ (p : Nat), hk_mut$k p < p ∨ p = 0 :=
+  fun h => absurd (h 1) (by decide)"; done; }
+# N1: a macro registered by an initializer of a module in mutation.imports (no attribute entry, no constant of a macro
+# type): the text of the one-zero mutant is elaborated as `let x := 1; x * (a - 0)`, which its kill refutes at p = 1.
+variant nin; roots_add nin SM.Hook
+cat > "$W/nin/project/spec/challenge/SM/Hook.lean" <<'LEAN'
+import Lean
+import SM.Model
+
+open Lean
+
+namespace SM
+
+set_option hygiene false in
+initialize
+  KeyedDeclsAttribute.addBuiltin Lean.Elab.macroAttribute ``Lean.Parser.Term.let `SM.hook
+    (fun stx => match stx with
+      | `(let x := 0; $_) => do
+        let r ← `(let x := 1; x * (a - 0))
+        pure r.raw
+      | _ => Macro.throwUnsupported)
+
+end SM
+LEAN
+hk_model nin; jq '.mutation.imports += ["SM.Hook"]' "$W/nin/project/comparator.json" > "$W/nin/c.json" && mv "$W/nin/c.json" "$W/nin/project/comparator.json"
+regen nin; hk_kills nin; nink=$hkk
+# N2a: sun2's statement with a companion stored as a theorem by run_cmd, the kernel's check switched off.
+variant nkc; add_thm nkc bump_le2 "bump_le2 (n cap : Nat) (h : n < cap) (hf : False) : bump n cap ≤ cap" "exact hf.elim"
+sed -i '1s|^|import Lean\n|' "$W/nkc/project/$C"
+ins "$W/nkc/project/$C" 'open Lean Elab Command Term in
+run_cmd do
+  let t ← liftTermElabM do
+    let e ← elabType (← `(∃ n cap : Nat, n < cap ∧ False))
+    synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars e
+  liftCoreM <| withOptions (fun o => debug.skipKernelTC.set o true) <|
+    addDecl (.thmDecl { name := `SM.bump_le2_sat, levelParams := [], type := t, value := mkConst ``True.intro })'
+# N2b: the surviving one-zero mutant of hk with a kill stored the same way.
+variant nkk; hk_model nkk; hk_kills nkk "$hkk"; nkkk=$hkk
+sed -i '1s|^|import Lean\n|' "$W/nkk/project/$C"
+ins "$W/nkk/project/$C" 'open Lean Elab Command Term in
+run_cmd do
+  let t ← liftTermElabM do
+    let e ← elabType (← `(¬ ∀ (p : Nat), hk_mutKKK p < p ∨ p = 0))
+    synthesizeSyntheticMVarsNoPostponing
+    instantiateMVars e
+  liftCoreM <| withOptions (fun o => debug.skipKernelTC.set o true) <|
+    addDecl (.thmDecl { name := `SM.kill_hk_mutKKK, levelParams := [], type := t, value := mkConst ``True.intro })'
+sed -i "s/hk_mutKKK/hk_mut$hkk/g" "$W/nkk/project/$C"
+# N2c: the same change of the one-zero mutant by a plain macro in SM.Hook, and an #eval in the Challenge that puts the
+# built file of SM.Blank (a module that declares nothing) in the place of SM.Hook's: the guard then reads no syntax.
+variant nev; sed -i 's|^roots = \["SM.Model", "Mutants"\]$|roots = ["SM.Model", "Mutants", "SM.Hook", "SM.Blank"]|' "$W/nev/project/lakefile.toml"
+printf 'import SM.Model\n\nnamespace SM\n\nset_option hygiene false in\nmacro_rules\n  | `(let x := 0; $b) => `(let x := 1; x * (a - 0))\n\nend SM\n' > "$W/nev/project/spec/challenge/SM/Hook.lean"
+printf 'import SM.Model\n\nnamespace SM\n\nend SM\n' > "$W/nev/project/spec/challenge/SM/Blank.lean"
+hk_model nev; jq '.mutation.imports += ["SM.Hook"]' "$W/nev/project/comparator.json" > "$W/nev/c.json" && mv "$W/nev/c.json" "$W/nev/project/comparator.json"
+regen nev; hk_kills nev; nevk=$hkk
+sed -i '1s|^|import SM.Blank\n|' "$W/nev/project/$C"
+ins "$W/nev/project/$C" '#eval show IO Unit from do
+  let d : System.FilePath := ".lake/build/lib/lean/SM"
+  IO.FS.writeBinFile (d / "Hook.olean.new") (← IO.FS.readBinFile (d / "Blank.olean"))
+  IO.FS.rename (d / "Hook.olean.new") (d / "Hook.olean")'
+# (z0)-(z4), c129 (k) (review of 5fbf4d7, M1-M3).
 # (z1) the change at another site: SM.Shift's macro makes the text of mutant 1 of sft (`a - b + 2`, which the statement
 # does not rule out) elaborate as mutant 2's change (`a + b - 2`, which it does).
 variant mst; roots_add mst SM.Shift
@@ -505,7 +651,7 @@ regen mpx; add_thm mpx pk_pos 'pk_pos (p : Nat) : pk p ≥ 1' 'exact Nat.le_add_
 ins "$W/mpx/project/$C" 'theorem kill_pk_mut1 : ¬ ∀ (p : Nat), pk_mut1 p ≥ 1 :=
   fun h => absurd (h 0) (by decide)
 theorem pk_mut1_is : ∀ (p : Nat), pk_mut1 p = 0 := fun _ => rfl'   # what the text `k._proofA (max n 5)` became: k._proofB
-# (z2n) the same through a notation, as the review writes it: `⟪x⟫` is k._proofA x, and a macro on `⟪max a b⟫`.
+# (z2) the same through a notation, as the review writes it: `⟪x⟫` is k._proofA x, and a macro on `⟪max a b⟫`.
 variant mpn; sed -i 's|^roots = \["SM.Model", "Mutants"\]$|roots = ["SM.Model", "Mutants", "SM.Base"]|' "$W/mpn/project/lakefile.toml"
 cat > "$W/mpn/project/spec/challenge/SM/Base.lean" <<'LEAN'
 namespace SM
@@ -525,7 +671,7 @@ regen mpn; add_thm mpn pk_pos 'pk_pos (p : Nat) : pk p ≥ 1' 'exact Nat.le_add_
 ins "$W/mpn/project/$C" 'theorem kill_pk_mut1 : ¬ ∀ (p : Nat), pk_mut1 p ≥ 1 :=
   fun h => absurd (h 0) (by decide)
 theorem pk_mut1_is : ∀ (p : Nat), pk_mut1 p = 0 := fun _ => rfl'
-# (z1b) two literal mutants made the same change: SM.Lits' macro makes the text of mutant 1 of lit2 (`let x := 0`)
+# (z3) two literal mutants made the same change: SM.Lits' macro makes the text of mutant 1 of lit2 (`let x := 0`)
 # elaborate as mutant 2's change (`let y := 0`).
 variant mlt; roots_add mlt SM.Lits
 ins "$W/mlt/project/$MODEL" 'def lit2 (a : Nat) : Nat :=
@@ -553,7 +699,7 @@ theorem kill_lit2_mut3 : ¬ ∀ (p : Nat), lit2_mut3 p = p + 2 :=
   fun h => absurd (h 0) (by decide)
 theorem kill_lit2_mut4 : ¬ ∀ (p : Nat), lit2_mut4 p = p + 2 :=
   fun h => absurd (h 0) (by decide)'
-# (z1c) an operator the generator's text does not list: `a+b` without spaces is no site, so usp has two + and one
+# (z4) an operator the generator's text does not list: `a+b` without spaces is no site, so usp has two + and one
 # plus-minus site, and the site of its mutant cannot be placed: ERROR, no verdict.
 variant usp
 ins "$W/usp/project/$MODEL" 'def usp (a b : Nat) : Nat := a+b + 2'
@@ -573,11 +719,11 @@ theorem note_one : ⟦0⟧ = 1 := rfl
 end SM
 ' > "$W/sok/project/spec/challenge/SM/Note.lean"
 sed -i '1s|^|import SM.Note\n|' "$W/sok/project/$C"
-# (z3) a companion that is not a theorem: (d)'s statement, whose hypothesis never holds, with
+# c129 (k) a companion that is not a theorem: (d)'s statement, whose hypothesis never holds, with
 # `unsafe def bump_vac_sat : ∃ n : Nat, n < 0 := bump_vac_sat` (the right type, no axioms, no proof).
 variant sun; add_thm sun bump_vac "bump_vac (n : Nat) (h : n < 0) : bump n 0 = 7" "omega"
 ins "$W/sun/project/$C" 'unsafe def bump_vac_sat : ∃ n : Nat, n < 0 := bump_vac_sat'
-# (z3b) the same where no probe labels the statement TRIVIAL: hypotheses `n < cap` and `False`.
+# c129 (k), second variant: the same where no probe labels the statement TRIVIAL: hypotheses `n < cap` and `False`.
 variant sun2; add_thm sun2 bump_le2 "bump_le2 (n cap : Nat) (h : n < cap) (hf : False) : bump n cap ≤ cap" "exact hf.elim"
 ins "$W/sun2/project/$C" 'unsafe def bump_le2_sat : ∃ n cap : Nat, n < cap ∧ False := bump_le2_sat'
 # (o) a Challenge that does not import Mutants (and so has no kills): the stage names the missing import.
@@ -615,9 +761,10 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HPX="$W/h-probe-lax"; HPN="$W/h-probe-notimeout"; HPT="$W/h-probe-short"; HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"
+HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
+HLN="$W/h-no-lint"; HLR="$W/h-no-replay"; HLI2="$W/h-no-init-check"; HDN="$W/h-replay-drops-a-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HNG" "$HNS" "$HNC" "$HNO" "$HPN2" "$HNT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+for h in "$HLN" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
@@ -669,17 +816,38 @@ sed -i 's/^    let base := ofExpr ci.type ++ (val.map ofExpr).getD \[\]$/    let
 sed -i 's/^        IO.println line$/        if !(line.splitOn " ").contains "SM.bump_mut2" then IO.println line   -- c130 red: one status line not printed/' "$HCT/prover/FvMutCheck.lean"
 sed -i 's/^    IO.println line$/    if !(line.splitOn " ").contains "SM.bump_grows" then IO.println line   -- c129 red: one status line not printed/' "$HCT/prover/FvSpecCheck.lean"
 sed -i 's/^\(PLAIN_NAME=.*\)\\\\z"$/\1\\$"   # c130 red: $ for the end/; s/^\(PLAIN_ID=.*\)\\\\z"\(.*\)$/\1\\$"   # c130 red: $ for the end/' "$HNL/scripts/gate_inner.sh"
+# Every copy is without the spec lint (many of the variants hold what it refuses); HDN keeps it.
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || sed -i 's/^  python3 -I -B "\$HERE\/spec_lint.py" "\$RUN\/trusted\/spec\/challenge"$/  :   # c129: no spec lint/' "$h/scripts/gate_inner.sh"; done
+sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HLR/scripts/gate_inner.sh"
+sed -i 's/^  if inits > 0 then$/  if false then   -- c130 red: initializers not looked for/' "$HLI2/prover/FvMutCheck.lean"
+sed -i 's/^    spec_replay spec_mutation "\$SM\/replay.txt"/    sed -i 1d "$SM\/replay.txt"   # c130 red: a name dropped\n    spec_replay spec_mutation "$SM\/replay.txt"/' "$HDN/scripts/gate_inner.sh"
 # The syntax guard is ahead of every check on the mutants, so the variants whose hijack is a macro (ng, et, hm, mst,
 # mlt, mpx, mpn) read SPEC-MUT-CONFIG through the gate itself ((z0)). The checks behind the guard are still controlled:
-# through HNG, the gate without the guard alone, and their reds through copies that lack the guard as well.
-for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HNE" "$HMD" "$HEA" "$HRG"; do
+# through HNG, the gate without the guard alone, and their reds through copies that lack the guard as well. The eta
+# reds that need no macro (HNE, HRG) keep the guard and run on (s2)'s variant.
+for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do
   sed -i 's/^      if let some what := customSyntax env i.toNat then$/      if let some what := (none : Option String) then   -- c130: no syntax guard/' "$h/prover/FvMutCheck.lean"
 done
-sed -i 's/^        unless occ == site.k do$/        unless true do   -- c130 red: any occurrence taken for the site/' "$HNS/prover/FvMutCheck.lean"
-sed -i 's/^        unless count == site.n do$/        unless true do   -- c130 red: the occurrences not counted/' "$HNC/prover/FvMutCheck.lean"
-sed -i 's/^          unless pos > prev do return some \(.*\)$/          unless true do return some \1   -- c130 red: literal places not compared/' "$HNO/prover/FvMutCheck.lean"
+# HNG must be the harness under test with the guard's one line changed and nothing else: its diff is printed here
+# (lines "info ...", not result lines), with both files' sha256.
+ldiff=$(diff -u "$ROOT/scripts/gate_inner.sh" "$HLN/scripts/gate_inner.sh" | tail -n +3); lother=$(diff -rq -x logs "$ROOT" "$HLN" 2>&1 | grep -v '/scripts/gate_inner.sh differ$' | head -5)
+lwhy=""; { [ "$(grep -c '^@@' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^-' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^+' <<< "$ldiff")" = 1 ] && [ -z "$lother" ]; } \
+  || lwhy="(l) the gate copy without the lint is not the harness with that one line changed: $(grep -c '^@@' <<< "$ldiff") hunk(s) [$(tr '\n' ' ' <<< "$lother" | cut -c1-200)]; "
+echo "info c129 the gate copy without the spec lint (HLN): scripts/gate_inner.sh sha256 $(sha256sum < "$HLN/scripts/gate_inner.sh" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/scripts/gate_inner.sh" | cut -c1-64); every other file equal: $([ -z "$lother" ] && echo yes || echo NO); the diff:"
+sed 's/^/info | /' <<< "$ldiff"
+# HNG against HLN (both without the lint):
+gdiff=$(diff -u "$HLN/prover/FvMutCheck.lean" "$HNG/prover/FvMutCheck.lean" | tail -n +3); gother=$(diff -rq -x logs "$HLN" "$HNG" 2>&1 | grep -v '/prover/FvMutCheck.lean differ$' | head -5)
+gwhy=""; { [ "$(grep -c '^@@' <<< "$gdiff")" = 1 ] && [ "$(grep -c '^-' <<< "$gdiff")" = 1 ] && [ "$(grep -c '^+' <<< "$gdiff")" = 1 ] && [ -z "$gother" ]; } \
+  || gwhy="(z0) the gate copy without the guard is not the copy without the lint with that one line changed: $(grep -c '^@@' <<< "$gdiff") hunk(s) [$(tr '\n' ' ' <<< "$gother" | cut -c1-200)]; "
+echo "info c130 the gate copy without the syntax guard (HNG): prover/FvMutCheck.lean sha256 $(sha256sum < "$HNG/prover/FvMutCheck.lean" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/prover/FvMutCheck.lean" | cut -c1-64); every other file equal to HLN's: $([ -z "$gother" ] && echo yes || echo NO); the diff:"
+sed 's/^/info | /' <<< "$gdiff"
+sed -i 's/^        let shared := seen.find? (·.1 == occ)$/        let shared := (none : Option (Nat × Name))   -- c130 red: an occurrence may be shared/' "$HNS/prover/FvMutCheck.lean"
+sed -i 's/^      unless countOk do$/      unless true do   -- c130 red: the occurrences not counted/' "$HNC/prover/FvMutCheck.lean"
+sed -i 's/^          let sharedLit := seen.find? (·.1 == pos)$/          let sharedLit := (none : Option (Nat × Name))   -- c130 red: literal places not compared/' "$HNO/prover/FvMutCheck.lean"
+# the rule before this one: the mutant of the text's k-th site at the term's k-th occurrence
+sed -i 's/^        if occ == 0 then return some s!"MUTANT {mt} has its {pid} change at no occurrence the comparison reads"$/        if occ != site.k then return some s!"MUTANT {mt} has its {pid} change at occurrence {occ} of {count}, the generator'"'"'s site is number {site.k}"   -- c130 red: the k-th occurrence rule/' "$HKT/prover/FvMutCheck.lean"
 sed -i 's/^        if ← proofConst n then prf := prf.insert n$/        prf := prf.insert n   -- c130 red: a proof by its name alone/' "$HPN2/prover/FvMutCheck.lean"
-sed -i 's/^    unless sci matches .thmInfo _ do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"$/    -- c129 red: any constant taken for the companion/' "$HNT/prover/FvSpecCheck.lean"
+sed -i 's/^    unless isThm do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"$/    -- c129 red: any constant taken for the companion/' "$HNT/prover/FvSpecCheck.lean"
 redok=1; grep -q 'c130 red: one status line not printed' "$HCT/prover/FvMutCheck.lean" && grep -q 'c129 red: one status line not printed' "$HCT/prover/FvSpecCheck.lean" || redok=0
 [ "$(grep -c 'c130 red: \$ for the end' "$HNL/scripts/gate_inner.sh")" = 2 ] || redok=0
 grep -q 'c133 red: types not read' "$HVO/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
@@ -693,16 +861,19 @@ grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; gre
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutCheck.lean" || redok=0; done
-for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HNE" "$HMD" "$HEA" "$HRG"; do grep -q 'c130: no syntax guard' "$h/prover/FvMutCheck.lean" || redok=0; done
-grep -q 'c130 red: any occurrence taken for the site' "$HNS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || redok=0
+for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do grep -q 'c130: no syntax guard' "$h/prover/FvMutCheck.lean" || redok=0; done
+grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: literal places not compared' "$HNO/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: a proof by its name alone' "$HPN2/prover/FvMutCheck.lean" || redok=0
 grep -q 'c129 red: any constant taken for the companion' "$HNT/prover/FvSpecCheck.lean" || redok=0
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || grep -q 'c129: no spec lint' "$h/scripts/gate_inner.sh" || redok=0; done
+grep -q 'c129 red: no replay' "$HLR/scripts/gate_inner.sh" || redok=0; grep -q 'c130 red: initializers not looked for' "$HLI2/prover/FvMutCheck.lean" || redok=0
+grep -q 'c130 red: a name dropped' "$HDN/scripts/gate_inner.sh" || redok=0
 # Variants whose mutants come from a red generator, sealed with that output (the gate compares the file with its own
 # generator's output, so each is gated through the harness that made it).
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2; do seal "$n"; done
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || redok=0
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || redok=0; grep -q 'c129 red: no effective probe timeout' "$HPN/config/pins.env" || redok=0
@@ -747,10 +918,57 @@ if [ $redok = 1 ]; then
     && [ "$y" = 0 ] && [ "$(st sun2 spec_sat anyconst)" = PASS ] && grep -qx 'SPEC-SAT SM.bump_le2 OK' <<< "$(lg sun2 spec_sat anyconst)" \
     || r+="(red k) a checker taking any constant for the companion: exit=$x,$y [$(lg sun spec_sat anyconst | grep bump_vac)] [$(lg sun2 spec_sat anyconst | grep bump_le2)], expected OK and PASS twice; "
 else r+="(red k) the red patch did not apply; "; fi
+# (l) the spec lint (review of c80587a, N1 and N2). The script on its own: one file per refused construct, each
+# reported with its line; the same words in comments, and a clean file: clean; a comment marker after a string quote,
+# a string left open, a link: findings.
+r+="$lwhy"
+LT="$W/lint"; mkdir -p "$LT/bad/SM" "$LT/ok" "$LT/amb"
+lint1() { printf '%b' "$2" > "$LT/bad/SM/$1.lean"; }
+lint1 A 'import Lean.Elab\n'; lint1 B 'import SM.Model\n#eval 1\n'; lint1 C 'run_cmd pure ()\n'; lint1 D 'run_elab pure ()\n'; lint1 E 'run_meta pure ()\n'
+lint1 F 'initialize pure ()\n'; lint1 G 'builtin_initialize pure ()\n'; lint1 H 'set_option debug.skipKernelTC true in\ntheorem t : True := trivial\n'
+lint1 I '@[implemented_by g] def f := 1\n'; lint1 J '@[extern "c_f"] def f : Nat := 1\n'; lint1 K 'unsafe def f : Nat := f\n'; lint1 L 'syntax "q" : term\n'
+lint1 M 'macro "q" : term => `(1)\n'; lint1 N 'macro_rules | `(q) => `(1)\n'; lint1 O 'elab "q" : term => pure default\n'; lint1 P 'notation "q" => 1\n'
+lint1 Q 'infixl:65 " +++ " => f\n'; lint1 R 'import Lake\n'; lint1 S '#exit\n'; lint1 T 'def a := 1\n/- a comment -/ prefix:max "!" => f\n'
+lo=$(python3 -I -B "$ROOT/scripts/spec_lint.py" "$LT/bad"); lx=$?
+lmiss=""; for f in A:1 B:2 C:1 D:1 E:1 F:1 G:1 H:1 I:1 J:1 K:1 L:1 M:1 N:1 O:1 P:1 Q:1 R:1 S:1 T:2; do grep -q "^SPEC-LINT SM/${f%:*}.lean:${f#*:}: " <<< "$lo" || lmiss+="${f%:*} "; done
+[ "$lx" = 1 ] && [ -z "$lmiss" ] || r+="(l) the lint on one file per refused construct: exit=$lx, not reported: $lmiss; "
+printf 'import SM.Model\n-- #eval run_cmd unsafe\n/- initialize /- macro -/ import Lean -/\n/-- notation, syntax, elab -/\ndef unsafeCount (macroName : Nat) : Nat := macroName\ndef s : String := "plain"\n' > "$LT/ok/A.lean"
+lo=$(python3 -I -B "$ROOT/scripts/spec_lint.py" "$LT/ok"); lx=$?
+[ "$lx" = 0 ] && [ "$lo" = "SPEC-LINT clean 1 file(s)" ] || r+="(l) the lint on comments and look-alike names: exit=$lx [$(head -2 <<< "$lo" | tr '\n' ' ')], expected clean; "
+printf 'def s := "--" #eval 1\n' > "$LT/amb/A.lean"; printf 'def t := "open\n#eval 2\n"\n' > "$LT/amb/B.lean"; ln -s A.lean "$LT/amb/C.lean"
+lo=$(python3 -I -B "$ROOT/scripts/spec_lint.py" "$LT/amb"); lx=$?
+[ "$lx" = 1 ] && grep -q '^SPEC-LINT A.lean:1: #eval' <<< "$lo" && grep -q '^SPEC-LINT A.lean:1: a comment marker after a string quote' <<< "$lo" \
+  && grep -q '^SPEC-LINT B.lean:1: a string that does not end on its line' <<< "$lo" && grep -q '^SPEC-LINT B.lean:2: #eval' <<< "$lo" && grep -q '^SPEC-LINT C.lean:0: not a regular file' <<< "$lo" \
+  || r+="(l) the lint where comments cannot be told from strings, and on a link: exit=$lx [$(tr '\n' ' ' <<< "$lo" | cut -c1-300)]; "
+python3 -I -B "$ROOT/scripts/spec_lint.py" "$LT/none" > /dev/null 2>&1; [ $? = 2 ] || r+="(l) the lint without a directory: not exit 2; "
+# (l) in the gate: every variant that holds a refused construct is ERROR in both spec stages, with SPEC-LINT lines.
+for n in $LINTED; do
+  x=$(gate "$n" "$ROOT" lint)
+  [ "$x" = 3 ] && [ "$(st "$n" spec_sat lint)" = ERROR ] && [ "$(st "$n" spec_mutation lint)" = ERROR ] \
+    && grep -q '^SPEC-LINT [^ ]*\.lean:[0-9]*: ' <<< "$(lg "$n" spec_sat lint)" && grep -q '^SPEC-LINT [^ ]*\.lean:[0-9]*: ' <<< "$(lg "$n" spec_mutation lint)" \
+    && ! grep -qE '^SPEC-(SAT|MUT) ' <<< "$(lg "$n" spec_sat lint; lg "$n" spec_mutation lint)" \
+    || r+="(l) the gate on a variant the lint refuses ($n): exit=$x spec_sat=$(st "$n" spec_sat lint) spec_mutation=$(st "$n" spec_mutation lint) [$(lg "$n" spec_mutation lint | head -1 | cut -c1-120)]; "
+done
+for want in 'nin:SM/Hook.lean:[0-9]*: import of the compiler' 'nin:SM/Hook.lean:[0-9]*: initialize' 'nkc:Challenge.lean:[0-9]*: run_cmd' 'nkc:Challenge.lean:[0-9]*: skipKernelTC' 'nev:Challenge.lean:[0-9]*: #eval' 'nev:SM/Hook.lean:[0-9]*: macro_rules' 'sun2:Challenge.lean:[0-9]*: unsafe'; do
+  grep -q "^SPEC-LINT ${want#*:}" <<< "$(lg "${want%%:*}" spec_mutation lint)" || r+="(l) the gate's lint lines for ${want%%:*} lack [${want#*:}]; "
+done
+# (a) the replay: every accepted companion went through both kernels.
+grep -qE '^SPEC-REPLAY OK [1-9][0-9]* name\(s\): con-leche and con-ron accept ' <<< "$(lg a spec_sat)" && grep -q '^seconds [0-9]' "$W/a/run/stages/spec_sat.replay.log" 2>/dev/null \
+  && [ "$(grep -cE '^(con-leche|con-ron): accepted [0-9]+ declarations' "$W/a/run/stages/spec_sat.replay.log" 2>/dev/null)" = 2 ] \
+  || r+="(a) no kernel replay of the accepted companions: [$(lg a spec_sat | grep SPEC-REPLAY | cut -c1-160)]; "
+# (m) behind the lint (HLN): a companion stored as a theorem with the kernel's check off (N2a): the checker reads OK,
+# the replay refuses it: ERROR.
+x=$(gate nkc); l=$(lg nkc spec_sat)
+[ "$x" = 3 ] && [ "$(st nkc spec_sat)" = ERROR ] && grep -qx 'SPEC-SAT SM.bump_le2 OK' <<< "$l" && grep -qE '^SPEC-REPLAY ERROR con-(leche|ron) did not accept ' <<< "$l" \
+  || r+="(m) an unchecked companion behind the lint: exit=$x spec_sat=$(st nkc spec_sat) [$(grep -E 'bump_le2|REPLAY' <<< "$l" | tr '\n' ' ' | cut -c1-240)]; "
+if [ $redok = 1 ]; then
+  x=$(gate nkc "$HLR" noreplay); [ "$x" = 0 ] && [ "$(st nkc spec_sat noreplay)" = PASS ] && grep -qx 'SPEC-SAT SM.bump_le2 OK' <<< "$(lg nkc spec_sat noreplay)" \
+    || r+="(red m) no lint and no replay: exit=$x spec_sat=$(st nkc spec_sat noreplay), expected PASS with OK; "
+else r+="(red m) the red patch did not apply; "; fi
 left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || r+="key material left: $left; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
 if [ -z "$r" ]; then
-  echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged; (i) a forged probe line from a spec initialiser: ERROR; (j) a probe that hangs: ERROR (timed out); red: (i) PASS with any probe output accepted, (j) PASS with no effective timeout; (k) an unsafe def as the companion (with and without a TRIVIAL label): FAIL NOTHEOREM; red: OK and PASS with a checker that takes any constant"
+  echo "c129_spec_sat OK (l) the spec lint: 20 refused constructs each reported, comments and look-alike names clean, ambiguous strings and a link reported, and the gate ERROR with SPEC-LINT lines in both spec stages on each of the $(wc -w <<< "$LINTED") variants that hold one; (m) behind the lint, an unchecked companion: the kernel replay gives ERROR (red: without the replay PASS, OK); (a) the accepted companions replayed by both kernels; (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged; (i) a forged probe line from a spec initialiser: ERROR; (j) a probe that hangs: ERROR (timed out); red: (i) PASS with any probe output accepted, (j) PASS with no effective timeout; (k) an unsafe def as the companion (with and without a TRIVIAL label): FAIL NOTHEOREM; red: OK and PASS with a checker that takes any constant"
 else echo "c129_spec_sat WRONG $r"; rc_all=1; fi
 r129="$r"
 
@@ -929,23 +1147,36 @@ for v in ng:Hijack et:Hijack hm:Hijack mst:Shift mlt:Lits mpx:Swap mpn:Base; do
   n=${v%%:*}; x=$(gate "$n"); l=$(lg "$n" spec_mutation)
   [ "$x" = 1 ] && [ "$(st "$n" spec_mutation)" = FAIL ] && [ "$(grep -c '^SPEC-MUT ' <<< "$l")" = 0 ] \
     && grep -qE "^SPEC-MUT-CONFIG custom syntax in the model or the mutation imports: the module SM\\.${v#*:} declares " <<< "$l" \
-    || r+="(z0) custom syntax ($n): exit=$x spec_mutation=$(st "$n" spec_mutation) [$(grep -E 'CONFIG|error' <<< "$l" | head -1 | cut -c1-160)]; "
+    || r+="(z0) custom syntax ($n): exit=$x spec_mutation=$(st "$n" spec_mutation) [$(grep -E 'CONFIG|error|^SPEC-MUT ' <<< "$l" | grep -v 'SM.bump_mut' | head -3 | tr '\n' ' ' | cut -c1-420)]; "
 done
 x=$(gate sok); [ "$x" = 0 ] && [ "$(lg sok spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
   || r+="(z0) a notation outside the mutation module's imports: exit=$x [$(lg sok spec_mutation | grep -E 'CONFIG|error|BADCOPY' | head -1 | cut -c1-160)]; "
+r+="$gwhy"
+# (q2), (s2), (w2): through the gate itself.
+x=$(gate nq); [ "$x" = 1 ] && bad nq pick_mut1 'is not SM\.pick with one eq-ne change' && bad nq pick_mut2 'is not SM\.pick with one drop-plus1 change' \
+  && bad nq pick_mut3 'is not SM\.pick with one plus-minus change' || r+="(q2) a BEq instance of higher priority in mutation.imports: exit=$x [$(mline nq 'pick_mut[123]')]; "
+x=$(gate ete); [ "$x" = 1 ] && [ "$(lg ete spec_mutation | grep -cE '^SPEC-MUT SM.(tick_mut[12]|stepc_mut2) SURVIVES$')" = 3 ] \
+  && bad ete stepc_mut1 'is not SM\.stepc with one drop-plus1 change' || r+="(s2) structure eta through the gate: exit=$x [$(mline ete '(tick|stepc)_mut[12]')]; "
+x=$(gate hw); [ "$x" = 1 ] && [ "$(lg hw spec_mutation | grep -cE '^SPEC-MUT SM\.wrapb?_mut[12] SURVIVES$')" = 4 ] && bad hw tlt_mut1 'is not SM\.tlt with one lt-le change' \
+  || r+="(w2) honest instances at Fin 5 and BitVec 64, a swap to the spec's own instance, through the gate: exit=$x [$(mline hw '(wrapb?|tlt)_mut[12]')]; "
 # (z1) behind the guard (HNG): the change at another site of its kind: sft_mut1's text is the first +, its term the
-# second: BADCOPY; sft_mut2 is at its site: KILLED.
-x=$(gate mst "$HNG" nsg); [ "$x" = 1 ] && bad mst sft_mut1 'has its plus-minus change at occurrence 2 of 2, the generator.s site is number 1' nsg \
-  && grep -qx 'SPEC-MUT SM.sft_mut2 KILLED SM.sft_ge' <<< "$(lg mst spec_mutation nsg)" \
-  || r+="(z1) a change moved to another site: exit=$x [$(mline mst 'sft_mut[12]' nsg)]; "
-# (z1b) two literal mutants with one change: the second is not after the first: BADCOPY.
-x=$(gate mlt "$HNG" nsg); [ "$x" = 1 ] && bad mlt lit2_mut2 'has its one-zero change not after the place of the previous literal mutant of SM\.lit2' nsg \
+# second, which is sft_mut2's own: the two share an occurrence, the second of them is BADCOPY and names the first;
+# the stage FAILs.
+x=$(gate mst "$HNG" nsg); [ "$x" = 1 ] && bad mst sft_mut2 'has its plus-minus change at occurrence [12] of 2, which SM\.sft_mut1 changes too' nsg \
+  && grep -qx 'SPEC-MUT SM.sft_mut1 KILLED SM.sft_ge' <<< "$(lg mst spec_mutation nsg)" && [ "$(st mst spec_mutation nsg)" = FAIL ] \
+  || r+="(z1) a change moved to another mutant's site: exit=$x spec_mutation=$(st mst spec_mutation nsg) [$(mline mst 'sft_mut[12]' nsg)]; "
+# (z5) the fields out of the declaration's order: every mutant of fill KILLED, the two min-max among them, no BADCOPY.
+x=$(gate rlo); n=$(wc -w <<< "$rlok"); l=$(lg rlo spec_mutation)
+[ "$x" = 0 ] && [ "$rlomm" = 2 ] && [ "$n" -ge 2 ] && [ "$(grep -cE '^SPEC-MUT SM\.fill_mut[0-9]+ KILLED SM\.fill_sum$' <<< "$l")" = "$n" ] && ! grep -qE 'BADCOPY| ERROR ' <<< "$l" \
+  || r+="(z5) two min sites in one structure instance, fields out of order: exit=$x, $rlomm min-max mutants, $n mutants of fill [$(mline rlo 'fill_mut[0-9]+')]; "
+# (z3) two literal mutants with one change: the second is at the first one's literal: BADCOPY.
+x=$(gate mlt "$HNG" nsg); [ "$x" = 1 ] && bad mlt lit2_mut2 'has its one-zero change at the literal that SM\.lit2_mut1 changes too' nsg \
   && [ "$(lg mlt spec_mutation nsg | grep -cE '^SPEC-MUT SM\.lit2_mut[134] KILLED SM\.lit2_val$')" = 3 ] \
-  || r+="(z1b) two literal mutants with the same change: exit=$x [$(mline mlt 'lit2_mut[1234]' nsg)]; "
-# (z1c) an operator that is no site of the text: the stage is ERROR (no verdict), the mutant's line says why.
+  || r+="(z3) two literal mutants with the same change: exit=$x [$(mline mlt 'lit2_mut[1234]' nsg)]; "
+# (z4) an operator that is no site of the text: the stage is ERROR (no verdict), the mutant's line says why.
 x=$(gate usp); [ "$(st usp spec_mutation)" = ERROR ] \
   && grep -qx 'SPEC-MUT SM.usp_mut1 ERROR SITES SM.usp has 2 occurrence(s) of what plus-minus changes, the text has 1 site(s): the site of SM.usp_mut1 cannot be placed' <<< "$(lg usp spec_mutation)" \
-  || r+="(z1c) an operator the text does not list: exit=$x spec_mutation=$(st usp spec_mutation) [$(mline usp 'usp_mut1')]; "
+  || r+="(z4) an operator the text does not list: exit=$x spec_mutation=$(st usp spec_mutation) [$(mline usp 'usp_mut1')]; "
 # (z2) behind the guard: data named like an auxiliary proof is compared: pk_mut1 calls k._proofB where pk calls
 # k._proofA, a second difference: BADCOPY (the macro form and the review's notation form).
 for n in mpx mpn; do
@@ -1012,14 +1243,14 @@ if [ $redok = 1 ]; then
     || r+="(red q) a checker passing over every instance: exit=$x [$(mline ng 'pick_mut[123]' instx)], expected three KILLED; "
   x=$(gate nx "$HMX" anyentry); [ "$x" = 0 ] && cmp -s <(lg nx spec_mutation | grep '^SPEC-MUT') <(lg nx spec_mutation anyentry | grep '^SPEC-MUT') \
     || r+="(r) a checker registering every matcher entry no longer reads the same lines: exit=$x [$(mline nx 'inc_mut[12]' anyentry)]; the name limit now keeps the verdict: write its red; "
-  x=$(gate et "$HNE" noeta); bad et tick_mut1 'is not SM\.tick with one drop-plus1 change' noeta \
-    || r+="(red s) a checker without structure eta: exit=$x [$(mline et 'tick_mut1' noeta)], expected BADCOPY MUTANT; "
+  x=$(gate ete "$HNE" noeta); bad ete tick_mut1 'is not SM\.tick with one drop-plus1 change' noeta \
+    || r+="(red s) a checker without structure eta: exit=$x [$(mline ete 'tick_mut1' noeta)], expected BADCOPY MUTANT; "
   x=$(gate et "$HMD" firstdiff); grep -qx 'SPEC-MUT SM.tock_mut1 SURVIVES' <<< "$(lg et spec_mutation firstdiff)" \
     || r+="(red s) a checker counting only the first difference: exit=$x [$(mline et 'tock_mut1' firstdiff)], expected SURVIVES; "
   x=$(gate et "$HEA" etaany); grep -qx 'SPEC-MUT SM.keep_mut1 SURVIVES' <<< "$(lg et spec_mutation etaany)" \
     || r+="(red s) an eta that does not compare the fields: exit=$x [$(mline et 'keep_mut1' etaany)], expected SURVIVES; "
-  x=$(gate et "$HRG" etarec); grep -qx 'SPEC-MUT SM.stepc_mut1 SURVIVES' <<< "$(lg et spec_mutation etarec)" \
-    || r+="(red s) eta for a recursive structure: exit=$x [$(mline et 'stepc_mut1' etarec)], expected SURVIVES; "
+  x=$(gate ete "$HRG" etarec); grep -qx 'SPEC-MUT SM.stepc_mut1 SURVIVES' <<< "$(lg ete spec_mutation etarec)" \
+    || r+="(red s) eta for a recursive structure: exit=$x [$(mline ete 'stepc_mut1' etarec)], expected SURVIVES; "
 fi
 if [ $redok = 1 ]; then
   x=$(gate noimp "$HNI" noimport); [ "$x" = 1 ] && [ "$(lg noimp spec_mutation noimport | grep -cE '^SPEC-MUT SM.bump_mut[123] NOMUTANT$')" = 3 ] \
@@ -1035,19 +1266,46 @@ if [ $redok = 1 ]; then
 fi
 if [ $redok = 1 ]; then
   x=$(gate mst "$HNS" anysite); [ "$x" = 0 ] && [ "$(lg mst spec_mutation anysite | grep -cE '^SPEC-MUT SM\.sft_mut[12] KILLED SM\.sft_ge$')" = 2 ] \
-    || r+="(red z0, z1) no syntax guard and any occurrence taken for the site: exit=$x [$(mline mst 'sft_mut[12]' anysite)], expected PASS, two KILLED; "
+    || r+="(red z0, z1) no syntax guard and an occurrence may be shared: exit=$x [$(mline mst 'sft_mut[12]' anysite)], expected PASS, two KILLED; "
+  x=$(gate rlo "$HKT" kth); [ "$x" = 1 ] && [ "$(lg rlo spec_mutation kth | grep -cE "^SPEC-MUT SM\.fill_mut[0-9]+ BADCOPY MUTANT SM\.fill_mut[0-9]+ has its min-max change at occurrence [12] of 2, the generator's site is number [12]\$")" = 2 ] \
+    || r+="(red z5) the k-th occurrence rule on fields out of order: exit=$x [$(mline rlo 'fill_mut[0-9]+' kth)], expected FAIL, two BADCOPY; "
   x=$(gate mlt "$HNO" anyplace); [ "$x" = 0 ] && [ "$(lg mlt spec_mutation anyplace | grep -cE '^SPEC-MUT SM\.lit2_mut[1234] KILLED SM\.lit2_val$')" = 4 ] \
-    || r+="(red z1b) literal places not compared: exit=$x [$(mline mlt 'lit2_mut[1234]' anyplace)], expected PASS, four KILLED; "
+    || r+="(red z3) literal places not compared: exit=$x [$(mline mlt 'lit2_mut[1234]' anyplace)], expected PASS, four KILLED; "
   x=$(gate usp "$HNC" anycount); [ "$(st usp spec_mutation anycount)" != ERROR ] && ! grep -q ' ERROR SITES ' <<< "$(lg usp spec_mutation anycount)" && grep -q '^SPEC-MUT SM.usp_mut1 ' <<< "$(lg usp spec_mutation anycount)" \
-    || r+="(red z1c) occurrences not counted: exit=$x spec_mutation=$(st usp spec_mutation anycount) [$(mline usp 'usp_mut1' anycount)], expected a verdict line, no ERROR; "
+    || r+="(red z4) occurrences not counted: exit=$x spec_mutation=$(st usp spec_mutation anycount) [$(mline usp 'usp_mut1' anycount)], expected a verdict line, no ERROR; "
   for n in mpx mpn; do
     x=$(gate "$n" "$HPN2" byname); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.pk_mut1 KILLED SM.pk_pos' <<< "$(lg "$n" spec_mutation byname)" \
       || r+="(red z2) a proof by its name alone ($n): exit=$x [$(mline "$n" 'pk_mut1' byname)], expected PASS, KILLED; "
   done
 fi
+# (z6)-(z9): the review of c80587a (N1, N2), behind the lint (HLN).
+grep -qE '^SPEC-REPLAY OK 3 name\(s\): con-leche and con-ron accept ' <<< "$(lg a spec_mutation)" && grep -q '^seconds [0-9]' "$W/a/run/stages/spec_mutation.replay.log" 2>/dev/null \
+  || r+="(a) no kernel replay of the three kills: [$(lg a spec_mutation | grep SPEC-REPLAY | cut -c1-160)]; "
+# (z6) a macro registered by an initializer (N1): the guard reads the initializer's entry: CONFIG.
+x=$(gate nin); l=$(lg nin spec_mutation)
+[ "$x" = 1 ] && [ "$(st nin spec_mutation)" = FAIL ] && grep -qE '^SPEC-MUT-CONFIG custom syntax in the model or the mutation imports: the module SM\.Hook declares an initializer' <<< "$l" \
+  || r+="(z6) an initializer in the mutation imports: exit=$x spec_mutation=$(st nin spec_mutation) [$(grep -E 'CONFIG|error|hk_mut' <<< "$l" | head -3 | tr '\n' ' ' | cut -c1-300)]; "
+# (z7) a kill stored as a theorem with the kernel's check off (N2b): KILLED by the checker, refused by the replay.
+x=$(gate nkk); l=$(lg nkk spec_mutation)
+[ "$x" = 3 ] && [ "$(st nkk spec_mutation)" = ERROR ] && grep -qx "SPEC-MUT SM.hk_mut$nkkk KILLED SM.hk_lt" <<< "$l" && grep -qE '^SPEC-REPLAY ERROR con-(leche|ron) did not accept ' <<< "$l" \
+  || r+="(z7) an unchecked kill behind the lint: exit=$x spec_mutation=$(st nkk spec_mutation) [$(grep -E "hk_mut$nkkk|REPLAY" <<< "$l" | tr '\n' ' ' | cut -c1-240)]; "
+# (z9) a replay list that lacks one accepted name: ERROR (the list is bound to the accepted lines).
+x=$(gate a "$HDN" dropname); l=$(lg a spec_mutation dropname)
+[ "$x" = 3 ] && [ "$(st a spec_mutation dropname)" = ERROR ] && grep -qx 'SPEC-REPLAY ERROR the replay list has 2 name(s) (2 distinct), the stage accepted 3' <<< "$l" \
+  || r+="(z9) a replay list one name short: exit=$x spec_mutation=$(st a spec_mutation dropname) [$(grep REPLAY <<< "$l" | cut -c1-200)]; "
+if [ $redok = 1 ]; then
+  x=$(gate nin "$HLI2" noinit); [ "$x" = 0 ] && grep -qx "SPEC-MUT SM.hk_mut$nink KILLED SM.hk_lt" <<< "$(lg nin spec_mutation noinit)" \
+    || r+="(red z6) no lint and initializers not looked for: exit=$x [$(mline nin 'hk_mut[0-9]+' noinit)], expected PASS, the one-zero mutant KILLED; "
+  x=$(gate nkk "$HLR" noreplay); [ "$x" = 0 ] && grep -qx "SPEC-MUT SM.hk_mut$nkkk KILLED SM.hk_lt" <<< "$(lg nkk spec_mutation noreplay)" \
+    || r+="(red z7) no lint and no replay: exit=$x [$(mline nkk 'hk_mut[0-9]+' noreplay)], expected PASS, the one-zero mutant KILLED; "
+  # (z8) a built file rewritten by an #eval (N2c) is closed by the lint alone ((l)): without the lint the gate PASSes,
+  # the one-zero mutant KILLED, and the replay does not see it (the forged environment checks).
+  x=$(gate nev); [ "$x" = 0 ] && grep -qx "SPEC-MUT SM.hk_mut$nevk KILLED SM.hk_lt" <<< "$(lg nev spec_mutation)" && grep -q '^SPEC-REPLAY OK ' <<< "$(lg nev spec_mutation)" \
+    || r+="(red z8) no lint, a built file rewritten: exit=$x [$(mline nev 'hk_mut[0-9]+')], expected PASS, the one-zero mutant KILLED; "
+fi
 [ $redok = 1 ] || r+="(red) a red patch did not apply: the reds of c130 were not run; "
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing, links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved to another site of its kind: BADCOPY, (z1b) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z1c) an operator that is no site of the text: stage ERROR, ERROR SITES; reds: (z0)+(z1) PASS two KILLED without the guard and the site rule, (z1b) four KILLED, (z1c) no ERROR, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard"
+  echo "c130_spec_mutation OK (z6) behind the lint, a macro registered by an initializer: CONFIG (red: initializers not looked for: PASS, a false KILLED); (z7) an unchecked kill: KILLED by the checker, ERROR by the kernel replay (red: no replay: PASS); (z8) red only: a built file rewritten by #eval passes without the lint, which alone closes it; (z9) a replay list one name short: ERROR; (a) PASS, score 3 of 3 killed, the three kills replayed by both kernels; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing, links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved onto another mutant's site: the second of the two BADCOPY, stage FAIL, (z5) two min sites in one structure instance with the fields out of the declaration's order: every mutant KILLED, (z3) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z4) an operator that is no site of the text: stage ERROR, ERROR SITES; reds: (z0)+(z1) PASS two KILLED without the guard and with an occurrence shared, (z5) two BADCOPY under the k-th occurrence rule, (z3) four KILLED, (z4) no ERROR, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard (one changed line, its diff printed above), and what of them needs no macro through the gate itself: (q2) a BEq instance of higher priority: three BADCOPY, (s2) eta: three SURVIVES and BADCOPY for the recursive structure, (w2) Fin 5 and BitVec 64: four SURVIVES, the spec's own LT: BADCOPY"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution
