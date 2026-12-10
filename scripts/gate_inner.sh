@@ -189,6 +189,55 @@ plain_names() { not_matching "$1" "$PLAIN_NAME" "$2"; }   # plain_names FILE JQ-
 # One status line per listed name, no more and no fewer: names_match EXPECTED-FILE LOG PREFIX
 names_match() { cmp -s <(LC_ALL=C sort "$1") <(awk -v p="$3" '$1 == p {print $2}' "$2" | LC_ALL=C sort); }
 
+# The spec lint (scripts/spec_lint.py), first in both spec stages: the spec side may hold no code that runs while it is
+# built, nor syntax of its own. A finding is the stage's ERROR (no verdict), its lines "SPEC-LINT <file>:<line>: <what>".
+spec_lint() {
+  python3 -I -B "$HERE/spec_lint.py" "$RUN/trusted/spec/challenge"
+}
+
+# Kernel replay of what a spec stage accepted. The checkers read the built spec, and "stored as a theorem" is not
+# "checked by the kernel" (a declaration can be added with the check switched off). So every accepted companion, kill
+# and equivalence proof is exported from the solution-free tree with all it rests on (leanexport, as for the
+# solution) and checked by both independent kernels. spec_replay STAGE NAMES-FILE ACCEPTED: one SPEC-REPLAY line;
+# status 0 only if the list is the ACCEPTED lines' names, one each, the export holds each as a theorem, and con-leche
+# and con-ron both accept the export. The kernels' output and the seconds: stages/STAGE.replay.log.
+spec_replay() {
+  local stage="$1" nf="$2" want="$3" out="$RUN/exports/replay_$1.ndjson" log="$RUN/stages/$1.replay.log" n lp k rc got t0 rn
+  t0=$(date +%s); : > "$log"
+  n=$(grep -c . "$nf")
+  [ "$n" = "$want" ] && [ "$(LC_ALL=C sort -u "$nf" | grep -c .)" = "$n" ] \
+    || { echo "SPEC-REPLAY ERROR the replay list has $n name(s) ($(LC_ALL=C sort -u "$nf" | grep -c .) distinct), the stage accepted $want"; return 1; }
+  [ "$n" -gt 0 ] || { echo "SPEC-REPLAY none (nothing accepted that rests on a proof)"; return 0; }
+  mapfile -t rn < "$nf"
+  lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) \
+    && sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" --env LEAN_PATH "$lp" -- "$LEAN_TC/bin/leanexport" "$chal_mod" -- "${rn[@]}" > "$out" 2>> "$log" \
+    && [ -s "$out" ] || { echo "SPEC-REPLAY ERROR export: no export of the $n accepted name(s) (stages/$stage.replay.log)"; return 1; }
+  got=$(python3 -I -c '
+import json, sys
+names = {0: ""}; thms = set()
+for line in open(sys.argv[1], encoding="utf-8"):
+    o = json.loads(line)
+    if "in" in o:
+        if "str" in o: pre, part = o["str"]["pre"], o["str"]["str"]
+        else: pre, part = o["num"]["pre"], str(o["num"]["i"])
+        names[o["in"]] = (names[pre] + "." if names[pre] else "") + part
+    elif "thm" in o: thms.add(names[o["thm"]["name"]])
+want = open(sys.argv[2], encoding="utf-8").read().split()
+missing = [w for w in want if w not in thms]
+print("%d of %d accepted name(s) are not theorems of the export: %s" % (len(missing), len(want), " ".join(missing[:5])) if missing else "all")
+' "$out" "$nf" 2>> "$log") || got="the export cannot be read"
+  [ "$got" = all ] || { echo "SPEC-REPLAY ERROR export: $got"; return 1; }
+  for k in con-leche con-ron; do
+    sbx --ro "$RUN/exports" --ro "$LEAN_TC/bin/$k" -- "$LEAN_TC/bin/$k" --jobs="$FV_JOBS" "$out" > "$log.k" 2>&1; rc=$?
+    { echo "== $k"; cat "$log.k"; echo "exit=$rc"; } >> "$log"
+    if [ $rc -ne 0 ] || ! grep -qE "^$k: accepted [0-9]+ declarations" "$log.k"; then
+      rm -f "$log.k"; echo "SPEC-REPLAY ERROR $k did not accept the $n accepted name(s) with what they rest on (exit $rc; stages/$stage.replay.log)"; return 1
+    fi
+  done
+  rm -f "$log.k"; echo "seconds $(( $(date +%s) - t0 ))" >> "$log"
+  echo "SPEC-REPLAY OK $n name(s): con-leche and con-ron accept each with what it rests on"
+}
+
 # ---- spec_sat (method (a)): no vacuous hypotheses ------------------------------------------------
 # Every listed theorem with hypotheses needs a proved spec-side companion <name>_sat whose type is its hypotheses
 # holding together on an instance (prover/FvSpecCheck.lean, run against the built solution-free tree). A spec opts in
@@ -205,6 +254,7 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
   (   # a subshell: an early exit ends this stage's checks, not the gate
     bad=$(plain_names "$cfg" '.challenge_module, .theorem_names, .permitted_axioms')
     [ -z "$bad" ] || { echo "SPEC-SAT-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
+    spec_lint || exit 3
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvSpecCheck.lean" "$SS/FvSpecCheck.lean"
     jq '{challenge: .challenge_module, thms: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SS/args.json"
@@ -264,6 +314,11 @@ if not done: print("the TRIVIAL probe gave no done line")
   elif grep -qE '^SPEC-SAT [^ ]+ (MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM)' "$RUN/stages/spec_sat.log"; then stage_set spec_sat FAIL
   elif [ -n "$probe_why" ]; then stage_set spec_sat ERROR
   else stage_set spec_sat PASS; fi
+  # Every accepted companion through both kernels.
+  if [ "$(stage_get spec_sat)" = PASS ]; then
+    awk '$1 == "SPEC-SAT" && $3 == "OK" { print $2 "_sat" }' "$RUN/stages/spec_sat.verdict.log" > "$SS/replay.txt"
+    spec_replay spec_sat "$SS/replay.txt" "$(grep -cE '^SPEC-SAT [^ ]+ OK( |$)' "$RUN/stages/spec_sat.log")" >> "$RUN/stages/spec_sat.log" || stage_set spec_sat ERROR
+  fi
   grep -E '^SPEC-SAT [^ ]+ .*TRIVIAL' "$RUN/stages/spec_sat.log" | awk '{print $2}' > "$RUN/spec_sat_trivial.txt"
 else
   echo "SKIP: comparator.json has no spec_methods [\"sat\"] (a lock before v0.4.0): hypotheses not checked for vacuity" > "$RUN/stages/spec_sat.log"
@@ -284,6 +339,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   mmod=$(jq -r .mutation.module "$cfg"); mns=$(jq -r .mutation.namespace "$cfg")
   (   # a subshell, as for spec_sat
     [[ "$mmod" =~ ^[A-Z][A-Za-z0-9_.]*$ ]] || { echo "SPEC-MUT-CONFIG bad mutation.module '$mmod'"; exit 4; }
+    spec_lint || exit 3
     bad=$(plain_names "$cfg" '.challenge_module, .theorem_names, .permitted_axioms, .mutation.namespace, .mutation.functions, [.mutation.equivalent // [] | .[] | .mutant]')
     [ -z "$bad" ] || { echo "SPEC-MUT-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
     # The model file: a module of the locked challenge tree (spec_mutate.py refuses any other path as well).
@@ -306,7 +362,10 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     case "$eqreq" in required) eqreq=true ;; optional) eqreq=false ;; *) echo "SPEC-MUT-CONFIG mutation.equivalent_proofs must be \"required\" or absent"; exit 4 ;; esac
     # Coverage: "-- coverage: fn:sites ..." for every model function, "-- declared: fn ..." for mutation.functions.
     # Every function with a mutation site must be declared (mutated), and every declared one must have a site.
-    cov=$(sed -n 's/^-- coverage: //p' "$SM/generated.lean" | tr ' ' '\n'); decl=$(sed -n 's/^-- declared: //p' "$SM/generated.lean" | tr ' ' '\n')
+    # The generator's header (the lines before its first import) alone is read for the index and the lists: below it
+    # the file holds copies of the model's text, whose comment lines could read like them.
+    sed '/^import /,$d' "$SM/generated.lean" > "$SM/header.txt"
+    cov=$(sed -n 's/^-- coverage: //p' "$SM/header.txt" | tr ' ' '\n'); decl=$(sed -n 's/^-- declared: //p' "$SM/header.txt" | tr ' ' '\n')
     zero=$(sed -n 's/^\(.*\):0$/\1/p' <<< "$cov" | paste -sd' ' -)
     echo "SPEC-MUT-ZERO ${zero:-none}"
     while IFS=: read -r f n; do
@@ -318,15 +377,16 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
       fi
     done <<< "$cov"
     # The generator's index: one "-- mutant: <mutant> <function>><image>,..." line per mutant (its substitution map).
-    fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/generated.lean" | paste -sd, -)
+    fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/header.txt" | paste -sd, -)
     [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
     # Each mutant's site, from the generator's own output (never from what the spec's build made of it): its kind, and
     # its number among the sites of that kind in its function, with their count: "<mutant>@<kind>@<k>@<n>". The doc
-    # lines ("/-- mutant K of `f`: <kind> at ...") follow the index's order.
+    # lines ("/-- mutant K of `f`: <kind> at ...") follow the index's order; the index is the header's, and a line of
+    # the model's text that reads like a doc line makes the two counts differ (CONFIG).
     sites=$(python3 -I -c '
 import re, sys
 text = open(sys.argv[1], encoding="utf-8").read()
-names = re.findall(r"^-- mutant: (\S+) \S+$", text, re.M)
+names = re.findall(r"^-- mutant: (\S+) \S+$", open(sys.argv[2], encoding="utf-8").read(), re.M)
 docs = re.findall(r"^/-- mutant (\d+) of `([^`\s]+)`: ([a-z0-9-]+) at ", text, re.M)
 if len(names) != len(docs) or not names: sys.exit(0)
 total = {}
@@ -337,14 +397,14 @@ for name, (num, fn, kind) in zip(names, docs):
     seen[fn, kind] = seen.get((fn, kind), 0) + 1
     out.append("%s@%s@%d@%d" % (name, kind, seen[fn, kind], total[fn, kind]))
 print(" ".join(out))
-' "$SM/generated.lean")
+' "$SM/generated.lean" "$SM/header.txt")
     [ -n "$sites" ] || { echo "SPEC-MUT-CONFIG the generator's output does not give one kind per indexed mutant"; exit 4; }
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     # The checker's inputs as JSON (no name is pasted into Lean source); the checker is elaborated against the toolchain
     # alone and imports the Challenge at run time; the spec's own modules are those that are not the toolchain's.
     jq --arg ns "$mns" --arg model "$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/^/$mns./" | paste -sd' ' -)" \
-       --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/generated.lean" | paste -sd' ' -)" \
+       --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/header.txt" | paste -sd' ' -)" \
        --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" --arg sites "$sites" '
       {challenge: .challenge_module, ns: $ns, model: ($model | split(" ") | map(select(. != ""))),
        fns: ($fns | split(" ") | map(select(. != ""))), thms: .theorem_names, permitted: .permitted_axioms,
@@ -357,7 +417,7 @@ print(" ".join(out))
       "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
-  sed -n 's/^-- mutant: \([^ ]*\) [^ ]*$/\1/p' "$SM/generated.lean" > "$SM/expected.txt" 2>/dev/null
+  sed '/^import /,$d' "$SM/generated.lean" 2>/dev/null | sed -n 's/^-- mutant: \([^ ]*\) [^ ]*$/\1/p' > "$SM/expected.txt"
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
   elif ! names_match "$SM/expected.txt" "$RUN/stages/spec_mutation.log" SPEC-MUT; then
@@ -366,6 +426,12 @@ print(" ".join(out))
   # a mutant whose site could not be placed (the operator's occurrences in the model are not the text's sites): no verdict
   elif grep -qE '^SPEC-MUT [^ ]+ ERROR ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
   else stage_set spec_mutation PASS; fi
+  # Every accepted kill and equivalence proof through both kernels.
+  if [ "$(stage_get spec_mutation)" = PASS ]; then
+    awk '$1 == "SPEC-MUT" && $3 == "KILLED" { i = match($2, /[^.]*$/); print substr($2, 1, i - 1) "kill_" substr($2, i) }
+         $1 == "SPEC-MUT" && $3 == "EQUIV" && $4 == "PROVED" { print $5 }' "$RUN/stages/spec_mutation.log" > "$SM/replay.txt"
+    spec_replay spec_mutation "$SM/replay.txt" "$(grep -cE '^SPEC-MUT [^ ]+ (KILLED|EQUIV PROVED) ' "$RUN/stages/spec_mutation.log")" >> "$RUN/stages/spec_mutation.log" || stage_set spec_mutation ERROR
+  fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
   [ -z "$sc" ] || jq -nc --argjson k "$(echo "$sc" | awk '{print $2}')" --argjson e "$(echo "$sc" | awk '{print $3}')" \
