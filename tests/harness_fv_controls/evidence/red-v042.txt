@@ -1,0 +1,20 @@
+# v0.4.2 reds: each new or changed control run against the code without its feature, on the gate host, cores 14-15,
+# 2026-12-09 onwards. WRONG is the expected result here, except in an entry marked "Control fault", which records a
+# control that was itself wrong. Run directories are under FV_ROOT/runs. Lines are trimmed; "..." marks a cut.
+
+# Control fault, 2026-12-09 (c147 red, group-only variant; runs/v042-a1.mQ7X): the red variant "end only the step's
+# process group" patched _descendants() in formal_task.py, which runs in both processes. In the caller-side process
+# (formal_task.py as started, not the step's own leader) os.getpgrp() is the caller's group: the queue runner's. Case
+# (e) therefore sent TERM to the runner's group, and the queue stopped after red-c147-nosub (its last line:
+# "== red-c147-grouponly start ..."). Checked at once with ps -eo pid,pgid,args: the other queued runs on the
+# shared lock (four flock processes) were in process groups of their own, none in the runner's;
+# no fv-escape-* process, no process naming the run directory, and no c145/c147/c149 task directory was left. The red
+# now patches only the step's own process (os.getpgrp() == os.getpid()); it was re-run in runs/v042-a1b-queue.kcXP.log.
+# This is why the harness walks a step's descendants (from its own process, through a subreaper, by pidfd) rather
+# than signalling a process group: the group of the wrong process reaches the caller.
+
+# Control fault, 2026-12-10 (c130 (red g), the control of d038929 and cd61807 on cd61807; runs/v042-fixrun.iYPx): the red copy of spec_mutate.py "without its pattern mask" was made by replacing
+# ` or any(pmask[i:m.end()])` with a comment, which left the line's own colon inside the comment: the red generator
+# was a Python SyntaxError, the probe printed nothing, and the control read no sites. The green half of (g) was not
+# affected. The replacement now keeps the colon (the red generator compiles and gives the patterns' sites too).
+c130_spec_mutation WRONG (red g) without the pattern mask: sites [], expected the patterns' too;

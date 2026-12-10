@@ -461,9 +461,9 @@ PY
 }
 HP="$W/pat-red"; mkdir -p "$HP"; python3 -I - "$ROOT/scripts/spec_mutate.py" "$HP/spec_mutate.py" <<'PY'
 import sys
-s = open(sys.argv[1]).read(); o = " or any(pmask[i:m.end()])"; o2 = "pmask = pattern_mask(body"
+s = open(sys.argv[1]).read(); o = " or any(pmask[i:m.end()]):"; o2 = "pmask = pattern_mask(body"
 assert s.count(o) == 1 and s.count(o2) == 1
-open(sys.argv[2], "w").write(s.replace(o, "   # c130 red: no pattern mask"))
+open(sys.argv[2], "w").write(s.replace(o, ":   # c130 red: no pattern mask"))   # the line keeps its colon
 PY
 pf=$(pat "$ROOT/scripts/spec_mutate.py"); pr=$(pat "$HP/spec_mutate.py")
 [ "$pf" = "arm:after with:after fun:after pipe:before+after comment:before+after" ] || r+="(g) drop-plus1 sites [$pf], want none in the three patterns and both of the pipeline's and the comment's; "
