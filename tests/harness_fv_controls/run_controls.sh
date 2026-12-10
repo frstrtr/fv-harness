@@ -580,7 +580,11 @@ FV_LEAN_TC_TREE_SHA256="$tc127" "$ROOT/scripts/verify_proof.sh" --project "$p127
 { [ $ra -eq 0 ] && jq -e --arg g "$tc127" '.verdict == "PASS" and .toolchain_tree.match == "yes" and .toolchain_tree.sha256 == $g' "$D127/a/verdict.json" > /dev/null; } \
   || r127+="(a) exit=$ra $(jq -c '{verdict, toolchain_tree}' "$D127/a/verdict.json" 2>/dev/null | cut -c1-160); "
 R127="$D127/root"; mkdir -p "$R127/elan/toolchains"
-cp -al "$LEAN_TC" "$R127/elan/toolchains/$(basename "$LEAN_TC")" && echo "c127: an extra file" > "$R127/elan/toolchains/$(basename "$LEAN_TC")/c127-extra"
+# The pinned toolchain is read-only, and so are the copy's directories: make the copy's directories writable before the
+# write. Never chmod a file in a `cp -al` copy: it shares its inode with the pinned file, and a chmod would make the
+# pinned file writable again.
+cp -al "$LEAN_TC" "$R127/elan/toolchains/$(basename "$LEAN_TC")" && find "$R127/elan/toolchains/$(basename "$LEAN_TC")" -type d -exec chmod u+w {} + \
+  && echo "c127: an extra file" > "$R127/elan/toolchains/$(basename "$LEAN_TC")/c127-extra"
 p127b=$(new_project c127b)
 FV_ROOT="$R127" FV_LEAN_TC_TREE_SHA256="$tc127" "$ROOT/scripts/verify_proof.sh" --project "$p127b" --lock "$LOCK" --out "$D127/b" > "$D127/b.out" 2>&1; rb=$?
 { [ $rb -eq 2 ] && [ "$(cat "$D127/b/stages/toolchain.status" 2>/dev/null)" = BLOCKED ] && [ ! -e "$D127/b/stages/lint.status" ] \
@@ -825,6 +829,9 @@ collect c154 "$OUT/c154.out" $rc154 c154_cpuset_scope
 # Controls 155, 155b: a step on a terminal stays in the caller's job (foreground and background, stty tostop).
 "$ROOT/tests/harness_fv_controls/c155_tty_job.sh" "$OUT/c155" > "$OUT/c155.out" 2>&1; rc155=$?
 collect c155 "$OUT/c155.out" $rc155 c155_tty_foreground c155b_tty_background
+# Control 161: this file's collect keeps a control's ERROR line as ERROR (tests/harness_fv_controls/c161_collect_error.sh).
+"$ROOT/tests/harness_fv_controls/c161_collect_error.sh" "$OUT/c161" > "$OUT/c161.out" 2>&1; rc161=$?
+collect c161 "$OUT/c161.out" $rc161 c161_collect_error
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
