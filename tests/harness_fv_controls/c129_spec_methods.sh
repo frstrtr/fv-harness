@@ -121,6 +121,14 @@
 #        (i) A listed statement `bump n cap = refBump n cap` whose helper refBump (SM.Helper, outside the model) calls
 #        bump: the substitution leaves it calling the original, so the statement mixes the two: FAIL, BADCOPY HELPER for
 #        every mutant. Red: a checker without the helper check passes it.
+#        Kernel replay with the added names (v0.4.2): the replay exports the accepted kills and the harness's fixed
+#        list of seven Init names (con-leche's natOpDeps union). (f)'s kills (a sparse casesOn helper, Nat.land), (n)
+#        kills reaching Nat.lor, (o) kills reaching Nat.shiftRight: SPEC-REPLAY OK, both kernels. Red (p): a harness
+#        copy without the added names: (f) and (n) SPEC-REPLAY ERROR, con-leche refusing Nat.land and Nat.lor ((o)
+#        needs none: an honest green only). (q) the added names on the checker alone (prover/FvInitNames.lean): all
+#        seven INIT on gf's Challenge; Nat.mul declared by a spec module (prelude, no Init) and by a module named
+#        Init.FvLook outside the toolchain: NOTINIT; through the gate, a spec constant among the added names: ERROR,
+#        nothing exported. Red (q): a checker without its two module checks reads both look-alikes INIT.
 #   c134 coverage: (a) the variant of c133 (c) records zero_mutant_functions ["twice"]; (b) a model function with
 #        mutation sites missing from mutation.functions: FAIL; (c) a declared function with no site: FAIL. Red: (b) and
 #        (c) through a harness copy without the coverage rule: PASS.
@@ -171,7 +179,7 @@ case_variants() { # case_variants CONTROL CASE -> the variants the case reads
     c130:z4) echo usp ;; c130:z5) echo rlo ;; c130:z6) echo nin ;; c130:z7) echo nkk ;; c130:z8) echo nev ;; c130:za) echo nii ;;
     *) echo "?" ;;
   esac; }
-SEL="${FV_C129_CASES:-}"; SELV=" cb cc ga gac gar gb gc gd gdu ge1 ge2 gf gfl gg gh "; SELBAD=""   # c133 and c134 read these variants
+SEL="${FV_C129_CASES:-}"; SELV=" cb cc ga gac gar gb gc gd gdu ge1 ge2 gf glo gsr gg gh "; SELBAD=""   # c133 and c134 read these variants
 if [ -n "$SEL" ]; then
   for it in $SEL; do
     [[ "$it" =~ ^(c129|c130):[a-z0-9,]+$ ]] || { SELBAD+="$it "; continue; }
@@ -246,11 +254,21 @@ for k in 1 2; do sed -i "s|^end SM\$|theorem kill_inc_mut$k : ¬ ∀ (n : Nat), 
 variant gd; cp -r "$W/gc/project/." "$W/gd/project/"; scaled_model gd; regen gd
 variant gf; shape_model gf; regen gf
 for k in 1 2; do sed -i "s|^end SM\$|theorem kill_shapeA_mut$k : ¬ ∀ (x : Nat), shapeA_mut$k [x] = x + 1 :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/gf/project/$C"; done
-# c133 (m): the same model and kills as gf. Lean compiles shapeA's match (overlapping arms, a catch-all) through a
-# sparse casesOn helper that uses Nat.hasNotBit and so Nat.land, which this con-leche does not support: the replay
-# of the honest kills is SPEC-REPLAY ERROR, no verdict. A limit kept visible: the case changes when con-leche does.
-variant gfl; shape_model gfl; regen gfl
-for k in 1 2; do sed -i "s|^end SM\$|theorem kill_shapeA_mut$k : ¬ ∀ (x : Nat), shapeA_mut$k [x] = x + 1 :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$W/gfl/project/$C"; done
+# c133 (n), (o): honest kills whose export reaches Nat.lor (n) and Nat.shiftRight (o), each called by name (`|||`
+# holds the generator's `||`), in a match with arms that do not overlap (no sparse casesOn helper, so no Nat.land).
+# The replay exports the kills with the harness's added Init names (REPLAY_ADDED): both kernels accept. Measured
+# without them (12-10, value only): con-leche and con-ron refuse the lor export ("unsupported Nat.div/mod environment",
+# Nat.lor) and accept the shiftRight one: (o) is an honest green only, the red without the added names is on gf and (n).
+op_model() { # op_model NAME FUNCTION OP ARG: FUNCTION [x] = OP x ARG + 1, a statement, and two kills at x = 0
+  local p="$W/$1/project"
+  sed -i "s/^end SM\$/def $2 : List Nat → Nat\n  | [] => 0\n  | [x] => $3 x $4 + 1\n  | _ :: _ :: _ => 7\n\nend SM/" "$p/spec/challenge/SM/Model.lean"
+  jq --arg f "$2" '.mutation.functions += [$f]' "$p/comparator.json" > "$p/c.json" && mv "$p/c.json" "$p/comparator.json"
+  add_thm "$1" "$2_one" "$2_one (x : Nat) : $2 [x] = $3 x $4 + 1" "rfl"
+  regen "$1"
+  for k in 1 2; do sed -i "s|^end SM\$|theorem kill_$2_mut$k : ¬ ∀ (x : Nat), $2_mut$k [x] = $3 x $4 + 1 :=\n  fun h => absurd (h 0) (by decide)\n\nend SM|" "$p/$C"; done
+}
+variant glo; op_model glo orA Nat.lor 2
+variant gsr; op_model gsr shrA Nat.shiftRight 1
 variant gg0; cp -r "$W/gc/project/." "$W/gg0/project/"; where_model gg0
 # c134 (b): inc not declared; (c): a declared function with no site (twice)
 variant cb; twice_model cb; add_thm cb twice_val "twice_val (n : Nat) : twice n = n + 2" "unfold twice inc; omega"
@@ -842,8 +860,9 @@ regen gh
 HPX="$W/h-probe-lax"; HPN="$W/h-probe-notimeout"; HPT="$W/h-probe-short"; HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
 HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
 HLN="$W/h-no-lint"; HLM="$W/h-no-import-check"; HLR="$W/h-no-replay"; HLI2="$W/h-no-init-check"; HDN="$W/h-replay-drops-a-name"; HLL="$W/h-lint-late"
+HNA="$W/h-replay-no-added-names"; HAX="$W/h-replay-adds-a-spec-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HLN" "$HLL" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
@@ -898,7 +917,7 @@ sed -i 's/^\(PLAIN_NAME=.*\)\\\\z"$/\1\\$"   # c130 red: $ for the end/; s/^\(PL
 # Every copy is without the spec lint (many of the variants hold what it refuses); HDN and HLL keep it. HLL has the
 # lint where it first was, in the spec stages only, after the builds.
 sed -i 's/^if ! spec_lint > "\$RUN\/stages\/spec_lint.log" 2>&1; then$/if false; then   # c129 red: the lint only in the spec stages/' "$HLL/scripts/gate_inner.sh"
-for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || sed -i 's/^  python3 -I -B "\$HERE\/spec_lint.py" "\$RUN\/trusted"$/  :   # c129: no spec lint/' "$h/scripts/gate_inner.sh"; done
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || sed -i 's/^  python3 -I -B "\$HERE\/spec_lint.py" "\$RUN\/trusted"$/  :   # c129: no spec lint/' "$h/scripts/gate_inner.sh"; done
 # HLM, and the two reds behind it: no refusal of an own module that imports the compiler.
 for h in "$HLM" "$HLR" "$HLI2"; do
   sed -i 's/^        if compilerImport then$/        if false then   -- c129 red: compiler imports not looked for/' "$h/prover/FvMutCheck.lean" "$h/prover/FvSpecCheck.lean"
@@ -906,6 +925,9 @@ done
 sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HLR/scripts/gate_inner.sh"
 sed -i 's/^  if inits > 0 then$/  if false then   -- c130 red: initializers not looked for/' "$HLI2/prover/FvMutCheck.lean"
 sed -i 's/^    spec_replay spec_mutation "\$SM\/replay.txt"/    sed -i 1d "$SM\/replay.txt"   # c130 red: a name dropped\n    spec_replay spec_mutation "$SM\/replay.txt"/' "$HDN/scripts/gate_inner.sh"
+# c133 (red p): the replay without its added names; (q): a spec constant among them (the wiring of the Init check).
+sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED=""   # c133 red: no added names/' "$HNA/scripts/gate_inner.sh"
+sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod SM.bump"   # c133 (q): a spec constant among the added names/' "$HAX/scripts/gate_inner.sh"
 # The syntax guard is ahead of every check on the mutants, so the variants whose hijack is a macro (ng, et, hm, mst,
 # mlt, mpx, mpn) read SPEC-MUT-CONFIG through the gate itself ((z0)). The checks behind the guard are still controlled:
 # through HNG, the gate without the guard alone, and their reds through copies that lack the guard as well. The eta
@@ -950,17 +972,20 @@ for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do gre
 grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: literal places not compared' "$HNO/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: a proof by its name alone' "$HPN2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 red: any constant taken for the companion' "$HNT/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }
-for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || grep -q 'c129: no spec lint' "$h/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; done
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || grep -q 'c129: no spec lint' "$h/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; done
 grep -q 'c129 red: the lint only in the spec stages' "$HLL/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
 for h in "$HLM" "$HLR" "$HLI2"; do grep -q 'c129 red: compiler imports not looked for' "$h/prover/FvMutCheck.lean" && grep -q 'c129 red: compiler imports not looked for' "$h/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
 grep -q 'c129 red: no replay' "$HLR/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: initializers not looked for' "$HLI2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: a name dropped' "$HDN/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+mkdir -p "$W/in-red"; sed 's/^  unless m.getRoot == `Init do return .*$/  -- c133 red: the module'"'"'s root not checked/; s/^  unless ← inToolchain lib rootR (← findOLean m) do$/  unless true do   -- c133 red: the module'"'"'s file not checked/' "$ROOT/prover/FvInitNames.lean" > "$W/in-red/FvInitNames.lean"
+[ "$(grep -c 'c133 red: the module.s \(root\|file\) not checked' "$W/in-red/FvInitNames.lean")" = 2 ] || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c133 red: no added names' "$HNA/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c133 (q): a spec constant among the added names' "$HAX/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
 # Variants whose mutants come from a red generator, sealed with that output (the gate compares the file with its own
 # generator's output, so each is gated through the harness that made it).
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gfl gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl; do seal "$n"; done
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no effective probe timeout' "$HPN/config/pins.env" || { redok=0; redwhy+="$LINENO "; }
@@ -1460,14 +1485,67 @@ x=$(gate gg "$HB1"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CAL
   || r+="(g) exit=$x [$(lg gg spec_mutation red | grep inc_mut1 | head -1)]; "
 x=$(gate gh); [ "$x" = 1 ] && [ "$(lg gh spec_mutation | grep -cE '^SPEC-MUT SM.price_mut[12] SURVIVES$')" = 2 ] && ! grep -q BADCOPY <<< "$(lg gh spec_mutation)" \
   || r+="(h) exit=$x [$(lg gh spec_mutation | grep -E 'price|BADCOPY|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate gfl); [ "$x" = 3 ] && [ "$(st gfl spec_mutation)" = ERROR ] && [ "$(lg gfl spec_mutation | grep -cE '^SPEC-MUT SM.shapeA_mut[12] KILLED')" = 2 ] \
-  && grep -q '^SPEC-REPLAY ERROR con-leche did not accept ' <<< "$(lg gfl spec_mutation)" && grep -q 'con-leche: .*Nat\.land' "$W/gfl/run/stages/spec_mutation.replay.log" \
-  || r+="(m) kills that rest on a match con-leche does not support: exit=$x spec_mutation=$(st gfl spec_mutation) [$(lg gfl spec_mutation | grep SPEC-REPLAY | cut -c1-160)] [$(grep -m1 'con-leche:' "$W/gfl/run/stages/spec_mutation.replay.log" 2>/dev/null | cut -c1-120)], expected ERROR with SPEC-REPLAY ERROR naming con-leche, Nat.land in its log; "
+# (f), (n), (o): the replay of the honest kills, the harness's added Init names in the export, both kernels.
+ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"
+replay_ok() { # replay_ok NAME: SPEC-REPLAY OK for the five kills with the seven added names, and seven INIT lines in its log
+  grep -qE "^SPEC-REPLAY OK 5 name\(s\): con-leche and con-ron accept each with what it rests on \(the export adds 7 Init name\(s\): $ADDED\)\$" <<< "$(lg "$1" spec_mutation)" \
+    && [ "$(grep -cE '^REPLAY-NAME Nat\.[a-z]+ INIT Init(\.[A-Za-z0-9.]+)?$' "$W/$1/run/stages/spec_mutation.replay.log" 2>/dev/null)" = 7 ]; }
+replay_ok gf || r+="(f) the replay of gf's kills: [$(lg gf spec_mutation | grep REPLAY | cut -c1-200)]; "
+for x in glo:orA:lor gsr:shrA:shiftRight; do
+  n=${x%%:*}; f=$(cut -d: -f2 <<< "$x"); o=${x##*:}; c=$([ "$n" = glo ] && echo n || echo o)
+  e=$(gate "$n"); [ "$e" = 0 ] && [ "$(lg "$n" spec_mutation | grep -cE "^SPEC-MUT SM.${f}_mut[12] KILLED")" = 2 ] && replay_ok "$n" \
+    && grep -q "\"str\":\"$o\"" "$W/$n/run/exports/replay_spec_mutation.ndjson" 2>/dev/null \
+    || r+="($c) honest kills whose export reaches Nat.$o: exit=$e [$(lg "$n" spec_mutation | grep -E "${f}_mut|REPLAY|CONFIG" | tr '\n' ' ' | cut -c1-240)], expected PASS, both KILLED, SPEC-REPLAY OK with Nat.$o in the export; "
+done
+# (q) the added names, on the checker alone (as gate_inner.sh runs it, in the jail): gf's Challenge, all seven the
+# toolchain's Init constants; a spec module (prelude, no Init) that declares Nat.mul: NOTINIT, not a module of Init;
+# the same module named Init.FvLook, outside the toolchain: NOTINIT, read from outside the toolchain's library directory.
+inrun() { # inrun LABEL CHALLENGE SEARCH-PATH [CHECKER]: FvInitNames on the seven names; its exit code; output $W/in/LABEL.log
+  local d="$W/in/$1" f="${4:-$ROOT/prover/FvInitNames.lean}"; mkdir -p "$d"; cp "$f" "$d/FvInitNames.lean"
+  jq -n --arg c "$2" '{challenge: $c, names: $ARGS.positional}' --args $ADDED > "$d/args.json"
+  sbx --ro "$W/gf/run/trusted" --ro "$W/in" --chdir "$d" --env FV_CHALLENGE_PATH "$3" -- \
+    "$LEAN_TC/bin/lean" --run FvInitNames.lean "$d/args.json" > "$d.log" 2>&1; echo $?
+}
+inl() { cat "$W/in/$1.log" 2>/dev/null; }
+mkdir -p "$W/in/src" "$W/in/look" "$W/in/look2/Init"
+printf 'prelude\ninductive FvLookT where\n  | z : FvLookT\n\ndef Nat.mul (a _b : FvLookT) : FvLookT := a\n' > "$W/in/src/FvLook.lean"
+sbx --rw "$W/in" --chdir "$W/in/src" -- "$LEAN_TC/bin/lean" -o "$W/in/look/FvLook.olean" FvLook.lean > "$W/in/look-build.log" 2>&1
+sbx --rw "$W/in" --chdir "$W/in/src" -- "$LEAN_TC/bin/lean" -o "$W/in/look2/Init/FvLook.olean" FvLook.lean >> "$W/in/look-build.log" 2>&1
+GFC=$(jq -r .challenge_module "$W/gf/project/comparator.json"); qsetup=""
+if [ ! -s "$W/in/look/FvLook.olean" ] || [ ! -s "$W/in/look2/Init/FvLook.olean" ] || [ ! -d "$W/gf/run/trusted/.lake/build/lib/lean" ]; then
+  qsetup="(q) setup: the look-alike modules or gf's gate run are missing [$(head -2 "$W/in/look-build.log" | tr '\n' ' ' | cut -c1-200)]"
+else
+  x=$(inrun gfin "$GFC" "$W/gf/run/trusted/.lake/build/lib/lean"); [ "$x" = 0 ] && [ "$(inl gfin | grep -cE '^REPLAY-NAME Nat\.[a-z]+ INIT Init(\.[A-Za-z0-9.]+)?$')" = 7 ] && grep -qx 'REPLAY-NAMES-DONE 7' <<< "$(inl gfin)" \
+    || r+="(q) gf's Challenge: exit=$x [$(inl gfin | tail -3 | tr '\n' ' ' | cut -c1-240)], expected seven INIT; "
+  x=$(inrun look FvLook "$W/in/look"); [ "$x" = 4 ] && grep -qx 'REPLAY-NAME Nat.mul NOTINIT declared in FvLook, not a module of Init' <<< "$(inl look)" && ! grep -q ' INIT ' <<< "$(inl look)" \
+    || r+="(q) Nat.mul declared by a spec module: exit=$x [$(inl look | grep -E 'Nat.mul|error' | head -2 | tr '\n' ' ' | cut -c1-240)], expected NOTINIT, not a module of Init; "
+  x=$(inrun look2 Init.FvLook "$W/in/look2"); [ "$x" = 4 ] && grep -qx "REPLAY-NAME Nat.mul NOTINIT declared in Init.FvLook, read from outside the toolchain's library directory" <<< "$(inl look2)" && ! grep -q ' INIT ' <<< "$(inl look2)" \
+    || r+="(q) Nat.mul declared by a module named Init.FvLook outside the toolchain: exit=$x [$(inl look2 | grep -E 'Nat.mul|error' | head -2 | tr '\n' ' ' | cut -c1-240)], expected NOTINIT, read from outside; "
+fi
+# (q) through the gate: a harness whose added names include a spec constant (SM.bump): ERROR, nothing exported.
+x=$(gate gf "$HAX" addspec); [ "$x" = 3 ] && [ "$(st gf spec_mutation addspec)" = ERROR ] \
+  && grep -qE "^SPEC-REPLAY ERROR an added name is not the toolchain's Init constant: \[SM\.bump NOTINIT declared in SM\.[A-Za-z.]+, not a module of Init\]" <<< "$(lg gf spec_mutation addspec)" \
+  && [ ! -e "$W/gf/run-addspec/exports/replay_spec_mutation.ndjson" ] \
+  || r+="(q) a spec constant among the added names, through the gate: exit=$x spec_mutation=$(st gf spec_mutation addspec) [$(lg gf spec_mutation addspec | grep REPLAY | cut -c1-200)], expected ERROR naming SM.bump NOTINIT; "
 if [ $redok = 1 ]; then
   x=$(gate gh "$HSC" matchers); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.price_mut[12] BADCOPY COPY SM.norm_price_mut[12] is not SM.norm with the substitution' <<< "$(lg gh spec_mutation matchers)" \
     || r+="(red h) a copy check that inlines matchers only: exit=$x [$(lg gh spec_mutation matchers | grep price | head -1)], expected BADCOPY COPY; "
   x=$(gate gf "$HPF"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.shapeA_mut[12] BADCOPY' <<< "$(lg gf spec_mutation red)" \
     || r+="(red f) a checker by name prefix: exit=$x, expected BADCOPY; "
+  # (red p) the replay without its added names: gf (a sparse casesOn helper: Nat.land) and (n) (Nat.lor) read ERROR.
+  for x in gf:land glo:lor; do
+    n=${x%%:*}; o=${x##*:}; e=$(gate "$n" "$HNA" noadd)
+    [ "$e" = 3 ] && [ "$(st "$n" spec_mutation noadd)" = ERROR ] && grep -q '^SPEC-REPLAY ERROR con-leche did not accept ' <<< "$(lg "$n" spec_mutation noadd)" \
+      && grep -qE "^con-leche: .*unsupported Nat\.div/mod environment \(Nat\.$o\)" "$W/$n/run-noadd/stages/spec_mutation.replay.log" 2>/dev/null \
+      || r+="(red p) $n without the added names: exit=$e spec_mutation=$(st "$n" spec_mutation noadd) [$(grep -m1 '^con-leche:' "$W/$n/run-noadd/stages/spec_mutation.replay.log" 2>/dev/null | cut -c1-160)], expected ERROR, con-leche refusing Nat.$o; "
+  done
+  # (red q) a checker without its two module checks reads the look-alikes as INIT.
+  if [ -s "$W/in/look/FvLook.olean" ] && [ -s "$W/in/look2/Init/FvLook.olean" ]; then
+    x=$(inrun redlook FvLook "$W/in/look" "$W/in-red/FvInitNames.lean"); grep -qx 'REPLAY-NAME Nat.mul INIT FvLook' <<< "$(inl redlook)" \
+      || r+="(red q) a checker without the module checks, Nat.mul of a spec module: exit=$x [$(inl redlook | grep -E 'Nat.mul|error' | head -1 | cut -c1-200)], expected INIT; "
+    x=$(inrun redlook2 Init.FvLook "$W/in/look2" "$W/in-red/FvInitNames.lean"); grep -qx 'REPLAY-NAME Nat.mul INIT Init.FvLook' <<< "$(inl redlook2)" \
+      || r+="(red q) a checker without the module checks, Init.FvLook outside the toolchain: exit=$x [$(inl redlook2 | grep -E 'Nat.mul|error' | head -1 | cut -c1-200)], expected INIT; "
+  fi
   x=$(gate gg "$HDR" direct); [ "$x" = 0 ] || r+="(red g) a checker that does not follow auxiliaries: exit=$x, expected PASS; "
   x=$(gate gar "$HG"); [ "$x" = 0 ] && [ "$(lg gar spec_mutation red | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED')" = 2 ] \
     || r+="(red a) a non-global generator: exit=$x [$(lg gar spec_mutation red | grep -E 'inc_mut|CONFIG' | tr '\n' ' ' | cut -c1-160)], expected PASS, both KILLED; "
@@ -1476,8 +1554,9 @@ if [ $redok = 1 ]; then
   x=$(gate ge1 "$HB1N" nocheck); [ "$x" = 0 ] || r+="(red e1) without the copy check: exit=$x, expected PASS; "
   x=$(gate ge2 "$HB2N" nocheck); [ "$x" = 0 ] || r+="(red e2) without the copy check: exit=$x, expected PASS; "
 else r+="(red) a red patch did not apply; "; fi
-if [ -z "$r" ]; then
-  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check; (h) a match with a literal constructor pattern in two copies (a shared matcher and \`_sparseCasesOn\` helper): both SURVIVES, no BADCOPY, red: a copy check inlining matchers only reports BADCOPY COPY; (i) a helper outside the model: BADCOPY HELPER for every mutant, red: without the helper check PASS; (m) kills resting on a match compiled through a sparse casesOn helper (Nat.land): SPEC-REPLAY ERROR from con-leche, no verdict; (j) a helper with no value, an inductive predicate whose constructor's type names the function: BADCOPY HELPER; (k) a structure with a proof field about it: BADCOPY HELPER; red: with a helper search that reads values only, both PASS, all KILLED"
+if [ -n "$qsetup" ]; then echo "c133_spec_mutation_global ERROR $qsetup${r:+; also: ${r% }}"; rc_all=1
+elif [ -z "$r" ]; then
+  echo "c133_spec_mutation_global OK (a) kills that replace inc only where it is named: FAIL, both WRONGTYPE; (b) without them: FAIL, both SURVIVES; (c) a statement about twice alone, kills about the globally mutated model: PASS; (d) a parameter shadowing inc keeps its binder in the copy, PASS; (e) a caller not copied: FAIL BADCOPY CALLER, a wrong copy: FAIL BADCOPY COPY, no caller copies at all: FAIL BADCOPY CALLER; (f) a matcher shared by same-shape matches is not a call: PASS; (g) a call in an uncopied caller's where-helper: FAIL BADCOPY CALLER; red: (f) BADCOPY with a checker by name prefix, (g) PASS with one that does not follow auxiliaries; (a) PASS, both KILLED, with a generator that does not replace inc in its callers; (d) an unscoped generator renames the binder; (e) both PASS without the copy check; (h) a match with a literal constructor pattern in two copies (a shared matcher and \`_sparseCasesOn\` helper): both SURVIVES, no BADCOPY, red: a copy check inlining matchers only reports BADCOPY COPY; (i) a helper outside the model: BADCOPY HELPER for every mutant, red: without the helper check PASS; the kernel replay of honest kills with the harness's seven added Init names (con-leche's natOpDeps union): (f) through a sparse casesOn helper (Nat.land), (n) Nat.lor, (o) Nat.shiftRight: SPEC-REPLAY OK, both kernels; (red p) without the added names (f) and (n) read SPEC-REPLAY ERROR, con-leche refusing Nat.land and Nat.lor; (q) the added names: all seven INIT on gf's Challenge, Nat.mul of a spec module and of a module named Init.FvLook outside the toolchain NOTINIT, and through the gate a spec constant among them is SPEC-REPLAY ERROR with nothing exported; (red q) a checker without the module checks reads both look-alikes INIT; (j) a helper with no value, an inductive predicate whose constructor's type names the function: BADCOPY HELPER; (k) a structure with a proof field about it: BADCOPY HELPER; red: with a helper search that reads values only, both PASS, all KILLED"
 else echo "c133_spec_mutation_global WRONG $r"; rc_all=1; fi
 
 # c134: coverage

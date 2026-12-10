@@ -210,18 +210,40 @@ names_match() { cmp -s <(LC_ALL=C sort "$1") <(awk -v p="$3" '$1 == p {print $2}
 # "checked by the kernel" (a declaration can be added with the check switched off). So every accepted companion, kill
 # and equivalence proof is exported from the solution-free tree with all it rests on (leanexport, as for the
 # solution) and checked by both independent kernels. spec_replay STAGE NAMES-FILE ACCEPTED: one SPEC-REPLAY line;
-# status 0 only if the list is the ACCEPTED lines' names, one each, the export holds each as a theorem, and con-leche
-# and con-ron both accept the export. The kernels' output and the seconds: stages/STAGE.replay.log.
+# status 0 only if the list is the ACCEPTED lines' names, one each, every added name (below) is the toolchain's Init
+# constant, the export holds each accepted name as a theorem, and con-leche and con-ron both accept the export. The
+# kernels' output and the seconds: stages/STAGE.replay.log.
+# The added names (REPLAY_ADDED): con-leche installs a certified Nat operation (Nat.land, Nat.lor,
+# Nat.shiftRight, ...) only when the operations its install guard reads are already in the stream (natOpDeps,
+# ConLeche/Kernel/CoreDefs.lean:529 at con-leche checkout 5ea446d; "unsupported Nat.div/mod environment" otherwise).
+# An export from the accepted names alone can lack them: a match with overlapping arms and a catch-all is compiled
+# through a sparse casesOn helper that reaches Nat.land, whose certificate is spelled over Nat.mul, which nothing of
+# the spec reaches. So the export also names the union of natOpDeps: a fixed list of the harness, never the spec's,
+# each name checked to be the toolchain's own Init constant (prover/FvInitNames.lean) before the export. They only
+# add the toolchain's definitions to the stream; the count binding and the theorem check are on the accepted names.
+REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"
 spec_replay() {
-  local stage="$1" nf="$2" want="$3" out="$RUN/exports/replay_$1.ndjson" log="$RUN/stages/$1.replay.log" n lp k rc got t0 rn
+  local stage="$1" nf="$2" want="$3" out="$RUN/exports/replay_$1.ndjson" log="$RUN/stages/$1.replay.log" n lp k rc got t0 rn ad rd
   t0=$(date +%s); : > "$log"
   n=$(grep -c . "$nf")
   [ "$n" = "$want" ] && [ "$(LC_ALL=C sort -u "$nf" | grep -c .)" = "$n" ] \
     || { echo "SPEC-REPLAY ERROR the replay list has $n name(s) ($(LC_ALL=C sort -u "$nf" | grep -c .) distinct), the stage accepted $want"; return 1; }
   [ "$n" -gt 0 ] || { echo "SPEC-REPLAY none (nothing accepted that rests on a proof)"; return 0; }
   mapfile -t rn < "$nf"
+  read -ra ad <<< "$REPLAY_ADDED"
   lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) \
-    && sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" --env LEAN_PATH "$lp" -- "$LEAN_TC/bin/leanexport" "$chal_mod" -- "${rn[@]}" > "$out" 2>> "$log" \
+    || { echo "SPEC-REPLAY ERROR export: no export of the $n accepted name(s) (stages/$stage.replay.log)"; return 1; }
+  # Each added name: the toolchain's Init constant in the Challenge as exported (else ERROR, nothing exported).
+  rd="$RUN/replay_names_$stage"; mkdir -p "$rd"; cp "$HERE/../prover/FvInitNames.lean" "$rd/FvInitNames.lean"
+  jq -n --arg c "$chal_mod" '{challenge: $c, names: $ARGS.positional}' --args "${ad[@]}" > "$rd/args.json"
+  sbx --ro "$RUN/trusted" --ro "$rd" --chdir "$rd" --env FV_CHALLENGE_PATH "$lp" -- \
+    "$LEAN_TC/bin/lean" --run FvInitNames.lean "$rd/args.json" > "$rd/out.log" 2>&1; rc=$?
+  { echo "== the added names (prover/FvInitNames.lean)"; cat "$rd/out.log"; echo "exit=$rc"; } >> "$log"
+  if [ $rc -ne 0 ] || [ "$(grep -cE '^REPLAY-NAME [^ ]+ INIT Init(\.[^ ]+)?$' "$rd/out.log")" != "${#ad[@]}" ] || ! grep -qx "REPLAY-NAMES-DONE ${#ad[@]}" "$rd/out.log"; then
+    echo "SPEC-REPLAY ERROR an added name is not the toolchain's Init constant: [$(grep -E '^REPLAY-NAME [^ ]+ NOTINIT ' "$rd/out.log" | head -3 | cut -d' ' -f2- | paste -sd';' | cut -c1-240)] (exit $rc; stages/$stage.replay.log)"
+    return 1
+  fi
+  sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" --env LEAN_PATH "$lp" -- "$LEAN_TC/bin/leanexport" "$chal_mod" -- "${rn[@]}" "${ad[@]}" > "$out" 2>> "$log" \
     && [ -s "$out" ] || { echo "SPEC-REPLAY ERROR export: no export of the $n accepted name(s) (stages/$stage.replay.log)"; return 1; }
   got=$(python3 -I -c '
 import json, sys
@@ -246,7 +268,7 @@ print("%d of %d accepted name(s) are not theorems of the export: %s" % (len(miss
     fi
   done
   rm -f "$log.k"; echo "seconds $(( $(date +%s) - t0 ))" >> "$log"
-  echo "SPEC-REPLAY OK $n name(s): con-leche and con-ron accept each with what it rests on"
+  echo "SPEC-REPLAY OK $n name(s): con-leche and con-ron accept each with what it rests on (the export adds ${#ad[@]} Init name(s): $REPLAY_ADDED)"
 }
 
 # ---- spec_sat (method (a)): no vacuous hypotheses ------------------------------------------------
