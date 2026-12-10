@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.1 | this release (the signed tag carries its date) | |
+| v0.4.2 | this release (the signed tag carries its date) | |
+| v0.4.1 | the signed tag carries its date | |
 | v0.4.0 | 2026-12-06 | |
 | v0.3.5 | 2026-12-03 | |
 | v0.3.4 | 2026-12-02 | |
@@ -18,6 +19,101 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.4.2
+
+Core harness. (The language packs and the dependency audit have their own entries below.)
+
+<!-- v0.4.2 packs: Go, JVM and JS pack notes go here -->
+
+<!-- v0.4.2 depaudit: dependency audit notes go here -->
+
+- **Spec checkers against a hostile spec.** `prover/FvSpecCheck.lean` and `prover/FvMutCheck.lean` are elaborated
+  against the toolchain alone and import the Challenge at run time; their inputs are JSON values, never Lean source,
+  and every name they are given must be a plain dotted identifier (no `«»`, space, quote or line end; the patterns end
+  at the end of the string, so a value with a final newline is refused too). `mutation.model_file` must be
+  `spec/challenge/<Module>.lean` in the locked tree with no symbolic link on the way. The gate requires one status line
+  per listed theorem and per mutant (`SPEC-SAT-COUNT`, `SPEC-MUT-COUNT`: ERROR). A Challenge that does not import
+  `mutation.module` is one `SPEC-MUT-CONFIG` line. Controls c130 (k)-(o), (l2), (l3), (m2).
+- **A mutant must be its original with one change of its kind, instances included.** The mutant check compares the
+  elaborated terms. `Decidable` arguments are never a difference (a subsingleton). Every other instance argument must
+  be the original's, and at the changed operator, or the changed literal's `OfNat`, the instance must be the one the
+  toolchain alone synthesizes for that type: the checker imports the toolchain's modules a second time as a reference
+  environment and asks there. So a mutant elaborated through an instance, macro or elaborator that a module in
+  `mutation.imports` adds reads `BADCOPY MUTANT`, whether the instance is named, an inline term, or put together from
+  toolchain functions (`leOfOrd (Ord.opposite instOrdNat)`). Controls c130 (n), (p), (q), (t)-(w).
+  - Stated limits, all failing closed (`BADCOPY`): an operator swap whose honest new instance is the spec's own (a
+    spec-defined type with a spec-defined `LE`); a swap that an extra import of the spec would honestly change; an
+    instance that is equal in meaning but not definitionally equal to the synthesized one (`leOfOrd Nat instOrdNat` for
+    `instLENat`). The spec author declares that mutant equivalent, with a proof where the lock requires one, or writes
+    the operation so that the toolchain's instance applies.
+  - The reference import needs Lean's initializer execution (Lean loads instance tables no other way). It is the
+    last import of the process and a later one is refused; before it the search path is set to the toolchain's library
+    directory alone; after it every module of the reference environment must have been read from there
+    (`SPEC-MUT-CONFIG` otherwise, never a verdict), and a module that carries a toolchain module's name but was read
+    from elsewhere is `SPEC-MUT-CONFIG` as well. Control c130 (x).
+  - Matchers: after a run-time import Lean does not know the spec's matchers; they are registered from the spec's own
+    modules' entries, only for constants named `<decl>.match_<n>` declared in the registering module. Control c130 (r)
+    is a drift guard only: Lean 4.36 itself ignores a matcher entry whose constant is not named `match_<n>`, so the
+    case has no red; a spec's own definition named `<x>.match_<n>` can only produce a `BADCOPY` (fail closed).
+  - Structure eta: `{ s with f := s.f }` elaborates to `s`, so the comparison expands a term to its structure's
+    constructor over its projections, for a structure that is not recursive and has one constructor, and compares the
+    fields. For a recursive structure Lean elaborates the same no-op update to `c` as well, and the comparison does
+    not follow it: such a mutant reads `BADCOPY` (fail closed). The spec author declares that mutant equivalent (with a
+    proof where required), or writes the update so that it is not a field copied to itself. Control c130 (s).
+- **The spec's own modules are all that are not the toolchain's.** A module is the toolchain's when its `.olean` was
+  found in the toolchain's library directory and, with links resolved, lies inside the toolchain's directory (path
+  components are compared, never a string prefix). Every other imported module is the spec's own: wherever the locked
+  lakefile puts the build (`buildDir`), a link to a toolchain file from another directory, and a dependency package's
+  modules. The challenge, model and mutation modules must be own (`SPEC-MUT-CONFIG`). `FV_OWN_LIB` is gone. Cost: the
+  helper search follows a dependency's declarations too, up to 200000 constants; past that every mutant reads
+  `BADCOPY BUDGET` (fail closed). Controls c130 (y).
+- **The helper check follows types and constructors.** A declaration outside the model that a listed statement uses
+  must not depend on a mutated function by its value, its type, its constructors or a structure it projects from
+  (before: values only, so an inductive predicate or a structure with a proof field carried the original model into
+  the statement unseen). Controls c133 (i)-(k).
+- **Proved equivalences.** An entry of `mutation.equivalent` may name a `"proof"`: a theorem `<ns>.<name>` stating
+  exactly `∀ args, mutant args = original args` with permitted axioms only (`EQUIV PROVED`, else `EQUIVBAD`).
+  `"equivalent_proofs": "required"` in the mutation section makes a proof mandatory (`EQUIVUNPROVED`). A proof, and a
+  kill, must be a theorem: a definition of the right type (`unsafe def p : T := p`) is `EQUIVBAD` / `NOTHEOREM`.
+  Controls c130 (h)-(j), (h2)-(h4), (b2).
+- **The generator's pattern mask.** `scripts/spec_mutate.py` puts no mutation site in a match-arm pattern. The mask
+  covers an arm from its bar to its own arrow only: the bar must be code (not a comment), `|>` and `||` are not arms,
+  and the mask ends at the end of the line unless the arm's `=>` comes before the next arm or a blank line (the first
+  form of the mask, never released, ran to the next `=>` anywhere and dropped real sites). The ten `Mutants.lean` files
+  in the repository are unchanged. Known limit: an arm that is neither at a line start nor after `with` or `fun`
+  (`… | n + 1 => …` on one line) is not masked; a mutant there fails to elaborate and the stage is ERROR (fail closed).
+  Control c130 (g).
+- **CPU caps stay inside the caller's affinity.** `FV_CPUSET` (and `TIER2_CPUSET`) default to the CPUs the process
+  inherited (`FV_CPUSET_INHERITED`, measured from `/proc/self/status`, never read from the environment); before, the
+  default was `0..nproc-1`, which inside a 2-CPU scope is CPUs 0-1, outside it. A set that reaches outside the
+  inherited one, is not a CPU list of this host (numbers and `a-b` ranges below `nproc --all`, checked before anything
+  is expanded; taskset's stride form `0-10:2` is not accepted), or cannot be checked because the affinity cannot be
+  read, is refused: `CONFIG FAIL`, return 125 from `capped` and `sbx`, exit 3 from `verify_proof.sh`, `run_fuzz.sh`
+  (fuzz.json: ERROR with `.env.cpuset`) and `tier2_server.sh start`. Control c154.
+- **Steps and signals.** The step group no longer relies on a systemd scope stop and no longer asks for SIGTERM when
+  its parent dies (v0.4.1's notes describe both): the caller-side process is a subreaper as well and ends what a killed
+  step leaves, and the parent-death signal is a real-time signal of its own, so it works when TERM is ignored. TERM,
+  INT and HUP that were ignored when `formal_task.py` started stay ignored. Processes are signalled through a pidfd
+  after a check of the recorded parent; only "no such process" counts as gone (elsewhere the pid path is used);
+  "nothing left" is decided by `waitpid` (ECHILD), not by one empty walk of `/proc`; the caller-side process checks
+  again after any exit of 128 or more. A step ended by signal N exits 128+N. A step on a terminal stays in the
+  caller's job. A step on a task that does not exist is refused ("no task") before anything is made. Controls c145
+  (h)-(k), c147 (c)-(g), c149, c155.
+- **pretag_check exits 2 when it checked nothing.** No evidence directory, evidence directories without a file, a
+  guard that did not run or a directory it could not list: exit 2, never OK. `scripts/evidence_guard.py` prints how
+  many files it checked and names what it passed over (links, non-files). Control c153.
+- **No `producer | grep -q` under `pipefail`.** With `set -o pipefail`, `producer | grep -q X` is 141, "not found",
+  when X is found while the producer still writes (grep leaves at the first match, the producer ends by SIGPIPE), so
+  a check that X is absent could pass with X present. Every such pipeline in the harness and its controls now greps a
+  file or a variable. In harness code this was the shipped bundle's member check in `fuzz/run_fuzz.sh`: a bundle with
+  a `..` member early in a long member list passed it and was stopped only by tar at extraction (ERROR "cannot read
+  bundle"); it is now BLOCKED before extraction. Control c39 (e).
+- **Smaller:** `writes_outside.py` resolves the executed program (execve and execveat, relative names against the
+  tracked working directory) and only the pinned bwrap makes a jail (c143); the pre-sign rehearsal checks the real
+  toolchain trees; RUN lines print the full harness record; corpus files are binary.
+- `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
+  red run on the code before the fix.
 
 ## Changes in v0.4.1
 

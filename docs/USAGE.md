@@ -107,7 +107,26 @@ use; CI runners usually have it already. The gate's guarantees assume the code i
 write to the gate's own checkout. Keep that checkout owned by the gate account.
 
 On a shared workstation, reserve cores in `config/hosts.env`, e.g. `FV_CPUSET=4-15` and
-`FV_JOBS=8` (default: all CPUs).
+`FV_JOBS=8`, or start the work under `taskset`. The default for `FV_CPUSET` is the CPUs the calling
+process may use (its affinity; the harness measures it as `FV_CPUSET_INHERITED` and never reads
+that name from the environment). A `FV_CPUSET` that reaches outside that set, that is not a CPU
+list of this host (numbers and `a-b` ranges below `nproc --all`; taskset's stride form `0-10:2`
+is not accepted), or that cannot be checked because the affinity cannot be read, is refused
+with `CONFIG FAIL`: the capped command is not started (return 125), and `verify_proof.sh`,
+`run_fuzz.sh` and `tier2_server.sh start` exit 3 without a verdict. `TIER2_CPUSET` follows the
+same rule.
+
+Other exits worth knowing:
+
+- A `formal_task.py` step ended by signal N (TERM, INT, HUP) exits 128+N after it has ended
+  the step's processes. A step on a task that does not exist exits 1 ("no task").
+- `scripts/pretag_check.sh` exits 0 ready, 1 not ready, 2 when the check itself did not
+  complete or checked nothing (no evidence directory, no file in one, a directory it cannot
+  list): 2 is never "ready".
+- An equivalent mutant (`comparator.json` `mutation.equivalent`) may name a `"proof"`: a theorem
+  in the mutation namespace stating `∀ args, mutant args = original args`. With
+  `"equivalent_proofs": "required"` in the mutation section every equivalence needs one. The
+  proof, like a kill, must be a theorem with permitted axioms only.
 
 ### A2. Clone and prove the install
 
