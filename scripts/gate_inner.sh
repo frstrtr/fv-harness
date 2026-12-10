@@ -178,11 +178,16 @@ fi
 C="$RUN/exports/challenge.ndjson"; S="$RUN/exports/solution.ndjson"
 
 # Names the spec methods pass to their checkers and parse back from their output: plain dotted Lean identifiers only
-# (no «», spaces or quotes), so a name can neither change a checker's input nor hide from the FAIL patterns.
-PLAIN_NAME="^[A-Za-z_][A-Za-z0-9_']*([.][A-Za-z_][A-Za-z0-9_']*)*\$"
-plain_names() { # plain_names FILE JQ-EXPR -> the values that are not plain names (one per line), nothing if all are
-  jq -r --arg re "$PLAIN_NAME" "[$2] | flatten | .[] | select(type != \"string\" or (test(\$re) | not)) | tostring" "$1"
+# (no «», spaces, quotes or line ends), so a name can neither change a checker's input nor hide from the FAIL patterns.
+# The patterns end with \z, the end of the string: "$" also matches before a final newline, so "a\n" passed before.
+PLAIN_NAME="^[A-Za-z_][A-Za-z0-9_']*([.][A-Za-z_][A-Za-z0-9_']*)*\\z"
+PLAIN_ID="^[A-Za-z_][A-Za-z0-9_']*\\z"   # one component: an equivalence's proof, named inside the mutation namespace
+not_matching() { # not_matching FILE REGEX JQ-EXPR -> the values that are not strings matching REGEX (one per line; a line end shown as \\n)
+  jq -r --arg re "$2" "[$3] | flatten | .[] | select(type != \"string\" or (test(\$re) | not)) | if type == \"string\" then gsub(\"\\n\"; \"\\\\n\") else tojson end" "$1"
 }
+plain_names() { not_matching "$1" "$PLAIN_NAME" "$2"; }   # plain_names FILE JQ-EXPR: nothing if all are plain names
+# One status line per listed name, no more and no fewer: names_match EXPECTED-FILE LOG PREFIX
+names_match() { cmp -s <(LC_ALL=C sort "$1") <(awk -v p="$3" '$1 == p {print $2}' "$2" | LC_ALL=C sort); }
 
 # ---- spec_sat (method (a)): no vacuous hypotheses ------------------------------------------------
 # Every listed theorem with hypotheses needs a proved spec-side companion <name>_sat whose type is its hypotheses
@@ -204,8 +209,11 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
   ) > "$RUN/stages/spec_sat.log" 2>&1
   rc=$?
   n=$(jq '.theorem_names | length' "$cfg")
+  jq -r '.theorem_names[]' "$cfg" > "$SS/expected.txt" 2>/dev/null
   if [ $rc -eq 4 ]; then stage_set spec_sat FAIL
   elif [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
+  elif ! names_match "$SS/expected.txt" "$RUN/stages/spec_sat.log" SPEC-SAT; then
+    echo "SPEC-SAT-COUNT the status lines are not one per listed theorem" >> "$RUN/stages/spec_sat.log"; stage_set spec_sat ERROR
   elif grep -qE '^SPEC-SAT [^ ]+ (MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM)' "$RUN/stages/spec_sat.log"; then stage_set spec_sat FAIL
   else stage_set spec_sat PASS; fi
   grep -E '^SPEC-SAT [^ ]+ .*TRIVIAL' "$RUN/stages/spec_sat.log" | awk '{print $2}' > "$RUN/spec_sat_trivial.txt"
@@ -244,9 +252,8 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     fi
     # An equivalence may name its proof ("proof": a theorem name in the mutation namespace); "equivalent_proofs":
     # "required" makes one mandatory for every equivalence. FvMutCheck checks each proof's statement and axioms.
-    if jq -e '[.mutation.equivalent // [] | .[] | select(has("proof") and ((.proof | type) != "string" or (.proof | test("^[A-Za-z_][A-Za-z0-9_'"'"']*$") | not)))] | length > 0' "$cfg" > /dev/null; then
-      echo "SPEC-MUT-CONFIG an equivalence proof that is not a plain theorem name"; exit 4
-    fi
+    bad=$(not_matching "$cfg" "$PLAIN_ID" '[.mutation.equivalent // [] | .[] | select(has("proof")) | .proof]')
+    [ -z "$bad" ] || { echo "SPEC-MUT-CONFIG an equivalence proof that is not a plain theorem name: $(paste -sd' ' <<< "$bad")"; exit 4; }
     eqreq=$(jq -r '.mutation.equivalent_proofs // "optional"' "$cfg")
     case "$eqreq" in required) eqreq=true ;; optional) eqreq=false ;; *) echo "SPEC-MUT-CONFIG mutation.equivalent_proofs must be \"required\" or absent"; exit 4 ;; esac
     # Coverage: "-- coverage: fn:sites ..." for every model function, "-- declared: fn ..." for mutation.functions.
@@ -282,8 +289,11 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
       "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
+  sed -n 's/^-- mutant: \([^ ]*\) [^ ]*$/\1/p' "$SM/generated.lean" > "$SM/expected.txt" 2>/dev/null
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
+  elif ! names_match "$SM/expected.txt" "$RUN/stages/spec_mutation.log" SPEC-MUT; then
+    echo "SPEC-MUT-COUNT the status lines are not one per mutant of the generator's list" >> "$RUN/stages/spec_mutation.log"; stage_set spec_mutation ERROR
   elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|NOTHEOREM|AXIOMS|NOMUTANT|BADCOPY|EQUIVBAD|EQUIVUNPROVED)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")

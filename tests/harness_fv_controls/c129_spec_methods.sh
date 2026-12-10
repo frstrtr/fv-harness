@@ -261,6 +261,17 @@ def main (ns : String) (model fns thms equiv permitted : List String) : IO Unit 
 end FvMutCheck
 LEAN
 # (l) a listed theorem whose name is not a plain identifier (a space inside «»).
+# (l2) the gate's own name checks (not_matching, PLAIN_NAME, PLAIN_ID and the two lists of fields, read from
+# gate_inner.sh), on a comparator.json with one value changed at a time: challenge_module, a theorem name, a permitted
+# axiom, mutation.namespace, a mutation function, an equivalence's mutant, each as "a b", as "a\n" (a final newline) and
+# as a number, are named as not plain; an equivalence's proof as "a.b" (dotted), "a\n" and a number likewise; the
+# unchanged file gives nothing. Red: with "$" for the end of the string (b3e61a4) the values with a final newline pass.
+# (l3) one status line per listed name: a checker that prints no line for one theorem (spec_sat) and for one mutant
+# (spec_mutation) but the same last line: both stages ERROR (SPEC-SAT-COUNT, SPEC-MUT-COUNT). Red: b3e61a4's gate reads
+# PASS and FAIL patterns only, so the stages PASS (red-v042.txt).
+# (m2) spec_mutate.py itself on a model_file that is an absolute path, has "..", is a symbolic link, or lies under a
+# directory that is a symbolic link: refused (exit 1, its own message); the gate's check comes first in a gate run, so
+# (m) never reaches these lines.
 variant nm; add_thm nm '«bump le2»' '«bump le2» (n cap : Nat) (h : n ≤ cap) : bump n cap ≤ cap' 'unfold bump; split <;> omega'
 # (m) mutation.model_file an absolute path outside the locked tree: a decoy model (bump n cap = n + 1) whose mutants the
 # kills rule out, while the locked model's are never generated. Mutants.lean is the generator's output for the decoy.
@@ -455,8 +466,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -497,7 +508,12 @@ sed -i 's|^  unless under lib p do return false   -- not found in the toolchain.
 sed -i 's|^def under (dir p : System.FilePath) : Bool := .*$|def under (dir p : System.FilePath) : Bool := p.toString.startsWith dir.toString   -- c130 red: string prefix|' "$HSX/prover/FvMutCheck.lean"
 sed -i 's|^def reachBudget : Nat := 200000$|def reachBudget : Nat := 1   -- c133: a budget of one constant|' "$HBG/prover/FvMutCheck.lean"
 sed -i 's/^    let base := ofExpr ci.type ++ (val.map ofExpr).getD \[\]$/    let base := (val.map ofExpr).getD []   -- c133 red: types not read/' "$HVO/prover/FvMutCheck.lean"
-redok=1; grep -q 'c133 red: types not read' "$HVO/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
+sed -i 's/^        IO.println line$/        if !(line.splitOn " ").contains "SM.bump_mut2" then IO.println line   -- c130 red: one status line not printed/' "$HCT/prover/FvMutCheck.lean"
+sed -i 's/^    IO.println line$/    if !(line.splitOn " ").contains "SM.bump_grows" then IO.println line   -- c129 red: one status line not printed/' "$HCT/prover/FvSpecCheck.lean"
+sed -i 's/^\(PLAIN_NAME=.*\)\\\\z"$/\1\\$"   # c130 red: $ for the end/; s/^\(PLAIN_ID=.*\)\\\\z"\(.*\)$/\1\\$"   # c130 red: $ for the end/' "$HNL/scripts/gate_inner.sh"
+redok=1; grep -q 'c130 red: one status line not printed' "$HCT/prover/FvMutCheck.lean" && grep -q 'c129 red: one status line not printed' "$HCT/prover/FvSpecCheck.lean" || redok=0
+[ "$(grep -c 'c130 red: \$ for the end' "$HNL/scripts/gate_inner.sh")" = 2 ] || redok=0
+grep -q 'c133 red: types not read' "$HVO/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: any toolchain term taken as the instance' "$HTI/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the search path kept' "$HSP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: an import after the reference import' "$HLI/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: the reference environment unchecked' "$HPC/prover/FvMutCheck.lean" && grep -q '^    unless true do$' "$HPC/prover/FvMutCheck.lean" && grep -q '^  unless true do$' "$HPC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: proofs never required' "$HRQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every instance passed over' "$HIX/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every matcher entry registered' "$HMX/prover/FvMutCheck.lean" || redok=0
@@ -623,6 +639,46 @@ if [ $redok = 1 ]; then
   x=$(gate eqr "$HRQ" notrequired); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' <<< "$(lg eqr spec_mutation notrequired)" \
     || r+="(red j) a checker that does not require proofs: exit=$x, expected PASS EQUIV; "
 fi
+# (l2) the gate's name checks, called as the gate calls them
+pn() { # pn HARNESS JQ-EDIT: the values the gate's three name checks print for the control spec's comparator.json after JQ-EDIT
+  local g="$1/scripts/gate_inner.sh" f="$W/pn.json" e1 e2 e3
+  jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "c130 (l2) a placeholder", "proof": "equiv_x"}]' "$SP/comparator.json" | jq "$2" > "$f" || { echo "jq failed"; return; }
+  e1=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*permitted_axioms\)')\$/\1/p" "$g"); e2=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*mutation.namespace.*\)')\$/\1/p" "$g")
+  e3=$(sed -n "s/^    bad=\$(not_matching \"\$cfg\" \"\$PLAIN_ID\" '\(.*\)')\$/\1/p" "$g")
+  [ -n "$e1" ] && [ -n "$e2" ] && [ -n "$e3" ] || { echo "the gate's name checks were not found"; return; }
+  ( eval "$(sed -n '/^PLAIN_NAME=/p; /^PLAIN_ID=/p; /^not_matching() {/,/^}/p; /^plain_names() {/p' "$g")"
+    plain_names "$f" "$e1"; echo "|"; plain_names "$f" "$e2"; echo "|"; not_matching "$f" "$PLAIN_ID" "$e3" ) | tr '\n' ' '
+}
+[ "$(pn "$ROOT" .)" = "| | " ] || r+="(l2) the unchanged comparator.json: [$(pn "$ROOT" . | cut -c1-160)], expected nothing; "
+for fld in '.challenge_module' '.theorem_names[1]' '.permitted_axioms[0]' '.mutation.namespace' '.mutation.functions[0]' '.mutation.equivalent[0].mutant' '.mutation.equivalent[0].proof'; do
+  for val in '"a b"' '"a\n"' '7' '"a.b"'; do
+    got=$(pn "$ROOT" "$fld = $val"); case "$fld:$val" in *proof:*) want=3 ;; *:'"a.b"') continue ;; .mutation.*) want=2 ;; *) want=12 ;; esac
+    f1=$(cut -d'|' -f1 <<< "$got" | tr -d ' '); f2=$(cut -d'|' -f2 <<< "$got" | tr -d ' '); f3=$(cut -d'|' -f3 <<< "$got" | tr -d ' ')
+    case $want in 12) [ -n "$f1" ] && [ -n "$f2" ] && [ -z "$f3" ] ;; 2) [ -z "$f1" ] && [ -n "$f2" ] && [ -z "$f3" ] ;; 3) [ -z "$f1" ] && [ -z "$f2" ] && [ -n "$f3" ] ;; esac \
+      || r+="(l2) $fld = $val: the gate's name checks gave [$(cut -c1-120 <<< "$got")]; "
+  done
+done
+if [ $redok = 1 ]; then
+  nlp=0; for fld in '.theorem_names[1]' '.mutation.functions[0]' '.mutation.equivalent[0].proof'; do [ "$(pn "$HNL" "$fld = \"a\\n\"")" = "| | " ] && nlp=$((nlp + 1)); done
+  [ $nlp = 3 ] || r+="(red l2) with \$ for the end of the string, a final newline passed in $nlp of 3 fields (want 3); "
+  x=$(gate a "$HCT" linedropped); [ "$(st a spec_sat linedropped)" = ERROR ] && grep -q '^SPEC-SAT-COUNT ' <<< "$(lg a spec_sat linedropped)" \
+    && [ "$(st a spec_mutation linedropped)" = ERROR ] && grep -q '^SPEC-MUT-COUNT ' <<< "$(lg a spec_mutation linedropped)" \
+    || r+="(l3) checkers that print no line for one name: exit=$x spec_sat=$(st a spec_sat linedropped) spec_mutation=$(st a spec_mutation linedropped), expected ERROR, ERROR with the COUNT lines; "
+fi
+# (m2) the generator's own model_file check
+m2=""; for k in abs dots link dirlink; do
+  d="$W/m2/$k"; mkdir -p "$W/m2"; cp -r "$SP" "$d"; rm -rf "$d/.lake"; mf="spec/challenge/SM/Model.lean"; want="is not spec/challenge/<Module>.lean"
+  case $k in
+    abs) mf="$d/spec/challenge/SM/Model.lean" ;;
+    dots) mf="spec/challenge/SM/../SM/Model.lean" ;;
+    link) mv "$d/$mf" "$W/m2/$k-Model.lean"; ln -s "$W/m2/$k-Model.lean" "$d/$mf"; want="Model.lean is a symbolic link" ;;
+    dirlink) mv "$d/spec/challenge/SM" "$W/m2/$k-SM"; ln -s "$W/m2/$k-SM" "$d/spec/challenge/SM"; want="SM is a symbolic link" ;;
+  esac
+  jq --arg f "$mf" '.mutation.model_file = $f' "$d/comparator.json" > "$d/c.json" && mv "$d/c.json" "$d/comparator.json"
+  python3 -I -B "$ROOT/scripts/spec_mutate.py" "$d" > "$W/m2/$k.out" 2> "$W/m2/$k.err"; x=$?
+  [ "$x" = 1 ] && grep -qF "$want" "$W/m2/$k.err" && [ ! -s "$W/m2/$k.out" ] || m2+="$k: exit $x [$(head -1 "$W/m2/$k.err" | cut -c1-120)] "
+done
+[ -z "$m2" ] || r+="(m2) spec_mutate.py on a model file outside the locked tree: $m2; "
 # (k)-(n), c133 (i): the hardened checkers.
 x=$(gate shd); [ "$x" = 1 ] && [ "$(lg shd spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] SURVIVES$')" = 3 ] \
   || r+="(k) a spec module named FvMutCheck: exit=$x [$(lg shd spec_mutation | grep -E 'SPEC-MUT|error' | tr '\n' ' ' | cut -c1-200)]; "
@@ -752,7 +808,7 @@ if [ $redok = 1 ]; then
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
 fi
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing, links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing, links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution
