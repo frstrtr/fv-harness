@@ -99,6 +99,8 @@ for d in "${LINK_DIRS[@]}"; do
 done
 
 # The real toolchain trees, as the suite must leave them: any write through a hard link changes a listed field.
+# (No control writes through a hard link to see this comparison fail; c132 (d) covers the trust files only. The
+# listing itself is what is relied on: inode, size, mode, mtime and ctime of every entry; ctime cannot be set back.)
 tree_state() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$FV_ROOT/$d" ] || continue
   find "$FV_ROOT/$d/" -printf '%p %i %s %m %T@ %C@\n' 2>&1; done | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
 TREES_BEFORE=$(tree_state); say "real toolchain trees listed: $TREES_BEFORE"
