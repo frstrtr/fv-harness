@@ -39,14 +39,15 @@ Core harness. (The language packs and the dependency audit have their own entrie
   elaborated terms. `Decidable` arguments are never a difference (a subsingleton). Every other instance argument must
   be the original's, and at the changed operator, or the changed literal's `OfNat`, the instance must be the one the
   toolchain alone synthesizes for that type: the checker imports the toolchain's modules a second time as a reference
-  environment and asks there. So a mutant elaborated through an instance, macro or elaborator that a module in
-  `mutation.imports` adds reads `BADCOPY MUTANT`, whether the instance is named, an inline term, or put together from
-  toolchain functions (`leOfOrd (Ord.opposite instOrdNat)`). Controls c130 (n), (p), (q), (t)-(w).
+  environment and asks there. So a mutant elaborated with another instance than the toolchain's reads `BADCOPY
+  MUTANT`, whether the instance is named, an inline term, or put together from toolchain functions (`leOfOrd
+  (Ord.opposite instOrdNat)`). This rule is about instances only: a macro or an elaborator of the spec is refused
+  before it (the syntax guard, below). Controls c130 (n), (p), (q), (t)-(w).
   - Stated limits, all failing closed (`BADCOPY`): an operator swap whose honest new instance is the spec's own (a
     spec-defined type with a spec-defined `LE`); a swap that an extra import of the spec would honestly change; an
     instance that is equal in meaning but not definitionally equal to the synthesized one (`leOfOrd Nat instOrdNat` for
-    `instLENat`). The spec author declares that mutant equivalent, with a proof where the lock requires one, or writes
-    the operation so that the toolchain's instance applies.
+    `instLENat`). The only remedy is to write the operation so that the toolchain's instance applies. Declaring the
+    mutant equivalent does not help: `BADCOPY` is decided before the equivalence list is read.
   - The reference import needs Lean's initializer execution (Lean loads instance tables no other way). It is the
     last import of the process and a later one is refused; before it the search path is set to the toolchain's library
     directory alone; after it every module of the reference environment must have been read from there
@@ -59,8 +60,45 @@ Core harness. (The language packs and the dependency audit have their own entrie
   - Structure eta: `{ s with f := s.f }` elaborates to `s`, so the comparison expands a term to its structure's
     constructor over its projections, for a structure that is not recursive and has one constructor, and compares the
     fields. For a recursive structure Lean elaborates the same no-op update to `c` as well, and the comparison does
-    not follow it: such a mutant reads `BADCOPY` (fail closed). The spec author declares that mutant equivalent (with a
-    proof where required), or writes the update so that it is not a field copied to itself. Control c130 (s).
+    not follow it: such a mutant reads `BADCOPY` (fail closed). The only remedy is to write the update so that it is
+    not a field copied to itself (a declared equivalence does not rescue a `BADCOPY`). Control c130 (s).
+- **A hostile spec could get a false KILLED or a false `spec_sat` OK (v0.4.1: all three; v0.4.0: the third).**
+  Each needs a spec author who writes the spec to deceive its own
+  checks. Each was reproduced on v0.4.1 through the gate before it was fixed.
+  - Graded MEDIUM: a macro of the spec moved a mutant's change to another site. The mutant text is fixed by the lock,
+    but a macro in the model's module or in a module of `mutation.imports` applied when that text was elaborated: the
+    text of mutant 1 (`a - b + 2`, which the statement does not rule out) became mutant 2's change (`a + b - 2`,
+    which it does), and both read `KILLED`. Now: (1) the syntax guard. No own module that the mutation module
+    imports, directly or through others, may declare syntax (a notation, `syntax`, `macro`, `elab`, `macro_rules`,
+    `elab_rules`, a parser or elaborator constant), read from the environment, not the text: `SPEC-MUT-CONFIG custom
+    syntax in the model or the mutation imports`. Syntax in a module only the Challenge imports is not concerned.
+    (2) The kind and the site of a mutant come from the generator's output through the gate, not from the elaborated
+    doc comment. For an operator kind the model function must hold exactly as many occurrences of the operator as
+    the text has sites, and the change must be at the occurrence with the site's number; a count that differs
+    (`a+b` written without the spaces the generator looks for) is `ERROR SITES`, stage ERROR. For the six literal
+    kinds (`:= 1`, `:= 0`, `= true`, `= false`, `, true,`, `, false,`) the sites cannot be counted (the elaborated
+    function holds every literal 1, not only the text's `:= 1`): the change must be at a literal of the kind's value
+    and after the previous literal mutant's place, and its binding to the text's site rests on the syntax guard.
+    (3) The mutant must have its original's type. Controls c130 (z0), (z1), (z1b), (z1c).
+  - Graded MEDIUM: data named like an auxiliary proof was not compared. Every constant with a name component
+    starting `_proof` or `_auxLemma` was replaced by one placeholder, so `k._proofA` (x + 1) and `k._proofB` (0),
+    two functions, compared equal, and a second change went unseen (also in v0.4.1's copy check). Now only a theorem
+    or a constant whose type is a proposition is replaced. Control c130 (z2).
+  - Graded HIGH: `spec_sat` accepted a companion that is not a theorem (v0.4.0 and v0.4.1). `unsafe def x_sat : ∃ n,
+    n < 0 := x_sat` has the companion's type and no axioms, and read `OK`: a statement whose hypotheses never hold
+    passed the stage built to stop it, and then any implementation proves it. Now `SPEC-SAT <name> NOTHEOREM
+    <name>_sat`, FAIL. Control c129 (k). The TRIVIAL label did not catch it and is not meant to: it lists what
+    `decide` or `rfl` closes, a hint for the reader, never the check for vacuous hypotheses (it missed `(hf : False)`
+    beside a satisfiable hypothesis).
+  - Nothing shipped is affected: every `_sat` companion and every kill in the repository's specs is a theorem, none
+    declares syntax in the model or the mutation imports, and none has data under such names; their `SPEC-MUT` and
+    `SPEC-SAT` lines are the same as under v0.4.1.
+  - Smaller, same checker: the instance check's heartbeat limit counts from the check, not from the start of the
+    process; the spec's matcher entries are used for inlining only, not in the environment the kill and the
+    equivalence are compared in; the probe's own module comes first on its search path.
+- **Signal controls refuse a start with HUP, INT or QUIT ignored.** c40, c66, c67, c137, c145, c147, c149 and c155
+  print the mask their commands inherit and give `ERROR`, not a verdict, when one of the three is ignored (a job
+  started by a script without job control): a signal the control sends would be dropped, which read as `WRONG`.
 - **The spec's own modules are all that are not the toolchain's.** A module is the toolchain's when its `.olean` was
   found in the toolchain's library directory and, with links resolved, lies inside the toolchain's directory (path
   components are compared, never a string prefix). Every other imported module is the spec's own: wherever the locked
