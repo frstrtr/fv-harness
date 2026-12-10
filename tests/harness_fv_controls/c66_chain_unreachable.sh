@@ -10,6 +10,7 @@
 #          BLOCK event, the worker ends BLOCKED "chain node unreachable for N s".
 # Prints "c66_chain_unreachable OK|WRONG ..."; exit 0 iff OK.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c66_chain_unreachable
 TAR="$1"; X="${2:?}"; rm -rf "${X:?}"; mkdir -p "$X/fake"; F="$X/fake"
 echo yes > "$F/ntp"; echo "1.00 1.00 1.00 1/100 1" > "$F/loadavg"; : > "$F/infer.pids"
 printf 'MemTotal: 100000000 kB\nMemAvailable: 90000000 kB\n' > "$F/meminfo"

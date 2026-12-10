@@ -21,7 +21,7 @@
 #   (j) a step on a task that does not exist is refused (exit 1, "no task") before any scratch directory is made
 #       (traced: no mkdir of FV_ROOT/tmp/audit.*; without strace only the refusal is checked): no step runs without
 #       its lock. The race this closes (an init that finishes between the lock check and the step) is not reproduced.
-#   (k) Task.save, called on this task from formal_task.py's own code: a state.json of mode 0600 keeps its mode, a
+#   (k) Task.save, called on this task from formal_task.py's own code: a state.json of mode 0640 (what no usual umask gives a new file: 0644, 0664, 0600) keeps its mode, a
 #       non-ASCII string is written as UTF-8 (not escaped), and a save whose rename fails raises, leaves the old
 #       state.json as it was and no file beside it.
 # `set` loads and saves the whole state.json without the step lock, so its change can be lost when a running step saves
@@ -38,6 +38,7 @@
 # made first); for (k): this formal_task.py without the fchmod, with ensure_ascii, without the unlink (red-v042.txt). Prints one line "c145_task_concurrency OK|WRONG ...". The task
 # is removed at the end.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c145_task_concurrency
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c145.XXXX")" && pwd); why=""
@@ -148,10 +149,10 @@ if [ -z "$why" ]; then
 import importlib.util, os, stat, sys
 sp = importlib.util.spec_from_file_location("ft", sys.argv[1]); ft = importlib.util.module_from_spec(sp); sp.loader.exec_module(ft)
 t = ft.Task(sys.argv[2]); f = t.file; keep = f.read_bytes(); mode0 = stat.S_IMODE(os.stat(f).st_mode)
-st = t.load(); st["c145_note"] = "naïve — ✓"; os.chmod(f, 0o600)
+st = t.load(); st["c145_note"] = "naïve — ✓"; os.chmod(f, 0o640)
 t.save(st); raw = f.read_bytes(); out = []
 m = stat.S_IMODE(os.stat(f).st_mode)
-out.append("mode:" + ("ok" if m == 0o600 else oct(m)))
+out.append("mode:" + ("ok" if m == 0o640 else oct(m)))
 out.append("utf8:" + ("ok" if "naïve — ✓".encode("utf-8") in raw else "escaped"))
 real = os.replace
 def fail(a, b): raise OSError(5, "c145: the rename fails")

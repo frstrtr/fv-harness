@@ -11,6 +11,7 @@
 #   (d) restart window, node never answers again: BLOCK after the limit (12 s here), as without the window.
 # Prints "c67_restart_window OK|WRONG ..."; exit 0 iff OK.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c67_restart_window
 TAR="$1"; X="${2:?}"; rm -rf "${X:?}"; mkdir -p "$X/fake"; F="$X/fake"
 echo yes > "$F/ntp"; echo "1.00 1.00 1.00 1/100 1" > "$F/loadavg"; : > "$F/infer.pids"
 printf 'MemTotal: 100000000 kB\nMemAvailable: 90000000 kB\n' > "$F/meminfo"

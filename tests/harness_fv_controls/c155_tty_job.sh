@@ -19,6 +19,7 @@
 # Prints "c155_tty_foreground OK|WRONG ..." and "c155b_tty_background OK|WRONG ...". The tasks are removed at the end,
 # and any process left by a red is ended.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c155_tty_foreground c155b_tty_background
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c155.XXXX")" && pwd)

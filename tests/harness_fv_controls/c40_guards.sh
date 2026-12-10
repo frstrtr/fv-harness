@@ -11,6 +11,7 @@
 #   a decoy process named "java" is never stopped or signalled; matched inference commands are logged.
 # Prints "c40_guards OK|WRONG ..."; exit 0 iff OK.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c40_guards
 TAR="$1"; X="${2:?}"; rm -rf "${X:?}"; mkdir -p "$X/fake/proc/999999"
 tar -xf "$TAR" -C "$X"; B="$X/bundle"; F="$X/fake"; G="$B/fv_guard.sh"
 HZ=$(getconf CLK_TCK)

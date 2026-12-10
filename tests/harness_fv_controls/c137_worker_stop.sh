@@ -21,6 +21,7 @@
 # A worker still running 60 s after its stop is killed with its process tree (WRONG, never an unbounded wait).
 # Prints "c137_worker_stop OK|WRONG ..."; exit 0 iff OK.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c137_worker_stop
 TAR="$1"; STAR="$2"; X="${3:?}"; rm -rf "${X:?}"; mkdir -p "$X/fake"; F="$X/fake"
 tar -xf "$TAR" -C "$X"; B="$X/bundle"; O="$B/out"
 echo yes > "$F/ntp"; echo "1.00 1.00 1.00 1/100 1" > "$F/loadavg"; : > "$F/infer.pids"; : > "$F/ticks"

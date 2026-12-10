@@ -40,6 +40,7 @@
 # and signals by pidfd. Prints one line "c147_step_group OK|WRONG ...". The task is removed at the end, and any process
 # left by a red is ended.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c147_step_group
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c147.XXXX")" && pwd); why=""

@@ -10,6 +10,7 @@
 # TERM: this formal_task.py handling TERM whether or not it was ignored at the start (exit 143; red-v042.txt).
 # Prints one line "c149_signal_ignore OK|WRONG ...". The task is removed at the end.
 set -uo pipefail
+. "$(dirname "$0")/lib_sig.sh"; sig_start c149_signal_ignore
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c149.XXXX")" && pwd); why=""
