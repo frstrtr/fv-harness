@@ -15,7 +15,9 @@ Output, one line per theorem, parsed by the gate:
   SPEC-SAT <name> OK|NOHYP|MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM [TRIVIAL]
 and a last line "SPEC-SAT-DONE <n>". The gate's verdict: FAIL if any line is MISSING, TYPE, AXIOMS, DEPENDENT or
 NOTHEOREM; TRIVIAL is recorded. DEPENDENT: a hypothesis whose type mentions an earlier hypothesis (unsupported
-shape: the spec owner restates it).
+shape: the spec owner restates it). NOTHEOREM: the listed name is no constant, or ("NOTHEOREM <name>_sat") its
+companion is not a theorem: a definition of the companion's type (`unsafe def x_sat : T := x_sat`) has no axioms and
+proves nothing. (v0.4.0 and v0.4.1 read OK for it.)
 
 Run as `lean --run FvSpecCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone and
 imports the Challenge at run time (FV_CHALLENGE_PATH), so no module, macro or elaborator of the spec applies to its
@@ -73,6 +75,9 @@ def checkOne (n : Name) (permitted : List Name) : TermElabM String := do
   | .some want =>
     let satN := n.appendAfter "_sat"
     let some sci := env.find? satN | return s!"SPEC-SAT {n} MISSING{tr}"
+    -- the companion must be a theorem: the only kind of constant whose value the kernel has checked as a proof and
+    -- that cannot be unsafe or partial (`unsafe def x_sat : ∃ n, n < 0 := x_sat` has the type, no axioms, no proof)
+    unless sci matches .thmInfo _ do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"
     unless ← isDefEq sci.type want do return s!"SPEC-SAT {n} TYPE{tr}"
     let axs ← collectAxioms satN
     unless axs.all (fun a => permitted.contains a) do

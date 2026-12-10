@@ -16,7 +16,7 @@ in the mutation section, an equivalence without a proof is EQUIVUNPROVED.
 
 Output, one line per mutant, parsed by the gate:
   SPEC-MUT <mutant> KILLED <theorem> | EQUIV | EQUIV PROVED <theorem> | EQUIVBAD <why> | EQUIVUNPROVED | SURVIVES |
-  WRONGTYPE | NOTHEOREM <name> | AXIOMS <list> | NOMUTANT | BADCOPY <why>
+  WRONGTYPE | NOTHEOREM <name> | AXIOMS <list> | NOMUTANT | BADCOPY <why> | ERROR SITES <why>
 then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, NOTHEOREM, AXIOMS,
 NOMUTANT, BADCOPY, EQUIVBAD or EQUIVUNPROVED. A kill, and a proof of equivalence, must be a theorem: a definition of
 the right type (`unsafe def kill : T := kill`) has no axioms and proves nothing (NOTHEOREM, EQUIVBAD). BADCOPY: the generator's text did not give the globally mutated model (a copy
@@ -26,8 +26,26 @@ one change of its kind, a mapped constant declared in another module), whatever 
 its kind" includes the changed operator's instances: each must be the original's at that place or the instance the
 toolchain alone synthesizes for its type (`toolchainInst`), and everywhere else the mutant has the original's
 instances exactly (`Decidable` arguments apart). A swap whose honest instance is the spec's own, or that an extra
-import of the spec would honestly change, reads BADCOPY: it fails closed, and the spec declares that mutant
-equivalent with a proof, or writes the operation so that the toolchain's instance applies.
+import of the spec would honestly change, reads BADCOPY: it fails closed, and the only remedy is to write the
+operation so that the toolchain's instance applies (a declared equivalence does not help: BADCOPY is decided before
+the equivalence list is read).
+
+The site (v0.4.2, after the review of 5fbf4d7). The kind of a mutant and its site come from the gate, which takes
+them from the generator's own output (ARGS.json `sites`), never from the elaborated doc comment.
+- The syntax guard: no own module that the mutation module imports, directly or through others (the model's module,
+  the modules of mutation.imports, and their own imports), may declare syntax: a notation, a syntax, a macro, an
+  elaborator, macro_rules, elab_rules (`customSyntax`, read from the environment). SPEC-MUT-CONFIG otherwise. Only
+  such a declaration can make a mutant's text mean another change than the one the text shows.
+- An operator kind (a comparison, a Boolean operator, +, -, min, max, a dropped + 1 or - 1): the model function must
+  hold exactly as many occurrences of the operator as the text has sites of the kind, and the change must be at the
+  occurrence with the site's number, in the text's order (`markSites`). A count that differs (an operator written
+  without the generator's spacing, `a+b`; an operator the text does not show) is `ERROR SITES`, the stage's ERROR:
+  no verdict. Two mutants of one operator kind can therefore not be the same change.
+- A literal kind (`:= 1`, `:= 0`, `= true`, `= false`, `, true,`, `, false,`): the change must turn a literal of the
+  kind's value into the other, at a place after the function's previous literal mutant (distinct places, the text's
+  order). The elaborated function holds more such literals than the text has sites, so the site's number cannot be
+  checked: for these kinds the binding of the change to the text's site rests on the syntax guard.
+- The mutant must have its original's type (with the substitution).
 
 Run as `lean --run FvMutCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone, and
 imports the Challenge at run time (FV_CHALLENGE_PATH: the built tree's search path). So no module, macro or elaborator
@@ -56,38 +74,59 @@ def substAll (m : List (Name × Name)) (e : Expr) : Expr :=
     | .const n ls => (mapName m n).map (mkConst · ls)
     | _ => none
 
-/-- An auxiliary proof constant (`f._proof_1`, `f._auxLemma_1`, ...): Lean shares these between definitions too. -/
+/-- A name like an auxiliary proof constant's (`f._proof_1`, `f._auxLemma_1`, ...): Lean shares these between
+definitions too. The name alone decides nothing (`proofConst`). -/
 def auxProof (n : Name) : Bool :=
   n.components.any fun c => match c with
     | .str _ s => s.startsWith "_proof" || s.startsWith "_auxLemma"
     | _ => false
 
+/-- A theorem: the only kind of constant whose value the kernel has checked as a proof and that cannot be unsafe or
+partial (`unsafe def p : P := p` has the type `P`, no axioms, and no proof). -/
+def isTheorem (ci : ConstantInfo) : Bool :=
+  match ci with
+  | .thmInfo _ => true
+  | _ => false
+
+/-- Whether the constant `n` is a proof: a theorem, or a constant whose type is a proposition. Only such a constant
+may be replaced by the placeholder: data named `k._proofA` (a definition of type `Nat → Nat`) is compared like any
+other constant. (Before, the name alone decided, so two different functions named `k._proofA` and `k._proofB`
+compared equal.) -/
+def proofConst (n : Name) : MetaM Bool := do
+  let some ci := (← getEnv).find? n | return false
+  if isTheorem ci then return true
+  try isProp ci.type catch _ => return false
+
 /-- A term in the form two copies are compared in. Lean shares a matcher, or an auxiliary proof, between definitions
 whose matches or obligations are the same, so a copy may use its original's (or another copy's) `o.match_1`,
 `o._sparseCasesOn_1` or `o._proof_1`: every matcher and `_sparseCasesOn` helper is replaced by its definition, and
-every auxiliary proof constant by one placeholder (proofs are irrelevant; the rest of the term fixes what they
-prove). -/
+every auxiliary proof constant that is a proof (`proofConst`: `prf`) by one placeholder (proofs are irrelevant; the
+rest of the term fixes what they prove). -/
 def sparseCasesOn (n : Name) : Bool :=
   match n with
   | .str _ s => s.startsWith "_sparseCasesOn"
   | _ => false
 
-def inlineOnce (env : Environment) (e : Expr) : Expr :=
+def inlineOnce (env : Environment) (prf : NameSet) (e : Expr) : Expr :=
   e.replace fun x => match x with
     | .const n ls =>
       if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>
         if ci.hasValue then some (ci.instantiateValueLevelParams! ls) else none
-      else if auxProof n then some (mkConst `FvMutCheck.auxProof)
+      else if prf.contains n then some (mkConst `FvMutCheck.auxProof)
       else none
     | _ => none
 
 /-- `inlineOnce` until no matcher or `_sparseCasesOn` helper is left (a matcher's value uses a `_sparseCasesOn`
 helper, which Lean also shares by name: `g`'s matcher may be `f.match_1`, whose value calls `f._sparseCasesOn_1`), at
 most eight rounds. -/
-def inlineMatchers (env : Environment) (e : Expr) : Expr := Id.run do
+def inlineMatchers (env : Environment) (e : Expr) : MetaM Expr := do
   let mut x := e
   for _ in [0:8] do
-    let y := inlineOnce env x
+    let mut prf : NameSet := {}
+    for n in x.getUsedConstants do
+      if auxProof n then
+        if ← proofConst n then prf := prf.insert n
+    let y := inlineOnce env prf x
     if y == x then break
     x := y
   return x
@@ -224,7 +263,10 @@ def toolchainInst (tc : Environment) (v : Expr) : MetaM Bool := do
       let t ← inferType body
       let some i ← synthInstance? t | return false
       isDefEq i body
-    let (ok, _) ← (x.run' {} {}).toIO { fileName := "<FvMutCheck toolchain>", fileMap := default, maxHeartbeats := 20000000 } { env := tc }
+    -- the limit is in the field's own units (1000 per unit of the `maxHeartbeats` option: 20000 of the option's
+    -- units) and counts from here (`initHeartbeats`), not from the start of the process
+    let start ← IO.getNumHeartbeats
+    let (ok, _) ← (x.run' {} {}).toIO { fileName := "<FvMutCheck toolchain>", fileMap := default, maxHeartbeats := 20000 * 1000, initHeartbeats := start } { env := tc }
     return ok
   catch _ => return false
 
@@ -234,11 +276,16 @@ binder types, and `Decidable` instance arguments: see decParams); else the small
 difference, with the local context it lives in (binders are opened, with the original's types). Every other instance
 argument is compared like any argument: outside the one changed operator a mutant has the original's instances
 exactly. (Before, an instance difference that named no constant of the spec's own modules was passed over, so an
-inline term such as `⟨fun x y => x + y + 1000⟩` passed.) -/
+inline term such as `⟨fun x y => x + y + 1000⟩` passed.) Binder types are not compared here; the types of the two
+definitions are compared as wholes in `mutantCheck`. -/
 partial def diffNode (a b : Expr) : MetaM (Option (Expr × Expr × LocalContext)) := do
   if a == b then return none
   match a, b with
-  | .mdata _ x, _ => diffNode x b
+  | .mdata d x, _ =>
+    -- a site mark (`markSites`) stays on the original's side when the difference is that whole node
+    match ← diffNode x b with
+    | some (x', y', l) => return some (if x' == x then .mdata d x else x', y', l)
+    | none => return none
   | _, .mdata _ y => diffNode a y
   | .lam n t x bi, .lam _ _ y _ => withLocalDecl n bi t fun fv => diffNode (x.instantiate1 fv) (y.instantiate1 fv)
   | .forallE n t x bi, .forallE _ _ y _ => withLocalDecl n bi t fun fv => diffNode (x.instantiate1 fv) (y.instantiate1 fv)
@@ -327,6 +374,8 @@ def changeOfKind (tc : Environment) (pid : String) (x y : Expr) : MetaM Bool := 
     unless ex.size == ey.size do return false
     for (u, v) in ex.zip ey do
       if (← diffNode u v).isSome then return false
+    -- implicit arguments that are not instances (the operands' types) are not compared: the explicit arguments are
+    -- equal, and typing fixes these from them
     -- every instance of the new operator: the original's own at that place (`==` to `!=` keeps its `BEq`), or the
     -- toolchain's instance for its type (`toolchainInst`); a `Decidable` argument is exempt as everywhere
     let fy ← getFunInfoNArgs y.getAppFn y.getAppNumArgs
@@ -347,37 +396,145 @@ def changeOfKind (tc : Environment) (pid : String) (x y : Expr) : MetaM Bool := 
     return (← diffNode (x.getArg! 4) y).isNone
   | _ => return false
 
-/-- The generator's kind of a mutant, from its doc comment ("mutant K of `f`: <kind> at <file>:<line>: ..."). -/
-def kindOf (doc : String) : Option String :=
-  match doc.splitOn "`: " with
-  | _ :: rest :: _ => (rest.splitOn " at ").head?
-  | _ => none
+/-- The kinds whose text site is a literal (`:= 1`, `= true`, `, true,`): the elaborated original holds more such
+literals than the text has sites (every `+ 1`, every `b = true` of a coercion), so their sites cannot be counted. -/
+def literalKinds : List String :=
+  ["one-zero", "zero-one", "true-false", "false-true", "btrue-bfalse", "bfalse-btrue"]
+
+/-- Whether the node `e` of the original is an occurrence of what the kind `pid` changes. -/
+def siteOf (pid : String) (e : Expr) : Bool :=
+  if let some (_, f, _) := swaps.find? (·.1 == pid) then e.isApp && e.getAppFn.isConstOf f
+  else match pid with
+  | "true-false" | "btrue-bfalse" => e.isConstOf ``Bool.true
+  | "false-true" | "bfalse-btrue" => e.isConstOf ``Bool.false
+  | "one-zero" => natLit? e == some 1
+  | "zero-one" => natLit? e == some 0
+  | "drop-plus1" => e.isAppOfArity ``HAdd.hAdd 6 && natLit? (e.getArg! 5) == some 1
+  | "drop-minus1" => e.isAppOfArity ``HSub.hSub 6 && natLit? (e.getArg! 5) == some 1
+  | _ => false
+
+/-- The operators written between their operands: their place in the text is after the left operand. -/
+def infixHeads : List Name :=
+  [``LE.le, ``LT.lt, ``GE.ge, ``GT.gt, ``and, ``or, ``bne, ``BEq.beq, ``HAdd.hAdd, ``HSub.hSub, ``Ne, ``Eq]
+
+/-- The original's value with every occurrence of what the kind `pid` changes marked (`Expr.mdata`: `fvocc`, the
+occurrence's number from 1, and `fvpos`, its place among all nodes), in the order of the text: an infix operator
+after its left operand, anything else before its arguments, arguments from left to right. The walk reads what the
+comparison (`diffNode`) reads and the text shows: no binder type, no proof, no `Decidable` argument, no implicit or
+instance argument, and a numeric literal as one node. The state is (nodes so far, occurrences so far). -/
+partial def markSites (pid : String) (e : Expr) : StateT (Nat × Nat) MetaM Expr := do
+  let reserve (x : Expr) : StateT (Nat × Nat) MetaM (Option MData) := do
+    modify fun (p, j) => (p + 1, j)
+    if siteOf pid x then
+      modify fun (p, j) => (p, j + 1)
+      let (p, j) ← get
+      return some ((KVMap.empty.setNat `fvpos p).setNat `fvocc j)
+    else return none
+  let wrap (d : Option MData) (x : Expr) : Expr := match d with
+    | some d => .mdata d x
+    | none => x
+  let isPrf (x : Expr) : StateT (Nat × Nat) MetaM Bool := do
+    try (isProof x : MetaM Bool) catch _ => pure false
+  match e with
+  | .mdata d x => return .mdata d (← markSites pid x)
+  | .lam n t b bi =>
+    if ← isPrf e then return e
+    withLocalDecl n bi t fun fv => do
+      let b' ← markSites pid (b.instantiate1 fv)
+      return .lam n t (b'.abstract #[fv]) bi
+  | .forallE n t b bi =>
+    withLocalDecl n bi t fun fv => do
+      let b' ← markSites pid (b.instantiate1 fv)
+      return .forallE n t (b'.abstract #[fv]) bi
+  | .letE n t v b nd =>
+    let v' ← if ← isPrf v then pure v else markSites pid v
+    withLetDecl n t v fun fv => do
+      let b' ← markSites pid (b.instantiate1 fv)
+      return .letE n t v' (b'.abstract #[fv]) nd
+  | .proj s i x => return .proj s i (← markSites pid x)
+  | .app .. =>
+    if ← isPrf e then return e
+    if e.isAppOfArity ``OfNat.ofNat 3 then return wrap (← reserve e) e
+    let f := e.getAppFn; let args := e.getAppArgs
+    let info ← if f.isConst then (try some <$> (getFunInfoNArgs f args.size : MetaM FunInfo) catch _ => pure none) else pure none
+    let decs ← if f.isConst then (decParams f args.size : MetaM (Array Bool)) else pure #[]
+    let mut walked : Array Nat := #[]
+    for i in [0:args.size] do
+      let pi := info.bind (·.paramInfo[i]?)
+      if (pi.map (·.isProp)).getD false then continue
+      if decs[i]?.getD false then continue
+      unless (pi.map (·.binderInfo.isExplicit)).getD true do continue
+      walked := walked.push i
+    let f' ← if f.isConst then pure f else markSites pid f
+    let infixOp := walked.size ≥ 2 && infixHeads.any (f.isConstOf ·)
+    let mut d : Option MData := none
+    unless infixOp do d ← reserve e
+    let mut args' := args
+    for i in walked do
+      if infixOp && i == walked.back! then d ← reserve e
+      args' := args'.set! i (← markSites pid args[i]!)
+    return wrap d (mkAppN f' args')
+  | _ => return wrap (← reserve e) e
+
+/-- The gate's site of a mutant: its kind, and for the function it mutates the number `k` of this site among the
+`n` sites of that kind in the text (scripts/spec_mutate.py's order), all from the generator's own output. -/
+structure Site where
+  kind : String
+  k : Nat
+  n : Nat
 
 /-- Every mapped constant comes from the module it must (originals from the model's, images from the Mutants module),
-and the mutant is its original with the substitution and one change of its kind. -/
-def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (tc : Environment) : MetaM (Option String) := do
+and the mutant is its original with the substitution and one change of its kind, at its site. The kind and the site
+are the gate's (`site`, from the generator's output), never the elaborated doc comment's. An operator kind: the
+original must hold exactly as many occurrences of the operator as the text has sites of the kind (`SITES ...`
+otherwise: the gate's ERROR), and the change must be at the k-th. A literal kind (`literalKinds`): the change must be
+at a literal of the kind's value, after the place of the function's previous literal mutant (`lits`: distinct places,
+in the text's order); that the literal is the text's own is not checked here, and rests on the syntax guard
+(`customSyntax`). `ienv`: the environment the matchers are inlined in. -/
+def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (tc : Environment) (ienv : Environment)
+    (site : Option Site) (lits : IO.Ref (List (Name × Nat))) : MetaM (Option String) := do
   let env ← getEnv
   for (o, l) in m do
     unless moduleOf env o == some modelMod do return some s!"MODULE {o} is not declared in {modelMod}"
     unless moduleOf env l == some mutMod do return some s!"MODULE {l} is not declared in {mutMod}"
   let some o := (m.find? (·.2 == mt)).map (·.1) | return some s!"MUTANT {mt} has no original"
-  let some doc ← findDocString? env mt | return some s!"MUTANT {mt} has no generator comment"
-  let some pid := kindOf doc | return some s!"MUTANT {mt}: no kind in its generator comment"
-  match (env.find? o).bind (·.value?), (env.find? mt).bind (·.value?) with
-  | some ov, some mv =>
-    match ← diffNode (substAll m (inlineMatchers env ov)) (inlineMatchers env mv) with
-    | none => return some s!"MUTANT {mt} does not differ from {o}"
-    | some (x, y, lctx) =>
-      unless ← withLCtx lctx #[] (changeOfKind tc pid x y) do return some s!"MUTANT {mt} is not {o} with one {pid} change"
-      return none
+  let some site := site | return some s!"MUTANT {mt} has no site in the gate's list"
+  let pid := site.kind
+  match env.find? o, env.find? mt with
+  | some oci, some mci =>
+    unless substAll m (← inlineMatchers ienv oci.type) == (← inlineMatchers ienv mci.type) do
+      return some s!"MUTANT {mt} does not have the type of {o}"
+    match oci.value?, mci.value? with
+    | some ov, some mv =>
+      let (marked, (_, count)) ← (markSites pid ov).run (0, 0)
+      match ← diffNode (substAll m (← inlineMatchers ienv marked)) (← inlineMatchers ienv mv) with
+      | none => return some s!"MUTANT {mt} does not differ from {o}"
+      | some (x, y, lctx) =>
+        unless ← withLCtx lctx #[] (changeOfKind tc pid x y) do return some s!"MUTANT {mt} is not {o} with one {pid} change"
+        let (occ, pos) := match x with
+          | .mdata d _ => (d.getNat `fvocc 0, d.getNat `fvpos 0)
+          | _ => (0, 0)
+        if literalKinds.contains pid then
+          if occ == 0 then return some s!"MUTANT {mt} has its {pid} change at no literal the comparison reads"
+          let prev := ((← lits.get).lookup o).getD 0
+          unless pos > prev do return some s!"MUTANT {mt} has its {pid} change not after the place of the previous literal mutant of {o}"
+          lits.modify ((o, pos) :: ·)
+          return none
+        unless count == site.n do
+          return some s!"SITES {o} has {count} occurrence(s) of what {pid} changes, the text has {site.n} site(s): the site of {mt} cannot be placed"
+        unless occ == site.k do
+          return some s!"MUTANT {mt} has its {pid} change at occurrence {occ} of {count}, the generator's site is number {site.k}"
+        return none
+    | _, _ => return some s!"OPAQUE {o} or {mt} has no value to compare"
   | _, _ => return some s!"OPAQUE {o} or {mt} has no value to compare"
 
 /-- The generator's copies, checked on the elaborated terms (whatever the text did with local names): each copy `l` of
 `o` is exactly `o`'s value with the substitution applied; no model function outside the map reaches a mapped name (a
 caller not copied); the mutant does not reach the names it replaces. `none` if all hold. -/
 def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name := [])
-    (own : NameSet := {}) : MetaM (Option String) := do
+    (own : NameSet := {}) (ienv : Option Environment := none) : MetaM (Option String) := do
   let env ← getEnv
+  let ienv := ienv.getD env
   let dom := m.map (·.1)
   -- only a mapped model function itself counts as reached (exact names); auxiliaries are followed by `reach`
   let hits (c : Name) : Bool := dom.contains c
@@ -385,7 +542,7 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
     if l != mt then
       match (env.find? o).bind (·.value?), (env.find? l).bind (·.value?) with
       | some ov, some lv =>
-        unless substAll m (inlineMatchers env ov) == inlineMatchers env lv do
+        unless substAll m (← inlineMatchers ienv ov) == (← inlineMatchers ienv lv) do
           return some s!"COPY {l} is not {o} with the substitution"
       | _, _ => return some s!"OPAQUE {o} or {l} has no value to compare"
   for g in model do
@@ -415,13 +572,6 @@ def equivType (o mt : Name) : MetaM Expr := do
   forallTelescope ci.type fun xs _ => do
     mkForallFVars xs (← mkEq (mkAppN (mkConst mt us) xs) (mkAppN (mkConst o us) xs))
 
-/-- A theorem: the only kind of constant whose value the kernel has checked as a proof and that cannot be unsafe or
-partial (`unsafe def p : P := p` has the type `P`, no axioms, and no proof). -/
-def isTheorem (ci : ConstantInfo) : Bool :=
-  match ci with
-  | .thmInfo _ => true
-  | _ => false
-
 /-- A declared equivalence: with a proof named, the proof must exist, be a theorem, have exactly the type `equivType`,
 and use only the permitted axioms (EQUIV PROVED); without one, EQUIV, or EQUIVUNPROVED when the lock requires proofs. -/
 def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name)) (required : Bool) (permitted : List Name) : MetaM String := do
@@ -440,12 +590,18 @@ def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name))
 
 def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name)
     (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) (own : NameSet := {})
-    (mods : Option (Name × Name × Environment) := none) : TermElabM String := do
+    (mods : Option (Name × Name × Environment × Environment) := none) (site : Option Site := none)
+    (lits : Option (IO.Ref (List (Name × Nat))) := none) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
-  if let some why ← copyCheck m mt ns model thms own then return s!"SPEC-MUT {mt} BADCOPY {why}"
-  if let some (modelMod, mutMod, tc) := mods then
-    if let some why ← mutantCheck m mt modelMod mutMod tc then return s!"SPEC-MUT {mt} BADCOPY {why}"
+  if let some why ← copyCheck m mt ns model thms own (mods.map (·.2.2.2)) then return s!"SPEC-MUT {mt} BADCOPY {why}"
+  if let some (modelMod, mutMod, tc, ienv) := mods then
+    let lits ← match lits with
+      | some r => pure r
+      | none => IO.mkRef []
+    if let some why ← mutantCheck m mt modelMod mutMod tc ienv site lits then
+      -- a site count that does not match the text is no verdict on the mutant: the gate reads ERROR
+      return if why.startsWith "SITES " then s!"SPEC-MUT {mt} ERROR {why}" else s!"SPEC-MUT {mt} BADCOPY {why}"
   if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
@@ -465,7 +621,12 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
 substitution map, from the generator's index). -/
 def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String)
     (eqProofs : List String := []) (required : Bool := false) (own : NameSet := {})
-    (mods : Option (Name × Name × Environment) := none) : TermElabM Unit := do
+    (mods : Option (Name × Name × Environment × Environment) := none) (sites : List String := []) : TermElabM Unit := do
+  -- "mutant@kind@k@n" (the gate's, from the generator's output)
+  let siteOfMt (mt : String) : Option Site := sites.findSome? fun x => match x.splitOn "@" with
+    | [a, kind, k, n] => if a == mt then (k.toNat?.bind fun k => n.toNat?.map fun n => { kind, k, n }) else none
+    | _ => none
+  let lits ← IO.mkRef ([] : List (Name × Nat))
   let eqp := eqProofs.filterMap fun p => match p.splitOn "@" with
     | [a, b] => some (a.toName, b.toName)
     | _ => none
@@ -483,7 +644,7 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
       if !(pairs.any (·.2 == mt.toName)) then   -- the map must put the mutant itself in place
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
-        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods
+        let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods (siteOfMt mt) (some lits)
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line
@@ -503,6 +664,7 @@ structure Args where
   required : Bool
   modelModule : String
   mutantsModule : String
+  sites : List String
   deriving FromJson
 
 /-- The spec's own matchers, registered from the matcher extension's per-module entries of the imported environment
@@ -522,6 +684,37 @@ def ownMatchers (env : Environment) (own : NameSet) : Environment := Id.run do
         if isMatchName ent.name && (env.getModuleIdxFor? ent.name).map (·.toNat) == some i then
           e := Match.Extension.addMatcherInfo e ent.name ent.info
   return e
+
+/-- The spec's own modules that the module `start` imports, directly or through others (itself included): the
+modules whose syntax applies when `start` is elaborated. -/
+partial def ownClosure (env : Environment) (own : NameSet) (todo : List Name) (seen : NameSet) : NameSet :=
+  match todo with
+  | [] => seen
+  | mod :: rest =>
+    if seen.contains mod || !own.contains mod then ownClosure env own rest seen else
+    let imps := match env.getModuleIdx? mod with
+      | some i => (env.header.moduleData[i.toNat]!.imports.map (·.module)).toList
+      | none => []
+    ownClosure env own (imps ++ rest) (seen.insert mod)
+
+/-- What syntax extension the module number `i` declares, if any, read from the imported environment's data (never
+from the text): an entry of the parser extension (every `syntax`, `notation`, `infix`, `macro`, `elab`,
+`declare_syntax_cat` declaration adds one: a token, a syntax kind, a category or a parser), an entry of the macro,
+term-elaborator, command-elaborator or tactic attributes (`macro_rules`, `elab_rules`, `@[macro k]`, ...), or a
+constant whose type is a parser description, a parser, a macro or an elaborator. A macro or an elaborator of the
+spec that applies when the Mutants module is elaborated can give a mutant's text another meaning than the model's
+text has (the change at another site, a second change): nothing else can move a site. -/
+def customSyntax (env : Environment) (i : Nat) : Option String := Id.run do
+  if (Lean.Parser.parserExtension.ext.getModuleEntries env i).size > 0 then return some "a syntax, notation, macro or elab declaration (a parser entry)"
+  if (Lean.Elab.macroAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a macro (macro_rules or the macro attribute)"
+  if (Lean.Elab.Term.termElabAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a term elaborator"
+  if (Lean.Elab.Command.commandElabAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a command elaborator"
+  if (Lean.Elab.Tactic.tacticElabAttribute.ext.ext.getModuleEntries env i).size > 0 then return some "a tactic elaborator"
+  let kinds : List Name := [``Lean.ParserDescr, ``Lean.TrailingParserDescr, ``Lean.Macro, ``Lean.Elab.Term.TermElab,
+    ``Lean.Elab.Command.CommandElab, ``Lean.Elab.Tactic.Tactic, ``Lean.Parser.Parser, ``Lean.Parser.TrailingParser]
+  for ci in env.header.moduleData[i]!.constants do
+    if kinds.any (ci.type.isConstOf ·) then return some s!"the constant {ci.name} of type {ci.type}"
+  return none
 
 /-- Every import of this process. The reference import (`last`: the toolchain's modules, with their extension states,
 which Lean loads only with initializer execution enabled) is the last one: once it has started, any further import is
@@ -580,7 +773,16 @@ def run (path : String) : IO UInt32 := do
         else "is not among the modules the challenge imports"
       IO.println s!"SPEC-MUT-CONFIG the {what} module {mod} {why}"
       return 4
-  let env := ownMatchers env own
+  -- The syntax guard, ahead of every check on the mutants: no own module that the mutation module imports (the
+  -- model's module, the modules of mutation.imports, and what they import in turn) may declare syntax.
+  for mod in (ownClosure env own [a.mutantsModule.toName] {}).toList do
+    if let some i := env.getModuleIdx? mod then
+      if let some what := customSyntax env i.toNat then
+        IO.println s!"SPEC-MUT-CONFIG custom syntax in the model or the mutation imports: the module {mod} declares {what}"
+        return 4
+  -- The spec's matchers are registered in a copy used for inlining only (`ienv`); the kill and the equivalence are
+  -- compared in the environment as imported.
+  let ienv := ownMatchers env own
   let libR ← IO.FS.realPath lib
   searchPathRef.set [libR]
   let tc ← importOnce closed tcMods true
@@ -594,7 +796,7 @@ def run (path : String) : IO UInt32 := do
     IO.println s!"SPEC-MUT-CONFIG {shadows.size} module(s) with a toolchain module's name read from outside the toolchain's library directory: {shadows.toList.take 5}"
     return 4
   let x : TermElabM Unit := main a.ns a.model a.fns a.thms a.equiv a.permitted a.eqProofs a.required own
-    (some (a.modelModule.toName, a.mutantsModule.toName, tc))
+    (some (a.modelModule.toName, a.mutantsModule.toName, tc, ienv)) a.sites
   discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvMutCheck>", fileMap := default } { env }
   return 0
 

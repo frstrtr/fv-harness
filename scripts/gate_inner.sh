@@ -226,18 +226,19 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
       { echo "import $chal_mod"; echo "import FvSatProbe"
         echo "#eval FvSatProbe.main [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")]"   # plain names, checked above
       } > "$PB/Run.lean"
-      sbx --ro "$RUN/trusted" --ro "$PB" --chdir "$PB" --env LEAN_PATH "$lp:$PB" -- \
+      sbx --ro "$RUN/trusted" --ro "$PB" --chdir "$PB" --env LEAN_PATH "$PB:$lp" -- \
         timeout -k 10 "$FV_SAT_PROBE_TIMEOUT" prlimit --as="$((FV_SAT_PROBE_MEM_KB * 1024))" -- "$LEAN_TC/bin/lean" Run.lean
     ) > "$RUN/stages/spec_sat.probe.log" 2>&1
     prc=$?
     probe_why=""
-    if [ $prc -eq 124 ] || [ $prc -eq 137 ]; then probe_why="the TRIVIAL probe timed out (${FV_SAT_PROBE_TIMEOUT} s)"
+    if [ $prc -eq 124 ] || [ $prc -eq 137 ]; then probe_why="the TRIVIAL probe timed out (${FV_SAT_PROBE_TIMEOUT} s) or was killed (exit $prc)"
     elif [ $prc -ne 0 ]; then probe_why="the TRIVIAL probe exited $prc"
     else
       probe_why=$(jq -r '.theorem_names[]' "$cfg" | python3 -I -c '
 import sys
 names = set(sys.stdin.read().split()); seen = set(); done = 0; n = int(sys.argv[2])
-for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines():
+text = open(sys.argv[1], encoding="utf-8", errors="replace").read()   # lines end at \n alone, as for the awk merge below
+for line in (text[:-1] if text.endswith("\n") else text).split("\n") if text else []:
     if line.startswith("SPEC-SAT-TRIVIAL ") and line.count(" ") == 1 and line[17:] in names and line[17:] not in seen and not done:
         seen.add(line[17:])
     elif line == f"SPEC-SAT-PROBE-DONE {n}" and not done:
@@ -319,18 +320,38 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     # The generator's index: one "-- mutant: <mutant> <function>><image>,..." line per mutant (its substitution map).
     fns=$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/"\1@\2"/p' "$SM/generated.lean" | paste -sd, -)
     [ -n "$fns" ] || { echo "SPEC-MUT-CONFIG the generator produced no mutant index"; exit 4; }
+    # Each mutant's site, from the generator's own output (never from what the spec's build made of it): its kind, and
+    # its number among the sites of that kind in its function, with their count: "<mutant>@<kind>@<k>@<n>". The doc
+    # lines ("/-- mutant K of `f`: <kind> at ...") follow the index's order.
+    sites=$(python3 -I -c '
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+names = re.findall(r"^-- mutant: (\S+) \S+$", text, re.M)
+docs = re.findall(r"^/-- mutant (\d+) of `([^`\s]+)`: ([a-z0-9-]+) at ", text, re.M)
+if len(names) != len(docs) or not names: sys.exit(0)
+total = {}
+for _, fn, kind in docs: total[fn, kind] = total.get((fn, kind), 0) + 1
+seen = {}; out = []
+for name, (num, fn, kind) in zip(names, docs):
+    if not name.endswith("." + fn + "_mut" + num): sys.exit(0)
+    seen[fn, kind] = seen.get((fn, kind), 0) + 1
+    out.append("%s@%s@%d@%d" % (name, kind, seen[fn, kind], total[fn, kind]))
+print(" ".join(out))
+' "$SM/generated.lean")
+    [ -n "$sites" ] || { echo "SPEC-MUT-CONFIG the generator's output does not give one kind per indexed mutant"; exit 4; }
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     # The checker's inputs as JSON (no name is pasted into Lean source); the checker is elaborated against the toolchain
     # alone and imports the Challenge at run time; the spec's own modules are those that are not the toolchain's.
     jq --arg ns "$mns" --arg model "$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/^/$mns./" | paste -sd' ' -)" \
        --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/generated.lean" | paste -sd' ' -)" \
-       --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" '
+       --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" --arg sites "$sites" '
       {challenge: .challenge_module, ns: $ns, model: ($model | split(" ") | map(select(. != ""))),
        fns: ($fns | split(" ") | map(select(. != ""))), thms: .theorem_names, permitted: .permitted_axioms,
        equiv: [.mutation.equivalent // [] | .[] | $ns + "." + .mutant],
        eqProofs: [.mutation.equivalent // [] | .[] | select(has("proof")) | $ns + "." + .mutant + "@" + $ns + "." + .proof],
-       required: $required, modelModule: $modelmod, mutantsModule: $mmod}' "$cfg" > "$SM/args.json"
+       required: $required, modelModule: $modelmod, mutantsModule: $mmod,
+       sites: ($sites | split(" ") | map(select(. != "")))}' "$cfg" > "$SM/args.json"
     # Exit 4 (a SPEC-MUT-CONFIG line) when the challenge does not import mutation.module.
     sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" -- \
       "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
@@ -342,6 +363,8 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   elif ! names_match "$SM/expected.txt" "$RUN/stages/spec_mutation.log" SPEC-MUT; then
     echo "SPEC-MUT-COUNT the status lines are not one per mutant of the generator's list" >> "$RUN/stages/spec_mutation.log"; stage_set spec_mutation ERROR
   elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|NOTHEOREM|AXIOMS|NOMUTANT|BADCOPY|EQUIVBAD|EQUIVUNPROVED)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
+  # a mutant whose site could not be placed (the operator's occurrences in the model are not the text's sites): no verdict
+  elif grep -qE '^SPEC-MUT [^ ]+ ERROR ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
