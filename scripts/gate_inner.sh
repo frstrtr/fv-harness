@@ -268,7 +268,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     # The checker's inputs as JSON (no name is pasted into Lean source); the checker is elaborated against the toolchain
-    # alone and imports the Challenge at run time; the spec's own modules are those built in its tree.
+    # alone and imports the Challenge at run time; the spec's own modules are those that are not the toolchain's.
     jq --arg ns "$mns" --arg model "$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/^/$mns./" | paste -sd' ' -)" \
        --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/generated.lean" | paste -sd' ' -)" \
        --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" '
@@ -278,8 +278,8 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
        eqProofs: [.mutation.equivalent // [] | .[] | select(has("proof")) | $ns + "." + .mutant + "@" + $ns + "." + .proof],
        required: $required, modelModule: $modelmod, mutantsModule: $mmod}' "$cfg" > "$SM/args.json"
     # Exit 4 (a SPEC-MUT-CONFIG line) when the challenge does not import mutation.module.
-    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" \
-      --env FV_OWN_LIB "$RUN/trusted/.lake/build/lib/lean" -- "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
+    sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" -- \
+      "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL

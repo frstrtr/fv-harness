@@ -30,9 +30,12 @@ import of the spec would honestly change, reads BADCOPY: it fails closed, and th
 equivalent with a proof, or writes the operation so that the toolchain's instance applies.
 
 Run as `lean --run FvMutCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone, and
-imports the Challenge at run time (FV_CHALLENGE_PATH: the built tree's search path; FV_OWN_LIB: the tree's own build
-directory). So no module, macro or elaborator of the spec applies to the checker's code, and its inputs are JSON
-values, never Lean source.
+imports the Challenge at run time (FV_CHALLENGE_PATH: the built tree's search path). So no module, macro or elaborator
+of the spec applies to the checker's code, and its inputs are JSON values, never Lean source. The spec's own modules
+are all the imported modules that are not the toolchain's (`inToolchain`): wherever the locked lakefile puts the build
+(`buildDir`), and a dependency package's modules too. The challenge, model and mutation modules must be among them
+(SPEC-MUT-CONFIG otherwise). Cost: the helper search (`reachOwn`) then follows a dependency's constants as well, up to
+`reachBudget` constants; past it every mutant reads BADCOPY BUDGET (fail closed), never a pass.
 -/
 import Lean
 
@@ -103,22 +106,27 @@ partial def reach (env : Environment) (ns : Name) (todo : List Name) (seen : Nam
       | none => []
     reach env ns (used.filter (ns.isPrefixOf ·) ++ rest) (seen.insert c)
 
+/-- How many constants `reachOwn` may visit. -/
+def reachBudget : Nat := 200000
+
 /-- The constants reached from `todo` through constants declared in the spec's own modules (`own`): a definition outside
 the model (a helper in the Challenge, an instance) that a listed statement uses, and what it uses in turn. Constants
-of the toolchain or of a dependency are not followed: they cannot name the spec's model. Mapped names (`stop`) are
-reached but not followed. -/
-partial def reachOwn (env : Environment) (own : NameSet) (stop : List Name) (todo : List Name) (seen : NameSet) : NameSet :=
+of the toolchain are not followed: they cannot name the spec's model. Mapped names (`stop`) are reached but not
+followed. `none` when more than `fuel` constants would be visited. -/
+partial def reachOwn (env : Environment) (own : NameSet) (stop : List Name) (todo : List Name) (seen : NameSet)
+    (fuel : Nat := reachBudget) : Option NameSet :=
   match todo with
-  | [] => seen
+  | [] => some seen
   | c :: rest =>
-    if seen.contains c then reachOwn env own stop rest seen else
+    if seen.contains c then reachOwn env own stop rest seen fuel else
+    if fuel == 0 then none else
     let mine := match env.getModuleIdxFor? c with
       | some i => own.contains (env.header.moduleNames[i.toNat]!)
       | none => false
     let used := if !mine || stop.contains c then [] else match env.find? c with
       | some ci => (ci.value?.map (fun (v : Expr) => v.getUsedConstants.toList)).getD []
       | none => []
-    reachOwn env own stop (used ++ rest) (seen.insert c)
+    reachOwn env own stop (used ++ rest) (seen.insert c) (fuel - 1)
 
 /-- The module that declares `n`, if imported. -/
 def moduleOf (env : Environment) (n : Name) : Option Name :=
@@ -360,7 +368,9 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
   -- a definition outside the model that a listed statement uses (directly or through others) must not use a mapped
   -- function: the substitution would leave it calling the original, and the statement would mix the two
   let starts := thms.flatMap fun t => ((env.find? t).map (·.type.getUsedConstants.toList)).getD []
-  for c in (reachOwn env own dom starts {}).toList do
+  let some reached := reachOwn env own dom starts {}
+    | return some s!"BUDGET the listed statements reach more than {reachBudget} constants through the spec's own modules"
+  for c in reached.toList do
     unless dom.contains c || model.contains c do
       let used := ((env.find? c).bind (·.value?)).map (·.getUsedConstants.toList) |>.getD []
       if let some d := used.find? hits then
@@ -505,12 +515,11 @@ def inToolchain (lib rootR : System.FilePath) (p : System.FilePath) : IO Bool :=
   unless under lib p do return false   -- not found in the toolchain's library directory
   return under rootR (← IO.FS.realPath p)
 
-/-- Import the Challenge at run time (FV_CHALLENGE_PATH) and check; the spec's own modules are those whose .olean is in
-FV_OWN_LIB. -/
+/-- Import the Challenge at run time (FV_CHALLENGE_PATH) and check; the spec's own modules are the imported modules
+that are not the toolchain's. -/
 def run (path : String) : IO UInt32 := do
   let a : Args ← IO.ofExcept ((Json.parse (← IO.FS.readFile path)).bind fromJson?)
   let sp := ((← IO.getEnv "FV_CHALLENGE_PATH").getD "").splitOn ":" |>.filter (· != "") |>.map System.FilePath.mk
-  let some ownLib ← IO.getEnv "FV_OWN_LIB" | throw <| IO.userError "FV_OWN_LIB is not set"
   let some bin := (← IO.appPath).parent | throw <| IO.userError "no toolchain directory"
   let some root := bin.parent | throw <| IO.userError "no toolchain directory"
   initSearchPath root sp
@@ -520,10 +529,6 @@ def run (path : String) : IO UInt32 := do
   unless env.header.moduleNames.contains a.mutantsModule.toName do
     IO.println s!"SPEC-MUT-CONFIG the challenge module {a.challenge} does not import the mutation module {a.mutantsModule} (directly or transitively)"
     return 4
-  let mut own : NameSet := {}
-  for mod in env.header.moduleNames do
-    if ← (modToFilePath ownLib mod "olean").pathExists then own := own.insert mod
-  let env := ownMatchers env own
   -- The reference environment for an operator's instances (`toolchainInst`): the toolchain's modules alone, those
   -- whose .olean is, with every link resolved, inside the toolchain's directory. Instance synthesis needs their
   -- extension states, which Lean loads only with initializer execution enabled. So: the search path is first set to
@@ -534,10 +539,20 @@ def run (path : String) : IO UInt32 := do
   let rootR ← IO.FS.realPath root
   let mut tcMods : Array Import := #[]
   let mut shadows : Array Name := #[]
+  let mut own : NameSet := {}
   let lib := root / "lib" / "lean"
   for mod in env.header.moduleNames do
     if ← inToolchain lib rootR (← findOLean mod) then tcMods := tcMods.push { module := mod }
-    else if ← (modToFilePath lib mod "olean").pathExists then shadows := shadows.push mod
+    else
+      own := own.insert mod
+      if ← (modToFilePath lib mod "olean").pathExists then shadows := shadows.push mod
+  for (what, mod) in [("challenge", a.challenge), ("model", a.modelModule), ("mutation", a.mutantsModule)] do
+    unless own.contains mod.toName do
+      let why := if env.header.moduleNames.contains mod.toName then "is the toolchain's, not one of the spec's own modules"
+        else "is not among the modules the challenge imports"
+      IO.println s!"SPEC-MUT-CONFIG the {what} module {mod} {why}"
+      return 4
+  let env := ownMatchers env own
   let libR ← IO.FS.realPath lib
   searchPathRef.set [libR]
   let tc ← importOnce closed tcMods true

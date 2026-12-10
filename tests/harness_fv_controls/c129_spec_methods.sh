@@ -34,8 +34,8 @@
 #        file is not spec/challenge/<Module>.lean; (n) a module in mutation.imports adds a high-priority `Max Nat` that
 #        is 0, so mm n = min n n gets the "mutant" 0 and a kill: FAIL, BADCOPY MUTANT (not one min-max change); (o) a
 #        Challenge that does not import Mutants: FAIL, one SPEC-MUT-CONFIG line naming both modules, no NOMUTANT.
-#        Reds in the control: a checker without the mutant check passes (n); one without the import check reports
-#        every mutant of (o) NOMUTANT. Reds of (k)-(m): this control on v0.4.1 (red-v042.txt).
+#        Reds in the control: a checker without the mutant check passes (n); one without the import checks (the
+#        challenge imports the mutation module; the named modules are the spec's own) reports every mutant of (o) NOMUTANT. Reds of (k)-(m): this control on v0.4.1 (red-v042.txt).
 #        (p)-(s) what the comparison of a mutant with its original may pass over (v0.4.2: `Decidable` arguments, the
 #        spec's own matchers inlined, structure eta), each with the red that shows the limit:
 #        (p) a mutant whose text is `a + b` and whose term, through a macro of a module in mutation.imports, is
@@ -231,6 +231,13 @@ grep -q '^unsafe def kill_bump_mut2 : .* := kill_bump_mut2$' "$W/ku/project/$C" 
 #       MUTANT: a stated limit, it fails closed.
 #   Red of (t)-(v) in the control: a checker that takes any term over toolchain constants for the instance reads all
 #   three KILLED. Red of (t): this control on cd61807 (KILLED; red-v042.txt).
+#   (y) the spec's own modules are all that are not the toolchain's (review M2): (n) with `buildDir = ".lake/alt"` in
+#       the locked lakefile reads the same lines as (n); in (x) the links to toolchain files count as outside (more
+#       than 100 modules named; red: a checker judging by the resolved path alone names 1); the same directory mounted
+#       in the jail at <toolchain>/lib/lean-evil, a path that only a string comparison takes for the library
+#       directory: SPEC-MUT-CONFIG (red: a checker comparing strings gives verdict lines); a checker whose helper
+#       search may visit 1 constant reads every mutant BADCOPY BUDGET. Red of the buildDir case: this control on
+#       cd61807 (mm_mut1 KILLED, PASS; red-v042.txt).
 #   (x) the reference import (the toolchain's modules, with initializer execution enabled: Lean loads instance tables
 #       no other way). The checker alone, run as the gate runs it on (r)'s gate run, with a directory first on the
 #       search path that holds a "Std" of links to the toolchain's files and one module of the control's (Std.Time,
@@ -274,6 +281,7 @@ printf 'import SM.Model\n\nnamespace SM\n\ninstance (priority := high) hijackMax
 jq '.mutation.functions += ["mm"] | .mutation.imports += ["SM.Hijack"]' "$W/hj/project/comparator.json" > "$W/hj/c.json" && mv "$W/hj/c.json" "$W/hj/project/comparator.json"
 regen hj; add_thm hj mm_id 'mm_id (n : Nat) : mm n = n' 'simp [mm]'
 sed -i 's|^end SM$|theorem kill_mm_mut1 : ¬ ∀ (n : Nat), mm_mut1 n = n :=\n  fun h => absurd (h 1) (by decide)\n\nend SM|' "$W/hj/project/$C"
+variant hjb; cp -r "$W/hj/project/." "$W/hjb/project/"; sed -i '1s|^|buildDir = ".lake/alt"\n|' "$W/hjb/project/lakefile.toml"
 # (p)-(s): the limits of what the comparison passes over.
 ins() { python3 -I -c 'import sys; p, t = sys.argv[1], sys.argv[2]; s = open(p).read(); i = s.rindex("end SM"); open(p, "w").write(s[:i] + t + "\n\n" + s[i:])' "$1" "$2"; }   # ins FILE TEXT: before the last "end SM"
 MODEL="spec/challenge/SM/Model.lean"
@@ -433,8 +441,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -453,7 +461,8 @@ for h in "$HB2" "$HB2N"; do sed -i 's/^                body += \[f"\/-- `{c}` wi
 for h in "$HG" "$HB1N" "$HB2N"; do sed -i 's/^  if let some why ← copyCheck m mt ns model thms own then return s!"SPEC-MUT {mt} BADCOPY {why}"$/  -- c133 red: no copy check/' "$h/prover/FvMutCheck.lean"; done
 sed -i 's/^    if let some why ← mutantCheck m mt modelMod mutMod tc then return s!"SPEC-MUT {mt} BADCOPY {why}"$/    pure ()   -- c130 red: no mutant check/' "$HMS/prover/FvMutCheck.lean"
 sed -i 's/^  unless env.header.moduleNames.contains a.mutantsModule.toName do$/  unless true do   -- c130 red: no import check/' "$HNI/prover/FvMutCheck.lean"
-sed -i 's/^  for c in (reachOwn env own dom starts {}).toList do$/  for c in ([] : List Name) do   -- c133 red: no helper check/' "$HHL/prover/FvMutCheck.lean"
+sed -i 's/^    unless own.contains mod.toName do$/    unless own.contains mod.toName || what == "mutation" do   -- c130 red: the mutation module need not be imported/' "$HNI/prover/FvMutCheck.lean"
+sed -i 's/^  for c in reached.toList do$/  for c in ([] : List Name) do   -- c133 red: no helper check/' "$HHL/prover/FvMutCheck.lean"
 sed -i 's/^  let hits (c : Name) : Bool := dom.contains c$/  let hits (c : Name) : Bool := dom.any (·.isPrefixOf c)   -- c133 red: by name prefix/' "$HPF/prover/FvMutCheck.lean"
 cp "$HB1/scripts/spec_mutate.py" "$HDR/scripts/spec_mutate.py"   # the same wrong output as (e1): scaled not copied
 sed -i 's/^      let r := reach env ns \[g\] {}$/      let r : NameSet := ((((env.find? g).bind (·.value?)).map (·.getUsedConstants.toList)).getD []).foldl (fun s n => s.insert n) {}   -- c133 red: no auxiliaries followed/' "$HDR/prover/FvMutCheck.lean"
@@ -470,12 +479,16 @@ sed -i 's/^      isDefEq i body$/      pure true   -- c130 red: any toolchain te
 sed -i 's|^  searchPathRef.set \[libR\]$|  -- c130 red: the search path kept for the reference import|' "$HSP/prover/FvMutCheck.lean"
 sed -i 's|^  searchPathRef.set \[libR\]$|  -- c130 red: the reference environment unchecked|; s|^    unless ← inToolchain libR rootR (← findOLean mod) do$|    unless true do|; s|^  unless shadows.isEmpty do$|  unless true do|' "$HPC/prover/FvMutCheck.lean"
 sed -i 's|^  let tc ← importOnce closed tcMods true$|&\n  discard <\| importOnce closed #[{ module := a.challenge.toName }] false   -- c130 red: an import after the reference import|' "$HLI/prover/FvMutCheck.lean"
-redok=1; grep -q 'c130 red: any toolchain term taken as the instance' "$HTI/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the search path kept' "$HSP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: an import after the reference import' "$HLI/prover/FvMutCheck.lean" || redok=0
+sed -i 's|^  unless under lib p do return false   -- not found in the toolchain.s library directory$|  -- c130 red: judged by the resolved path alone|' "$HRP/prover/FvMutCheck.lean"
+sed -i 's|^def under (dir p : System.FilePath) : Bool := .*$|def under (dir p : System.FilePath) : Bool := p.toString.startsWith dir.toString   -- c130 red: string prefix|' "$HSX/prover/FvMutCheck.lean"
+sed -i 's|^def reachBudget : Nat := 200000$|def reachBudget : Nat := 1   -- c133: a budget of one constant|' "$HBG/prover/FvMutCheck.lean"
+redok=1; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
+grep -q 'c130 red: any toolchain term taken as the instance' "$HTI/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the search path kept' "$HSP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: an import after the reference import' "$HLI/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: the reference environment unchecked' "$HPC/prover/FvMutCheck.lean" && grep -q '^    unless true do$' "$HPC/prover/FvMutCheck.lean" && grep -q '^  unless true do$' "$HPC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: proofs never required' "$HRQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every instance passed over' "$HIX/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every matcher entry registered' "$HMX/prover/FvMutCheck.lean" || redok=0
 [ "$(grep -c 'c130 red: no structure eta' "$HNE/prover/FvMutCheck.lean")" = 4 ] || redok=0; grep -q 'c130 red: only the first difference counted' "$HMD/prover/FvMutCheck.lean" || redok=0
 [ "$(grep -c 'c130 red: eta without comparing the fields' "$HEA/prover/FvMutCheck.lean")" = 4 ] || redok=0; grep -q 'c130 red: eta for a recursive structure too' "$HRG/prover/FvMutCheck.lean" || redok=0
-grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: no mutant check' "$HMS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: no import check' "$HNI/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no helper check' "$HHL/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
+grep -q 'c133 red: no scopes' "$HU/scripts/spec_mutate.py" || redok=0; grep -q 'c130 red: no mutant check' "$HMS/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: no import check' "$HNI/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the mutation module need not be imported' "$HNI/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no helper check' "$HHL/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: equivalences unchecked' "$HEQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: matchers only' "$HSC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c133 red: by name prefix' "$HPF/prover/FvMutCheck.lean" || redok=0; grep -q 'c133 red: no auxiliaries followed' "$HDR/prover/FvMutCheck.lean" || redok=0
 for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/spec_mutate.py" || redok=0; done
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || redok=0; done
@@ -485,7 +498,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm shd nm mfo hj noimp hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -606,6 +619,8 @@ x=$(gate mfo); [ "$x" = 1 ] && lg mfo spec_mutation | grep -q "^SPEC-MUT-CONFIG 
 x=$(gate hj); [ "$x" = 1 ] && lg hj spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 BADCOPY MUTANT SM.mm_mut1 is not SM.mm with one min-max change' \
   && [ "$(lg hj spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
   || r+="(n) a mutant elaborated with the spec's own instance: exit=$x [$(lg hj spec_mutation | grep -E 'mm_mut|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate hjb); [ "$x" = 1 ] && [ -d "$W/hjb/run/trusted/.lake/alt" ] && cmp -s <(lg hjb spec_mutation | grep '^SPEC-MUT') <(lg hj spec_mutation | grep '^SPEC-MUT') \
+  || r+="(y) (n) with buildDir = .lake/alt: exit=$x [$(lg hjb spec_mutation | grep -E 'mm_mut|CONFIG|error' | tr '\n' ' ' | cut -c1-200)], expected (n)'s lines; "
 x=$(gate hlp); [ "$x" = 1 ] && [ "$(lg hlp spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] BADCOPY HELPER SM.refBump uses SM.bump, but is not a model function')" = 3 ] \
   || r+="(c133 i) a helper outside the model: exit=$x [$(lg hlp spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate noimp); [ "$x" = 1 ] && lg noimp spec_mutation | grep -qx 'SPEC-MUT-CONFIG the challenge module Challenge does not import the mutation module Mutants (directly or transitively)' \
@@ -635,7 +650,18 @@ bad hm tlt_mut1 'is not SM\.tlt with one lt-le change' || r+="(w) a swap to the 
 # as Std/Time.olean, a module of the control's with an initializer that prints a marker.
 ckrun() { # ckrun LABEL GATE-RUN SEARCH-PATH [HARNESS]: the checker's exit code; its output in $W/ck/LABEL.log
   local d="$W/ck/$1" h="${4:-$ROOT}"; mkdir -p "$d"; cp "$h/prover/FvMutCheck.lean" "$d/"; cp "$2/spec_mutation/args.json" "$d/"
-  sbx --ro "$2/trusted" --ro "$W/ck" --chdir "$d" --env FV_CHALLENGE_PATH "$3" --env FV_OWN_LIB "$2/trusted/.lake/build/lib/lean" -- \
+  sbx --ro "$2/trusted" --ro "$W/ck" --chdir "$d" --env FV_CHALLENGE_PATH "$3" -- \
+    "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$d/args.json" > "$d.log" 2>&1; echo $?
+}
+ckevil() { # ckevil LABEL GATE-RUN [HARNESS]: as ckrun, in a jail of the same shape where the shadow directory is mounted at
+  # <toolchain>/lib/lean-evil (the toolchain's lib directory is a tmpfs there, its entries bound back read-only), first
+  # on the search path
+  local d="$W/ck/$1" h="${3:-$ROOT}" b=() e; mkdir -p "$d"; cp "$h/prover/FvMutCheck.lean" "$d/"; cp "$2/spec_mutation/args.json" "$d/"
+  for e in "$LEAN_TC/lib"/*; do b+=(--ro-bind "$e" "$e"); done
+  capped bwrap --unshare-all --die-with-parent --new-session --ro-bind / / --tmpfs /home --tmpfs /root --tmpfs /tmp --tmpfs /run/user \
+    --dev /dev --proc /proc --dir /tmp/home --ro-bind "$LEAN_TC" "$LEAN_TC" --tmpfs "$LEAN_TC/lib" "${b[@]}" --ro-bind "$SHD" "$LEAN_TC/lib/lean-evil" \
+    --ro-bind "$2/trusted" "$2/trusted" --ro-bind "$W/ck" "$W/ck" --clearenv --setenv HOME /tmp/home --setenv PATH "$LEAN_TC/bin:/usr/bin:/bin" \
+    --setenv LEAN_ABORT_ON_PANIC 1 --setenv FV_CHALLENGE_PATH "$LEAN_TC/lib/lean-evil:$2/trusted/.lake/build/lib/lean" --chdir "$d" -- \
     "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$d/args.json" > "$d.log" 2>&1; echo $?
 }
 ckl() { cat "$W/ck/$1.log" 2>/dev/null; }
@@ -648,14 +674,22 @@ if [ ! -s "$SHD/Std/Time.olean" ] || [ ! -f "$NXR/spec_mutation/args.json" ]; th
 else
   x=$(ckrun plain "$NXR" "$NXL"); [ "$x" = 0 ] && cmp -s <(ckl plain | grep '^SPEC-MUT') <(lg nx spec_mutation | grep '^SPEC-MUT' | grep -v '^SPEC-MUT-ZERO') \
     || r+="(x) the checker alone on (r)'s run does not read the gate's lines: exit=$x [$(ckl plain | tail -2 | tr '\n' ' ' | cut -c1-160)]; "
-  x=$(ckrun shadow "$NXR" "$SHD:$NXL"); [ "$x" = 4 ] && ckl shadow | grep -qE "^SPEC-MUT-CONFIG [0-9]+ module\(s\) with a toolchain module's name read from outside the toolchain's library directory" \
+  x=$(ckrun shadow "$NXR" "$SHD:$NXL"); [ "$x" = 4 ] && ckl shadow | grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name read from outside the toolchain's library directory" \
     && ! ckl shadow | grep -q 'SHADOW INITIALIZER RAN' && ! ckl shadow | grep -q '^SPEC-MUT ' \
     || r+="(x) modules named like the toolchain's first on the search path: exit=$x [$(ckl shadow | tail -2 | tr '\n' ' ' | cut -c1-240)], expected SPEC-MUT-CONFIG, no verdict line; "
+  x=$(ckevil evil "$NXR"); [ "$x" = 4 ] && ckl evil | grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name" && ! ckl evil | grep -q '^SPEC-MUT ' \
+    || r+="(y) the directory at <toolchain>/lib/lean-evil: exit=$x [$(ckl evil | tail -2 | tr '\n' ' ' | cut -c1-240)], expected SPEC-MUT-CONFIG; "
   if [ $redok = 1 ]; then
     x=$(ckrun pathkept "$NXR" "$SHD:$NXL" "$HSP"); [ "$x" = 4 ] && ckl pathkept | grep -q '^SPEC-MUT-CONFIG the reference environment holds the module Std\.[A-Za-z0-9_.]*, which is not the toolchain' \
       || r+="(red x) a checker that keeps the search path for the reference import: exit=$x [$(ckl pathkept | tail -2 | tr '\n' ' ' | cut -c1-240)], expected the reference environment's own check to stop it; "
     x=$(ckrun unchecked "$NXR" "$SHD:$NXL" "$HPC"); [ "$x" = 0 ] && ckl unchecked | grep -q '^SPEC-MUT-SCORE ' \
       || r+="(red x) a checker that neither sets the search path nor checks the reference environment: exit=$x [$(ckl unchecked | tail -2 | tr '\n' ' ' | cut -c1-240)], expected verdict lines; "
+    x=$(ckrun resolved "$NXR" "$SHD:$NXL" "$HRP"); [ "$x" = 4 ] && ckl resolved | grep -q "^SPEC-MUT-CONFIG 1 module(s) with a toolchain module's name" \
+      || r+="(red y) a checker judging by the resolved path alone: exit=$x [$(ckl resolved | tail -1 | cut -c1-200)], expected 1 module named; "
+    x=$(ckevil evilstr "$NXR" "$HSX"); [ "$x" = 0 ] && ckl evilstr | grep -q '^SPEC-MUT-SCORE ' \
+      || r+="(red y) a checker comparing paths as strings, the directory at lib/lean-evil: exit=$x [$(ckl evilstr | tail -2 | tr '\n' ' ' | cut -c1-200)], expected verdict lines; "
+    x=$(gate a "$HBG" budget); [ "$x" = 1 ] && [ "$(lg a spec_mutation budget | grep -cE '^SPEC-MUT SM\.bump_mut[123] BADCOPY BUDGET ')" = 3 ] \
+      || r+="(y) a helper search with a budget of one constant: exit=$x [$(mline a 'bump_mut[123]' budget)], expected three BADCOPY BUDGET; "
     x=$(ckrun lateimport "$NXR" "$NXL" "$HLI"); [ "$x" != 0 ] && [ "$x" != 4 ] && ckl lateimport | grep -q 'an import after the reference import is refused' && ! ckl lateimport | grep -q '^SPEC-MUT-SCORE ' \
       || r+="(red x) an import after the reference import: exit=$x [$(ckl lateimport | tail -2 | tr '\n' ' ' | cut -c1-200)], expected refused, no score; "
   fi
@@ -682,7 +716,7 @@ if [ $redok = 1 ]; then
 fi
 if [ $redok = 1 ]; then
   x=$(gate noimp "$HNI" noimport); [ "$x" = 1 ] && [ "$(lg noimp spec_mutation noimport | grep -cE '^SPEC-MUT SM.bump_mut[123] NOMUTANT$')" = 3 ] \
-    || r+="(red o) a checker without the import check: exit=$x, expected three NOMUTANT; "
+    || r+="(red o) a checker without the import checks: exit=$x [$(lg noimp spec_mutation noimport | head -3 | tr '\n' ' ' | cut -c1-200)], expected three NOMUTANT; "
   x=$(gate hj "$HMS" nomut); [ "$x" = 0 ] && lg hj spec_mutation nomut | grep -qx 'SPEC-MUT SM.mm_mut1 KILLED SM.mm_id' \
     || r+="(red n) a checker without the mutant check: exit=$x, expected PASS, mm_mut1 KILLED; "
   x=$(gate hlp "$HHL" nohelper); [ "$x" = 0 ] && [ "$(lg hlp spec_mutation nohelper | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
@@ -693,7 +727,7 @@ if [ $redok = 1 ]; then
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
 fi
 if [ -z "$r" ]; then
-  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red"
+  echo "c130_spec_mutation OK (a) PASS, score 3 of 3 killed; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing, links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red"
 else echo "c130_spec_mutation WRONG $r"; rc_all=1; fi
 
 # c133: global substitution
