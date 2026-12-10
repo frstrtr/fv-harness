@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""spec_lint.py CHALLENGE-DIR: policy lint over the spec side (every *.lean file under spec/challenge).
+"""spec_lint.py TREE: policy lint over the spec side of a project tree: every *.lean file of TREE outside .lake and
+spec/solution (the solution has its own lint), the lakefile and the package manifest.
 
 The spec's own code is compiled by the gate, and what it runs while it is compiled can change what the spec checkers
 later read (a macro registered by an initializer, a theorem stored without the kernel's check, a rewritten build
@@ -12,6 +13,14 @@ comments:
   set_option debug.*  skipKernelTC
   implemented_by extern unsafe
   syntax macro macro_rules elab elab_rules notation infix infixl infixr prefix postfix declare_syntax_cat
+
+The build's own configuration is the spec author's as well, and runs or steers the build:
+
+  lakefile.lean                    refused (it is Lean code that Lake runs)
+  lakefile.toml                    only the keys name, version, defaultTargets and [[lean_lib]] tables with name,
+                                   srcDir, roots, globs: no require, no other table, no options, plugins or
+                                   arguments for the compiler
+  lake-manifest.json               must list no package
 
 One line per finding, "SPEC-LINT <file>:<line>: <what>", and exit 1; "SPEC-LINT clean <n> file(s)" and exit 0. It
 fails closed: a file that is no regular file or no UTF-8, and a line whose comments cannot be told from its strings
@@ -70,23 +79,68 @@ def lint(path, rel):
     return sorted(found)
 
 
+TOP_KEYS = {"name", "version", "defaultTargets"}
+LIB_KEYS = {"name", "srcDir", "roots", "globs"}
+
+
+def lint_lakefile(root):
+    """Findings (file, line, what) for the lakefile and the manifest of the tree."""
+    out = []
+    if os.path.lexists(os.path.join(root, "lakefile.lean")):
+        out.append(("lakefile.lean", 0, "a lakefile.lean (Lean code that Lake runs): use lakefile.toml"))
+    p = os.path.join(root, "lakefile.toml")
+    if os.path.islink(p) or not os.path.isfile(p):
+        out.append(("lakefile.toml", 0, "missing or not a regular file"))
+    else:
+        try:
+            lines = open(p, "rb").read().decode("utf-8").split("\n")
+        except (OSError, UnicodeDecodeError):
+            lines = None; out.append(("lakefile.toml", 0, "cannot be read as UTF-8 text"))
+        table = None
+        for no, line in enumerate(lines or [], 1):
+            t = line.strip()
+            if not t or t.startswith("#"): continue
+            if t.startswith("["):
+                table = t
+                if t != "[[lean_lib]]": out.append(("lakefile.toml", no, f"the table {t[:40]} (only [[lean_lib]] is allowed)"))
+                continue
+            m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=", t)
+            if not m:
+                out.append(("lakefile.toml", no, "a line that is no plain key = value, table header or comment")); continue
+            if m.group(1) not in (TOP_KEYS if table is None else LIB_KEYS):
+                out.append(("lakefile.toml", no, f"the key {m.group(1)} (allowed: {' '.join(sorted(TOP_KEYS if table is None else LIB_KEYS))})"))
+    p = os.path.join(root, "lake-manifest.json")
+    if os.path.lexists(p):
+        try:
+            import json
+            pk = json.loads(open(p, "rb").read().decode("utf-8")).get("packages")
+            if pk != []: out.append(("lake-manifest.json", 0, "lists a package (a dependency's code is built and not read here)"))
+        except Exception as e:
+            out.append(("lake-manifest.json", 0, f"cannot be read ({type(e).__name__})"))
+    return out
+
+
 def main():
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
-        print("SPEC-LINT usage: spec_lint.py CHALLENGE-DIR (a directory)"); return 2
+        print("SPEC-LINT usage: spec_lint.py TREE (a directory)"); return 2
     root, hits, n = sys.argv[1], 0, 0
+    for rel, no, what in lint_lakefile(root):
+        print(f"SPEC-LINT {rel}:{no}: {what}"); hits += 1
     for d, dirs, files in os.walk(root):
+        if d == root: dirs[:] = [x for x in dirs if x not in (".lake", ".git")]
+        if os.path.relpath(d, root) == "spec": dirs[:] = [x for x in dirs if x != "solution"]
         dirs.sort()
         for f in sorted(files) + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
             p = os.path.join(d, f); rel = os.path.relpath(p, root)
             if os.path.islink(p) or not os.path.isfile(p):
                 print(f"SPEC-LINT {rel}:0: not a regular file"); hits += 1; continue
-            if not f.endswith(".lean"): continue
+            if not f.endswith(".lean") or rel == "lakefile.lean": continue
             n += 1
             for no, what in lint(p, rel):
                 print(f"SPEC-LINT {rel}:{no}: {what}"); hits += 1
     if hits: return 1
     if not n:
-        print("SPEC-LINT no .lean file under the challenge directory"); return 1
+        print("SPEC-LINT no .lean file in the tree"); return 1
     print(f"SPEC-LINT clean {n} file(s)"); return 0
 
 

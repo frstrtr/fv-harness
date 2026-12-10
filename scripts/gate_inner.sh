@@ -117,6 +117,23 @@ if [ "$got" != "$want" ]; then
 fi
 stage_set config PASS
 
+# ---- spec lint: before anything is built ------------------------------------------------------------
+# The spec side is the spec author's, and Lake runs what it holds: a lakefile.lean, an #eval, an initializer. So the
+# lint (scripts/spec_lint.py: the .lean files of the trusted tree, its lakefile and its manifest) comes before the
+# first lake invocation of the gate. A finding: nothing is built; both spec stages are ERROR with the lint's lines
+# ("SPEC-LINT <file>:<line>: <what>") as their log, every other stage is SKIP "not run: spec lint refused", and
+# verify_proof.sh gives ERROR, exit 3 (stages/spec_lint.refused). The spec stages run the lint again (a second layer).
+spec_lint() {
+  python3 -I -B "$HERE/spec_lint.py" "$RUN/trusted"
+}
+if ! spec_lint > "$RUN/stages/spec_lint.log" 2>&1; then
+  for s in spec_sat spec_mutation; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+  for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
+    echo "not run: spec lint refused" > "$RUN/stages/$s.log"; stage_set "$s" SKIP; done
+  : > "$RUN/stages/spec_lint.refused"
+  exit 0
+fi
+
 chal_mod=$(jq -r .challenge_module "$cfg")
 sol_mod=$(jq -r .solution_module "$cfg")
 # Export targets, mirroring Lake's own comparator (Lake/CLI/Check.lean @ v4.36.0: builtinTargets,
@@ -188,12 +205,6 @@ not_matching() { # not_matching FILE REGEX JQ-EXPR -> the values that are not st
 plain_names() { not_matching "$1" "$PLAIN_NAME" "$2"; }   # plain_names FILE JQ-EXPR: nothing if all are plain names
 # One status line per listed name, no more and no fewer: names_match EXPECTED-FILE LOG PREFIX
 names_match() { cmp -s <(LC_ALL=C sort "$1") <(awk -v p="$3" '$1 == p {print $2}' "$2" | LC_ALL=C sort); }
-
-# The spec lint (scripts/spec_lint.py), first in both spec stages: the spec side may hold no code that runs while it is
-# built, nor syntax of its own. A finding is the stage's ERROR (no verdict), its lines "SPEC-LINT <file>:<line>: <what>".
-spec_lint() {
-  python3 -I -B "$HERE/spec_lint.py" "$RUN/trusted/spec/challenge"
-}
 
 # Kernel replay of what a spec stage accepted. The checkers read the built spec, and "stored as a theorem" is not
 # "checked by the kernel" (a declaration can be added with the check switched off). So every accepted companion, kill

@@ -344,6 +344,8 @@ AUDIT=(lint comparator_native export comparator_export con_leche con_ron con_lec
 # failed). It wins over FAIL; only BLOCKED (a changed tree) comes first.
 if [ "$(stage_get disk)" = ERROR ]; then cat "$RUN/stages/disk.log" 2>/dev/null; finish 3 ERROR; fi
 if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
+# The spec lint refused the spec before anything was built: no verdict, whatever the solution's lint said.
+if [ -e "$RUN/stages/spec_lint.refused" ]; then cat "$RUN/stages/spec_lint.log" 2>/dev/null; finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
 if any FAIL spec_sat spec_mutation; then finish 1 FAIL; fi
 for s in spec_sat spec_mutation; do   # PASS, or SKIP for a lock before v0.4.0 (recorded; CLOSE refuses it)
