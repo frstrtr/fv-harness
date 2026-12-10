@@ -8,8 +8,8 @@ For every theorem the gate names (comparator.json `theorem_names`), elaborated a
   permitted axioms (no `sorryAx`). A missing, mistyped or unproved companion means the hypotheses are not shown
   satisfiable: the theorem could be true only because nothing meets them.
 - a theorem without hypotheses needs no companion.
-- (a') every statement is also tried with `decide` and `rfl`, briefly. One that closes is listed TRIVIAL: labels only,
-  never a verdict (a simple statement is allowed, but a reviewer should see it).
+- (a') TRIVIAL labels (statements `decide` or `rfl` closes) are NOT computed here: prover/FvSatProbe.lean computes them
+  in a separate, label-only process (v0.4.2), and the gate adds them to these lines. Labels only, never a verdict.
 
 Output, one line per theorem, parsed by the gate:
   SPEC-SAT <name> OK|NOHYP|MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM [TRIVIAL]
@@ -19,8 +19,8 @@ shape: the spec owner restates it).
 
 Run as `lean --run FvSpecCheck.lean ARGS.json` (v0.4.2): the checker is elaborated against the toolchain alone and
 imports the Challenge at run time (FV_CHALLENGE_PATH), so no module, macro or elaborator of the spec applies to its
-code, and its inputs are JSON values, never Lean source. (The TRIVIAL probes run tactics in the Challenge's
-environment, which may define its own: they give labels only.)
+code, and its inputs are JSON values, never Lean source. The run-time import has no instance tables (no environment
+extension state is loaded, so nothing of the spec runs), which is why the TRIVIAL probe lives elsewhere.
 -/
 import Lean
 
@@ -62,31 +62,11 @@ def expectedSat (ty : Expr) : MetaM Expected :=
       e := mkApp2 (mkConst ``Exists [u]) α body
     return .some e
 
-/-- Whether `tac` closes `stmt`: a bounded probe. It runs with its own small recursion depth and heartbeat budget, and
-any exception, including the runtime ones (maximum recursion depth, heartbeats: `decide` over a bounded ∀ with a large
-bound), only makes the probe inconclusive: not TRIVIAL, and never the end of the run. -/
-def closesBy (stmt : Expr) (tac : TSyntax `tactic) : TermElabM Bool := do
-  let saved ← saveState
-  tryCatchRuntimeEx
-    (do
-      let ok ← withTheReader Core.Context (fun c => { c with maxRecDepth := 512, maxHeartbeats := 50000 * 1000 }) <|
-        withCurrHeartbeats do
-          let mv ← mkFreshExprMVar stmt
-          let gs ← Tactic.run mv.mvarId! (Tactic.evalTactic tac)
-          pure gs.isEmpty
-      saved.restore
-      return ok)
-    (fun _ => do saved.restore; return false)
-
-def trivial (stmt : Expr) : TermElabM Bool := do
-  if ← closesBy stmt (← `(tactic| decide)) then return true
-  closesBy stmt (← `(tactic| (intros; rfl)))
-
 def checkOne (n : Name) (permitted : List Name) : TermElabM String := do
   let env ← getEnv
   let some ci := env.find? n | return s!"SPEC-SAT {n} NOTHEOREM"
   let ty := ci.type
-  let tr := if ← trivial ty then " TRIVIAL" else ""
+  let tr := ""   -- TRIVIAL labels come from FvSatProbe (a separate process); the gate merges them
   match ← expectedSat ty with
   | .none => return s!"SPEC-SAT {n} NOHYP{tr}"
   | .dependent => return s!"SPEC-SAT {n} DEPENDENT{tr}"

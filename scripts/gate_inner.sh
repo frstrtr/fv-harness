@@ -193,7 +193,12 @@ names_match() { cmp -s <(LC_ALL=C sort "$1") <(awk -v p="$3" '$1 == p {print $2}
 # Every listed theorem with hypotheses needs a proved spec-side companion <name>_sat whose type is its hypotheses
 # holding together on an instance (prover/FvSpecCheck.lean, run against the built solution-free tree). A spec opts in
 # with comparator.json "spec_methods" (v0.4.0 locks); an older lock gets SKIP with the reason, which CLOSE refuses
-# without --reduced-coverage. A statement that decide or rfl closes is listed TRIVIAL (labels only).
+# without --reduced-coverage. A statement that decide or rfl closes is listed TRIVIAL (labels only): the TRIVIAL probe
+# (prover/FvSatProbe.lean) runs AFTER the verdict checker, as a separate process in its own sandbox under a timeout
+# (FV_SAT_PROBE_TIMEOUT) and a memory cap (FV_SAT_PROBE_MEM_KB), with the Challenge imported the ordinary way (the
+# tactics need its instance tables, so the spec's own code runs there): it can only add or suppress labels. Its output is
+# parsed strictly (only "SPEC-SAT-TRIVIAL <listed name>", each once, and its done line); anything else, a non-zero exit
+# or the timeout is ERROR, unless the verdict is already FAIL. The verdict lines get " TRIVIAL" appended, as before.
 if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
   check_trees spec_sat trusted:1
   SS="$RUN/spec_sat"; mkdir -p "$SS"
@@ -206,15 +211,57 @@ if jq -e '(.spec_methods // []) | index("sat")' "$cfg" > /dev/null 2>&1; then
     # The checker is elaborated against the toolchain alone (no LEAN_PATH) and imports the Challenge at run time.
     sbx --ro "$RUN/trusted" --ro "$SS" --chdir "$SS" --env FV_CHALLENGE_PATH "$lp" -- \
       "$LEAN_TC/bin/lean" --run FvSpecCheck.lean "$SS/args.json"
-  ) > "$RUN/stages/spec_sat.log" 2>&1
+  ) > "$RUN/stages/spec_sat.verdict.log" 2>&1
   rc=$?
   n=$(jq '.theorem_names | length' "$cfg")
   jq -r '.theorem_names[]' "$cfg" > "$SS/expected.txt" 2>/dev/null
+  # The TRIVIAL probe (labels only), only after a complete verdict run.
+  probe_why="not run (the verdict checker did not complete)"
+  if [ $rc -eq 0 ] && grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.verdict.log"; then
+    (
+      PB="$SS/probe"; mkdir -p "$PB"
+      lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
+      cp "$HERE/../prover/FvSatProbe.lean" "$PB/FvSatProbe.lean"
+      sbx --rw "$PB" --chdir "$PB" -- "$LEAN_TC/bin/lean" -o "$PB/FvSatProbe.olean" FvSatProbe.lean || exit 3
+      { echo "import $chal_mod"; echo "import FvSatProbe"
+        echo "#eval FvSatProbe.main [$(jq -r '.theorem_names | map("\"" + . + "\"") | join(", ")' "$cfg")]"   # plain names, checked above
+      } > "$PB/Run.lean"
+      sbx --ro "$RUN/trusted" --ro "$PB" --chdir "$PB" --env LEAN_PATH "$lp:$PB" -- \
+        timeout -k 10 "$FV_SAT_PROBE_TIMEOUT" prlimit --as="$((FV_SAT_PROBE_MEM_KB * 1024))" -- "$LEAN_TC/bin/lean" Run.lean
+    ) > "$RUN/stages/spec_sat.probe.log" 2>&1
+    prc=$?
+    probe_why=""
+    if [ $prc -eq 124 ] || [ $prc -eq 137 ]; then probe_why="the TRIVIAL probe timed out (${FV_SAT_PROBE_TIMEOUT} s)"
+    elif [ $prc -ne 0 ]; then probe_why="the TRIVIAL probe exited $prc"
+    else
+      probe_why=$(jq -r '.theorem_names[]' "$cfg" | python3 -I -c '
+import sys
+names = set(sys.stdin.read().split()); seen = set(); done = 0; n = int(sys.argv[2])
+for line in open(sys.argv[1], encoding="utf-8", errors="replace").read().splitlines():
+    if line.startswith("SPEC-SAT-TRIVIAL ") and line.count(" ") == 1 and line[17:] in names and line[17:] not in seen and not done:
+        seen.add(line[17:])
+    elif line == f"SPEC-SAT-PROBE-DONE {n}" and not done:
+        done = 1
+    else:
+        print(f"unexpected TRIVIAL probe output: {line[:120]!r}"); sys.exit(0)
+if not done: print("the TRIVIAL probe gave no done line")
+' "$RUN/stages/spec_sat.probe.log" "$n")
+    fi
+  fi
+  # The stage log: the verdict lines, with " TRIVIAL" appended for each probed name (the v0.4.1 format).
+  if [ -z "$probe_why" ]; then
+    awk 'NR == FNR { if ($1 == "SPEC-SAT-TRIVIAL") t[$2] = 1; next }
+         $1 == "SPEC-SAT" && ($2 in t) { print $0 " TRIVIAL"; next } { print }' \
+      "$RUN/stages/spec_sat.probe.log" "$RUN/stages/spec_sat.verdict.log" > "$RUN/stages/spec_sat.log"
+  else
+    { cat "$RUN/stages/spec_sat.verdict.log"; echo "SPEC-SAT-PROBE-ERROR $probe_why"; } > "$RUN/stages/spec_sat.log"
+  fi
   if [ $rc -eq 4 ]; then stage_set spec_sat FAIL
   elif [ $rc -ne 0 ] || ! grep -q "^SPEC-SAT-DONE $n\$" "$RUN/stages/spec_sat.log"; then stage_set spec_sat ERROR
   elif ! names_match "$SS/expected.txt" "$RUN/stages/spec_sat.log" SPEC-SAT; then
     echo "SPEC-SAT-COUNT the status lines are not one per listed theorem" >> "$RUN/stages/spec_sat.log"; stage_set spec_sat ERROR
   elif grep -qE '^SPEC-SAT [^ ]+ (MISSING|TYPE|AXIOMS|DEPENDENT|NOTHEOREM)' "$RUN/stages/spec_sat.log"; then stage_set spec_sat FAIL
+  elif [ -n "$probe_why" ]; then stage_set spec_sat ERROR
   else stage_set spec_sat PASS; fi
   grep -E '^SPEC-SAT [^ ]+ .*TRIVIAL' "$RUN/stages/spec_sat.log" | awk '{print $2}' > "$RUN/spec_sat_trivial.txt"
 else

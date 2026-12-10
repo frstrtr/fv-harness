@@ -10,9 +10,15 @@
 #   c129 (a) the spec as shipped: PASS, spec_sat PASS; (b) a companion removed: FAIL, MISSING; (c) a weaker companion
 #        (one hypothesis dropped): FAIL, TYPE; (d) a statement with unsatisfiable hypotheses (h : n < 0) and no
 #        possible companion: FAIL, MISSING, and listed TRIVIAL; (e) a statement true by rfl added: PASS, listed in
-#        spec_sat_trivial; (f) no spec_methods: spec_sat and spec_mutation SKIP with the reason, the gate PASS (CLOSE
+#        spec_sat_trivial (the TRIVIAL labels come from a separate, label-only probe process, v0.4.2); (f) no spec_methods: spec_sat and spec_mutation SKIP with the reason, the gate PASS (CLOSE
 #        then needs --reduced-coverage: formal_task.py's gap rule). Red: (b), (c) and (d) through a harness copy
 #        without the spec_sat stage: PASS.
+#   c129 (i) a spec module whose initialiser prints a forged probe line ("SPEC-SAT-TRIVIAL SM.bogus") while the Challenge
+#        is imported for the TRIVIAL probe: spec_sat ERROR (unexpected probe output), the verdict lines untouched; (j) one
+#        whose initialiser sleeps longer than the probe's timeout (a harness copy with FV_SAT_PROBE_TIMEOUT=15): spec_sat
+#        ERROR (timed out). Reds: a harness copy that accepts any probe output passes (i); one with no effective timeout
+#        passes (j) once the sleep ends. (red g) now expects the probe's failure as SPEC-SAT-PROBE-ERROR (the verdict
+#        checker still completes).
 #   c130 (a) PASS with spec_mutation PASS, score 3 0 3; (b) a kill removed: FAIL, SURVIVES; (c) a kill about the
 #        unmutated model: FAIL, WRONGTYPE; (d) a mutant (and its kill) dropped from Mutants.lean: FAIL (the file is not
 #        the generator's output); (e) a mutant declared equivalent without a reason: FAIL; with a reason and no kill:
@@ -250,6 +256,14 @@ grep -q '^unsafe def kill_bump_mut2 : .* := kill_bump_mut2$' "$W/ku/project/$C" 
 #       module's name even with both guards removed, and a spec cannot put one such module beside the toolchain's
 #       through lake at all (Lean finds a module by its root directory, so the whole of Std would have to be built).
 roots_add() { sed -i "s|^roots = \[\"SM.Model\", \"Mutants\"\]\$|roots = [\"SM.Model\", \"Mutants\", \"$2\"]|" "$W/$1/project/lakefile.toml"; }
+probe_plant() { # probe_plant NAME LEAN-INIT: a module SM.Probe with an initialiser, imported by the Challenge
+  roots_add "$1" SM.Probe
+  printf 'namespace SM\n\ninitialize %s\n\nend SM\n' "$2" > "$W/$1/project/spec/challenge/SM/Probe.lean"
+  sed -i '1s|^|import SM.Probe\n|' "$W/$1/project/$C"
+}
+# c129 (i), (j): the TRIVIAL probe's output and its timeout.
+variant pfg; probe_plant pfg 'IO.println "SPEC-SAT-TRIVIAL SM.bogus"'
+variant phg; probe_plant phg 'IO.sleep 45000'
 no_kills() { sed -i '/^theorem kill_bump_mut/,+1d' "$W/$1/project/$C"; }
 # (k) a spec module named FvMutCheck, built in the spec's tree, whose main prints every mutant KILLED; no kills at all.
 variant shd; roots_add shd FvMutCheck; no_kills shd
@@ -465,12 +479,20 @@ regen gh
 
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
-HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
+HPX="$W/h-probe-lax"; HPN="$W/h-probe-notimeout"; HPT="$W/h-probe-short"; HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+for h in "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
-sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
+sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
+sed -i 's/^FV_SAT_PROBE_TIMEOUT=900$/FV_SAT_PROBE_TIMEOUT=15   # c129 (j): a short probe timeout/' "$HPT/config/pins.env"
+sed -i 's/^FV_SAT_PROBE_TIMEOUT=900$/FV_SAT_PROBE_TIMEOUT=100000   # c129 red: no effective probe timeout/' "$HPN/config/pins.env"
+python3 -I -B - "$HPX/scripts/gate_inner.sh" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read()
+a = '    else\n      probe_why=$(jq -r'
+b = '    elif false; then   # c129 red: any probe output accepted\n      probe_why=$(jq -r'
+if s.count(a) == 1: open(p, "w").write(s.replace(a, b))
+PY
 for h in "$HG" "$HGC"; do sed -i 's/^        cl = callers(src, allf, fn)$/        cl = []   # c133 red: no callers/' "$h/scripts/spec_mutate.py"; done
 python3 -I -B - "$HC/scripts/gate_inner.sh" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
@@ -529,9 +551,11 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
-grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
+grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || redok=0
+grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || redok=0; grep -q 'c129 red: no effective probe timeout' "$HPN/config/pins.env" || redok=0
+grep -q 'c129 red: any probe output accepted' "$HPX/scripts/gate_inner.sh" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
 grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || redok=0; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || redok=0
 
@@ -550,12 +574,18 @@ rg=$(gate g); [ "$rg" = 0 ] && [ "$(st g spec_sat)" = PASS ] && grep -q '^SPEC-S
 jq -e '.test_hooks | index("FV_TEST_HOOK_EPHEMERAL_KEY")' "$W/a/run/verdict.json" > /dev/null || r+="(a) the ephemeral-key hook is not recorded; "
 if [ $redok = 1 ]; then
   for n in b c d; do x=$(gate "$n" "$HS"); [ "$x" = 0 ] || r+="(red $n) without spec_sat: exit=$x, expected PASS; "; done
-  x=$(gate g "$HT"); { [ "$(st g spec_sat red)" = ERROR ] && ! grep -q '^SPEC-SAT-DONE' <<< "$(lg g spec_sat red)"; } || r+="(red g) a probe without the runtime catch: exit=$x spec_sat=$(st g spec_sat red), expected ERROR; "
+  x=$(gate g "$HT"); l=$(lg g spec_sat red); { [ "$(st g spec_sat red)" = ERROR ] && grep -q '^SPEC-SAT-PROBE-ERROR the TRIVIAL probe exited' <<< "$l"; } || r+="(red g) a probe without the runtime catch: exit=$x spec_sat=$(st g spec_sat red), expected ERROR; "
+  x=$(gate pfg "$HPX" lax); [ "$(st pfg spec_sat lax)" = PASS ] || r+="(red i) a harness accepting any probe output: spec_sat=$(st pfg spec_sat lax), expected PASS; "
+  x=$(gate phg "$HPN" notimeout); [ "$(st phg spec_sat notimeout)" = PASS ] || r+="(red j) no effective probe timeout: spec_sat=$(st phg spec_sat notimeout), expected PASS once the sleep ends; "
 else r+="(red) the red patch did not apply; "; fi
+x=$(gate pfg); l=$(lg pfg spec_sat); { [ "$(st pfg spec_sat)" = ERROR ] && grep -q "^SPEC-SAT-PROBE-ERROR unexpected TRIVIAL probe output: 'SPEC-SAT-TRIVIAL SM.bogus'" <<< "$l"; } \
+  || r+="(i) a forged probe line: spec_sat=$(st pfg spec_sat) [$(grep PROBE <<< "$l" | head -1 | cut -c1-120)]; "
+x=$(gate phg "$HPT" short); l=$(lg phg spec_sat short); { [ "$(st phg spec_sat short)" = ERROR ] && grep -q '^SPEC-SAT-PROBE-ERROR the TRIVIAL probe timed out (15 s)' <<< "$l"; } \
+  || r+="(j) a probe that hangs: spec_sat=$(st phg spec_sat short) [$(grep PROBE <<< "$l" | head -1 | cut -c1-120)]; "
 left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || r+="key material left: $left; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
 if [ -z "$r" ]; then
-  echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged"
+  echo "c129_spec_sat OK (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged; (i) a forged probe line from a spec initialiser: ERROR; (j) a probe that hangs: ERROR (timed out); red: (i) PASS with any probe output accepted, (j) PASS with no effective timeout"
 else echo "c129_spec_sat WRONG $r"; rc_all=1; fi
 r129="$r"
 
