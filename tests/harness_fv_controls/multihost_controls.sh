@@ -170,7 +170,7 @@ else
   rm -rf "${S:?}"; mkdir -m 0700 -p "$S"
   ssh-keygen -q -t ed25519 -N '' -C fv-ssh-test-host -f "$S/host_ed25519" && ssh-keygen -q -t ed25519 -N '' -C fv-ssh-test-only -f "$S/client_ed25519"
   cp "$S/client_ed25519.pub" "$S/authorized_keys"; chmod 600 "$S/authorized_keys"
-  for i in $(seq 1 50); do port=$(( 20000 + $(od -An -N2 -tu2 /dev/urandom) % 40000 )); ss -ltnH "sport = :$port" | grep -q . || break; done
+  for i in $(seq 1 50); do port=$(( 20000 + $(od -An -N2 -tu2 /dev/urandom) % 40000 )); [ -n "$(ss -ltnH "sport = :$port")" ] || break; done
   cat > "$S/sshd_config" <<EOF
 ListenAddress 127.0.0.1:$port
 HostKey $S/host_ed25519
@@ -189,7 +189,7 @@ SetEnv XDG_RUNTIME_DIR=/run/user/$(id -u)
 EOF
   /usr/sbin/sshd -D -e -f "$S/sshd_config" > "$S/sshd.log" 2>&1 & SSHD=$!
   trap 'kill "$SSHD" 2>/dev/null; wait "$SSHD" 2>/dev/null; rm -rf "${S:?}"' EXIT
-  for i in $(seq 1 20); do ss -ltnH "sport = :$port" | grep -q . && break; sleep 0.5; done
+  for i in $(seq 1 20); do [ -n "$(ss -ltnH "sport = :$port")" ] && break; sleep 0.5; done
   ver=$(/usr/sbin/sshd -V 2>&1 | head -1)
   export FV_WORKER_SSH_LOCALTEST="-p $port -i $S/client_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$S/known_hosts -o StrictHostKeyChecking=accept-new $(id -un)@127.0.0.1"
   export FV_WORKER_ROOT_LOCALTEST="$S/fv-work" FV_WORKER_QUOTA_PCT=100 FV_WORKER_MEMMAX=6G
@@ -246,7 +246,7 @@ EOF
   left_sock=$(p=$(jq -r '.remote.control_dir.path // empty' "$J" 2>/dev/null); [ -n "$p" ] && [ -e "$p" ] && echo "$p"; ls "$OUT/c46_ssh/run/ssh-ctl" 2>/dev/null)
   left_unit=$(systemctl --user list-units --all --no-legend 'fv-run*' 2>/dev/null | head -2)
   kill "$SSHD" 2>/dev/null; wait "$SSHD" 2>/dev/null; trap - EXIT
-  closed=1; ss -ltnH "sport = :$port" | grep -q . && closed=0
+  closed=1; [ -n "$(ss -ltnH "sport = :$port")" ] && closed=0
   rm -rf "${S:?}"
   if [ $src -eq 0 ] && jq -e '.verdict == "PASS" and .remote.transport == "ssh:LOCALTEST" and .total_executions >= 20000
        and (.remote.worker_env.cgroup | contains("fv-run")) and (.remote.worker_env.cpu_max | startswith("100000 "))

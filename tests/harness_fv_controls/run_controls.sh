@@ -719,7 +719,7 @@ pin_diff=$(diff "$ROOT/config/signer_pins.txt" "$D/signer_pins.swapped.txt" | gr
 # The attacker's private key is test material: shredded once used (a test key never outlives its control).
 shred -u -- "$D/attacker_ed25519"; key_left=$([ -e "$D/attacker_ed25519" ] && echo yes || echo no)
 if [ "$rc1" -eq 2 ] && grep -q "SPEC-LOCK SIGNER FINGERPRINT MISMATCH: signed by $ATTACKER_FP, pinned $RECORDED_FIXTURE_FP" "$D/gate-pinned.out" \
-   && first_line_signer "$D/gate-pinned.out" | grep -q "fingerprint=$ATTACKER_FP .*match=no" \
+   && grep -q "fingerprint=$ATTACKER_FP .*match=no" <<< "$(first_line_signer "$D/gate-pinned.out")" \
    && [ "$fp2" = "$ATTACKER_FP" ] && [ "$fp2" != "$RECORDED_FIXTURE_FP" ] && grep -q "fingerprint=$ATTACKER_FP" <<< "$first2" \
    && [ "$pin_diff" -gt 0 ] && [ "$key_left" = no ]; then
   report c5d_key_swap OK "the attacker key shredded after use; pinned: exit=2 BLOCKED, mismatch banner; pins swapped too: gate exit=$rc2 (not stoppable in-band) but first output line and verdict.json name signer $ATTACKER_FP != recorded $RECORDED_FIXTURE_FP; pin swap = $pin_diff-line diff"

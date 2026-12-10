@@ -522,19 +522,19 @@ grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || redok=0; gre
 # c129
 r=""
 ra=$(gate a); [ "$ra" = 0 ] && [ "$(st a spec_sat)" = PASS ] || r+="(a) exit=$ra spec_sat=$(st a spec_sat) [$(lg a spec_sat | tail -2 | tr '\n' ' ' | cut -c1-120)]; "
-rb=$(gate b); [ "$rb" = 1 ] && [ "$(st b spec_sat)" = FAIL ] && lg b spec_sat | grep -q '^SPEC-SAT SM.bump_grows MISSING' || r+="(b) exit=$rb spec_sat=$(st b spec_sat); "
-rc=$(gate c); [ "$rc" = 1 ] && [ "$(st c spec_sat)" = FAIL ] && lg c spec_sat | grep -q '^SPEC-SAT SM.bump_le TYPE' || r+="(c) exit=$rc spec_sat=$(st c spec_sat); "
-rd=$(gate d); [ "$rd" = 1 ] && [ "$(st d spec_sat)" = FAIL ] && lg d spec_sat | grep -q '^SPEC-SAT SM.bump_vac MISSING TRIVIAL' || r+="(d) exit=$rd spec_sat=$(st d spec_sat) [$(lg d spec_sat | grep bump_vac)]; "
+rb=$(gate b); [ "$rb" = 1 ] && [ "$(st b spec_sat)" = FAIL ] && grep -q '^SPEC-SAT SM.bump_grows MISSING' <<< "$(lg b spec_sat)" || r+="(b) exit=$rb spec_sat=$(st b spec_sat); "
+rc=$(gate c); [ "$rc" = 1 ] && [ "$(st c spec_sat)" = FAIL ] && grep -q '^SPEC-SAT SM.bump_le TYPE' <<< "$(lg c spec_sat)" || r+="(c) exit=$rc spec_sat=$(st c spec_sat); "
+rd=$(gate d); [ "$rd" = 1 ] && [ "$(st d spec_sat)" = FAIL ] && grep -q '^SPEC-SAT SM.bump_vac MISSING TRIVIAL' <<< "$(lg d spec_sat)" || r+="(d) exit=$rd spec_sat=$(st d spec_sat) [$(lg d spec_sat | grep bump_vac)]; "
 re_=$(gate e); [ "$re_" = 0 ] && grep -qx 'SM.bump_zero' "$W/e/run/spec_sat_trivial.txt" 2>/dev/null \
   && jq -e '.spec_sat_trivial | index("SM.bump_zero")' "$W/e/run/verdict.json" > /dev/null || r+="(e) exit=$re_ trivial=[$(cat "$W/e/run/spec_sat_trivial.txt" 2>/dev/null)]; "
-rf=$(gate f); [ "$rf" = 0 ] && [ "$(st f spec_sat)" = SKIP ] && [ "$(st f spec_mutation)" = SKIP ] && lg f spec_sat | grep -q 'a lock before v0.4.0' \
+rf=$(gate f); [ "$rf" = 0 ] && [ "$(st f spec_sat)" = SKIP ] && [ "$(st f spec_mutation)" = SKIP ] && grep -q 'a lock before v0.4.0' <<< "$(lg f spec_sat)" \
   || r+="(f) exit=$rf spec_sat=$(st f spec_sat) spec_mutation=$(st f spec_mutation); "
-rg=$(gate g); [ "$rg" = 0 ] && [ "$(st g spec_sat)" = PASS ] && lg g spec_sat | grep -q '^SPEC-SAT-DONE ' && lg g spec_sat | grep -qx 'SPEC-SAT SM.bump_big OK' \
+rg=$(gate g); [ "$rg" = 0 ] && [ "$(st g spec_sat)" = PASS ] && grep -q '^SPEC-SAT-DONE ' <<< "$(lg g spec_sat)" && grep -qx 'SPEC-SAT SM.bump_big OK' <<< "$(lg g spec_sat)" \
   && ! grep -qx 'SM.bump_big' "$W/g/run/spec_sat_trivial.txt" 2>/dev/null || r+="(g) exit=$rg spec_sat=$(st g spec_sat) [$(lg g spec_sat | grep -E 'bump_big|DONE|error' | tr '\n' ' ' | cut -c1-140)]; "
 jq -e '.test_hooks | index("FV_TEST_HOOK_EPHEMERAL_KEY")' "$W/a/run/verdict.json" > /dev/null || r+="(a) the ephemeral-key hook is not recorded; "
 if [ $redok = 1 ]; then
   for n in b c d; do x=$(gate "$n" "$HS"); [ "$x" = 0 ] || r+="(red $n) without spec_sat: exit=$x, expected PASS; "; done
-  x=$(gate g "$HT"); { [ "$(st g spec_sat red)" = ERROR ] && ! lg g spec_sat red | grep -q '^SPEC-SAT-DONE'; } || r+="(red g) a probe without the runtime catch: exit=$x spec_sat=$(st g spec_sat red), expected ERROR; "
+  x=$(gate g "$HT"); { [ "$(st g spec_sat red)" = ERROR ] && ! grep -q '^SPEC-SAT-DONE' <<< "$(lg g spec_sat red)"; } || r+="(red g) a probe without the runtime catch: exit=$x spec_sat=$(st g spec_sat red), expected ERROR; "
 else r+="(red) the red patch did not apply; "; fi
 left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || r+="key material left: $left; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
@@ -547,11 +547,11 @@ r129="$r"
 r=""
 [ "$(st a spec_mutation)" = PASS ] && jq -e '.spec_mutation | .killed == 3 and .equivalent == 0 and .total == 3 and .substitution == "global" and .zero_mutant_functions == []' "$W/a/run/verdict.json" > /dev/null \
   || r+="(a) spec_mutation=$(st a spec_mutation) $(jq -c .spec_mutation "$W/a/run/verdict.json" 2>/dev/null) [$(lg a spec_mutation | tail -2 | tr '\n' ' ' | cut -c1-120)]; "
-x=$(gate mb); [ "$x" = 1 ] && lg mb spec_mutation | grep -q '^SPEC-MUT SM.bump_mut2 SURVIVES' || r+="(b) exit=$x spec_mutation=$(st mb spec_mutation); "
-x=$(gate mc); [ "$x" = 1 ] && lg mc spec_mutation | grep -q '^SPEC-MUT SM.bump_mut2 WRONGTYPE' || r+="(c) exit=$x spec_mutation=$(st mc spec_mutation); "
-x=$(gate md); [ "$x" = 1 ] && lg md spec_mutation | grep -q "is not spec_mutate.py's output" || r+="(d) exit=$x spec_mutation=$(st md spec_mutation); "
-x=$(gate me); [ "$x" = 1 ] && lg me spec_mutation | grep -q 'equivalent mutant without a reason' || r+="(e1) exit=$x spec_mutation=$(st me spec_mutation); "
-x=$(gate mf); [ "$x" = 0 ] && lg mf spec_mutation | grep -q '^SPEC-MUT SM.bump_mut1 EQUIV' || r+="(e2) exit=$x spec_mutation=$(st mf spec_mutation); "
+x=$(gate mb); [ "$x" = 1 ] && grep -q '^SPEC-MUT SM.bump_mut2 SURVIVES' <<< "$(lg mb spec_mutation)" || r+="(b) exit=$x spec_mutation=$(st mb spec_mutation); "
+x=$(gate mc); [ "$x" = 1 ] && grep -q '^SPEC-MUT SM.bump_mut2 WRONGTYPE' <<< "$(lg mc spec_mutation)" || r+="(c) exit=$x spec_mutation=$(st mc spec_mutation); "
+x=$(gate md); [ "$x" = 1 ] && grep -q "is not spec_mutate.py's output" <<< "$(lg md spec_mutation)" || r+="(d) exit=$x spec_mutation=$(st md spec_mutation); "
+x=$(gate me); [ "$x" = 1 ] && grep -q 'equivalent mutant without a reason' <<< "$(lg me spec_mutation)" || r+="(e1) exit=$x spec_mutation=$(st me spec_mutation); "
+x=$(gate mf); [ "$x" = 0 ] && grep -q '^SPEC-MUT SM.bump_mut1 EQUIV' <<< "$(lg mf spec_mutation)" || r+="(e2) exit=$x spec_mutation=$(st mf spec_mutation); "
 if [ $redok = 1 ]; then
   for n in mb md; do x=$(gate "$n" "$HM"); [ "$x" = 0 ] || r+="(red $n) without spec_mutation: exit=$x, expected PASS; "; done
 else r+="(red) the red patch did not apply; "; fi
@@ -604,34 +604,34 @@ pf=$(pat "$ROOT/scripts/spec_mutate.py"); pr=$(pat "$HP/spec_mutate.py")
 # (h)-(j) proved equivalences: (h) "proof" names a theorem stating `∀ n, mm_mut1 n = mm n`: PASS, EQUIV PROVED; (i) the
 # named theorem carries a hypothesis (`n = 0`): FAIL EQUIVBAD; (j) "equivalent_proofs": "required" and no proof: FAIL
 # EQUIVUNPROVED. Red: a checker that accepts a declared equivalence on its reason alone passes (i) (EQUIV).
-x=$(gate eqp); [ "$x" = 0 ] && lg eqp spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV PROVED SM.equiv_mm_mut1' \
+x=$(gate eqp); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV PROVED SM.equiv_mm_mut1' <<< "$(lg eqp spec_mutation)" \
   || r+="(h) exit=$x [$(lg eqp spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate eqh); [ "$x" = 1 ] && lg eqh spec_mutation | grep -q '^SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 does not state' \
+x=$(gate eqh); [ "$x" = 1 ] && grep -q '^SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 does not state' <<< "$(lg eqh spec_mutation)" \
   || r+="(i) exit=$x [$(lg eqh spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate eqr); [ "$x" = 1 ] && lg eqr spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVUNPROVED' \
+x=$(gate eqr); [ "$x" = 1 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVUNPROVED' <<< "$(lg eqr spec_mutation)" \
   || r+="(j) exit=$x [$(lg eqr spec_mutation | grep -E 'mm_mut1|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
 [ $vok = 1 ] || r+="(h2)-(h4), (b2) a variant's edit did not apply; "
-x=$(gate equ); [ "$x" = 1 ] && lg equ spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 is not a theorem' \
+x=$(gate equ); [ "$x" = 1 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 is not a theorem' <<< "$(lg equ spec_mutation)" \
   || r+="(h2) an unsafe def as the proof: exit=$x [$(lg equ spec_mutation | grep -E 'mm_mut1|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate eqs); [ "$x" = 1 ] && lg eqs spec_mutation | grep -q '^SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 uses axioms \[sorryAx\]' \
+x=$(gate eqs); [ "$x" = 1 ] && grep -q '^SPEC-MUT SM.mm_mut1 EQUIVBAD SM.equiv_mm_mut1 uses axioms \[sorryAx\]' <<< "$(lg eqs spec_mutation)" \
   || r+="(h3) a proof by sorry: exit=$x [$(lg eqs spec_mutation | grep -E 'mm_mut1|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate eqm); [ "$x" = 1 ] && lg eqm spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVBAD no theorem SM.equiv_mm_missing' \
+x=$(gate eqm); [ "$x" = 1 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIVBAD no theorem SM.equiv_mm_missing' <<< "$(lg eqm spec_mutation)" \
   || r+="(h4) a proof that does not exist: exit=$x [$(lg eqm spec_mutation | grep -E 'mm_mut1|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate ku); [ "$x" = 1 ] && lg ku spec_mutation | grep -qx 'SPEC-MUT SM.bump_mut2 NOTHEOREM SM.kill_bump_mut2' && [ "$(st ku spec_mutation)" = FAIL ] \
+x=$(gate ku); [ "$x" = 1 ] && grep -qx 'SPEC-MUT SM.bump_mut2 NOTHEOREM SM.kill_bump_mut2' <<< "$(lg ku spec_mutation)" && [ "$(st ku spec_mutation)" = FAIL ] \
   || r+="(b2) an unsafe def as the kill: exit=$x spec_mutation=$(st ku spec_mutation) [$(lg ku spec_mutation | grep -E 'bump_mut2|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
 if [ $redok = 1 ]; then
-  x=$(gate eqr "$HRQ" notrequired); [ "$x" = 0 ] && lg eqr spec_mutation notrequired | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' \
+  x=$(gate eqr "$HRQ" notrequired); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' <<< "$(lg eqr spec_mutation notrequired)" \
     || r+="(red j) a checker that does not require proofs: exit=$x, expected PASS EQUIV; "
 fi
 # (k)-(n), c133 (i): the hardened checkers.
 x=$(gate shd); [ "$x" = 1 ] && [ "$(lg shd spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] SURVIVES$')" = 3 ] \
   || r+="(k) a spec module named FvMutCheck: exit=$x [$(lg shd spec_mutation | grep -E 'SPEC-MUT|error' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate nm); [ "$x" = 1 ] && lg nm spec_sat | grep -q '^SPEC-SAT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' \
-  && lg nm spec_mutation | grep -q '^SPEC-MUT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' \
+x=$(gate nm); [ "$x" = 1 ] && grep -q '^SPEC-SAT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' <<< "$(lg nm spec_sat)" \
+  && grep -q '^SPEC-MUT-CONFIG names that are not plain Lean identifiers: SM.«bump le2»' <<< "$(lg nm spec_mutation)" \
   || r+="(l) a name with a space: exit=$x [$(lg nm spec_sat | head -2 | tr '\n' ' ' | cut -c1-120)] [$(lg nm spec_mutation | head -2 | tr '\n' ' ' | cut -c1-120)]; "
-x=$(gate mfo); [ "$x" = 1 ] && lg mfo spec_mutation | grep -q "^SPEC-MUT-CONFIG mutation.model_file '$W/mfo/decoy/Model.lean' is not spec/challenge/<Module>.lean" \
+x=$(gate mfo); [ "$x" = 1 ] && grep -q "^SPEC-MUT-CONFIG mutation.model_file '$W/mfo/decoy/Model.lean' is not spec/challenge/<Module>.lean" <<< "$(lg mfo spec_mutation)" \
   || r+="(m) a model file outside the tree: exit=$x [$(lg mfo spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate hj); [ "$x" = 1 ] && lg hj spec_mutation | grep -qx 'SPEC-MUT SM.mm_mut1 BADCOPY MUTANT SM.mm_mut1 is not SM.mm with one min-max change' \
+x=$(gate hj); [ "$x" = 1 ] && grep -qx 'SPEC-MUT SM.mm_mut1 BADCOPY MUTANT SM.mm_mut1 is not SM.mm with one min-max change' <<< "$(lg hj spec_mutation)" \
   && [ "$(lg hj spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
   || r+="(n) a mutant elaborated with the spec's own instance: exit=$x [$(lg hj spec_mutation | grep -E 'mm_mut|CONFIG|error' | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate hjb); [ "$x" = 1 ] && [ -d "$W/hjb/run/trusted/.lake/alt" ] && cmp -s <(lg hjb spec_mutation | grep '^SPEC-MUT') <(lg hj spec_mutation | grep '^SPEC-MUT') \
@@ -648,16 +648,16 @@ if [ $redok = 1 ]; then
       || r+="(red c133 j, k) a helper search that reads values only, $v: exit=$x [$(lg $v spec_mutation valuesonly | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)], expected PASS, all KILLED; "
   done
 fi
-x=$(gate noimp); [ "$x" = 1 ] && lg noimp spec_mutation | grep -qx 'SPEC-MUT-CONFIG the challenge module Challenge does not import the mutation module Mutants (directly or transitively)' \
-  && ! lg noimp spec_mutation | grep -q NOMUTANT || r+="(o) a challenge without the Mutants import: exit=$x [$(lg noimp spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate noimp); [ "$x" = 1 ] && grep -qx 'SPEC-MUT-CONFIG the challenge module Challenge does not import the mutation module Mutants (directly or transitively)' <<< "$(lg noimp spec_mutation)" \
+  && ! grep -q NOMUTANT <<< "$(lg noimp spec_mutation)" || r+="(o) a challenge without the Mutants import: exit=$x [$(lg noimp spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
 # (p)-(s): the limits of what the comparison passes over.
 mline() { lg "$1" spec_mutation "${3:-}" | grep -E "^SPEC-MUT SM\.$2 " | cut -d' ' -f3-5 | tr '\n' ',' | cut -c1-160; }   # mline VARIANT MUTANT-REGEX [RUN]
 bad() { [ "$(lg "$1" spec_mutation "${4:-}" | grep -cE "^SPEC-MUT SM\.$2 BADCOPY MUTANT SM\.[A-Za-z0-9_]+ $3\$")" = 1 ]; }      # bad VARIANT MUTANT WHY-REGEX [RUN]
 x=$(gate ng); [ "$x" = 1 ] && bad ng gap_mut1 '(does not differ from SM\.gap|is not SM\.gap with one minus-plus change)' \
   || r+="(p) an instance as the only difference: exit=$x [$(mline ng 'gap_mut1')]; "
 bad ng pick_mut2 'is not SM\.pick with one drop-plus1 change' && bad ng pick_mut3 'is not SM\.pick with one plus-minus change' \
-  && lg ng spec_mutation | grep -qx 'SPEC-MUT SM.pick_mut1 KILLED SM.pick_eq' || r+="(q) a BEq instance swapped: [$(mline ng 'pick_mut[123]')]; "
-x=$(gate nx); [ "$x" = 0 ] && [ "$(lg nx spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED SM.twice_val$')" = 2 ] && ! lg nx spec_mutation | grep -q BADCOPY \
+  && grep -qx 'SPEC-MUT SM.pick_mut1 KILLED SM.pick_eq' <<< "$(lg ng spec_mutation)" || r+="(q) a BEq instance swapped: [$(mline ng 'pick_mut[123]')]; "
+x=$(gate nx); [ "$x" = 0 ] && [ "$(lg nx spec_mutation | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED SM.twice_val$')" = 2 ] && ! grep -q BADCOPY <<< "$(lg nx spec_mutation)" \
   || r+="(r) an extra matcher entry: exit=$x [$(mline nx 'inc_mut[12]')]; "
 x=$(gate et); [ "$x" = 1 ] && [ "$(lg et spec_mutation | grep -cE '^SPEC-MUT SM.(tick_mut[12]|tock_mut2|stepc_mut2) SURVIVES$')" = 4 ] \
   && bad et tock_mut1 'is not SM\.tock with one drop-plus1 change' && bad et keep_mut1 'is not SM\.keep with one lt-le change' \
@@ -666,7 +666,7 @@ x=$(gate et); [ "$x" = 1 ] && [ "$(lg et spec_mutation | grep -cE '^SPEC-MUT SM.
 # (t)-(x)
 x=$(gate hm); [ "$x" = 1 ] && bad hm gsum_mut1 'is not SM\.gsum with one plus-minus change' || r+="(t) an inline instance at the changed operator: exit=$x [$(mline hm 'gsum_mut1')]; "
 bad hm leq_mut1 'is not SM\.leq with one lt-le change' || r+="(u) an instance put together from toolchain functions (leOfOrd of Ord.opposite): [$(mline hm 'leq_mut1')]; "
-bad hm lim_mut1 'is not SM\.lim with one one-zero change' && lg hm spec_mutation | grep -qx 'SPEC-MUT SM.lim_mut2 KILLED SM.lim_zero' \
+bad hm lim_mut1 'is not SM\.lim with one one-zero change' && grep -qx 'SPEC-MUT SM.lim_mut2 KILLED SM.lim_zero' <<< "$(lg hm spec_mutation)" \
   || r+="(v) a literal with another OfNat instance: [$(mline hm 'lim_mut[12]')]; "
 [ "$(lg hm spec_mutation | grep -cE '^SPEC-MUT SM\.wrapb?_mut[12] SURVIVES$')" = 4 ] || r+="(w) honest instances at Fin 5 and BitVec 64 (want four SURVIVES, no BADCOPY): [$(mline hm 'wrapb?_mut[12]')]; "
 bad hm tlt_mut1 'is not SM\.tlt with one lt-le change' || r+="(w) a swap to the spec's own instance (stated limit: BADCOPY): [$(mline hm 'tlt_mut1')]; "
@@ -699,23 +699,23 @@ if [ ! -s "$SHD/Std/Time.olean" ] || [ ! -f "$NXR/spec_mutation/args.json" ]; th
 else
   x=$(ckrun plain "$NXR" "$NXL"); [ "$x" = 0 ] && cmp -s <(ckl plain | grep '^SPEC-MUT') <(lg nx spec_mutation | grep '^SPEC-MUT' | grep -v '^SPEC-MUT-ZERO') \
     || r+="(x) the checker alone on (r)'s run does not read the gate's lines: exit=$x [$(ckl plain | tail -2 | tr '\n' ' ' | cut -c1-160)]; "
-  x=$(ckrun shadow "$NXR" "$SHD:$NXL"); [ "$x" = 4 ] && ckl shadow | grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name read from outside the toolchain's library directory" \
-    && ! ckl shadow | grep -q 'SHADOW INITIALIZER RAN' && ! ckl shadow | grep -q '^SPEC-MUT ' \
+  x=$(ckrun shadow "$NXR" "$SHD:$NXL"); [ "$x" = 4 ] && grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name read from outside the toolchain's library directory" <<< "$(ckl shadow)" \
+    && ! grep -q 'SHADOW INITIALIZER RAN' <<< "$(ckl shadow)" && ! grep -q '^SPEC-MUT ' <<< "$(ckl shadow)" \
     || r+="(x) modules named like the toolchain's first on the search path: exit=$x [$(ckl shadow | tail -2 | tr '\n' ' ' | cut -c1-240)], expected SPEC-MUT-CONFIG, no verdict line; "
-  x=$(ckevil evil "$NXR"); [ "$x" = 4 ] && ckl evil | grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name" && ! ckl evil | grep -q '^SPEC-MUT ' \
+  x=$(ckevil evil "$NXR"); [ "$x" = 4 ] && grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name" <<< "$(ckl evil)" && ! grep -q '^SPEC-MUT ' <<< "$(ckl evil)" \
     || r+="(y) the directory at <toolchain>/lib/lean-evil: exit=$x [$(ckl evil | tail -2 | tr '\n' ' ' | cut -c1-240)], expected SPEC-MUT-CONFIG; "
   if [ $redok = 1 ]; then
-    x=$(ckrun pathkept "$NXR" "$SHD:$NXL" "$HSP"); [ "$x" = 4 ] && ckl pathkept | grep -q '^SPEC-MUT-CONFIG the reference environment holds the module Std\.[A-Za-z0-9_.]*, which is not the toolchain' \
+    x=$(ckrun pathkept "$NXR" "$SHD:$NXL" "$HSP"); [ "$x" = 4 ] && grep -q '^SPEC-MUT-CONFIG the reference environment holds the module Std\.[A-Za-z0-9_.]*, which is not the toolchain' <<< "$(ckl pathkept)" \
       || r+="(red x) a checker that keeps the search path for the reference import: exit=$x [$(ckl pathkept | tail -2 | tr '\n' ' ' | cut -c1-240)], expected the reference environment's own check to stop it; "
-    x=$(ckrun unchecked "$NXR" "$SHD:$NXL" "$HPC"); [ "$x" = 0 ] && ckl unchecked | grep -q '^SPEC-MUT-SCORE ' \
+    x=$(ckrun unchecked "$NXR" "$SHD:$NXL" "$HPC"); [ "$x" = 0 ] && grep -q '^SPEC-MUT-SCORE ' <<< "$(ckl unchecked)" \
       || r+="(red x) a checker that neither sets the search path nor checks the reference environment: exit=$x [$(ckl unchecked | tail -2 | tr '\n' ' ' | cut -c1-240)], expected verdict lines; "
-    x=$(ckrun resolved "$NXR" "$SHD:$NXL" "$HRP"); [ "$x" = 4 ] && ckl resolved | grep -q "^SPEC-MUT-CONFIG 1 module(s) with a toolchain module's name" \
+    x=$(ckrun resolved "$NXR" "$SHD:$NXL" "$HRP"); [ "$x" = 4 ] && grep -q "^SPEC-MUT-CONFIG 1 module(s) with a toolchain module's name" <<< "$(ckl resolved)" \
       || r+="(red y) a checker judging by the resolved path alone: exit=$x [$(ckl resolved | tail -1 | cut -c1-200)], expected 1 module named; "
-    x=$(ckevil evilstr "$NXR" "$HSX"); [ "$x" = 0 ] && ckl evilstr | grep -q '^SPEC-MUT-SCORE ' \
+    x=$(ckevil evilstr "$NXR" "$HSX"); [ "$x" = 0 ] && grep -q '^SPEC-MUT-SCORE ' <<< "$(ckl evilstr)" \
       || r+="(red y) a checker comparing paths as strings, the directory at lib/lean-evil: exit=$x [$(ckl evilstr | tail -2 | tr '\n' ' ' | cut -c1-200)], expected verdict lines; "
     x=$(gate a "$HBG" budget); [ "$x" = 1 ] && [ "$(lg a spec_mutation budget | grep -cE '^SPEC-MUT SM\.bump_mut[123] BADCOPY BUDGET ')" = 3 ] \
       || r+="(y) a helper search with a budget of one constant: exit=$x [$(mline a 'bump_mut[123]' budget)], expected three BADCOPY BUDGET; "
-    x=$(ckrun lateimport "$NXR" "$NXL" "$HLI"); [ "$x" != 0 ] && [ "$x" != 4 ] && ckl lateimport | grep -q 'an import after the reference import is refused' && ! ckl lateimport | grep -q '^SPEC-MUT-SCORE ' \
+    x=$(ckrun lateimport "$NXR" "$NXL" "$HLI"); [ "$x" != 0 ] && [ "$x" != 4 ] && grep -q 'an import after the reference import is refused' <<< "$(ckl lateimport)" && ! grep -q '^SPEC-MUT-SCORE ' <<< "$(ckl lateimport)" \
       || r+="(red x) an import after the reference import: exit=$x [$(ckl lateimport | tail -2 | tr '\n' ' ' | cut -c1-200)], expected refused, no score; "
   fi
 fi
@@ -724,7 +724,7 @@ if [ $redok = 1 ]; then
     || r+="(red t-v) a checker taking any toolchain term as the instance: exit=$x [$(mline hm '(gsum_mut1|leq_mut1)' anyterm)], expected two KILLED; "
 fi
 if [ $redok = 1 ]; then
-  x=$(gate ng "$HMS" nomut); [ "$x" = 0 ] && lg ng spec_mutation nomut | grep -qx 'SPEC-MUT SM.gap_mut1 KILLED SM.gap_le' \
+  x=$(gate ng "$HMS" nomut); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.gap_mut1 KILLED SM.gap_le' <<< "$(lg ng spec_mutation nomut)" \
     || r+="(red p) a checker without the mutant check: exit=$x [$(mline ng 'gap_mut1' nomut)], expected KILLED; "
   x=$(gate ng "$HIX" instx); [ "$(lg ng spec_mutation instx | grep -cE '^SPEC-MUT SM.pick_mut[123] KILLED SM.pick_eq$')" = 3 ] \
     || r+="(red q) a checker passing over every instance: exit=$x [$(mline ng 'pick_mut[123]' instx)], expected three KILLED; "
@@ -732,23 +732,23 @@ if [ $redok = 1 ]; then
     || r+="(r) a checker registering every matcher entry no longer reads the same lines: exit=$x [$(mline nx 'inc_mut[12]' anyentry)]; the name limit now keeps the verdict: write its red; "
   x=$(gate et "$HNE" noeta); bad et tick_mut1 'is not SM\.tick with one drop-plus1 change' noeta \
     || r+="(red s) a checker without structure eta: exit=$x [$(mline et 'tick_mut1' noeta)], expected BADCOPY MUTANT; "
-  x=$(gate et "$HMD" firstdiff); lg et spec_mutation firstdiff | grep -qx 'SPEC-MUT SM.tock_mut1 SURVIVES' \
+  x=$(gate et "$HMD" firstdiff); grep -qx 'SPEC-MUT SM.tock_mut1 SURVIVES' <<< "$(lg et spec_mutation firstdiff)" \
     || r+="(red s) a checker counting only the first difference: exit=$x [$(mline et 'tock_mut1' firstdiff)], expected SURVIVES; "
-  x=$(gate et "$HEA" etaany); lg et spec_mutation etaany | grep -qx 'SPEC-MUT SM.keep_mut1 SURVIVES' \
+  x=$(gate et "$HEA" etaany); grep -qx 'SPEC-MUT SM.keep_mut1 SURVIVES' <<< "$(lg et spec_mutation etaany)" \
     || r+="(red s) an eta that does not compare the fields: exit=$x [$(mline et 'keep_mut1' etaany)], expected SURVIVES; "
-  x=$(gate et "$HRG" etarec); lg et spec_mutation etarec | grep -qx 'SPEC-MUT SM.stepc_mut1 SURVIVES' \
+  x=$(gate et "$HRG" etarec); grep -qx 'SPEC-MUT SM.stepc_mut1 SURVIVES' <<< "$(lg et spec_mutation etarec)" \
     || r+="(red s) eta for a recursive structure: exit=$x [$(mline et 'stepc_mut1' etarec)], expected SURVIVES; "
 fi
 if [ $redok = 1 ]; then
   x=$(gate noimp "$HNI" noimport); [ "$x" = 1 ] && [ "$(lg noimp spec_mutation noimport | grep -cE '^SPEC-MUT SM.bump_mut[123] NOMUTANT$')" = 3 ] \
     || r+="(red o) a checker without the import checks: exit=$x [$(lg noimp spec_mutation noimport | head -3 | tr '\n' ' ' | cut -c1-200)], expected three NOMUTANT; "
-  x=$(gate hj "$HMS" nomut); [ "$x" = 0 ] && lg hj spec_mutation nomut | grep -qx 'SPEC-MUT SM.mm_mut1 KILLED SM.mm_id' \
+  x=$(gate hj "$HMS" nomut); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.mm_mut1 KILLED SM.mm_id' <<< "$(lg hj spec_mutation nomut)" \
     || r+="(red n) a checker without the mutant check: exit=$x, expected PASS, mm_mut1 KILLED; "
   x=$(gate hlp "$HHL" nohelper); [ "$x" = 0 ] && [ "$(lg hlp spec_mutation nohelper | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
     || r+="(red c133 i) a checker without the helper check: exit=$x, expected PASS, all KILLED; "
 fi
 if [ $redok = 1 ]; then
-  x=$(gate eqh "$HEQ" unchecked); [ "$x" = 0 ] && lg eqh spec_mutation unchecked | grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' \
+  x=$(gate eqh "$HEQ" unchecked); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.mm_mut1 EQUIV' <<< "$(lg eqh spec_mutation unchecked)" \
     || r+="(red i) a checker accepting equivalences on their reason: exit=$x, expected PASS EQUIV; "
 fi
 if [ -z "$r" ]; then
@@ -763,23 +763,23 @@ x=$(gate gc); [ "$x" = 0 ] && [ "$(lg gc spec_mutation | grep -cE '^SPEC-MUT SM.
 grep -q '^-- mutant: SM.inc_mut1 SM.inc>SM.inc_mut1,SM.twice>SM.twice_inc_mut1$' "$W/gc/project/spec/challenge/Mutants.lean" || r+="(c) the index has no global map for inc_mut1; "
 MG="spec/challenge/Mutants.lean"
 x=$(gate gd); [ "$x" = 0 ] && grep -qx 'def scaled_inc_mut1 (inc : Nat) (n : Nat) : Nat := twice_inc_mut1 n \* inc' "$W/gd/project/$MG" \
-  && ! lg gd spec_mutation | grep -q BADCOPY || r+="(d) exit=$x [$(grep '^def scaled_inc_mut1' "$W/gd/project/$MG")] [$(lg gd spec_mutation | grep -E 'BADCOPY|CONFIG' | head -2 | tr '\n' ' ')]; "
-x=$(gate ge1 "$HB1"); [ "$x" = 1 ] && lg ge1 spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches SM\.(inc|twice) but is not copied' \
+  && ! grep -q BADCOPY <<< "$(lg gd spec_mutation)" || r+="(d) exit=$x [$(grep '^def scaled_inc_mut1' "$W/gd/project/$MG")] [$(lg gd spec_mutation | grep -E 'BADCOPY|CONFIG' | head -2 | tr '\n' ' ')]; "
+x=$(gate ge1 "$HB1"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches SM\.(inc|twice) but is not copied' <<< "$(lg ge1 spec_mutation red)" \
   || r+="(e1) exit=$x [$(lg ge1 spec_mutation red | grep inc_mut1 | head -1)]; "
-x=$(gate gac "$HGC"); [ "$x" = 1 ] && lg gac spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.twice reaches SM\.inc but is not copied' \
+x=$(gate gac "$HGC"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.twice reaches SM\.inc but is not copied' <<< "$(lg gac spec_mutation red)" \
   || r+="(e3) exit=$x [$(lg gac spec_mutation red | grep inc_mut1 | head -1)]; "
-x=$(gate ge2 "$HB2"); [ "$x" = 1 ] && lg ge2 spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY COPY SM.scaled_inc_mut1 is not SM.scaled with the substitution' \
+x=$(gate ge2 "$HB2"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY COPY SM.scaled_inc_mut1 is not SM.scaled with the substitution' <<< "$(lg ge2 spec_mutation red)" \
   || r+="(e2) exit=$x [$(lg ge2 spec_mutation red | grep inc_mut1 | head -1)]; "
-x=$(gate gf); [ "$x" = 0 ] && [ "$(lg gf spec_mutation | grep -cE '^SPEC-MUT SM.shapeA_mut[12] KILLED')" = 2 ] && ! lg gf spec_mutation | grep -q BADCOPY \
+x=$(gate gf); [ "$x" = 0 ] && [ "$(lg gf spec_mutation | grep -cE '^SPEC-MUT SM.shapeA_mut[12] KILLED')" = 2 ] && ! grep -q BADCOPY <<< "$(lg gf spec_mutation)" \
   || r+="(f) exit=$x [$(lg gf spec_mutation | grep -E 'shapeA|BADCOPY|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate gg "$HB1"); [ "$x" = 1 ] && lg gg spec_mutation red | grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches SM\.inc but is not copied' \
+x=$(gate gg "$HB1"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.inc_mut1 BADCOPY CALLER SM.scaled reaches SM\.inc but is not copied' <<< "$(lg gg spec_mutation red)" \
   || r+="(g) exit=$x [$(lg gg spec_mutation red | grep inc_mut1 | head -1)]; "
-x=$(gate gh); [ "$x" = 1 ] && [ "$(lg gh spec_mutation | grep -cE '^SPEC-MUT SM.price_mut[12] SURVIVES$')" = 2 ] && ! lg gh spec_mutation | grep -q BADCOPY \
+x=$(gate gh); [ "$x" = 1 ] && [ "$(lg gh spec_mutation | grep -cE '^SPEC-MUT SM.price_mut[12] SURVIVES$')" = 2 ] && ! grep -q BADCOPY <<< "$(lg gh spec_mutation)" \
   || r+="(h) exit=$x [$(lg gh spec_mutation | grep -E 'price|BADCOPY|CONFIG' | tr '\n' ' ' | cut -c1-200)]; "
 if [ $redok = 1 ]; then
-  x=$(gate gh "$HSC" matchers); [ "$x" = 1 ] && lg gh spec_mutation matchers | grep -qE '^SPEC-MUT SM.price_mut[12] BADCOPY COPY SM.norm_price_mut[12] is not SM.norm with the substitution' \
+  x=$(gate gh "$HSC" matchers); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.price_mut[12] BADCOPY COPY SM.norm_price_mut[12] is not SM.norm with the substitution' <<< "$(lg gh spec_mutation matchers)" \
     || r+="(red h) a copy check that inlines matchers only: exit=$x [$(lg gh spec_mutation matchers | grep price | head -1)], expected BADCOPY COPY; "
-  x=$(gate gf "$HPF"); [ "$x" = 1 ] && lg gf spec_mutation red | grep -qE '^SPEC-MUT SM.shapeA_mut[12] BADCOPY' \
+  x=$(gate gf "$HPF"); [ "$x" = 1 ] && grep -qE '^SPEC-MUT SM.shapeA_mut[12] BADCOPY' <<< "$(lg gf spec_mutation red)" \
     || r+="(red f) a checker by name prefix: exit=$x, expected BADCOPY; "
   x=$(gate gg "$HDR" direct); [ "$x" = 0 ] || r+="(red g) a checker that does not follow auxiliaries: exit=$x, expected PASS; "
   x=$(gate gar "$HG"); [ "$x" = 0 ] && [ "$(lg gar spec_mutation red | grep -cE '^SPEC-MUT SM.inc_mut[12] KILLED')" = 2 ] \
@@ -795,11 +795,11 @@ else echo "c133_spec_mutation_global WRONG $r"; rc_all=1; fi
 
 # c134: coverage
 r=""
-jq -e '.spec_mutation.zero_mutant_functions == ["twice"]' "$W/gc/run/verdict.json" > /dev/null && lg gc spec_mutation | grep -qx 'SPEC-MUT-ZERO twice' \
+jq -e '.spec_mutation.zero_mutant_functions == ["twice"]' "$W/gc/run/verdict.json" > /dev/null && grep -qx 'SPEC-MUT-ZERO twice' <<< "$(lg gc spec_mutation)" \
   || r+="(a) zero list $(jq -c .spec_mutation.zero_mutant_functions "$W/gc/run/verdict.json" 2>/dev/null); "
-x=$(gate cb); [ "$x" = 1 ] && [ "$(st cb spec_mutation)" = FAIL ] && lg cb spec_mutation | grep -q 'model function inc has 2 mutation site(s) but is not in mutation.functions' \
+x=$(gate cb); [ "$x" = 1 ] && [ "$(st cb spec_mutation)" = FAIL ] && grep -q 'model function inc has 2 mutation site(s) but is not in mutation.functions' <<< "$(lg cb spec_mutation)" \
   || r+="(b) exit=$x spec_mutation=$(st cb spec_mutation) [$(lg cb spec_mutation | grep CONFIG)]; "
-x=$(gate cc); [ "$x" = 1 ] && [ "$(st cc spec_mutation)" = FAIL ] && lg cc spec_mutation | grep -q 'declared function twice has no mutant' \
+x=$(gate cc); [ "$x" = 1 ] && [ "$(st cc spec_mutation)" = FAIL ] && grep -q 'declared function twice has no mutant' <<< "$(lg cc spec_mutation)" \
   || r+="(c) exit=$x spec_mutation=$(st cc spec_mutation) [$(lg cc spec_mutation | grep CONFIG)]; "
 if [ $redok = 1 ]; then
   for n in cb cc; do x=$(gate "$n" "$HC"); [ "$(st "$n" spec_mutation red)" = PASS ] || r+="(red $n) without the coverage rule: exit=$x spec_mutation=$(st "$n" spec_mutation red), expected PASS; "; done

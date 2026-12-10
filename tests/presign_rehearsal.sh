@@ -94,7 +94,7 @@ for d in "${LINK_DIRS[@]}"; do
   f="$RT/$d/framework-test-classpath.txt"; [ ! -L "$RT/$d" ] && [ -f "$f" ] || continue
   real=$(readlink -f "$FV_ROOT/$d"); new="$RT/$d.classpath.$$"
   sed "s|$real/|$RT/$d/|g" "$f" > "$new" && rm -f -- "$f" && mv -- "$new" "$f" || die "classpath copy for $d"
-  tr ':' '\n' < "$f" | grep -v "^$RT/$d/" | grep -q . && die "$d/framework-test-classpath.txt names paths outside $FV_ROOT/$d"
+  [ -n "$(tr ':' '\n' < "$f" | grep -v "^$RT/$d/")" ] && die "$d/framework-test-classpath.txt names paths outside $FV_ROOT/$d"
   say "link: $d/framework-test-classpath.txt rewritten for R ($(tr ':' '\n' < "$f" | grep -c .) entries)"
 done
 

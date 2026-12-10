@@ -1141,8 +1141,10 @@ if [ -n "$remote" ]; then
   ship="${bundle_in:-$RUN/bundle.tar}"
   # The gate checks what it ships: only bundle/ members, no '..', then (extracted) exactly the
   # manifest's files with their hashes, and the manifest must be this build's.
-  bad=$(tar -tf "$ship" 2>/dev/null | grep -vE '^bundle(/[^/]+)*/?$' | head -3); tar -tf "$ship" > /dev/null 2>&1 || bad="unreadable"
-  [ -z "$bad" ] && ! tar -tf "$ship" | grep -qE '(^|/)\.\.(/|$)' \
+  # (The member list is read once into a variable: `tar -tf | grep -q` under pipefail is 141, "not found", when the
+  # pattern is found early in a long list.)
+  if members=$(tar -tf "$ship" 2>/dev/null); then bad=$(grep -vE '^bundle(/[^/]+)*/?$' <<< "$members" | head -3); else members=""; bad="unreadable"; fi
+  [ -z "$bad" ] && ! grep -qE '(^|/)\.\.(/|$)' <<< "$members" \
     || verdict 2 BLOCKED "the bundle $ship has members outside bundle/: $(echo $bad | head -c 200)"
   RB="$RUN/remote-local"; rm -rf "${RB:?}"; mkdir -p "$RB"; tar -xf "$ship" -C "$RB" || verdict 3 ERROR "cannot read bundle $ship"
   why=$(bundle_strict "$RB/bundle")

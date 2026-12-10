@@ -73,7 +73,7 @@ CJ="$W/a/task/closure.json"; CM="$W/a/task/closure.md"
 { [ $ra -eq 0 ] && [ "$(jq -r .state "$W/a/task/state.json")" = REHEARSED ] \
   && [ "$(jq -r 'keys_unsorted[0]' "$CJ")" = rehearsal ] \
   && jq -e --arg i "$ID_A" --arg f "$FP_ONE" '.rehearsal == {hook: "FV_TEST_HOOK_REHEARSAL_KEY", id: $i, signer_fingerprint: $f, countable: false}' "$CJ" > /dev/null \
-  && head -1 "$CM" | grep -q "^REHEARSAL — NOT COUNTABLE (FV_TEST_HOOK_REHEARSAL_KEY=$ID_A" \
+  && grep -q "^REHEARSAL — NOT COUNTABLE (FV_TEST_HOOK_REHEARSAL_KEY=$ID_A" <<< "$(head -1 "$CM")" \
   && ! grep -q '"to": "CLOSED"' "$W/a/task/state.json" \
   && sed -n '/^{/,/^}/p' "$W/a/status.out" | jq -e '.closed == false and (.not_closed | contains("rehearsal"))' > /dev/null \
   && [ "$(cat "$W/a/audit.rc")" = 3 ] && grep -q "not legal in state REHEARSED" "$W/a/audit.out" \
@@ -110,7 +110,7 @@ case "/$W/" in
   */presign-rehearsal.*/*)
     e_note=" (inside a pre-sign rehearsal root: the closure without the key refused by its path only)"
     e2ok() { [ $re2 -eq 1 ] && [ "$(grep -c '^REFUSED ' "$W/e2.out")" = 2 ] \
-      && ! grep '^REFUSED ' "$W/e2.out" | grep -qv ': inside a pre-sign rehearsal root$'; } ;;
+      && [ -z "$(grep '^REFUSED ' "$W/e2.out" | grep -v ': inside a pre-sign rehearsal root$')" ]; } ;;
   *) e2ok() { [ $re2 -eq 0 ] && [ $re4 -eq 0 ]; } ;;
 esac
 { [ $re3 -eq 1 ] && grep -q "conservation.allowed_signers: line 1: an allowed signer of a pre-sign rehearsal" "$W/e3.out" \

@@ -66,7 +66,12 @@
 #                 records the bundle sha256 and the worker's glibc / libstdc++; (b) a drift only in bundle
 #                 worker 2: FAIL naming it; (c) the worker runner refuses a bundle with a changed file
 #                 (BLOCKED, exit 2); (d) a bundle that is not this run's build (changed file, re-made
-#                 manifest): the gate refuses it before any worker starts, BLOCKED.
+#                 manifest): the gate refuses it before any worker starts, BLOCKED. (e) this run's bundle with one
+#                 more member, bundle/../c39-escape, second in a member list of more than 128 KiB (3000 empty
+#                 files after it), SIGPIPE at its default action: BLOCKED "has members outside bundle/", nothing
+#                 extracted. Red: fuzz/run_fuzz.sh of 03c73ed, whose `! tar -tf | grep -q` under pipefail read the
+#                 found '..' as absent (tar ends by SIGPIPE, 141): the list check passes and the bundle goes on to
+#                 extraction, where GNU tar refuses the member (ERROR "cannot read bundle", exit 3; red-v042.txt).
 #   c40_guards     the shared-host guards (fuzz/worker/fv_guard.sh), driven by fake readings on this host:
 #                 the start gate (NTP, unparsable or stale head); a stale head, failing endpoint, NTP lost,
 #                 busy or vanished inference, low memory and high load each END the running batch and,
@@ -358,7 +363,7 @@ jq --arg a "$D30/audit" --arg c "$D30/draft" --arg t "$T30d" '.task = $t | .stat
 st_d=$(jq -r .state "$FV_ROOT/tasks/$T30d/state.json" 2>/dev/null); cl_d=$([ -e "$FV_ROOT/tasks/$T30d/closure.json" ] && echo yes || echo no)
 cp -r "$FV_ROOT/tasks/$T30" "$FV_ROOT/tasks/$T30d" "$D30/" 2>/dev/null; rm -rf "$FV_ROOT/tasks/$T30" "$FV_ROOT/tasks/$T30d"
 if [ ! -e "$D30/draft.sha256.sig" ] && [ $ra -eq 0 ] && [ "$(jq -r 'keys_unsorted[0]' "$ja")" = draft ] \
-   && [ "$(jq -r .verdict "$ja")" = "DRAFT PASS" ] && head -1 "$D30/draft/fuzz.log" | grep -q '^DRAFT (unsigned, not countable)' \
+   && [ "$(jq -r .verdict "$ja")" = "DRAFT PASS" ] && grep -q '^DRAFT (unsigned, not countable)' <<< "$(head -1 "$D30/draft/fuzz.log")" \
    && [ "$n0" = "$n1" ] && [ $rb -eq 2 ] && [ "$(jq -r .verdict "$jb")" = BLOCKED ] \
    && [ $rc_c -ne 0 ] && [ "$st_c" = BLOCKED ] && [ $rc_d -eq 3 ] && [ "$st_d" = ERROR ] && [ "$cl_d" = no ]; then
   echo "c30_draft_not_countable OK --draft: \"$(jq -r .verdict "$ja")\" (first key draft, fuzz.log line 1 DRAFT, corpus $n0 -> $n1 files); same manifest without --draft: BLOCKED; task: SPEC_LOCK -> BLOCKED; CLOSE on a draft fuzz.json: ERROR, no closure"
@@ -544,6 +549,24 @@ rm -rf "${T1:?}/bundle/out"  # the refused run's own output is not part of a bun
 tar -cf "$X39/remanifested.tar" -C "$T1" bundle
 campaign c39_remote_remanifested --jobs 1 --remote local:2 --runs 3000 --bundle "$X39/remanifested.tar"
 rcd=$?; jd="$OUT/c39_remote_remanifested/run/fuzz.json"
+python3 -I - "$X39/bundle.tar" "$X39/dotdot.tar" <<'PY'
+import io, sys, tarfile
+src = tarfile.open(sys.argv[1]); out = tarfile.open(sys.argv[2], "w")
+def empty(name):
+    i = tarfile.TarInfo(name); i.size = 0; out.addfile(i, io.BytesIO(b""))
+members = src.getmembers()
+out.addfile(members[0], src.extractfile(members[0]) if members[0].isfile() else None)
+empty("bundle/../c39-escape")
+for k in range(3000): empty("bundle/out-pad/" + "p" * 50 + f"{k:05d}")
+for m in members[1:]: out.addfile(m, src.extractfile(m) if m.isfile() else None)
+out.close()
+PY
+le=$(tar -tf "$X39/dotdot.tar" 2>/dev/null | wc -c); l2=$(tar -tf "$X39/dotdot.tar" 2>/dev/null | sed -n 2p)
+rm -rf "$OUT/c39_remote_dotdot"; mkdir -p "$OUT/c39_remote_dotdot"; cp -r "$CPP/corpus" "$OUT/c39_remote_dotdot/corpus"
+env --default-signal=PIPE "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$OUT/c39_remote_dotdot/corpus" --no-merge --out "$OUT/c39_remote_dotdot/run" --jobs 1 --remote local:2 --runs 3000 \
+  --bundle "$X39/dotdot.tar" > "$OUT/c39_remote_dotdot/run_fuzz.out" 2>&1
+rce=$?; je="$OUT/c39_remote_dotdot/run/fuzz.json"
 if [ $rca -eq 0 ] && classes_ok "$ja" && jq -e '.verdict == "PASS" and (.workers | length) == 3 and ([.workers[] | select(.remote == true)] | length) == 2
      and .total_executions == ([.workers[].executions] | add) and .total_executions >= 30000
      and (.remote.bundle_sha256 | length) == 64 and .remote.bundle_sha256 == .remote.built_sha256
@@ -552,10 +575,13 @@ if [ $rca -eq 0 ] && classes_ok "$ja" && jq -e '.verdict == "PASS" and (.workers
    && [ $rcc -eq 2 ] && grep -q '^BLOCKED: bundle files differ from MANIFEST.sha256' "$X39/worker-tampered.out" \
    && [ ! -s "$T1/bundle/out/pids" ] \
    && [ $rcd -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("not this build"))' "$jd" > /dev/null \
-   && [ ! -e "$OUT/c39_remote_remanifested/run/remote-local/bundle/out/pids" ]; then
-  echo "c39_remote_bundle OK 1+2 workers: PASS, $(jq -r .total_executions "$ja") executions, bundle $(jq -r '.remote.bundle_sha256[0:12]' "$ja"), worker glibc $(jq -r .remote.worker_env.glibc "$ja") libstdc++ $(jq -r '.remote.worker_env.glibcxx_max' "$ja"); drift in bundle worker 2: FAIL; changed bundle file: the worker refuses it (BLOCKED, nothing started); a bundle not of this build: the gate refuses it before any worker"
+   && [ ! -e "$OUT/c39_remote_remanifested/run/remote-local/bundle/out/pids" ] \
+   && [ "$le" -gt 131072 ] && [ "$l2" = "bundle/../c39-escape" ] \
+   && [ $rce -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("has members outside bundle/"))' "$je" > /dev/null \
+   && [ ! -e "$OUT/c39_remote_dotdot/run/remote-local" ]; then
+  echo "c39_remote_bundle OK 1+2 workers: PASS, $(jq -r .total_executions "$ja") executions, bundle $(jq -r '.remote.bundle_sha256[0:12]' "$ja"), worker glibc $(jq -r .remote.worker_env.glibc "$ja") libstdc++ $(jq -r '.remote.worker_env.glibcxx_max' "$ja"); drift in bundle worker 2: FAIL; changed bundle file: the worker refuses it (BLOCKED, nothing started); a bundle not of this build: the gate refuses it before any worker; a '..' member early in a $le-byte member list: BLOCKED before extraction"
 else
-  echo "c39_remote_bundle WRONG clean=$rca [$(jq -c '{verdict, detail, total_executions, remote: (.remote | {bundle_sha256, built_sha256})}' "$ja" 2>/dev/null)] one=$rcb [$(jq -r .detail "$jb" 2>/dev/null)] tampered=$rcc [$(head -1 "$X39/worker-tampered.out")] remanifested=$rcd [$(jq -r .detail "$jd" 2>/dev/null)]"; fails=1
+  echo "c39_remote_bundle WRONG clean=$rca [$(jq -c '{verdict, detail, total_executions, remote: (.remote | {bundle_sha256, built_sha256})}' "$ja" 2>/dev/null)] one=$rcb [$(jq -r .detail "$jb" 2>/dev/null)] tampered=$rcc [$(head -1 "$X39/worker-tampered.out")] remanifested=$rcd [$(jq -r .detail "$jd" 2>/dev/null)] dotdot=$rce (member list $le bytes, line 2 [$l2]) [$(jq -r '.verdict + ": " + .detail' "$je" 2>/dev/null | cut -c1-200)] extracted: $([ -e "$OUT/c39_remote_dotdot/run/remote-local" ] && echo yes || echo no)"; fails=1
 fi
 
 if [ -f "$X39/bundle.tar" ]; then
@@ -623,7 +649,7 @@ kept=0; for f in "$OUT/c53_merge_failure/run/artifacts/"*; do
   [ -f "$f" ] || continue; h=$(sha1sum < "$f" | cut -c1-40)
   for g in "$OUT/c53_merge_failure/corpus/"*"$h"; do [ -f "$g" ] && cmp -s "$f" "$g" && kept=1; done
 done
-if [ $rc -eq 1 ] && [ "$(jq -r .verdict "$j")" = FAIL ] && jq -r .detail "$j" | grep -q 'during the corpus merge: oracle/implementation mismatch' \
+if [ $rc -eq 1 ] && [ "$(jq -r .verdict "$j")" = FAIL ] && grep -q 'during the corpus merge: oracle/implementation mismatch' <<< "$(jq -r .detail "$j")" \
    && [ -n "$(jq -r '.mismatch // empty' "$j")" ] && [ "${cl:-0}" -eq 0 ] && [ "$nart" -ge 1 ] && [ $kept -eq 1 ]; then
   echo "c53_merge_failure OK FAIL during the merge (campaign clean, $(grep -c '^MERGE-OUTER: attempt' "$OUT/c53_merge_failure/run/merge.log") merge attempts), mismatch recorded, reproducer kept: $(jq -r .detail "$j" | cut -c1-110)"
 else
@@ -631,14 +657,14 @@ else
 fi
 merged c54_merge_inner_exit "$ROOT/tests/harness_fv_controls/variants/c54_merge_exit"
 rc=$?; j="$OUT/c54_merge_inner_exit/run/fuzz.json"
-if [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && jq -r .detail "$j" | grep -q 'inner merge process failed without a finding'; then
+if [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -q 'inner merge process failed without a finding' <<< "$(jq -r .detail "$j")"; then
   echo "c54_merge_inner_exit OK ERROR: $(jq -r .detail "$j" | cut -c1-120)"
 else
   echo "c54_merge_inner_exit WRONG exit=$rc $(jq -c '{verdict,detail}' "$j" 2>/dev/null | cut -c1-300)"; fails=1
 fi
 merged c59_merge_inner_start "$ROOT/tests/harness_fv_controls/variants/c59_merge_start"
 rc=$?; j="$OUT/c59_merge_inner_start/run/fuzz.json"
-if [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && jq -r .detail "$j" | grep -q 'corpus merge did not complete in one attempt'; then
+if [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -q 'corpus merge did not complete in one attempt' <<< "$(jq -r .detail "$j")"; then
   echo "c59_merge_inner_start OK ERROR: $(jq -r .detail "$j" | cut -c1-120)"
 else
   echo "c59_merge_inner_start WRONG exit=$rc $(jq -c '{verdict,detail}' "$j" 2>/dev/null | cut -c1-300)"; fails=1
@@ -679,7 +705,7 @@ CMAKE_DIR="$V89" campaign c89_retain_artifact --runs 1 --impl-dir "$ROOT/fixture
 rc=$?; j="$OUT/c89_retain_artifact/run/fuzz.json"
 ga=$(jq -r '.classes.retention.generation_artifacts // [] | join(" ")' "$j" 2>/dev/null)
 if [ $rc -eq 1 ] && jq -e '(.detail | contains("retention replay")) and ((.classes.retention.generation_artifacts // []) | length) >= 1' "$j" > /dev/null \
-   && ls "$OUT/c89_retain_artifact/run/artifacts/" 2>/dev/null | grep -q '^retain-' && ! grep -q 'deadly signal' "$OUT/c89_retain_artifact/run/replay.log"; then
+   && grep -q '^retain-' <<< "$(ls "$OUT/c89_retain_artifact/run/artifacts/" 2>/dev/null)" && ! grep -q 'deadly signal' "$OUT/c89_retain_artifact/run/replay.log"; then
   # (the detail "retention replay ..." is only reached once the corpus replay and the campaign passed)
   echo "c89_retain_artifact OK the generation stopped on [$ga]; the verdict binary replayed it: FAIL ($(jq -r '.detail | .[0:110]' "$j")), reproducer kept"
 else
@@ -975,9 +1001,9 @@ refused() { jq -e --arg w "$2" '[.history[] | select(.event == "close refused" a
 if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_CLASSIFY=1" && [ "$ra2" = "0:$CLOSED_STATE:closure" ] \
    && [ "$(jq -r --argjson k $((1 + RH)) 'keys_unsorted[$k]' "$cj" 2>/dev/null)" = reduced_coverage ] \
    && jq -e '.reduced_coverage.reason == "c108: a control" and (.reduced_coverage.fuzz_record | startswith("classification skipped: FV_NO_CLASSIFY=1"))' "$cj" > /dev/null \
-   && sed -n $((3 + 2 * RH))p "$cm" | grep -q '^REDUCED COVERAGE: c108: a control' \
-   && sed -n '/^## Edge-case coverage/,/^## /p' "$cm" | grep -q '^- not classified: FV_NO_CLASSIFY=1' \
-   && ! sed -n '/^## Edge-case coverage/,/^## /p' "$cm" | grep -q 'distinct corpus inputs' \
+   && grep -q '^REDUCED COVERAGE: c108: a control' <<< "$(sed -n $((3 + 2 * RH))p "$cm")" \
+   && grep -q '^- not classified: FV_NO_CLASSIFY=1' <<< "$(sed -n '/^## Edge-case coverage/,/^## /p' "$cm")" \
+   && ! grep -q 'distinct corpus inputs' <<< "$(sed -n '/^## Edge-case coverage/,/^## /p' "$cm")" \
    && [ "$rb1" = "11:CLOSE:none" ] && [ "$rb2" = "0:$CLOSED_STATE:closure" ] \
    && jq -e '.reduced_coverage.reason == "c108: through run"' "$D108/$tb/closure.json" > /dev/null \
    && [ "$rc1" = "11:CLOSE:none" ] && refused "$tc" "class-guided retention incomplete: the generation stopped" \

@@ -654,7 +654,7 @@ fi
 tron_tvm_campaign c49_tron_tvm_itx_drop "$F" contract --runs 24000 --time 1800 --impl-dir "$ROOT/tests/harness_fv_controls/tron-tvm/contract-itx-drop"
 rc=$?; j="$OUT/c49_tron_tvm_itx_drop/run/fuzz.json"
 if [ $rc -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("oracle/implementation mismatch"))' "$j" > /dev/null \
-   && grep -A8 'diff-oracle: MISMATCH' "$OUT/c49_tron_tvm_itx_drop/run/campaign.log" | grep -q 'itx\[call'; then
+   && grep -q 'itx\[call' <<< "$(grep -A8 'diff-oracle: MISMATCH' "$OUT/c49_tron_tvm_itx_drop/run/campaign.log")"; then
   echo "c49_tron_tvm_itx_drop OK FAIL: withdraw(0) without its internal transfer is a mismatch ($(grep -m1 -A8 'diff-oracle: MISMATCH' "$OUT/c49_tron_tvm_itx_drop/run/campaign.log" | grep -m1 -oE 'withdraw[^|]{0,60}'))"
 else
   echo "c49_tron_tvm_itx_drop WRONG exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null)"; fails=1

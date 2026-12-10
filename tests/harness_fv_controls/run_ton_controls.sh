@@ -376,7 +376,7 @@ open(p, "w").write(s)
 PY
 OWN_PINS=1 ton c79b_raise "$F79b" "$EX/contract" --runs 20000; rc=$?; j="$OUT/c79b_raise/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("make_op") and contains("KeyError")' "$j" > /dev/null \
-  && ls "$OUT/c79b_raise/run/artifacts/" 2>/dev/null | grep -q '^binding-error-'; } \
+  && grep -q '^binding-error-' <<< "$(ls "$OUT/c79b_raise/run/artifacts/" 2>/dev/null)"; } \
   || r+="(b) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)] artifacts=[$(ls "$OUT/c79b_raise/run/artifacts/" 2>/dev/null | head -2 | tr '\n' ' ')]; "
 if [ -z "$r" ]; then
   echo "c79_ton_tvm_refusals OK (a) a binding that never sends: ERROR ($(jq -r '.detail | .[0:90]' "$OUT/c79a_no_send/run/fuzz.json")); (b) a raise in make_op: ERROR naming the phase, input kept"
