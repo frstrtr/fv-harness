@@ -120,37 +120,64 @@ def gone(p, t=5.0):
         p.wait(t); return True
     except subprocess.TimeoutExpired:
         return False
-def end(p):
-    real_kill(p.pid, signal.SIGKILL); p.wait()
+def end(p):   # this control's own clean-up: a child that is gone already (the defect under test ended it) is fine
+    if p.poll() is None:
+        try:
+            real_kill(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    p.wait()
 def case(name, ok, note=""):
     out.append(f"{name}:{'ok' if ok else 'WRONG' + note}")
-p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
-case("pidfd", gone(p) and calls == {"pidfd": 1, "kill": 0}, f"({calls})")
-calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, 1)], signal.SIGKILL)
-case("parent", not gone(p, 1.0) and calls == {"pidfd": 0, "kill": 0}, f"({calls})"); end(p)
+def running(name, p):   # the child must be running when the function under test is called; else a setup failure
+    if p.poll() is None: return True
+    out.append(f"{name}:SETUP(child pid {p.pid} not running before the call, exit {p.returncode})"); return False
+def seen(p, t): return "gone" if gone(p, t) else "alive"
+p = child()
+if running("pidfd", p):
+    ft._signal_tree([(p.pid, me)], signal.SIGTERM); g = seen(p, 5.0)
+    case("pidfd", g == "gone" and calls == {"pidfd": 1, "kill": 0}, f"(child pid {p.pid} {g} 5 s after a TERM for its true parent; calls {calls})")
+end(p)
+calls.update(pidfd=0, kill=0); p = child()
+if running("parent", p):
+    ft._signal_tree([(p.pid, 1)], signal.SIGKILL); g = seen(p, 1.0)
+    case("parent", g == "alive" and calls == {"pidfd": 0, "kill": 0}, f"(child pid {p.pid} {g} 1 s after a KILL recorded for parent 1, not its parent; calls {calls})")
+end(p)
 def nosys(pid, *a): raise OSError(errno.ENOSYS, "c147: no pidfd_open")
-os.pidfd_open = nosys; calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
-ok = gone(p) and calls == {"pidfd": 0, "kill": 1}; case("nopidfd", ok, f"({calls})")
-if not ok: end(p)
+os.pidfd_open = nosys; calls.update(pidfd=0, kill=0); p = child()
+if running("nopidfd", p):
+    ft._signal_tree([(p.pid, me)], signal.SIGTERM); g = seen(p, 5.0)
+    case("nopidfd", g == "gone" and calls == {"pidfd": 0, "kill": 1}, f"(child pid {p.pid} {g} 5 s after a TERM with pidfd_open failing ENOSYS; calls {calls})")
+end(p)
 def esrch(pid, *a): raise ProcessLookupError(errno.ESRCH, "c147: gone")
-os.pidfd_open = esrch; calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
-case("esrch", not gone(p, 1.0) and calls == {"pidfd": 0, "kill": 0}, f"({calls})"); end(p)
+os.pidfd_open = esrch; calls.update(pidfd=0, kill=0); p = child()
+if running("esrch", p):
+    ft._signal_tree([(p.pid, me)], signal.SIGTERM); g = seen(p, 1.0)
+    case("esrch", g == "alive" and calls == {"pidfd": 0, "kill": 0}, f"(child pid {p.pid} {g} 1 s after a TERM with pidfd_open reporting no such process; calls {calls})")
+end(p)
 os.pidfd_open = real_open
 ft.STEP_GRACE = 0.5; walk = ft._descendants; ft._descendants = lambda root: []
-p = child(); t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
-case("emptywalk", n >= 1 and dt >= 1.0, f"(returned {n} after {dt:.1f} s)"); end(p)
+p = child()
+if running("emptywalk", p):
+    t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
+    case("emptywalk", n >= 1 and dt >= 1.0, f"(returned {n} after {dt:.1f} s)")
+end(p)
 ft._descendants = walk
 p = subprocess.Popen([sys.executable, "-I", "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(600)"], stdout=subprocess.PIPE)
-p.stdout.read(1); t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
-try:
-    os.kill(p.pid, 0); alive = True
-except OSError:
-    alive = False
-case("termignored", n == 0 and not alive and dt >= 0.5, f"(returned {n} after {dt:.1f} s, alive {alive})")
+p.stdout.read(1)
+if running("termignored", p):
+    t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
+    alive = p.poll() is None
+    case("termignored", n == 0 and not alive and dt >= 0.5, f"(returned {n} after {dt:.1f} s, child pid {p.pid} {'alive' if alive else 'gone'})")
+end(p)
 print(" ".join(out))
 PY
-)
-[ "$unit" = "pidfd:ok parent:ok nopidfd:ok esrch:ok emptywalk:ok termignored:ok" ] || why+="(g) the step group's functions: [$unit] $(tail -1 "$W/unit.err" | cut -c1-160); "
+); urc=$?
+# A crash of this control's own code, or a child not running before a call, is a setup failure (ERROR), never WRONG.
+gsetup=""
+if [ $urc -ne 0 ] || [ "$(wc -w <<< "$unit")" != 6 ] || grep -q ':SETUP(' <<< "$unit"; then
+  gsetup="(g) setup: the check of the step group's functions did not complete (exit $urc, $(wc -w <<< "$unit") of 6 cases) [$(tr ' ' '\n' <<< "$unit" | grep ':SETUP(' | head -2 | tr '\n' ' ' | cut -c1-240)]; its stderr: $W/unit.err"
+elif [ "$unit" != "pidfd:ok parent:ok nopidfd:ok esrch:ok emptywalk:ok termignored:ok" ]; then why+="(g) the step group's functions: [$unit]; "; fi
 res=""
 setup=""; [ -z "$(grep -v '^(g)' <<< "$why")" ] || setup="$why"
 for case in a:TERM b:KILL c:KILL d:KILL e:KILL f:KILL; do
@@ -223,7 +250,9 @@ os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/for
   res+="($k) $sig$([ "$k" = e ] && echo " to the step's own process")$([ "$k" = c ] && echo " ($cfork)")$([ "$k" = f ] && echo " with TERM ignored"): nothing left, "
   [ -z "$left" ] || kill -KILL $left 2>/dev/null
 done
-if [ -z "$why" ]; then
+if [ -n "$gsetup" ]; then
+  echo "c147_step_group ERROR $gsetup${why:+; also: ${why% }}"; exit 2
+elif [ -z "$why" ]; then
   echo "c147_step_group OK formal_task.py alone killed during an audit, (a) TERM and (b) KILL at the network-namespace stage, (c) KILL at the start, (d) KILL with an orphaned descendant that left the session (test hook), (e) KILL to the step's own process, (f) KILL with TERM ignored at the start: within 30 s no descendant (sudo's, its command's and the escaped one included) and no process of the run left, the step lock free (never while one was alive), the task still in AUDIT, the next step clears TASK/tmp; the step led its own process group; the hook is recorded and CLOSE refuses the task [${res%, }]; (g) _signal_tree and _end_tree on this control's own processes: [$unit]"
 else
   echo "c147_step_group WRONG ${why% } (see $W)"; exit 1
