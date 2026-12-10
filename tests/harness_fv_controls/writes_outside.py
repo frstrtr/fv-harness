@@ -163,7 +163,9 @@ for raw in open(log, errors='replace'):
     if name in ('clone', 'clone3', 'fork', 'vfork') and ret.isdigit() and int(ret) > 0:
         cwd[int(ret)] = cwd.get(pid); jail_of[int(ret)] = jail_of.get(pid); continue
     if name in ('execve', 'execveat') and ret == '0':
-        # The program executed, as a host path: execve's PATH (relative: against the tracked cwd); execveat's PATH
+        # The program executed, as the path the process itself sees (a host path outside a jail; inside a jail it is
+        # the jail's view, so a nested bwrap is recognised by its path in the jail, not by the host file bound there;
+        # its writes are still mapped through the outer jail): execve's PATH (relative: against the tracked cwd); execveat's PATH
         # against its DIRFD (AT_FDCWD: the cwd), or DIRFD itself when PATH is empty (AT_EMPTY_PATH). Only the pinned
         # bwrap (BWRAP_PATHS) makes a jail: another file named bwrap is an ordinary program whose writes count.
         prog = None

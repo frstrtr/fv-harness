@@ -14,10 +14,14 @@
 # First, writes_outside.py itself, on synthetic traces: bwrap started by execveat (by path, by a name relative to a
 # directory descriptor, by a descriptor with an empty path) whose jailed child writes to a private tmpfs must read as a
 # jail write (exit 0); a program named bwrap that is not the pinned one (/usr/bin/bwrap) is no jail, and the same
-# write counts as outside (exit 1).
+# write counts as outside (exit 1). execve of the relative name "bwrap" is read against the tracked working directory:
+# after chdir("/usr/bin") it is the pinned bwrap (a jail, exit 0); from /w it is /w/bwrap, no jail (exit 1).
+# The real traces are read with the parser's own pinned path (/usr/bin/bwrap), not with whatever bwrap is first on
+# PATH: on a host whose bwrap is elsewhere the jailed writes count as outside and the control is WRONG.
 # AUDIT's own temporary files are control c136's (gate inner.env TMPDIR = audit-1/tmp). SKIP without strace.
 # Red for the synthetic traces: writes_outside.py of v0.4.0 (execve only) lists the jailed writes as outside; that of
-# v0.4.1 misses the relative name and takes the other bwrap for a jail.
+# v0.4.1 misses the relative name and takes the other bwrap for a jail (also for the two execve traces: e is listed
+# as outside, f as a jail).
 # Red (v0.4.0 at a34246a): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
 # temporary directories (the lock copies for the signature check, the git index) in the caller's TMPDIR, the decoy.
 # Prints one line "c143_task_tmp OK|WRONG|SKIP ...".
@@ -39,9 +43,12 @@ TR
 sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap"|execveat(3</usr/bin/bwrap>, ""|; s|, 0) = 0$|, AT_EMPTY_PATH) = 0|' "$W/parser/a.txt" > "$W/parser/b.txt"
 sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap"|execveat(4</usr/bin>, "bwrap"|' "$W/parser/a.txt" > "$W/parser/c.txt"   # a name relative to a directory descriptor
 sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("/tmp/other/bwrap", \1) = 0|' "$W/parser/a.txt" > "$W/parser/d.txt"   # not the pinned bwrap
-for v in a b c d; do
+{ echo '100 chdir("/usr/bin") = 0'; sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("bwrap", \1) = 0|' "$W/parser/a.txt"; } > "$W/parser/e.txt"   # execve of a relative name, cwd /usr/bin
+sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("bwrap", \1) = 0|' "$W/parser/a.txt" > "$W/parser/f.txt"   # the same name from /w: /w/bwrap, not the pinned one
+grep -q '^100 execve("bwrap", \[' "$W/parser/e.txt" && grep -q '^100 execve("bwrap", \[' "$W/parser/f.txt" || why+="the synthetic execve traces were not made; "
+for v in a b c d e f; do
   WO_BWRAP=/usr/bin/bwrap python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$W/parser/$v.txt" /w /w > "$W/parser/$v.out" 2>&1; rp=$?
-  if [ "$v" = d ]; then   # another program named bwrap is no jail: its write counts as outside (exit 1)
+  if [ "$v" = d ] || [ "$v" = f ]; then   # another program named bwrap is no jail: its write counts as outside (exit 1)
     { [ "$rp" = 1 ] && grep -q '^1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
       || why+="writes_outside.py on a program named bwrap that is not the pinned one: exit $rp (want 1, the write outside), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
   else
@@ -74,7 +81,7 @@ step b audit 0 COUPLE audit; step b couple 0 CLOSE couple; step b close 1 "$CLOS
 traces=0; outside=""; jail=0
 for f in "$W"/strace/*.txt; do
   [ -f "$f" ] || continue; traces=$((traces + 1))
-  WO_BWRAP="$(command -v bwrap)" python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$f" "$W" "$FV_ROOT" "$W" > "$f.outside" 2> "$f.summary" \
+  python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$f" "$W" "$FV_ROOT" "$W" > "$f.outside" 2> "$f.summary" \
     || outside+="$(basename "$f" .txt): $(grep -v '^JAIL ' "$f.outside" | head -4 | tr '\n' ';' | cut -c1-300) "
   jail=$((jail + $(grep -c '^JAIL ' "$f.outside")))
 done
@@ -89,7 +96,7 @@ dec=$(grep -hE "\"$DECOY/" "$W"/strace/*.txt 2>/dev/null | grep -vcE '= -1 ')
 [ -z "$(find "$DECOY" -mindepth 1 | head -1)" ] || why+="the decoy TMPDIR is not empty; "
 rm -rf "${FV_ROOT:?}/tasks/a$ID" "${FV_ROOT:?}/tasks/b$ID"   # this control's two tasks (b ends CLOSED), not kept in FV_ROOT
 if [ -z "$why" ]; then
-  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; its $(wc -w <<< "$mine") scratch directories under FV_ROOT/tmp gone; writes_outside.py reads bwrap started by execveat as a jail"
+  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; its $(wc -w <<< "$mine") scratch directories under FV_ROOT/tmp gone; writes_outside.py reads bwrap started by execveat, or by execve of a relative name from /usr/bin, as a jail, and no other program named bwrap"
 else
   echo "c143_task_tmp WRONG ${why% } (see $W)"; exit 1
 fi
