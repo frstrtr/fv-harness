@@ -106,11 +106,41 @@ partial def reach (env : Environment) (ns : Name) (todo : List Name) (seen : Nam
       | none => []
     reach env ns (used.filter (ns.isPrefixOf ·) ++ rest) (seen.insert c)
 
+/-- The structure names of the projections (`Expr.proj`) in a term: `getUsedConstants` does not list them. -/
+partial def projStructs (e : Expr) (acc : List Name := []) : List Name :=
+  match e.find? (fun x => match x with
+      | .proj s _ _ => !acc.contains s
+      | _ => false) with
+  | some (.proj s _ _) => projStructs e (s :: acc)
+  | _ => acc
+
+/-- Every constant a declaration depends on: those of its type and of its value (a definition's, a theorem's, an
+opaque constant's), the structures it projects from, an inductive type's constructors and mutual siblings, and a
+constructor's or recursor's inductive type. So an inductive type or a structure, which has no value, is followed
+through its constructors' types (`inductive IsF : (Nat → Nat) → Prop | intro : IsF f` names `f` only there). -/
+def depsOf (env : Environment) (c : Name) : List Name :=
+  match env.find? c with
+  | none => []
+  | some ci =>
+    let ofExpr (e : Expr) : List Name := e.getUsedConstants.toList ++ projStructs e
+    let val : Option Expr := match ci with
+      | .defnInfo v => some v.value
+      | .thmInfo v => some v.value
+      | .opaqueInfo v => some v.value
+      | _ => none
+    let base := ofExpr ci.type ++ (val.map ofExpr).getD []
+    match ci with
+    | .inductInfo v => base ++ v.ctors ++ v.all
+    | .ctorInfo v => v.induct :: base
+    | .recInfo v => base ++ v.all
+    | _ => base
+
 /-- How many constants `reachOwn` may visit. -/
 def reachBudget : Nat := 200000
 
-/-- The constants reached from `todo` through constants declared in the spec's own modules (`own`): a definition outside
-the model (a helper in the Challenge, an instance) that a listed statement uses, and what it uses in turn. Constants
+/-- The constants reached from `todo` through constants declared in the spec's own modules (`own`): a declaration
+outside the model (a helper in the Challenge, an instance, an inductive type, a structure) that a listed statement
+uses, and what it depends on in turn (`depsOf`: types, values, constructors, projected structures). Constants
 of the toolchain are not followed: they cannot name the spec's model. Mapped names (`stop`) are reached but not
 followed. `none` when more than `fuel` constants would be visited. -/
 partial def reachOwn (env : Environment) (own : NameSet) (stop : List Name) (todo : List Name) (seen : NameSet)
@@ -123,9 +153,7 @@ partial def reachOwn (env : Environment) (own : NameSet) (stop : List Name) (tod
     let mine := match env.getModuleIdxFor? c with
       | some i => own.contains (env.header.moduleNames[i.toNat]!)
       | none => false
-    let used := if !mine || stop.contains c then [] else match env.find? c with
-      | some ci => (ci.value?.map (fun (v : Expr) => v.getUsedConstants.toList)).getD []
-      | none => []
+    let used := if !mine || stop.contains c then [] else depsOf env c
     reachOwn env own stop (used ++ rest) (seen.insert c) (fuel - 1)
 
 /-- The module that declares `n`, if imported. -/
@@ -365,15 +393,15 @@ def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Na
       let r := reach env ns [g] {}
       if let some c := r.toList.find? (fun c => c != g && hits c) then
         return some s!"CALLER {g} reaches {c} but is not copied"
-  -- a definition outside the model that a listed statement uses (directly or through others) must not use a mapped
-  -- function: the substitution would leave it calling the original, and the statement would mix the two
-  let starts := thms.flatMap fun t => ((env.find? t).map (·.type.getUsedConstants.toList)).getD []
+  -- a declaration outside the model that a listed statement uses (directly or through others) must not depend on a
+  -- mapped function, by its value, its type or its constructors: the substitution would leave it naming the original,
+  -- and the statement would mix the two
+  let starts := thms.flatMap fun t => ((env.find? t).map (fun ci => ci.type.getUsedConstants.toList ++ projStructs ci.type)).getD []
   let some reached := reachOwn env own dom starts {}
     | return some s!"BUDGET the listed statements reach more than {reachBudget} constants through the spec's own modules"
   for c in reached.toList do
     unless dom.contains c || model.contains c do
-      let used := ((env.find? c).bind (·.value?)).map (·.getUsedConstants.toList) |>.getD []
-      if let some d := used.find? hits then
+      if let some d := (depsOf env c).find? hits then
         return some s!"HELPER {c} uses {d}, but is not a model function (not copied with the mutant)"
   let r := reach env ns [mt] {}
   if let some c := r.toList.find? hits then return some s!"MUTANT {mt} still reaches {c}, which it replaces"

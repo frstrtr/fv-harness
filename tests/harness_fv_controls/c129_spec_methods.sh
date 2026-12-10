@@ -422,6 +422,9 @@ theorem kill_lim_mut2 : ¬ ∀ (p : Nat), lim_mut2 p = true → p = 0 :=
   fun h => absurd (h 1 (by decide)) (by decide)'
 # (o) a Challenge that does not import Mutants (and so has no kills): the stage names the missing import.
 variant noimp; no_kills noimp; sed -i '/^import Mutants$/d' "$W/noimp/project/$C"
+# c133 (j), (k): as (i), with a helper that has no value: an inductive predicate whose constructor's type names bump,
+# and a structure with a proof field about bump: BADCOPY HELPER. Red in the control: a helper search that reads values
+# only (the review's finding) passes both, all KILLED. Red on the unfixed tree: red-v042.txt.
 # c133 (i) a listed statement that reaches bump through a helper outside the model (SM.Helper: refBump = bump), which
 # the substitution leaves calling the original.
 variant hlp; roots_add hlp SM.Helper
@@ -429,6 +432,17 @@ printf 'import SM.Model\n\nnamespace SM\n\ndef refBump (n cap : Nat) : Nat := bu
 sed -i '1s|^|import SM.Helper\n|' "$W/hlp/project/$C" "$W/hlp/project/$S"
 add_thm hlp bump_ref 'bump_ref (n cap : Nat) (h : n < cap) : bump n cap = refBump n cap' 'rfl'
 sed -i 's|^end SM$|theorem bump_ref_sat : ∃ n cap : Nat, n < cap := ⟨0, 1, by decide⟩\n\nend SM|' "$W/hlp/project/$C"
+# c133 (j), (k) (review M3): the helper has no value. (j) an inductive predicate whose only constructor names bump in
+# its type; (k) a structure with a field that is a proof about bump. The listed statement says nothing about the model.
+variant hli; roots_add hli SM.Helper
+printf 'import SM.Model\n\nnamespace SM\n\ninductive IsBump : (Nat → Nat → Nat) → Prop\n  | intro : IsBump bump\n\nend SM\n' > "$W/hli/project/spec/challenge/SM/Helper.lean"
+sed -i '1s|^|import SM.Helper\n|' "$W/hli/project/$C" "$W/hli/project/$S"
+add_thm hli bump_is 'bump_is (n cap : Nat) (g : Nat → Nat → Nat) (h : IsBump g) : g n cap = bump n cap' 'cases h; rfl'
+ins "$W/hli/project/$C" 'theorem bump_is_sat : ∃ (n cap : Nat) (g : Nat → Nat → Nat), IsBump g := ⟨0, 0, bump, .intro⟩'
+variant hls; roots_add hls SM.Helper
+printf 'import SM.Model\n\nnamespace SM\n\nstructure Like where\n  g : Nat → Nat → Nat\n  same : ∀ n cap, g n cap = bump n cap\n\nend SM\n' > "$W/hls/project/spec/challenge/SM/Helper.lean"
+sed -i '1s|^|import SM.Helper\n|' "$W/hls/project/$C" "$W/hls/project/$S"
+add_thm hls like_is 'like_is (n cap : Nat) (l : Like) : l.g n cap = bump n cap' 'exact l.same n cap'
 
 # c133 (h): a model function with a match whose arms include a constructor with a literal argument (`| .junk | .sun 0`),
 # calling a function with two mutants: its two copies share one matcher, and the matcher's value calls a shared
@@ -441,8 +455,8 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
+for h in "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSpecCheck.lean"
@@ -482,7 +496,8 @@ sed -i 's|^  let tc ← importOnce closed tcMods true$|&\n  discard <\| importOn
 sed -i 's|^  unless under lib p do return false   -- not found in the toolchain.s library directory$|  -- c130 red: judged by the resolved path alone|' "$HRP/prover/FvMutCheck.lean"
 sed -i 's|^def under (dir p : System.FilePath) : Bool := .*$|def under (dir p : System.FilePath) : Bool := p.toString.startsWith dir.toString   -- c130 red: string prefix|' "$HSX/prover/FvMutCheck.lean"
 sed -i 's|^def reachBudget : Nat := 200000$|def reachBudget : Nat := 1   -- c133: a budget of one constant|' "$HBG/prover/FvMutCheck.lean"
-redok=1; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
+sed -i 's/^    let base := ofExpr ci.type ++ (val.map ofExpr).getD \[\]$/    let base := (val.map ofExpr).getD []   -- c133 red: types not read/' "$HVO/prover/FvMutCheck.lean"
+redok=1; grep -q 'c133 red: types not read' "$HVO/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || redok=0; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: any toolchain term taken as the instance' "$HTI/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: the search path kept' "$HSP/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: an import after the reference import' "$HLI/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: the reference environment unchecked' "$HPC/prover/FvMutCheck.lean" && grep -q '^    unless true do$' "$HPC/prover/FvMutCheck.lean" && grep -q '^  unless true do$' "$HPC/prover/FvMutCheck.lean" || redok=0
 grep -q 'c130 red: proofs never required' "$HRQ/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every instance passed over' "$HIX/prover/FvMutCheck.lean" || redok=0; grep -q 'c130 red: every matcher entry registered' "$HMX/prover/FvMutCheck.lean" || redok=0
@@ -498,7 +513,7 @@ for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutC
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
+for n in a b c d e f g mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf gh cb cc gar gac ge1 ge2 gg; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSpecCheck.lean" || redok=0
 for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || redok=0; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || redok=0; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || redok=0
@@ -623,6 +638,16 @@ x=$(gate hjb); [ "$x" = 1 ] && [ -d "$W/hjb/run/trusted/.lake/alt" ] && cmp -s <
   || r+="(y) (n) with buildDir = .lake/alt: exit=$x [$(lg hjb spec_mutation | grep -E 'mm_mut|CONFIG|error' | tr '\n' ' ' | cut -c1-200)], expected (n)'s lines; "
 x=$(gate hlp); [ "$x" = 1 ] && [ "$(lg hlp spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] BADCOPY HELPER SM.refBump uses SM.bump, but is not a model function')" = 3 ] \
   || r+="(c133 i) a helper outside the model: exit=$x [$(lg hlp spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate hli); [ "$x" = 1 ] && [ "$(lg hli spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] BADCOPY HELPER SM\.IsBump(\.intro)? uses SM\.bump, but is not a model function')" = 3 ] \
+  || r+="(c133 j) an inductive helper whose constructor names the model: exit=$x [$(lg hli spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate hls); [ "$x" = 1 ] && [ "$(lg hls spec_mutation | grep -cE '^SPEC-MUT SM.bump_mut[123] BADCOPY HELPER SM\.Like(\.[a-z]+)? uses SM\.bump, but is not a model function')" = 3 ] \
+  || r+="(c133 k) a structure helper with a proof field about the model: exit=$x [$(lg hls spec_mutation | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)]; "
+if [ $redok = 1 ]; then
+  for v in hli hls; do
+    x=$(gate $v "$HVO" valuesonly); [ "$x" = 0 ] && [ "$(lg $v spec_mutation valuesonly | grep -cE '^SPEC-MUT SM.bump_mut[123] KILLED')" = 3 ] \
+      || r+="(red c133 j, k) a helper search that reads values only, $v: exit=$x [$(lg $v spec_mutation valuesonly | grep -E 'SPEC-MUT|error' | head -2 | tr '\n' ' ' | cut -c1-200)], expected PASS, all KILLED; "
+  done
+fi
 x=$(gate noimp); [ "$x" = 1 ] && lg noimp spec_mutation | grep -qx 'SPEC-MUT-CONFIG the challenge module Challenge does not import the mutation module Mutants (directly or transitively)' \
   && ! lg noimp spec_mutation | grep -q NOMUTANT || r+="(o) a challenge without the Mutants import: exit=$x [$(lg noimp spec_mutation | head -3 | tr '\n' ' ' | cut -c1-200)]; "
 # (p)-(s): the limits of what the comparison passes over.
