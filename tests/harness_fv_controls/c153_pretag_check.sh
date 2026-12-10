@@ -44,7 +44,8 @@ if [ "$(id -u)" != 0 ]; then
   g=$(copy g); eg=$(ls -d "$g"/tests/*/evidence | head -1); mkdir "$eg/c153-closed"; echo c153 > "$eg/c153-closed/x.txt"; chmod 000 "$eg/c153-closed"
   x=$(pc "$g"); chmod 700 "$eg/c153-closed"
   [ "$x" = 2 ] && grep -q 'evidence_guard: error: PermissionError' "$g.out" && grep -q 'evidence_guard did not complete (exit 2)' "$g.out" \
-    || why+="(g) an evidence directory that cannot be listed: exit $x (want 2, the guard's own error) [$(tail -3 "$g.out" | tr '\n' ' ' | cut -c1-240)]; "
+    || { why+="(g) an evidence directory that cannot be listed: exit $x (want 2, the guard's own error), $(grep -c 'Traceback' "$g.out") traceback(s); "
+         echo "log| c153 (g) output: $(tail -3 "$g.out" | tr '\n' ' ' | cut -c1-300)"; }
   fg="(f) an unreadable evidence file: 1, REFUSED; (g) an evidence directory that cannot be listed: 2"
 fi
 mkdir -p "$W/h"; ln -s /etc/hostname "$W/h/link"
