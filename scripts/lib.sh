@@ -12,19 +12,24 @@ note() { echo "[$(date +%H:%M:%S)] $*"; }
 FV_SOLUTION_REL="spec/solution"
 
 # The CPU cap must lie within the CPUs this process inherited (config/pins.env): taskset could otherwise move the work
-# onto CPUs the caller was not given. cpus_expand LIST: one CPU number per line ("" for a malformed list).
+# onto CPUs the caller was not given. cpus_expand LIST: one CPU number per line ("" for a malformed list). A list is
+# numbers and ranges a-b of at most 6 digits, every number below the host's CPU count (nproc --all), checked for
+# the whole list before anything is expanded: 0-4000000000 is refused at once, never expanded. taskset's stride form
+# (0-10:2) is not accepted.
 cpus_expand() {
-  local part a b
-  [[ "$1" =~ ^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$ ]] || return 1
+  local part a b n
+  [[ "$1" =~ ^[0-9]{1,6}(-[0-9]{1,6})?(,[0-9]{1,6}(-[0-9]{1,6})?)*$ ]] || return 1
+  n=$(nproc --all 2>/dev/null) && [[ "$n" =~ ^[0-9]+$ ]] || return 1
   for part in ${1//,/ }; do
-    a=${part%-*}; b=${part#*-}; [ "$a" -le "$b" ] || return 1
-    seq "$a" "$b"
+    a=$((10#${part%-*})); b=$((10#${part#*-})); [ "$a" -le "$b" ] && [ "$b" -lt "$n" ] || return 1
   done
+  for part in ${1//,/ }; do seq "$((10#${part%-*}))" "$((10#${part#*-}))"; done
 }
 cpuset_why() { # cpuset_why [LIST NAME]: nothing if LIST (default FV_CPUSET) is a well-formed subset of
   # FV_CPUSET_INHERITED, else why not
   local list="${1-$FV_CPUSET}" name="${2:-FV_CPUSET}" want have extra
-  want=$(cpus_expand "$list") || { echo "$name '$list' is not a CPU list"; return; }
+  [ -n "$FV_CPUSET_INHERITED" ] || { echo "the CPUs this process may use could not be read (Cpus_allowed_list in /proc/self/status)"; return; }
+  want=$(cpus_expand "$list") || { echo "$name '$list' is not a CPU list of this host ($(nproc --all 2>/dev/null) CPUs)"; return; }
   have=$(cpus_expand "$FV_CPUSET_INHERITED") || { echo "the inherited CPU set '$FV_CPUSET_INHERITED' is not a CPU list"; return; }
   extra=$(comm -23 <(sort -u <<< "$want") <(sort -u <<< "$have") | sort -n | paste -sd, -)
   [ -z "$extra" ] || echo "$name $list reaches CPUs $extra outside the inherited affinity $FV_CPUSET_INHERITED"
