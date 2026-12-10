@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # c149_signal_ignore.sh OUTDIR — control c149: TERM, INT and HUP that were ignored when formal_task.py started stay
 # ignored (nohup; a background job of a non-interactive script). One task on a copy of the conservation fixture,
-# brought to AUDIT; `formal_task.py audit` is started with HUP and INT ignored (as `nohup` and a script's background job
-# leave them), and at the audit's network-namespace stage HUP and then INT are sent to formal_task.py and to the step's
-# own process: the audit ends as it would alone (exit 0, the task in COUPLE, its verdict PASS). TERM, which was not
-# ignored, is control c147's.
-# Red (v0.4.1): the step installed its handlers over an ignored HUP, so the hangup ends the audit (exit 129).
+# brought to AUDIT; `formal_task.py audit` is started with HUP, INT and TERM ignored (as `nohup`, a script's background
+# job, or a caller that ignores TERM leave them), and at the audit's network-namespace stage HUP, INT and then TERM are
+# sent to formal_task.py and to the step's own process (which must exist then: WRONG otherwise): the audit ends as it
+# would alone (exit 0, the task in COUPLE, its verdict PASS). TERM when it was not ignored, and the death of
+# formal_task.py while TERM is ignored, are control c147's ((a), (f)).
+# Red (v0.4.1): the step installed its handlers over an ignored HUP, so the hangup ends the audit (exit 129). Red for
+# TERM: this formal_task.py handling TERM whether or not it was ignored at the start (exit 143; red-v042.txt).
 # Prints one line "c149_signal_ignore OK|WRONG ...". The task is removed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -69,9 +71,9 @@ step() { local c="$1" want="$2"; shift 2
   --target diff_transfer --fuzz-runs 5000) > "$W/init.out" 2>&1
 step spec-lock DECOMPOSE; step decompose DISCHARGE --by c149; step discharge AUDIT
 if [ -z "$why" ]; then
-  # formal_task.py started with HUP and INT ignored (an exec keeps an ignored disposition)
+  # formal_task.py started with HUP, INT and TERM ignored (an exec keeps an ignored disposition)
   (cd "$W" && exec python3 -I -c 'import os, signal, sys
-signal.signal(signal.SIGHUP, signal.SIG_IGN); signal.signal(signal.SIGINT, signal.SIG_IGN)
+signal.signal(signal.SIGHUP, signal.SIG_IGN); signal.signal(signal.SIGINT, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_IGN)
 os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") < /dev/null > "$W/audit.out" 2>&1 & FP=$!
   seen=""; for _ in $(seq 1200); do
     snap=$(desc "$FP"); grep -q gate_inner.sh <<< "$(cmdall "$(alive "$snap")")" && { seen=1; break; }
@@ -80,14 +82,15 @@ os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/for
   if [ -z "$seen" ]; then why+="the audit's network-namespace stage was not seen: $(tail -1 "$W/audit.out" | cut -c1-120); "
   else
     child=$(ps -o pid= --ppid "$FP" | head -1 | tr -d ' ')
-    for sig in HUP INT; do kill -"$sig" "$FP" 2>/dev/null; [ -n "$child" ] && kill -"$sig" "$child" 2>/dev/null; sleep 1; done
+    [ -n "$child" ] || why+="the step's own process (formal_task.py's child) was not found: no signal reached it; "
+    for sig in HUP INT TERM; do kill -"$sig" "$FP" 2>/dev/null; [ -n "$child" ] && kill -"$sig" "$child" 2>/dev/null; sleep 1; done
   fi
   wait "$FP"; ra=$?
   { [ "$ra" = 0 ] && [ "$(st)" = COUPLE ] && [ "$(jq -r .verdict "$TD/audit-1/verdict.json" 2>/dev/null)" = PASS ]; } \
-    || why+="the audit with HUP and INT ignored, sent HUP and INT: exit $ra, state $(st), verdict $(jq -r .verdict "$TD/audit-1/verdict.json" 2>/dev/null) (want 0, COUPLE, PASS): $(tail -1 "$W/audit.out" | cut -c1-120); "
+    || why+="the audit with HUP, INT and TERM ignored, sent HUP, INT and TERM: exit $ra, state $(st), verdict $(jq -r .verdict "$TD/audit-1/verdict.json" 2>/dev/null) (want 0, COUPLE, PASS): $(tail -1 "$W/audit.out" | cut -c1-120); "
 fi
 if [ -z "$why" ]; then
-  echo "c149_signal_ignore OK formal_task.py started with HUP and INT ignored; HUP and INT sent to it and to the step's own process at the network-namespace stage: the audit ran on and ended COUPLE with PASS"
+  echo "c149_signal_ignore OK formal_task.py started with HUP, INT and TERM ignored; HUP, INT and TERM sent to it and to the step's own process at the network-namespace stage: the audit ran on and ended COUPLE with PASS"
 else
   echo "c149_signal_ignore WRONG ${why% } (see $W)"; exit 1
 fi

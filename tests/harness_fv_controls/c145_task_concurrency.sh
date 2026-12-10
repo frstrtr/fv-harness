@@ -18,6 +18,12 @@
 #       a link to it before the open, (i) for another directory once the lock is held: the step is refused (exit 1)
 #       by the open that does not follow links, and by the check that the path still names the locked directory.
 #       SKIP of (g) only without strace.
+#   (j) a step on a task that does not exist is refused (exit 1, "no task") before any scratch directory is made
+#       (traced: no mkdir of FV_ROOT/tmp/audit.*; without strace only the refusal is checked): no step runs without
+#       its lock. The race this closes (an init that finishes between the lock check and the step) is not reproduced.
+#   (k) Task.save, called on this task from formal_task.py's own code: a state.json of mode 0600 keeps its mode, a
+#       non-ASCII string is written as UTF-8 (not escaped), and a save whose rename fails raises, leaves the old
+#       state.json as it was and no file beside it.
 # `set` loads and saves the whole state.json without the step lock, so its change can be lost when a running step saves
 # later; that is not asserted here (stated limit).
 # Red (v0.4.0 before the step lock): every command took TASK/tmp and cleared one it found, so `status` removed the
@@ -27,7 +33,9 @@
 # the link; a linked FV_ROOT/tasks is used; state.json is written in place). Red for (e): this formal_task.py without its
 # step-lock file check (the other file is truncated). Red for (h): this formal_task.py opening the task directory
 # without O_NOFOLLOW and without the check that the path still names the locked directory (either one alone refuses a
-# link); for (i): without that check (the step runs). Prints one line "c145_task_concurrency OK|WRONG ...". The task
+# link); for (i): without that check (the step runs). (h) with O_NOFOLLOW alone removed is also WRONG: the later check
+# refuses the step, but with its own message, and (h) wants the open's. Red for (j): b3e61a4 (the scratch directory is
+# made first); for (k): this formal_task.py without the fchmod, with ensure_ascii, without the unlink (red-v042.txt). Prints one line "c145_task_concurrency OK|WRONG ...". The task
 # is removed at the end.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -127,6 +135,39 @@ if [ -z "$why" ]; then
       || why+="(g) set: exit $rg, budget $(jq -r .budget "$TD/state.json" 2>/dev/null) (want 0, 8), renames [$(grep -c rename "$W/set.strace" 2>/dev/null)], left [$(find "$TD" -maxdepth 1 -name '.state.json.*' | head -1)]; "
     G=traced
   else G="SKIP (no strace)"; fi
+  # (j) a step on a task that does not exist: refused before any scratch directory is made
+  NT="$T-none"
+  if command -v strace > /dev/null; then
+    (cd "$W" && strace -f -qq -o "$W/none.strace" -e trace=mkdir,mkdirat "${FT[@]}" audit "$NT") > "$W/none.out" 2>&1; rn=$?
+    mk=$(grep -c 'tmp/audit\.' "$W/none.strace")
+  else (cd "$W" && "${FT[@]}" audit "$NT") > "$W/none.out" 2>&1; rn=$?; mk=0; fi
+  { [ "$rn" = 1 ] && grep -q "no task $NT; run init first" "$W/none.out" && [ ! -e "$FV_ROOT/tasks/$NT" ] && [ "$mk" = 0 ]; } \
+    || why+="(j) a step on a task that does not exist: exit $rn (want 1, no task), $mk scratch directories made (want 0): $(tail -1 "$W/none.out" | cut -c1-120); "
+  # (k) Task.save: the mode kept, UTF-8, nothing left by a failed save
+  sv=$(cd "$W" && python3 -I - "$ROOT/scripts/formal_task.py" "$T" 2> "$W/save.err" <<'PY'
+import importlib.util, os, stat, sys
+sp = importlib.util.spec_from_file_location("ft", sys.argv[1]); ft = importlib.util.module_from_spec(sp); sp.loader.exec_module(ft)
+t = ft.Task(sys.argv[2]); f = t.file; keep = f.read_bytes(); mode0 = stat.S_IMODE(os.stat(f).st_mode)
+st = t.load(); st["c145_note"] = "naïve — ✓"; os.chmod(f, 0o600)
+t.save(st); raw = f.read_bytes(); out = []
+m = stat.S_IMODE(os.stat(f).st_mode)
+out.append("mode:" + ("ok" if m == 0o600 else oct(m)))
+out.append("utf8:" + ("ok" if "naïve — ✓".encode("utf-8") in raw else "escaped"))
+real = os.replace
+def fail(a, b): raise OSError(5, "c145: the rename fails")
+os.replace = fail
+try:
+    t.save(dict(st, c145_note="second")); out.append("failed-save:no-error")
+except OSError:
+    left = [x for x in os.listdir(t.dir) if x.startswith(".state.json.")]
+    out.append("failed-save:" + ("ok" if not left and f.read_bytes() == raw else f"left{left}"))
+os.replace = real
+f.write_bytes(keep); os.chmod(f, mode0)
+print(" ".join(out))
+PY
+)
+  [ "$sv" = "mode:ok utf8:ok failed-save:ok" ] || why+="(k) Task.save: [$sv] $(tail -1 "$W/save.err" | cut -c1-160); "
+  find "$TD" -maxdepth 1 -name '.state.json.*' -delete 2>/dev/null
 fi
 if [ -z "$why" ]; then
   echo "c145_task_concurrency OK during a running audit: status and set leave its scratch in place, a second audit is refused (exit 4) and starts nothing, the audit ends COUPLE with PASS; afterwards no scratch, the lock free; init of $BAD refused; with the lock held, couple through a symbolic link refused, nothing changed; set through it refused; a hard-linked or FIFO step lock refused, the other file unchanged; a linked FV_ROOT/tasks refused; (g) set replaces state.json by a rename ($G); (h) a link and (i) another directory swapped in after the checks: refused"

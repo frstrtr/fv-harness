@@ -3,16 +3,25 @@
 # conservation fixture, brought to AUDIT; then three times `formal_task.py audit` runs in the background and
 # formal_task.py ALONE (its pid, not its group) is signalled:
 #   (a) TERM and (b) KILL once the audit has reached its network-namespace stage (a descendant running
-#       gate_inner.sh, under sudo and unshare); (c) KILL within 0.2 s of the start (before or while the step forks);
+#       gate_inner.sh, under sudo and unshare); (c) KILL as soon as the step's own process exists (formal_task.py's
+#       child, polled every 10 ms: right after the fork, before or while the step sets itself up);
 #   (d) KILL at the network-namespace stage of an audit run with the test hook FV_TEST_HOOK_STEP_ESCAPE=MARK: the step
 #       has started a descendant in a session and process group of its own and orphaned it (double fork, setsid,
 #       argv[0] fv-escape-MARK), as a daemonising tool, sudo's command or a sandbox with its own session can; it too
 #       must be gone within 30 s. The hook is recorded (the task's "test_hooks" and history), and CLOSE then refuses
 #       the task;
 #   (e) KILL at the network-namespace stage sent to the step's own process (the second formal_task.py, FP's child),
-#       not to formal_task.py: the caller-side process ends what the step left.
-# In every case the step lock must never be free while a process of the step is alive (polled every 0.2 s); (c) logs
-# whether its KILL came before or after the fork.
+#       not to formal_task.py: the caller-side process ends what the step left;
+#   (f) KILL at the network-namespace stage of an audit started with TERM ignored (as a caller that ignores TERM
+#       leaves it): the step's parent-death signal is a real-time signal of its own, so the step still ends, and its
+#       processes, which inherited the ignored TERM, are ended by KILL after the grace period.
+# In every case the step lock must never be free while a process of the step is alive (polled every 0.2 s); in (c) the
+# step's process must have been seen before the KILL (WRONG otherwise: nothing of the step group would be tested).
+#   (g) formal_task.py's own functions, called on processes this control starts (no task): _signal_tree signals
+#       through a pidfd and never by pid when a pidfd can be had; does not signal a process whose parent is not the
+#       recorded one; signals by pid when pidfd_open fails with anything but "no such process" (ENOSYS here); does
+#       nothing on "no such process"; _end_tree does not return 0 while a child is alive that the /proc walk does not
+#       show (the walk made empty), and ends a child that ignores TERM by KILL after the grace period.
 # After each, within 30 s (a hard bound): none of the descendants seen before the signal is alive (sudo's and its
 # command's included, matched by pid and start time), no process names the task's audit run directory, the step's own
 # process is gone, the step lock is free, and the task is still in AUDIT; then a step that is not legal in AUDIT is
@@ -22,7 +31,9 @@
 # Red (v0.4.1 before the step's process group): the gate goes on after formal_task.py is killed. Red variants of this
 # formal_task.py: ending only the step's process group, not every descendant ((d)'s escaped descendant survives); no
 # subreaper ((d)'s orphan is lost to the walk); v0.4.1's step group ((e): the step's processes go on, and the lock is
-# free at once). Why the walk and not the group: a process group is not a step's property. A descendant can leave it
+# free at once); a parent-death signal of TERM, handled only when TERM was not ignored ((f): the step runs on); for
+# (g): os.kill in place of the pidfd, no parent check, this formal_task.py before the ESRCH and ECHILD fixes
+# (b3e61a4: "nopidfd" and "emptywalk" fail). All in red-v042.txt. Why the walk and not the group: a process group is not a step's property. A descendant can leave it
 # (setsid, as in (d)), and a process that is not the step's own leader shares its caller's group, so a signal to "the
 # group" from the wrong process reaches the caller (a red variant that did this from formal_task.py's side ended the
 # control's own runner, 2026-12-09). The walk follows parent links from the step's own process, through a subreaper,
@@ -92,17 +103,67 @@ step() { local c="$1" want="$2"; shift 2
   --target diff_transfer --fuzz-runs 5000) > "$W/init.out" 2>&1
 step spec-lock DECOMPOSE; step decompose DISCHARGE --by c147; step discharge AUDIT
 lockfree() { python3 -I -c 'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$TD/step.lock" 2> /dev/null; }
+# (g) the step group's own functions, on processes of this control
+unit=$(python3 -I - "$ROOT/scripts/formal_task.py" 2> "$W/unit.err" <<'PY'
+import errno, importlib.util, os, signal, subprocess, sys, time
+sp = importlib.util.spec_from_file_location("ft", sys.argv[1]); ft = importlib.util.module_from_spec(sp); sp.loader.exec_module(ft)
+me, out = os.getpid(), []
+calls = {"pidfd": 0, "kill": 0}
+real_send, real_kill, real_open = signal.pidfd_send_signal, os.kill, os.pidfd_open
+def send(fd, sig, *a): calls["pidfd"] += 1; return real_send(fd, sig, *a)
+def kill(pid, sig): calls["kill"] += 1; return real_kill(pid, sig)
+signal.pidfd_send_signal, os.kill = send, kill
+def child(): return subprocess.Popen(["/bin/sleep", "600"])
+def gone(p, t=5.0):
+    try:
+        p.wait(t); return True
+    except subprocess.TimeoutExpired:
+        return False
+def end(p):
+    real_kill(p.pid, signal.SIGKILL); p.wait()
+def case(name, ok, note=""):
+    out.append(f"{name}:{'ok' if ok else 'WRONG' + note}")
+p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
+case("pidfd", gone(p) and calls == {"pidfd": 1, "kill": 0}, f"({calls})")
+calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, 1)], signal.SIGKILL)
+case("parent", not gone(p, 1.0) and calls == {"pidfd": 0, "kill": 0}, f"({calls})"); end(p)
+def nosys(pid, *a): raise OSError(errno.ENOSYS, "c147: no pidfd_open")
+os.pidfd_open = nosys; calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
+ok = gone(p) and calls == {"pidfd": 0, "kill": 1}; case("nopidfd", ok, f"({calls})")
+if not ok: end(p)
+def esrch(pid, *a): raise ProcessLookupError(errno.ESRCH, "c147: gone")
+os.pidfd_open = esrch; calls.update(pidfd=0, kill=0); p = child(); ft._signal_tree([(p.pid, me)], signal.SIGTERM)
+case("esrch", not gone(p, 1.0) and calls == {"pidfd": 0, "kill": 0}, f"({calls})"); end(p)
+os.pidfd_open = real_open
+ft.STEP_GRACE = 0.5; walk = ft._descendants; ft._descendants = lambda root: []
+p = child(); t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
+case("emptywalk", n >= 1 and dt >= 1.0, f"(returned {n} after {dt:.1f} s)"); end(p)
+ft._descendants = walk
+p = subprocess.Popen([sys.executable, "-I", "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print(1, flush=True); time.sleep(600)"], stdout=subprocess.PIPE)
+p.stdout.read(1); t0 = time.monotonic(); n = ft._end_tree("c147 (g)"); dt = time.monotonic() - t0
+try:
+    os.kill(p.pid, 0); alive = True
+except OSError:
+    alive = False
+case("termignored", n == 0 and not alive and dt >= 0.5, f"(returned {n} after {dt:.1f} s, alive {alive})")
+print(" ".join(out))
+PY
+)
+[ "$unit" = "pidfd:ok parent:ok nopidfd:ok esrch:ok emptywalk:ok termignored:ok" ] || why+="(g) the step group's functions: [$unit] $(tail -1 "$W/unit.err" | cut -c1-160); "
 res=""
-setup="$why"
-for case in a:TERM b:KILL c:KILL d:KILL e:KILL; do
+setup=""; [ -z "$(grep -v '^(g)' <<< "$why")" ] || setup="$why"
+for case in a:TERM b:KILL c:KILL d:KILL e:KILL f:KILL; do
   [ -z "$setup" ] || break
   k=${case%%:*} sig=${case#*:} esc=""; [ "$k" = d ] && esc="$MARK"
   [ "$(st)" = AUDIT ] || { why+="($k) not run: the task is in $(st), not AUDIT; "; continue; }
   if [ -n "$esc" ]; then (cd "$W" && exec env FV_TEST_HOOK_STEP_ESCAPE="$esc" "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
+  elif [ "$k" = f ]; then (cd "$W" && exec python3 -I -c 'import os, signal, sys
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
   else (cd "$W" && exec "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!; fi
   snap="" leader="" lpg=""
-  if [ "$k" = c ]; then
-    sleep 0.1
+  if [ "$k" = c ]; then   # as soon as the step's own process exists (FP's child), for up to 5 s
+    for _ in $(seq 500); do [ -n "$(ps -o pid= --ppid "$FP" 2>/dev/null)" ] && break; kill -0 "$FP" 2>/dev/null || break; sleep 0.01; done
   else
     for _ in $(seq 1200); do   # up to 10 min for the network-namespace stage
       snap=$(desc "$FP"); [ -n "$snap" ] && grep -q gate_inner.sh <<< "$(cmdall "$(alive "$snap")")" && break
@@ -123,6 +184,12 @@ for case in a:TERM b:KILL c:KILL d:KILL e:KILL; do
   fi
   if [ "$k" = c ]; then   # did the KILL land before or after the fork? (the step's process, if any, is FP's child)
     ps -o pid=,pgid=,args= --ppid "$FP" > "$W/c-ppid.txt" 2>&1; cfork=$([ -s "$W/c-ppid.txt" ] && echo "after the fork" || echo "before the fork")
+    [ "$cfork" = "after the fork" ] || why+="(c) the step's process was not seen within 5 s of the start, so the KILL tested nothing of the step group; "
+  fi
+  if [ "$k" = f ]; then   # TERM really is ignored in formal_task.py and in the step's process
+    for p in "$FP" "$leader"; do
+      ign=$(sed -n 's/^SigIgn:[[:space:]]*//p' "/proc/$p/status" 2>/dev/null); [ $(( 0x${ign:-0} >> 14 & 1 )) = 1 ] || why+="(f) TERM is not ignored in process $p; "
+    done
   fi
   if [ "$k" = e ]; then kill -"$sig" "$leader"; else kill -"$sig" "$FP"; fi   # (e): the step's own process, not FP
   wait "$FP" 2>/dev/null
@@ -152,11 +219,11 @@ for case in a:TERM b:KILL c:KILL d:KILL e:KILL; do
   fi
   (cd "$W" && "${FT[@]}" decompose "$T" --by c147) > "$W/next-$k.out" 2>&1; rn=$?
   { [ "$rn" = 3 ] && [ ! -e "$TD/tmp" ] && [ "$(st)" = AUDIT ]; } || why+="($k) the next step: exit $rn (want 3), TASK/tmp $([ -e "$TD/tmp" ] && echo left || echo gone), state $(st); "
-  res+="($k) $sig$([ "$k" = e ] && echo " to the step's own process")$([ "$k" = c ] && echo " ($cfork)"): nothing left, "
+  res+="($k) $sig$([ "$k" = e ] && echo " to the step's own process")$([ "$k" = c ] && echo " ($cfork)")$([ "$k" = f ] && echo " with TERM ignored"): nothing left, "
   [ -z "$left" ] || kill -KILL $left 2>/dev/null
 done
 if [ -z "$why" ]; then
-  echo "c147_step_group OK formal_task.py alone killed during an audit, (a) TERM and (b) KILL at the network-namespace stage, (c) KILL at the start, (d) KILL with an orphaned descendant that left the session (test hook), (e) KILL to the step's own process: within 30 s no descendant (sudo's, its command's and the escaped one included) and no process of the run left, the step lock free (never while one was alive), the task still in AUDIT, the next step clears TASK/tmp; the step led its own process group; the hook is recorded and CLOSE refuses the task [${res%, }]"
+  echo "c147_step_group OK formal_task.py alone killed during an audit, (a) TERM and (b) KILL at the network-namespace stage, (c) KILL at the start, (d) KILL with an orphaned descendant that left the session (test hook), (e) KILL to the step's own process, (f) KILL with TERM ignored at the start: within 30 s no descendant (sudo's, its command's and the escaped one included) and no process of the run left, the step lock free (never while one was alive), the task still in AUDIT, the next step clears TASK/tmp; the step led its own process group; the hook is recorded and CLOSE refuses the task [${res%, }]; (g) _signal_tree and _end_tree on this control's own processes: [$unit]"
 else
   echo "c147_step_group WRONG ${why% } (see $W)"; exit 1
 fi

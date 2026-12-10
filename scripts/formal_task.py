@@ -117,7 +117,9 @@ class Task:
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o666)
         try:
             try:   # keep the mode an existing state.json has (0600, say); a new one gets 0666 less the umask
-                os.fchmod(fd, stat.S_IMODE(os.stat(self.file, follow_symlinks=False).st_mode))
+                old = os.stat(self.file, follow_symlinks=False)
+                if stat.S_ISREG(old.st_mode):   # never a link's own mode (0777)
+                    os.fchmod(fd, stat.S_IMODE(old.st_mode))
             except FileNotFoundError:
                 pass
             view = memoryview(data)
@@ -1260,15 +1262,20 @@ def _parent_of(pid: int) -> int | None:
         return None
 
 
-def _signal_tree(tree: list[tuple[int, int]], sig: int):
+def _signal_tree(tree: list[tuple[int, int]], sig: int) -> set[int]:
     """Signal each (pid, parent) through a pidfd, opened first and then checked against the recorded parent, so a pid
-    reused between the walk and the signal is not hit; without pidfd support, by pid after the same check."""
+    reused between the walk and the signal is not hit. Only "no such process" (ESRCH) means gone already; where a
+    pidfd cannot be had (a Python or kernel without pidfd_open, ENOSYS; a seccomp filter, EPERM; no descriptor left),
+    the process is signalled by pid after the same parent check. Returns the pids a signal was sent to."""
+    sent = set()
     for pid, ppid in tree:
         fd = None
         try:
             fd = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
-        except OSError:
+        except ProcessLookupError:
             continue   # gone already
+        except OSError:
+            fd = None   # no pidfd here: by pid, below
         try:
             if _parent_of(pid) != ppid:
                 continue   # not the process the walk found
@@ -1276,42 +1283,47 @@ def _signal_tree(tree: list[tuple[int, int]], sig: int):
                 signal.pidfd_send_signal(fd, sig)
             else:
                 os.kill(pid, sig)
+            sent.add(pid)
         except OSError:
             pass
         finally:
             if fd is not None:
                 os.close(fd)
+    return sent
 
 
-def _reap():
+def _reap() -> bool:
+    """Reap every child that has ended. True when this process has no child left at all (waitpid: ECHILD): for a
+    subreaper that is exact for "no descendant left", since an orphaned descendant becomes its child."""
     while True:
         try:
             if os.waitpid(-1, os.WNOHANG) == (0, 0):
-                return
+                return False
         except ChildProcessError:
-            return
+            return True
 
 
 def _end_tree(why: str) -> int:
     """End every descendant of this process (a subreaper): TERM, then KILL after STEP_GRACE s, until none is left or
     2 x STEP_GRACE s have passed; then a descendant that could not be ended (another user's; one in uninterruptible
-    sleep) is named on stderr. Returns how many were left."""
+    sleep) is named on stderr. "None is left" is decided by waitpid (no child at all, ECHILD), never by one empty
+    walk: /proc/<pid>/task/<tid>/children is not reliable while children are exiting, which is this moment. Returns
+    how many were left (at least 1 when children remain that the walk does not show)."""
     me, start = os.getpid(), time.monotonic()
     termed = set()
     while True:
-        _reap()
-        tree = _descendants(me)
-        if not tree:
+        if _reap():
             return 0
+        tree = _descendants(me)
         now = time.monotonic() - start
         if now > 2 * STEP_GRACE:
-            print(f"formal_task: {why}: {len(tree)} process(es) of the step could not be ended: {[p for p, _ in tree][:10]}",
-                  file=sys.stderr)
-            return len(tree)
+            print(f"formal_task: {why}: {max(len(tree), 1)} process(es) of the step could not be ended: "
+                  f"{[p for p, _ in tree][:10] or 'not shown by /proc'}", file=sys.stderr)
+            return max(len(tree), 1)
         if now > STEP_GRACE:
             _signal_tree(tree, signal.SIGKILL)
-        else:
-            _signal_tree([t for t in tree if t[0] not in termed], signal.SIGTERM); termed |= {p for p, _ in tree}
+        else:   # TERM once per process: one the signal did not reach (its parent changed since the walk) is tried again
+            termed |= _signal_tree([t for t in tree if t[0] not in termed], signal.SIGTERM)
         time.sleep(0.2)
 
 
@@ -1337,8 +1349,8 @@ def step_group():
     a group no shell owns while its parent waits (v0.4.1; controls c155, c155b). The child asks the kernel for PDEATH_SIG when its parent dies (PR_SET_PDEATHSIG) and checks that its parent is
     still the one that forked it; then it runs the step. TERM, INT and HUP that were ignored at the start stay ignored
     in both processes (nohup, a background job of a script); the others make the child end every descendant (_end_tree)
-    and exit 128+N, and the parent forwards them to the child. When the child ends by a signal, or with exit 1 (an
-    unhandled exception or a refusal), the parent ends whatever is left of the step (orphans of a KILLed child become
+    and exit 128+N, and the parent forwards them to the child. When the child ends by a signal, with exit 1 (an
+    unhandled exception or a refusal) or with an exit of 128 or more, the parent ends whatever is left of the step (orphans of a KILLed child become
     the parent's), before it exits. Both processes hold the step lock (one open file), so it is free only when both
     have ended: after the step's processes, except one that could not be ended within 2 x STEP_GRACE s (named on
     stderr). A step that ends normally leaves no hunt for leftovers. Control c147."""
@@ -1377,23 +1389,32 @@ def step_group():
         os.write(w, b"1"); os.close(w)
         return
     os.close(w)
+    try:   # a pidfd of the child: a forwarded signal can then never reach a pid reused after the child was reaped
+        cfd = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
+    except OSError:
+        cfd = None
     os.read(r, 1); os.close(r)
+    done = []   # set once the child is reaped: without a pidfd, nothing is forwarded to its pid after that
     def forward(signum, frame):
         try:
-            os.kill(pid, signum)
-        except ProcessLookupError:
+            if cfd is not None:
+                signal.pidfd_send_signal(cfd, signum)
+            elif not done:
+                os.kill(pid, signum)
+        except OSError:
             pass
     for sig in handled:
         signal.signal(sig, forward)
     while True:
         try:
-            _, status = os.waitpid(pid, 0)
+            _, status = os.waitpid(pid, 0); done.append(1)
             break
         except ChildProcessError:
-            status = None
+            status = None; done.append(1)
             break
     code = 1 if status is None else (os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
-    if status is None or os.WIFSIGNALED(status) or code == 1:
+    # Also after the child's own exit 128+N (it ended its descendants itself, on a walk that may have missed one).
+    if status is None or os.WIFSIGNALED(status) or code == 1 or code >= 128:
         for sig in handled:
             signal.signal(sig, signal.SIG_IGN)
         try:
@@ -1498,8 +1519,8 @@ def main():
     # the step uses TASK/tmp as its scratch: one that is still there was left by a step that was killed, and is
     # cleared. state.json is replaced atomically (written beside it under a fresh name, then renamed; the directory is
     # synced).
-    # init, tree, harness and a step on a task that does not exist use FV_ROOT/tmp/<command>.XXXXXX and never touch
-    # TASK/tmp (control c145). status and set read and write state.json only and get no scratch, nor does harness when
+    # init, tree and harness use FV_ROOT/tmp/<command>.XXXXXX and never touch TASK/tmp; a step on a task that does not
+    # exist is refused before any scratch is made (control c145). status and set read and write state.json only and get no scratch, nor does harness when
     # FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
     os.environ.pop("TMPDIR", None); tempfile.tempdir = "/nonexistent/fv-no-scratch"
     global TASK_TMP, STEP_LOCK
@@ -1544,6 +1565,10 @@ def main():
         if scratch.exists():   # left by a step that was killed (this process holds the step lock): nothing else uses it
             shutil.rmtree(scratch)
         scratch.mkdir(mode=0o700); os.chmod(scratch, 0o700)
+    elif a.cmd in STEP_CMDS and task is not None:
+        # No task directory when the step lock would be taken: no step runs without its lock. (An init that finishes
+        # just after this check must not be followed by a step with no lock and no step group: run the step again.)
+        sys.exit(f"error: no task {task}; run init first")
     elif a.cmd not in ("status", "set") and (a.cmd != "harness" or FV_ROOT.is_dir()):
         base = FV_ROOT / "tmp"
         if base.is_symlink() or (base.exists() and not base.is_dir()):
@@ -1552,8 +1577,6 @@ def main():
         scratch = pathlib.Path(tempfile.mkdtemp(prefix=f"{a.cmd}.", dir=base))
     if scratch is not None:
         TASK_TMP = scratch; os.environ["TMPDIR"] = str(scratch); tempfile.tempdir = str(scratch)
-    if a.cmd in STEP_CMDS and task is not None and STEP_LOCK is None and (FV_ROOT / "tasks" / task / "state.json").exists():
-        sys.exit(f"error: task {task} appeared after the step-lock check; nothing was changed, run the step again")
     if STEP_LOCK is not None:
         step_group()   # from here on this process is the step's child; the caller-side process waits for it
         step_escape_hook(task)
