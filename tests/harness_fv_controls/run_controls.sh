@@ -739,10 +739,10 @@ collect() { # collect RUNNER_NAME OUT_FILE EXIT EXPECTED_IDS...
     report "$id" "$res" "$detail"
   done < "$f"
   for c in "$@"; do
-    grep -qE "^$c +(OK|WRONG|SKIP|SKIPPED) " "$f" || report "$c" WRONG "no verdict line from the $name runner (see $f)"
+    grep -qE "^$c +(OK|WRONG|ERROR|SKIP|SKIPPED) " "$f" || report "$c" WRONG "no verdict line from the $name runner (see $f)"
   done
-  if [ "$rc" -ne 0 ] && ! grep -qE '^c[0-9]+[a-z]?_[a-z0-9_]+ +WRONG ' "$f"; then
-    report "${name}_runner" WRONG "exited $rc without a WRONG line: $(grep -vE '^c[0-9]' "$f" | tail -1 | cut -c1-160)"
+  if [ "$rc" -ne 0 ] && ! grep -qE '^c[0-9]+[a-z]?_[a-z0-9_]+ +(WRONG|ERROR) ' "$f"; then
+    report "${name}_runner" WRONG "exited $rc without a WRONG or ERROR line: $(grep -vE '^c[0-9]' "$f" | tail -1 | cut -c1-160)"
   fi
 }
 FUZZ_IDS="c1_fuzz c6_cpp_drift c7_lsan_leak c8_vendored_tamper c9_edge_not_exercised c10_leak_class c11_hang c12_growth
