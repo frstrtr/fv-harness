@@ -72,7 +72,8 @@ def main(argv: list[str]) -> int:
             print(f"evidence_guard: no such path: {a}", file=sys.stderr)
             return 2
         files = [root] if not root.is_dir() or root.is_symlink() else \
-            [pathlib.Path(d) / f for d, _, fs in os.walk(root, onerror=stop) for f in sorted(fs)]
+            [pathlib.Path(d) / f for d, ds, fs in os.walk(root, onerror=stop)
+             for f in sorted(fs) + sorted(x for x in ds if (pathlib.Path(d) / x).is_symlink())]   # a link to a directory: named, not entered
         reh_dirs = set()
         before = checked
         for f in files:

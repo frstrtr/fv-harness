@@ -8,7 +8,8 @@
 #   (e) every evidence directory there but empty: exit 2 (the guard checked no file; never "passes");
 #   (f) an evidence file that cannot be read (mode 000): a finding of the guard, exit 1 (it fails closed);
 #   (g) an evidence subdirectory that cannot be listed (mode 000): exit 2, the guard did not complete;
-#   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line.
+#   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line; the same for a
+#       link to a directory (before: os.walk listed it among the directories, and it was neither entered nor named).
 #   (f) and (g) are SKIP when run as root (which reads through any mode).
 # Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): b3e61a4 (exit 0, OK); of (g) with the guard's
 # own error handler removed: exit 1 (a traceback), red-v042.txt. Prints one line "c153_pretag_check OK|WRONG ...".
@@ -50,6 +51,9 @@ mkdir -p "$W/h"; ln -s /etc/hostname "$W/h/link"
 python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/h" > "$W/h.out" 2>&1; x=$?
 [ "$x" = 2 ] && grep -q "^SKIPPED $W/h/link: a link" "$W/h.out" && grep -q '0 file(s) checked, 1 passed over' "$W/h.out" \
   || why+="(h) the guard on a directory holding only a link: exit $x (want 2, SKIPPED) [$(tr '\n' ' ' < "$W/h.out" | cut -c1-200)]; "
+mkdir -p "$W/h2/real"; ln -s "$W/h2/real" "$W/h2/dirlink"; python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/h2" > "$W/h2.out" 2>&1; x=$?
+[ "$x" = 2 ] && grep -q "^SKIPPED $W/h2/dirlink: a link" "$W/h2.out" && grep -q '0 file(s) checked, 1 passed over' "$W/h2.out" \
+  || why+="(h) the guard on a directory holding a link to a directory: exit $x (want 2, SKIPPED) [$(tr '\n' ' ' < "$W/h2.out" | cut -c1-200)]; "
 if [ -z "$why" ]; then
-  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link: 2, SKIPPED"
+  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link, to a file or to a directory: 2, SKIPPED"
 else echo "c153_pretag_check WRONG $why"; exit 1; fi

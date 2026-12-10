@@ -1414,6 +1414,8 @@ def step_group():
             break
     code = 1 if status is None else (os.waitstatus_to_exitcode(status) if os.WIFEXITED(status) else 128 + os.WTERMSIG(status))
     # Also after the child's own exit 128+N (it ended its descendants itself, on a walk that may have missed one).
+    # Not after another exit code (0, 2, 3, ...): the step's own process returned from its command, whose stages had
+    # ended; a stage left running by such an exit is the step's to end, and is not looked for here.
     if status is None or os.WIFSIGNALED(status) or code == 1 or code >= 128:
         for sig in handled:
             signal.signal(sig, signal.SIG_IGN)
