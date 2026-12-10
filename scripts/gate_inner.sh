@@ -284,7 +284,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
   rc=$?
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
-  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|AXIOMS|NOMUTANT|BADCOPY|EQUIVBAD|EQUIVUNPROVED)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
+  elif grep -qE '^SPEC-MUT [^ ]+ (SURVIVES|WRONGTYPE|NOTHEOREM|AXIOMS|NOMUTANT|BADCOPY|EQUIVBAD|EQUIVUNPROVED)' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation FAIL
   else stage_set spec_mutation PASS; fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)

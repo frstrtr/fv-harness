@@ -16,9 +16,10 @@ in the mutation section, an equivalence without a proof is EQUIVUNPROVED.
 
 Output, one line per mutant, parsed by the gate:
   SPEC-MUT <mutant> KILLED <theorem> | EQUIV | EQUIV PROVED <theorem> | EQUIVBAD <why> | EQUIVUNPROVED | SURVIVES |
-  WRONGTYPE | AXIOMS <list> | NOMUTANT | BADCOPY <why>
-then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, AXIOMS, NOMUTANT,
-BADCOPY, EQUIVBAD or EQUIVUNPROVED. BADCOPY: the generator's text did not give the globally mutated model (a copy
+  WRONGTYPE | NOTHEOREM <name> | AXIOMS <list> | NOMUTANT | BADCOPY <why>
+then "SPEC-MUT-SCORE <killed> <equivalent> <total>". FAIL if any line is SURVIVES, WRONGTYPE, NOTHEOREM, AXIOMS,
+NOMUTANT, BADCOPY, EQUIVBAD or EQUIVUNPROVED. A kill, and a proof of equivalence, must be a theorem: a definition of
+the right type (`unsafe def kill : T := kill`) has no axioms and proves nothing (NOTHEOREM, EQUIVBAD). BADCOPY: the generator's text did not give the globally mutated model (a copy
 that is not its original with the substitution, a caller not copied, a helper of a listed statement outside the model
 that reaches a mutated function, a mutant that still reaches what it replaces, a mutant that is not its original with
 one change of its kind, a mapped constant declared in another module), whatever local names it met.
@@ -335,14 +336,22 @@ def equivType (o mt : Name) : MetaM Expr := do
   forallTelescope ci.type fun xs _ => do
     mkForallFVars xs (← mkEq (mkAppN (mkConst mt us) xs) (mkAppN (mkConst o us) xs))
 
-/-- A declared equivalence: with a proof named, the proof must exist, have exactly the type `equivType`, and use only
-the permitted axioms (EQUIV PROVED); without one, EQUIV, or EQUIVUNPROVED when the lock requires proofs. -/
+/-- A theorem: the only kind of constant whose value the kernel has checked as a proof and that cannot be unsafe or
+partial (`unsafe def p : P := p` has the type `P`, no axioms, and no proof). -/
+def isTheorem (ci : ConstantInfo) : Bool :=
+  match ci with
+  | .thmInfo _ => true
+  | _ => false
+
+/-- A declared equivalence: with a proof named, the proof must exist, be a theorem, have exactly the type `equivType`,
+and use only the permitted axioms (EQUIV PROVED); without one, EQUIV, or EQUIVUNPROVED when the lock requires proofs. -/
 def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name)) (required : Bool) (permitted : List Name) : MetaM String := do
   match eqp.lookup mt with
   | none => return if required then s!"SPEC-MUT {mt} EQUIVUNPROVED" else s!"SPEC-MUT {mt} EQUIV"
   | some pn =>
     let some o := (m.find? (·.2 == mt)).map (·.1) | return s!"SPEC-MUT {mt} EQUIVBAD no original for the mutant"
     let some pci := (← getEnv).find? pn | return s!"SPEC-MUT {mt} EQUIVBAD no theorem {pn}"
+    unless isTheorem pci do return s!"SPEC-MUT {mt} EQUIVBAD {pn} is not a theorem"
     let want ← equivType o mt
     unless ← withReducible (isDefEq pci.type want) do
       return s!"SPEC-MUT {mt} EQUIVBAD {pn} does not state ∀ args, {mt} args = {o} args (no hypotheses)"
@@ -361,6 +370,7 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
   if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
+  unless isTheorem kci do return s!"SPEC-MUT {mt} NOTHEOREM {killN}"
   let mut hit : Option Name := none
   for t in thms do
     if hit.isNone then
