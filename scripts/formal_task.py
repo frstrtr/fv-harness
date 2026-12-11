@@ -924,6 +924,7 @@ def cmd_close(a):
                                 ("package_dirs", isinstance(tt.get("package_dirs"), list) and len(tt["package_dirs"]) > 0)) if not ok]
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the Go fuzz record lacks {', '.join(miss)}")
+            return 3
     if fz.get("lang") == "jvm":  # the JVM toolchain and the compiled classes must be named
         jv = fz.get("jvm") or {}
         miss = [k for k in ("jdk_tree_sha256", "jazzer_tree_sha256", "impl_classes_sha256", "driver_classes_sha256",
@@ -933,6 +934,7 @@ def cmd_close(a):
             miss.append("kotlinc_tree_sha256 (a Kotlin build)")
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the JVM fuzz record lacks {', '.join(miss)}")
+            return 3
     if fz.get("lang") == "js":  # the Node.js and Jazzer.js trees as their pins, and the run's bridge, oracle and driver named
         jr = fz.get("js") if isinstance(fz.get("js"), dict) else {}
         hx = lambda k: bool(re.fullmatch(r"[0-9a-f]{64}", str(jr.get(k) or "")))

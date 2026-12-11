@@ -7,7 +7,8 @@
 #                    GOWORK off) and the package directories compiled, and no archive digest (it changes with the module
 #                    directory's path); a complete classification; no leak report
 #   c91b_go_close_record  CLOSE given c91's PASS record with (a) no go record, (b) an empty toolchain_tree_sha256 and
-#                    (c) no package_dirs: each ERROR "the Go fuzz record lacks ...", no closure
+#                    (c) no package_dirs: each ERROR "the Go fuzz record lacks ...", no closure, and that refusal the
+#                    task's last history entry (CLOSE stopped there)
 #   c92_go_drift     (a) a reduction that removes one unit less: FAIL (oracle/implementation mismatch); (b) a Go panic
 #                    the implementation does not recover (a reduction by 3 mod 7): FAIL "go panic: ...", the input kept
 #                    as a crash-* reproducer
@@ -171,13 +172,15 @@ else
            "$R/root/tasks/$T91/state.json" > "$R/root/tasks/$T91-$x/state.json"; } || { se+="($x) the record or task state could not be written; "; break; }
     "${FT[@]}" close "$T91-$x" >> "$R/task.out" 2>&1; rc=$?
     stt=$(jq -r .state "$R/root/tasks/$T91-$x/state.json" 2>/dev/null)
-    [ $rc -eq 3 ] && [ "$stt" = ERROR ] && [ ! -e "$R/root/tasks/$T91-$x/closure.json" ] && grep -q "the Go fuzz record lacks" "$R/root/tasks/$T91-$x/state.json" \
-      || r+="($x) close rc=$rc state=$stt closure=$([ -e "$R/root/tasks/$T91-$x/closure.json" ] && echo yes || echo no) [$(grep -o 'CLOSE refused[^"]*' "$R/root/tasks/$T91-$x/state.json" | tail -1 | cut -c1-100)]; "
+    # The Go refusal must be the LAST history entry: a block that records it and carries on ends with a later refusal.
+    lst=$(jq -r '.history[-1].note // ""' "$R/root/tasks/$T91-$x/state.json" 2>/dev/null)
+    [ $rc -eq 3 ] && [ "$stt" = ERROR ] && [ ! -e "$R/root/tasks/$T91-$x/closure.json" ] && [[ "$lst" == "CLOSE refused: the Go fuzz record lacks "* ]] \
+      || r+="($x) close rc=$rc state=$stt closure=$([ -e "$R/root/tasks/$T91-$x/closure.json" ] && echo yes || echo no), last history entry [${lst:0:100}]; "
   done
   if [ -n "$se" ]; then
     echo "c91b_go_close_record ERROR setup: $se"; fails=1
   elif [ -z "$r" ]; then
-    echo "c91b_go_close_record OK CLOSE on c91's record: (a) go null, (b) empty toolchain_tree_sha256, (c) no package_dirs: each ERROR, no closure ($(grep -o 'the Go fuzz record lacks[^"]*' "$R/root/tasks/$T91-b/state.json" | tail -1 | cut -c1-120))"
+    echo "c91b_go_close_record OK CLOSE on c91's record: (a) go null, (b) empty toolchain_tree_sha256, (c) no package_dirs: each ERROR, no closure, the Go refusal the last history entry ($(grep -o 'the Go fuzz record lacks[^"]*' "$R/root/tasks/$T91-b/state.json" | tail -1 | cut -c1-120))"
   else
     echo "c91b_go_close_record WRONG $r"; fails=1
   fi
