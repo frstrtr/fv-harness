@@ -244,6 +244,10 @@ Core harness. (The language packs and the dependency audit have their own entrie
 - `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
   red run on the code before the fix.
 
+### Fixed
+
+- Control c40 could not observe an interrupt (INT or QUIT) sent to its decoy process, because the decoy was started with those signals ignored; a guard that interrupted the decoy would have passed. The decoy now starts with default signal handling, and a red control covers the interrupt path. This affects the controls shipped in v0.4.0 and v0.4.1; the guard itself is unchanged.
+
 ## Changes in v0.4.1
 
 - **A linked task directory is refused, and state.json is replaced atomically.** Every `formal_task.py` command
