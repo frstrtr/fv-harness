@@ -89,7 +89,6 @@ checked one by one. Nothing from either archive is redistributed here; of their 
 
 ## JavaScript (optional; only for JavaScript implementations under test)
 
-<!-- JavaScript pack (v0.4.2) begins -->
 Checked at source on 2026-12-09: each package's `license` field in its installed `package.json` (equal to the one
 in `fuzz/js/npm/package-lock.json` for all 105 packages) and Node's own `LICENSE`.
 
@@ -101,7 +100,6 @@ in `fuzz/js/npm/package-lock.json` for all 105 packages) and Node's own `LICENSE
 
 The counts are over all 105 packages in the lock: the 5 Jazzer.js packages are the 5 Apache-2.0 entries not listed
 in the dependencies row. No package has an install script; `npm ci` runs with `--ignore-scripts` in any case.
-<!-- JavaScript pack (v0.4.2) ends -->
 
 ## Sandbox, compiler and fuzzer (distribution packages)
 

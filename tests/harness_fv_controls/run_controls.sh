@@ -774,9 +774,9 @@ collect lang "$OUT/lang.out" $rcl $LANG_IDS
 # JavaScript (--lang js, docs/LANGUAGES.md): SKIP without Node.js and the npm cache, WRONG when js is in FV_REQUIRE_LANGS.
 JS_IDS="c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift
   c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env"
-"$ROOT/tests/harness_fv_controls/run_js_controls.sh" "$OUT/js" > "$OUT/js.out" 2>&1; rcj=$?
+"$ROOT/tests/harness_fv_controls/run_js_controls.sh" "$OUT/js" > "$OUT/js.out" 2>&1; rcjs=$?
 # shellcheck disable=SC2086
-collect js "$OUT/js.out" $rcj $JS_IDS
+collect js "$OUT/js.out" $rcjs $JS_IDS
 
 # The edge-case classifier beyond C++ and the class-guided retention pass (labels; retention replays are verdicts).
 CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c75_py_classify_isolation
@@ -803,13 +803,12 @@ TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusa
 # shellcheck disable=SC2086
 collect ton "$OUT/ton.out" $rct $TON_IDS
 
-# --- JVM pack (Java and Kotlin, --lang jvm; docs/LANGUAGES.md): SKIP when the JDK 21 / Jazzer toolchain is absent,
+# The JVM pack (Java and Kotlin, --lang jvm; docs/LANGUAGES.md): SKIP when the JDK 21 / Jazzer toolchain is absent,
 # WRONG when jvm is in FV_REQUIRE_LANGS.
 JVM_IDS="c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap c100_jvm_pins c101_jvm_coverage c151_jvm_env"
 "$ROOT/tests/harness_fv_controls/run_jvm_controls.sh" "$OUT/jvm" > "$OUT/jvm.out" 2>&1; rcj=$?
 # shellcheck disable=SC2086
 collect jvm "$OUT/jvm.out" $rcj $JVM_IDS
-# --- end of the JVM pack
 
 # Control 128: falsify before prove (method (c); prover/falsify.sh, formal_task.py discharge).
 "$ROOT/tests/harness_fv_controls/c128_falsify.sh" "$OUT/c128" > "$OUT/c128.out" 2>&1; rc128=$?

@@ -512,9 +512,9 @@ Controls c96–c101 and c151 (`tests/harness_fv_controls/run_jvm_controls.sh`); 
 Jazzer behaves on the other JDK installed (Temurin 8, `jvm_min_jdk`). Not done yet: domain classes for the
 classification (a JVM binding has generic classes only), `--remote` workers (`--lang cpp` only, as for every other
 language).
+
 ## JavaScript: setup, pins and what runs
 
-<!-- JavaScript pack (v0.4.2) begins -->
 **CommonJS only.** The JS pack in this release supports CommonJS implementations only. ES modules (`.mjs` files, a
 `package.json` with `"type": "module"`, `import`/`export` syntax reached through `require()`, and any dynamic `import()`
 from the implementation, of a file or of a `data:` URL) are refused with "ES modules are not supported by the JS pack
@@ -698,7 +698,6 @@ interrupted run; c102f: the restore never through a link; c102g: the Lean runtim
 the start digests, hook `FV_TEST_HOOK_JS_DIGEST_UNREADABLE`; c106h: the timeout; c106i: the read-only mounts and the
 PID namespace; c107b: the uninstrumented code refused) and c152 (`tests/harness_fv_controls/run_js_controls.sh`); `tests/lang_rehearsal.sh js`
 takes the example through `formal_task.py` (CLOSED, and CPP_BUGFIX for the drift).
-<!-- JavaScript pack (v0.4.2) ends -->
 
 ## Threat model of the coupling: the binding is trusted
 
@@ -706,12 +705,9 @@ In every language the **binding is trusted and must be human-reviewed**. The bin
 `oracle_step` and `impl_step`, so it can always defeat the comparison: by calling the wrong
 function, by comparing the wrong fields, or, in Python or JavaScript, by monkeypatching the driver at run time.
 
-The implementation under test is assumed non-adversarial as well: in C++, Rust, Python and JavaScript it runs inside
-the fuzzer's process, next to the harness's loop (a Solidity contract runs in the in-process EVM there too).
-
-The implementation under test is assumed non-adversarial as well: in C++, Rust, Python and Java/Kotlin it runs
-inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too (a
-TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library).
+The implementation under test is assumed non-adversarial as well: in C++, Rust, Python, Java/Kotlin and JavaScript it
+runs inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too
+(a TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library).
 
 The harness-owned driver (`diff_oracle_template.cpp`, `fuzz/rust/fv_diff.rs`,
 `fuzz/python/fv_diff.py`, `fuzz/jvm/fv/FvDiff.java`, `fuzz/js/fv_diff.js`), the vendored-file pins and the run-time guards protect the **loop and
