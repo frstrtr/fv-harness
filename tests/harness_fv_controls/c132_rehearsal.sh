@@ -17,7 +17,11 @@
 #   (c)/(d) the runner (tests/presign_rehearsal.sh, a one-line probe suite): a run aborted (TERM) right after the key is
 #       made leaves no key file; a complete run reports the key shredded, no key file, the real trust files unchanged,
 #       no task CLOSED; the real config/signer_pins.txt and locks/* have the same sha256 before and after both runs.
-#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d) skipped (nested)".
+#       (d) also: the real toolchain trees unchanged (listed under the real root, not the rehearsal's copy).
+#   (h) a write through a hard link: the runner's only linked tree is a scratch tree of this control under the real
+#       FV_ROOT, and its suite (c132_probe_write.sh) appends to that tree's one file through the rehearsal's hard link:
+#       the runner fails, and its WRONG names exactly that file (1 path differs). The scratch tree is removed after.
+#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d)/(h) skipped (nested)".
 # No key is made by this control outside the runner: the fingerprints of (a)-(g) are strings and public keys.
 # Prints one line "c132_rehearsal OK|WRONG ...".
 set -uo pipefail
@@ -121,7 +125,7 @@ esac
   || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2 [$(tr '\n' ' ' < "$W/e2.out" | cut -c1-200)]$e_note; "
 # (c)/(d): the runner itself
 cd_note=""
-if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(d) skipped (nested: this rehearsal's runner reports them)"
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(d)/(h) skipped (nested: this rehearsal's runner reports them)"
 else
   sums() { (cd "$ROOT" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
   S0=$(sums); RDIR="$W/runner"; mkdir -p "$RDIR"
@@ -141,10 +145,26 @@ else
   { [ $rcd -eq 0 ] && [ "$keys_d" = 0 ] && grep -q "PRESIGN-REHEARSAL 9 locks signed; key shredded; no key file remains" "$W/d.out" \
     && grep -q "^c132-probe OK" "$Rd/c132_probe.log" && grep -q "PRESIGN-REHEARSAL tasks: 0 REHEARSED, 0 CLOSED" "$W/d.out" \
     && grep -q "PRESIGN-REHEARSAL real config/signer_pins.txt and locks/\*: unchanged" "$W/d.out" \
+    && grep -q "PRESIGN-REHEARSAL real toolchain trees: unchanged" "$W/d.out" \
     && grep -q "PRESIGN-REHEARSAL no key file remains under $Rd" "$W/d.out" && grep -q "PRESIGN-REHEARSAL DONE .* fails=0" "$W/d.out"; } \
     || r+="(d) complete run exit=$rcd key dirs left=${keys_d:-?} [$(grep -E 'ABORT|WRONG|DONE' "$W/d.out" | tr '\n' ' ' | cut -c1-200)]; "
   [ "$S0" = "$S1" ] || r+="(d) the real trust files changed: $(diff <(echo "$S0") <(echo "$S1") | head -3 | tr '\n' ' '); "
-  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files)"
+  # (h): a scratch tree of this control under the real FV_ROOT, the runner's only hard-linked tree; written through it.
+  SCR=$(mktemp -d "$FV_ROOT/c132-scratch.XXXX") && printf 'c132 (h)\n' > "$SCR/f" || r+="(h) setup: no scratch tree under $FV_ROOT; "
+  if [ -n "${SCR:-}" ] && [ -f "$SCR/f" ]; then
+    env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" FV_REHEARSAL_LINK_DIRS="$(basename "$SCR")" \
+      "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe_write.sh > "$W/h.out" 2>&1; rch=$?
+    Rh=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/h.out" | head -1)
+    hw=$(grep -m1 '^PRESIGN-REHEARSAL WRONG: a real toolchain tree changed' "$W/h.out")
+    { [ $rch -ne 0 ] && grep -q '^c132-probe-write OK' "$Rh/c132_probe_write.log" 2>/dev/null \
+      && [[ "$hw" == *": 1 path(s) differ: $SCR/f (listings "* ]]; } \
+      || r+="(h) a write through a hard link into the real tree: exit=$rch [${hw:0:200}] [$(head -1 "$Rh/c132_probe_write.log" 2>/dev/null | cut -c1-100)], expected the runner's WRONG naming $SCR/f alone; "
+    # the scratch tree is this control's own: removed only when it resolves under FV_ROOT with its own name
+    sr=$(realpath -e -- "$SCR" 2>/dev/null); fr=$(realpath -e -- "$FV_ROOT" 2>/dev/null)
+    if [ -n "$sr" ] && [ -n "$fr" ] && [ "$(dirname "$sr")" = "$fr" ] && [[ "$(basename "$sr")" == c132-scratch.* ]]; then rm -rf -- "${sr:?}"
+    else r+="(h) the scratch tree $SCR was not removed (it does not resolve to FV_ROOT/c132-scratch.*); "; fi
+  fi
+  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged; (h) a write through a hard link into a real tree: the runner fails naming that file alone"
 fi
 if [ -z "$r" ]; then
   echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task and its locks copied elsewhere, passes a closure$e_note; $cd_note"

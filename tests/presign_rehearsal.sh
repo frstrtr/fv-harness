@@ -98,12 +98,16 @@ for d in "${LINK_DIRS[@]}"; do
   say "link: $d/framework-test-classpath.txt rewritten for R ($(tr ':' '\n' < "$f" | grep -c .) entries)"
 done
 
-# The real toolchain trees, as the suite must leave them: any write through a hard link changes a listed field.
-# (No control writes through a hard link to see this comparison fail; c132 (d) covers the trust files only. The
-# listing itself is what is relied on: inode, size, mode, mtime and ctime of every entry; ctime cannot be set back.)
-tree_state() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$FV_ROOT/$d" ] || continue
-  find "$FV_ROOT/$d/" -printf '%p %i %s %m %T@ %C@\n' 2>&1; done | LC_ALL=C sort | sha256sum | cut -d' ' -f1; }
-TREES_BEFORE=$(tree_state); say "real toolchain trees listed: $TREES_BEFORE"
+# The real toolchain trees, as the suite must leave them: any write through a hard link changes a listed field (inode,
+# size, mode, mtime and ctime of every entry; ctime cannot be set back). They are listed under the REAL root: the suite
+# runs with FV_ROOT set to the copy, whose entries are the same inodes under other paths. Both listings are kept in R;
+# a difference names the paths that differ. Control c132 (d) (nothing written: unchanged) and (h) (a write through a
+# hard link: the path named).
+REAL_ROOT="$FV_ROOT"
+tree_list() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$REAL_ROOT/$d" ] || continue
+  find "$REAL_ROOT/$d/" -printf '%p\t%i %s %m %T@ %C@\n' 2>&1; done | LC_ALL=C sort > "$1"; }
+tree_list "$R/trees-before.txt"; TREES_BEFORE=$(sha256sum < "$R/trees-before.txt" | cut -d' ' -f1)
+say "real toolchain trees listed: $TREES_BEFORE ($(wc -l < "$R/trees-before.txt") entries under $REAL_ROOT; $R/trees-before.txt)"
 
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
 K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
@@ -155,9 +159,12 @@ say "tasks: $rehearsed REHEARSED, $closed CLOSED (must be 0)"
 AFTER=$(real_sums)
 if [ "$BEFORE" = "$AFTER" ]; then say "real config/signer_pins.txt and locks/*: unchanged ($(wc -l <<< "$AFTER") files)"
 else say "WRONG: the real trust files changed: $(diff <(echo "$BEFORE") <(echo "$AFTER") | head -5 | tr '\n' ' ')"; fails=$((fails + 1)); fi
-TREES_AFTER=$(tree_state)
+tree_list "$R/trees-after.txt"; TREES_AFTER=$(sha256sum < "$R/trees-after.txt" | cut -d' ' -f1)
 if [ "$TREES_BEFORE" = "$TREES_AFTER" ]; then say "real toolchain trees: unchanged (inode, size, mode, mtime, ctime)"
-else say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?)"; fails=$((fails + 1)); fi
+else
+  tdiff=$(LC_ALL=C comm -3 "$R/trees-before.txt" "$R/trees-after.txt" | sed 's/^\t//' | cut -f1 | LC_ALL=C sort -u)
+  say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?): $(grep -c . <<< "$tdiff") path(s) differ: $(head -10 <<< "$tdiff" | tr '\n' ' ')(listings $R/trees-before.txt, $R/trees-after.txt)"
+  fails=$((fails + 1)); fi
 # Everything in R but the hard-linked toolchains: no file named like a key, none with a private key's first line.
 prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
 left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)
