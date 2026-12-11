@@ -386,7 +386,8 @@ fi
 
 # --- the second reading: fv-tycho-driver, built offline from the committed Cargo.lock ---
 TYB="$OUT/tycho-target"
-( cd "$ROOT/fuzz/ton-tvm/tycho-driver" && bwrap --dev-bind / / --unshare-net -- env RUSTUP_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/rustup" CARGO_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo" \
+cargo_home_binds "${FV_RUST_HOME:-$FV_ROOT/rust}" "$OUT/tycho-cargo-home"   # cargo's writable files here, the pinned Rust tree read-only
+( cd "$ROOT/fuzz/ton-tvm/tycho-driver" && bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/rustup" CARGO_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo" \
     PATH="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
     cargo build --release --locked --offline --target-dir "$TYB" ) > "$OUT/tycho-build.log" 2>&1
 TY="$TYB/release/fv-tycho-driver"

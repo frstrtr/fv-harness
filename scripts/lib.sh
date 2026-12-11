@@ -45,6 +45,16 @@ capped() {
 # (--dev-bind / /), so host Unix sockets stay reachable. Not for a command that enters a namespace itself
 # (bwrap cannot nest on the gate host).
 capped_off() { capped bwrap --dev-bind / / --unshare-net -- "$@"; }
+# cargo_home_binds RUST_HOME RUN_CARGO_HOME: sets CARGO_BINDS, bwrap arguments under which CARGO_HOME keeps its pinned
+# path (RUST_HOME/cargo: the paths cargo hands rustc, and so the build, are unchanged) while cargo's own writable files
+# (the cache tracker .global-cache with its SQLite journal, the .package-cache locks) land in RUN_CARGO_HOME. The
+# registry, cargo's bin and RUSTUP_HOME are bound back read-only: a write into the pinned toolchain tree fails instead
+# of happening through it (and through every hard-linked copy of it).
+cargo_home_binds() { local rh="$1" ch="$2" f
+  mkdir -p "$ch/registry" "$ch/bin" || return 1
+  for f in .crates.toml .crates2.json env; do [ ! -f "$rh/cargo/$f" ] || cp -p -- "$rh/cargo/$f" "$ch/$f" || return 1; done
+  CARGO_BINDS=(--bind "$ch" "$rh/cargo" --ro-bind "$rh/cargo/registry" "$rh/cargo/registry" --ro-bind "$rh/cargo/bin" "$rh/cargo/bin"
+               --ro-bind "$rh/rustup" "$rh/rustup"); }
 
 # sbx [--rw DIR] [--ro PATH] [--chdir DIR] [--env NAME VALUE] [--share-net] -- CMD ARGS...
 # Unprivileged bwrap jail: whole filesystem read-only, home/tmp masked, no network, no

@@ -901,13 +901,15 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       xenv=(FV_EVM_RS="$HERE/evm/fv_evm.rs" FV_EVM_CREATION="$RUN/evm/creation.bin" FV_EVM_RUNTIME="$RUN/evm/runtime.bin"
             FV_EVM_SPEC="$(jq -r .settings.evm_version <<< "$EVM_JSON")" CARGO_NET_OFFLINE=true)
     fi
+    # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds)
+    cargo_home_binds "$rh" "$RUN/cargo-home" || verdict 3 ERROR "cannot set up the run's cargo home $RUN/cargo-home"
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS
-      (cd "$cmake_dir" && capped_off env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
+      (cd "$cmake_dir" && capped bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
          FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
          FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
-    env_tool rustc "$(env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
+    env_tool rustc "$(bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
     TSRC_SHA=$(sha256sum < "$tsrc" | cut -d' ' -f1)  # the fv_class! sources as built (classify_report.py checks them)
     CLS_FILE=("--classes-file" "$tsrc" "--classes-file-sha256" "$TSRC_SHA")
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
