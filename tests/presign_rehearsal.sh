@@ -10,7 +10,10 @@
 #      HEAD (git archive + scripts/deploy_manifest.sh) in R/root/harness; the toolchain trees are hard-linked copies
 #      (cp -al, same inodes, so their pinned digests are unchanged; not made read-only, since a mode change would reach
 #      the real trees through the shared inodes; instead the runner lists every file of the real trees (inode, size,
-#      mode, mtime, ctime) after linking and again at the end, and a difference is WRONG); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
+#      mode, mtime, owner, group, link count, ctime) after linking and again at the end; a difference in anything but
+#      ctime and the link count is WRONG, and one in those alone is settled by content: every tree is hashed after
+#      linking, the affected trees again at the end, equal is unchanged and anything else, a hash that fails
+#      included, is WRONG); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
 #      of the real harness's record (formal_task.py harness makes and removes FV_ROOT/tmp/harness.XXXXXX).
 #      The root (its hard links into the real trees) is removed when the runner ends, however it ends; R keeps the
 #      logs and the tree listings (FV_REHEARSAL_KEEP_ROOT=1 keeps the root, on purpose).
@@ -122,12 +125,17 @@ done
 # toolchain, inode, size, mode and mtime all equal) is settled by content: each tree is hashed here (scripts/
 # tree_digest.sh) and the affected trees again at the end; equal is unchanged, anything else is WRONG.
 REAL_ROOT="$FV_ROOT"
-tree_list() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$REAL_ROOT/$d" ] || continue
-  find "$REAL_ROOT/$d/" -printf '%p\t%i %s %m %T@ %n %C@\n' 2>&1; done | LC_ALL=C sort > "$1"; }
-tree_hash() { local d; for d in "$@"; do [ -d "$REAL_ROOT/$d" ] && [ ! -L "$REAL_ROOT/$d" ] || continue
-  printf '%s %s\n' "$d" "$("$H/scripts/tree_digest.sh" "$REAL_ROOT/$d" 2>&1 | tail -1)"; done; }
+# A symlinked entry (tron-tvm -> tvm) is neither listed nor hashed: its target is in LINK_DIRS too (checked above).
+tree_list() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$REAL_ROOT/$d" ] && [ ! -L "$REAL_ROOT/$d" ] || continue
+  find "$REAL_ROOT/$d/" -printf '%p\t%i %s %m %T@ %U %G %n %C@\n' 2>&1; done | LC_ALL=C sort > "$1"; }
+# tree_hash TREE...: "TREE DIGEST" per tree; a tree tree_digest.sh cannot hash completely (non-zero exit, or no
+# 64-hex digest) is "TREE FAILED <its message>", and the status is 1.
+tree_hash() { local d o rc=0; for d in "$@"; do [ -d "$REAL_ROOT/$d" ] && [ ! -L "$REAL_ROOT/$d" ] || continue
+  if o=$("$H/scripts/tree_digest.sh" "$REAL_ROOT/$d" 2>&1) && [[ "$o" =~ ^[0-9a-f]{64}$ ]]; then printf '%s %s\n' "$d" "$o"
+  else printf '%s FAILED %s\n' "$d" "$(tail -1 <<< "$o" | cut -c1-200)"; rc=1; fi; done; return $rc; }
 tree_list "$R/trees-before.txt"; TREES_BEFORE=$(sha256sum < "$R/trees-before.txt" | cut -d' ' -f1)
-tree_hash "${LINK_DIRS[@]}" > "$R/trees-digest-before.txt"
+tree_hash "${LINK_DIRS[@]}" > "$R/trees-digest-before.txt" \
+  || die "a real toolchain tree cannot be hashed before the suite: $(grep ' FAILED ' "$R/trees-digest-before.txt" | head -3 | tr '\n' ' ')"
 say "real toolchain trees listed: $TREES_BEFORE ($(wc -l < "$R/trees-before.txt") entries under $REAL_ROOT; $R/trees-before.txt); $(wc -l < "$R/trees-digest-before.txt") tree(s) hashed ($R/trees-digest-before.txt)"
 
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
@@ -196,13 +204,15 @@ def rd(p):
 b, a = rd(sys.argv[1]), rd(sys.argv[2])
 for k in sorted(set(b) | set(a)):
     if b.get(k) == a.get(k): continue
-    if k not in b or k not in a or len(b[k]) < 6 or len(a[k]) < 6 or b[k][:4] != a[k][:4]: print(k)
+    # inode, size, mode, mtime, owner, group must be equal; only the link count and ctime may differ
+    if k not in b or k not in a or len(b[k]) < 8 or len(a[k]) < 8 or b[k][:6] != a[k][:6]: print(k)
 PY
 )
   if [ -z "$hard" ]; then   # ctime / link count only: the affected trees' content again
-    aff=(); for d in "${LINK_DIRS[@]}"; do grep -qF -- "$REAL_ROOT/$d/" <<< "$tdiff" && aff+=("$d"); done
-    tree_hash "${aff[@]}" > "$R/trees-digest-after.txt"
-    chg=$(while read -r d h; do grep -qx -- "$d $h" "$R/trees-digest-before.txt" || echo "$d"; done < "$R/trees-digest-after.txt")
+    aff=(); for d in "${LINK_DIRS[@]}"; do [ ! -L "$REAL_ROOT/$d" ] && grep -qF -- "$REAL_ROOT/$d/" <<< "$tdiff" && aff+=("$d"); done
+    tree_hash "${aff[@]}" > "$R/trees-digest-after.txt"   # a FAILED line can equal no line before: WRONG below
+    chg=$(while read -r d h; do [[ "$h" == FAILED* ]] && { echo "$d (cannot be hashed: ${h#FAILED })"; continue; }
+          grep -qxF -- "$d $h" "$R/trees-digest-before.txt" || echo "$d"; done < "$R/trees-digest-after.txt")
     if [ ${#aff[@]} -gt 0 ] && [ "$(wc -l < "$R/trees-digest-after.txt")" = ${#aff[@]} ] && [ -z "$chg" ]; then
       say "real toolchain trees: unchanged in content ($(grep -c . <<< "$tdiff") path(s) with a new ctime or link count only; ${aff[*]} hashed again, equal to before)"
     else
@@ -220,5 +230,6 @@ if [ -z "$left$keyish" ]; then say "no key file remains under $R"; else say "WRO
 if [ "${FV_REHEARSAL_KEEP_ROOT:-0}" = 1 ]; then say "root kept (FV_REHEARSAL_KEEP_ROOT=1): $RT holds hard links into the real toolchain trees"
 elif remove_root; then say "root removed: $RT (no hard link into a real tree remains under $R)"
 else say "WRONG: the rehearsal root $RT could not be removed"; fails=$((fails + 1)); fi
+[ "$fails" -eq 0 ] || [ "${FV_REHEARSAL_KEEP_ROOT:-0}" = 1 ] || say "the suite's run directories went with the root; to keep them for a failure, run again with FV_REHEARSAL_KEEP_ROOT=1"
 say "DONE $ID fails=$fails (REHEARSAL — never evidence; R=$R)"
 exit $((fails > 0))

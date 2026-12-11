@@ -23,8 +23,10 @@
 #       the runner fails, and its WRONG names exactly that file (1 path differs). (i) the same file rewritten in place
 #       with its mtime set back (only ctime differs): the runner hashes that tree again and fails, the content changed.
 #       (j) a second hard link made and removed (ctime and link count only, as a suite step's cp -al of a toolchain): the
-#       content is equal, the runner passes. Each scratch tree is removed after.
-#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d)/(h)-(j) skipped (nested)".
+#       content is equal, the runner passes. (k) a tree the runner cannot hash completely (a file of mode 0200): it
+#       aborts before the suite (before the key), naming the tree. Each scratch tree is removed after. (c) runs with
+#       FV_REHEARSAL_KEEP_ROOT=1 (the key directory absent from the kept root), (c2) without it (the root gone).
+#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d)/(h)-(k) skipped (nested)".
 # No key is made by this control outside the runner: the fingerprints of (a)-(g) are strings and public keys.
 # Prints one line "c132_rehearsal OK|WRONG ...".
 set -uo pipefail
@@ -128,23 +130,36 @@ esac
   || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2 [$(tr '\n' ' ' < "$W/e2.out" | cut -c1-200)]$e_note; "
 # (c)/(d): the runner itself
 cd_note=""
-if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(d)/(h)/(i)/(j) skipped (nested: this rehearsal's runner reports them)"
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(c2)/(d)/(h)-(k) skipped (nested: this rehearsal's runner reports them)"
 else
   sums() { (cd "$ROOT" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
   S0=$(sums); RDIR="$W/runner"; mkdir -p "$RDIR"
-  env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" FV_TEST_HOOK_REHEARSAL_PAUSE=120 \
-    "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe.sh > "$W/c.out" 2>&1 & pc=$!
-  for _ in $(seq 600); do grep -q "PRESIGN-REHEARSAL paused" "$W/c.out" 2>/dev/null && break; kill -0 $pc 2>/dev/null || break; sleep 0.5; done
-  paused=$(grep -c "PRESIGN-REHEARSAL paused" "$W/c.out"); kill -TERM $pc 2>/dev/null; wait $pc; rcc=$?
-  Rc=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/c.out" | head -1)
-  keys_c=$( [ -n "$Rc" ] && find "$Rc/root" -maxdepth 1 -name 'key.*' | wc -l)
+  # (c) aborted, the root kept (FV_REHEARSAL_KEEP_ROOT=1) so that the key directory's absence is seen in it; then
+  # (c2) aborted without the keep flag: the root is gone. The kept root is removed here, under the scratch guard.
+  abort_run() { # abort_run OUT [ENV...]: a run paused after the key is made, then TERM; sets pc_paused rc_abort R_abort
+    env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" FV_TEST_HOOK_REHEARSAL_PAUSE=120 "${@:2}" \
+      "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe.sh > "$1" 2>&1 & pc=$!
+    for _ in $(seq 600); do grep -q "PRESIGN-REHEARSAL paused" "$1" 2>/dev/null && break; kill -0 $pc 2>/dev/null || break; sleep 0.5; done
+    pc_paused=$(grep -c "PRESIGN-REHEARSAL paused" "$1"); kill -TERM $pc 2>/dev/null; wait $pc; rc_abort=$?
+    R_abort=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$1" | head -1); }
+  abort_run "$W/c.out" FV_REHEARSAL_KEEP_ROOT=1; paused=$pc_paused; rcc=$rc_abort; Rc=$R_abort
+  keys_c=$( [ -n "$Rc" ] && [ -d "$Rc/root" ] && find "$Rc/root" -maxdepth 1 -name 'key.*' | wc -l)
+  croot=$([ -n "$Rc" ] && [ -d "$Rc/root" ] && echo kept || echo absent)
+  # the kept root: removed only when it resolves to RDIR/presign-rehearsal.*/root (directories made writable first)
+  if [ -n "$Rc" ] && [ -d "$Rc/root" ]; then cr=$(realpath -e -- "$Rc/root"); crd=$(realpath -e -- "$RDIR")
+    if [ "$(dirname "$(dirname "$cr")")" = "$crd" ] && [[ "$(basename "$(dirname "$cr")")" == presign-rehearsal.* ]] && [ "$(basename "$cr")" = root ]; then
+      find "$cr" -type d ! -perm -u+w -exec chmod u+w -- {} + 2>/dev/null; rm -rf -- "${cr:?}"
+    else r+="(c) the kept root $Rc/root was not removed (it does not resolve to RDIR/presign-rehearsal.*/root); "; fi; fi
+  abort_run "$W/c2.out"; rcc2=$rc_abort; Rc2=$R_abort
+  { [ "$pc_paused" = 1 ] && [ $rcc2 -ne 0 ] && [ -n "$Rc2" ] && [ ! -e "$Rc2/root" ]; } \
+    || r+="(c2) aborted without the keep flag: paused=$pc_paused exit=$rcc2 root=${Rc2:-none} $([ -n "$Rc2" ] && [ -e "$Rc2/root" ] && echo 'still present' || echo gone); "
   env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe.sh \
     > "$W/d.out" 2>&1; rcd=$?
   Rd=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/d.out" | head -1)
   keys_d=$( [ -n "$Rd" ] && find "$Rd/root" -maxdepth 1 -name 'key.*' | wc -l)
   S1=$(sums)
-  { [ "$paused" = 1 ] && [ $rcc -ne 0 ] && [ -n "$Rc" ] && [ "$keys_c" = 0 ] && ! grep -q "locks signed" "$W/c.out"; } \
-    || r+="(c) aborted run: paused=$paused exit=$rcc root=${Rc:-none} key dirs left=${keys_c:-?}; "
+  { [ "$paused" = 1 ] && [ $rcc -ne 0 ] && [ -n "$Rc" ] && [ "$croot" = kept ] && [ "$keys_c" = 0 ] && ! grep -q "locks signed" "$W/c.out"; } \
+    || r+="(c) aborted run, root kept: paused=$paused exit=$rcc root=${Rc:-none} ($croot) key dirs left=${keys_c:-?}; "
   { [ $rcd -eq 0 ] && [ "$keys_d" = 0 ] && grep -q "PRESIGN-REHEARSAL 9 locks signed; key shredded; no key file remains" "$W/d.out" \
     && grep -q "^c132-probe OK" "$Rd/c132_probe.log" && grep -q "PRESIGN-REHEARSAL tasks: 0 REHEARSED, 0 CLOSED" "$W/d.out" \
     && grep -q "PRESIGN-REHEARSAL real config/signer_pins.txt and locks/\*: unchanged" "$W/d.out" \
@@ -181,7 +196,25 @@ else
     else r+="($k) the scratch tree $scr was not removed (it does not resolve to FV_ROOT/c132-scratch.*); "; fi
   }
   hcase h append; hcase i restore; hcase j link
-  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged, the root (its hard links) removed; (h) a write through a hard link into a real tree: the runner fails naming that file alone; (i) an in-place write with the mtime set back: it fails, the tree hashed again different; (j) a second hard link made and removed: unchanged in content, no failure"
+  # (k) a tree the runner cannot hash completely (a file of mode 0200 beside f) and the in-place write of (i): the hash
+  # taken before the suite fails, so the runner aborts there (before the key), naming the tree; never "unchanged in
+  # content" from the same error text twice.
+  scr=$(mktemp -d "$FV_ROOT/c132-scratch.XXXX") && printf 'c132 (k)\n' > "$scr/f" && printf 'u\n' > "$scr/u" && chmod 0200 "$scr/u" \
+    || r+="(k) setup: no scratch tree under $FV_ROOT; "
+  if [ -f "$scr/u" ]; then
+    env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR" FV_REHEARSAL_LINK_DIRS="$(basename "$scr")" FV_C132_PROBE_MODE=restore \
+      "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe_write.sh > "$W/k.out" 2>&1; rck=$?
+    rk=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/k.out" | head -1)
+    kw=$(grep -m1 -E '^PRESIGN-REHEARSAL (ABORT|WRONG|real toolchain trees: )' "$W/k.out")
+    { [ $rck -eq 2 ] && [[ "$kw" == "PRESIGN-REHEARSAL ABORT: a real toolchain tree cannot be hashed before the suite: $(basename "$scr") FAILED "* ]] \
+      && ! grep -q "locks signed" "$W/k.out" && [ -n "$rk" ] && [ ! -e "$rk/root" ]; } \
+      || r+="(k) a tree that cannot be hashed completely: exit=$rck [${kw:0:200}], expected ABORT before the suite naming $(basename "$scr"); "
+    chmod 0600 "$scr/u" 2>/dev/null
+    sr=$(realpath -e -- "$scr" 2>/dev/null); fr=$(realpath -e -- "$FV_ROOT" 2>/dev/null)
+    if [ -n "$sr" ] && [ "$(dirname "$sr")" = "$fr" ] && [[ "$(basename "$sr")" == c132-scratch.* ]]; then rm -rf -- "${sr:?}"
+    else r+="(k) the scratch tree $scr was not removed; "; fi
+  fi
+  cd_note="(c) TERM after the key was made, the root kept: no key directory in it, no signature; (c2) the same without the keep flag: the root gone; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged, the root (its hard links) removed; (h) a write through a hard link into a real tree: the runner fails naming that file alone; (i) an in-place write with the mtime set back: it fails, the tree hashed again different; (j) a second hard link made and removed: unchanged in content, no failure; (k) a tree that cannot be hashed completely: ABORT before the suite, naming it"
 fi
 if [ -z "$r" ]; then
   echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task and its locks copied elsewhere, passes a closure$e_note; $cd_note"
