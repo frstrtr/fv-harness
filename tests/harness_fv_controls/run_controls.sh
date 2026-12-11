@@ -796,6 +796,14 @@ TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusa
 # shellcheck disable=SC2086
 collect ton "$OUT/ton.out" $rct $TON_IDS
 
+# --- JVM pack (Java and Kotlin, --lang jvm; docs/LANGUAGES.md): SKIP when the JDK 21 / Jazzer toolchain is absent,
+# WRONG when jvm is in FV_REQUIRE_LANGS.
+JVM_IDS="c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap c100_jvm_pins c101_jvm_coverage c151_jvm_env"
+"$ROOT/tests/harness_fv_controls/run_jvm_controls.sh" "$OUT/jvm" > "$OUT/jvm.out" 2>&1; rcj=$?
+# shellcheck disable=SC2086
+collect jvm "$OUT/jvm.out" $rcj $JVM_IDS
+# --- end of the JVM pack
+
 # Control 128: falsify before prove (method (c); prover/falsify.sh, formal_task.py discharge).
 "$ROOT/tests/harness_fv_controls/c128_falsify.sh" "$OUT/c128" > "$OUT/c128.out" 2>&1; rc128=$?
 collect c128 "$OUT/c128.out" $rc128 c128_falsify

@@ -5,7 +5,7 @@
 unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
-#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|go|rust|python|evm]
+#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm|go|jvm|...]
 #                    [--impl-dir DIR] [--runs N | --time SECONDS] [--corpus DIR]
 #                    [--no-merge] [--out RUNDIR] [--draft] [--cmake-arg -DNAME=VALUE ...]
 #
@@ -93,6 +93,23 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    input kept as crash-* (controls c92, c92b). Code that ends the process itself (os.Exit, log.Fatal) skips
 #    libFuzzer's report: in the campaign that is ERROR, and a replay that exits 0 before running every input is ERROR
 #    (c92c).
+#    --lang jvm (Java, Kotlin): the oracle library as for python; Jazzer runs the harness's loop
+#    (fuzz/jvm/fv/FvDiff.java) on the pinned JDK 21, calling the oracle through the harness's JNI bridge
+#    (fuzz/jvm/fv_oracle_jni.c) and the project's fv.Binding class ([jvm] binding in fv.toml, its source in
+#    CMAKE_DIR). --impl-dir (default CMAKE_DIR/../impl) holds .java sources (javac) and/or .kt sources (the pinned
+#    kotlinc). The JDK, Jazzer and kotlinc trees must equal FV_JDK21_TREE_SHA256 / FV_JAZZER_TREE_SHA256 /
+#    FV_KOTLINC_TREE_SHA256 (config/pins.env, scripts/tree_digest.sh), else ERROR before anything is compiled.
+#    Every JVM process (javac, kotlinc, Jazzer) starts under env -i with only PATH, HOME (RUN/jvm/home),
+#    LC_ALL, TMPDIR (RUN/tmp, also mounted as its /tmp) and the harness's own settings, from RUN/jvm/cwd, offline,
+#    with an explicit class path:
+#    CLASSPATH, JAVA_HOME, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, JAVA_OPTS, JAVACMD, JAVA_FUZZER_CLASSPATH, the KOTLIN_*
+#    launcher names and every JAZZER_*, JDK_* and LD_* name never reach one (the clean re-exec drops the caller's; one
+#    that a site file sets is ERROR; env -i drops any other). Compiled classes in package fv or com.code_intelligence
+#    are ERROR. The compiled classes, the bridge, the oracle and the pinned trees are read-only in the fuzz processes
+#    and digested again in verdict() (a change is ERROR). An exception of the binding or of loading the oracle is
+#    ERROR (ORACLE ERROR); one of the implementation is a FAIL. fuzz.json "jvm" records the JDK, Jazzer and kotlinc
+#    versions and observed trees, the binding, and the sha256 of the compiled implementation, driver and binding
+#    classes, the JNI bridge and the JVM flags.
 # 3. Regression replay: every file in the persisted corpus must pass.
 # 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
 #    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
@@ -384,7 +401,11 @@ rm -f "$RUN/fuzz.json" "$RUN/fuzz.json.tmp" "$RUN/campaign.log" "$RUN/merge.log"
 # Interrupted, the gate takes its local fuzz processes and workers with it, each with its whole process
 # tree (the remote side: remote_cleanup).
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
-kill_local() { local p; for p in $(jobs -pr); do kill_tree "$p"; done; }
+kill_local() { local p; for p in $(jobs -pr); do kill_tree "$p"; done
+  # --lang jvm: the run's compiled classes, bridge and oracle are read-only during the campaign; an interrupted run
+  # makes them writable again, as verdict() does, so the run directory stays removable (the pinned toolchain trees stay
+  # read-only, as installed). SIGKILL leaves them read-only: chmod -R u+w the run directory before removing it.
+  [ ${#JVM_RW[@]} -eq 0 ] || chmod -R u+w -- "${JVM_RW[@]}" 2>/dev/null; }
 trap kill_local EXIT; trap 'exit 130' INT TERM HUP
 # The campaign's temporary files (libFuzzer's merge control file, which lists the corpus paths; the builds', Lake's)
 # go to the run's own directory, never the host's /tmp: a fresh mode-700 RUN/tmp, exported as TMPDIR to every child
@@ -410,6 +431,9 @@ if [ "$draft" -eq 1 ]; then
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
 SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
+JVM_CHECKED=""; JVM_DIGESTS_START=""   # --lang jvm: the same for the JVM's toolchains, classes, bridge and oracle
+JVM_RW=()   # --lang jvm: the run's own files made read-only for the campaign; writable again after it (verdict, EXIT)
+declare -gA JVM_BOUND=()   # --lang jvm: each read-only input as written -> the resolved path it is bound (and digested) at
 verdict() { # verdict EXIT VERDICT DETAIL
   # The sources again: what fuzz.json records must be what was built and run.
   if [ -n "${SRC_JSON_START:-}" ] && [ -z "$SRC_CHECKED" ]; then
@@ -417,6 +441,23 @@ verdict() { # verdict EXIT VERDICT DETAIL
     if [ "$(src_json)" != "$SRC_JSON_START" ]; then
       set -- 3 ERROR "the implementation or binding files changed during the campaign (fuzz.json records them as they were at the start)"
     fi
+  fi
+  # --lang jvm: the toolchain trees, the compiled classes, the JNI bridge and the oracle again (a change is ERROR); then
+  # the run's own compiled files writable again, so the run directory can be removed like any other.
+  if [ "$lang" = jvm ] && [ -z "$JVM_CHECKED" ]; then
+    JVM_CHECKED=1
+    if [ -n "$JVM_DIGESTS_START" ]; then
+      # Each input must still resolve to the path it was bound at (a link on the way is not itself read-only).
+      local jnow jb jmoved=""
+      for jb in "${!JVM_BOUND[@]}"; do [ "$(realpath -e -- "$jb" 2>/dev/null)" = "${JVM_BOUND[$jb]}" ] || jmoved+="$jb "; done
+      jnow=$(jvm_digests)
+      if [ -n "$jmoved" ]; then
+        set -- 3 ERROR "a read-only JVM input no longer resolves to the path it was bound at (${jmoved% }): a link on the way changed during the campaign"
+      elif [ "$jnow" != "$JVM_DIGESTS_START" ]; then
+        set -- 3 ERROR "the JVM toolchain, compiled classes, JNI bridge or oracle changed during the campaign ($(comm -13 <(sort <<< "$JVM_DIGESTS_START") <(sort <<< "$jnow") | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')): fuzz.json records them as they were at the start"
+      fi
+    fi
+    [ ${#JVM_RW[@]} -eq 0 ] || chmod -R u+w -- "${JVM_RW[@]}" 2>/dev/null
   fi
   if [ "$lang" = tron-tvm ] && [ -f "$RUN/tron-tvm/runtime.bin" ] && [ -n "${EVM_JSON:-}" ] && [ "$EVM_JSON" != null ]; then
     # Contract coverage over every fuzz process of the run (labels only, never the verdict).
@@ -448,9 +489,9 @@ verdict() { # verdict EXIT VERDICT DETAIL
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" then null else $evm end),
+      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
-      go:(if $lang == "go" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
+      go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
@@ -463,7 +504,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
              or (.go.toolchain == $gov and (.go.toolchain_tree_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
                  and (.go.go_mod_sum_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
                  and .go.go_env.GOPROXY == "off" and .go.go_env.GOFLAGS == "" and .go.go_env.GOWORK == "off"
-                 and .go.go_env.GOTOOLCHAIN == "local" and (.go.package_dirs | type == "array" and length > 0)))' --arg gov "go${FV_GO_VERSION:-}" "$RUN/fuzz.json.tmp" > /dev/null \
+                 and .go.go_env.GOTOOLCHAIN == "local" and (.go.package_dirs | type == "array" and length > 0)))
+        and (.lang != "jvm" or (.verdict | test("PASS") | not)
+             or ((.jvm.binding // "" | length) > 0
+                 and ([.jvm.jdk_tree_sha256, .jvm.jazzer_tree_sha256, .jvm.impl_classes_sha256, .jvm.driver_classes_sha256,
+                       .jvm.binding_classes_sha256, .jvm.jni_bridge_sha256] | all(type == "string" and test("^[0-9a-f]{64}$")))
+                 and (.jvm.kotlin_sources == false or (.jvm.kotlinc_tree_sha256 | type == "string" and test("^[0-9a-f]{64}$")))))' --arg gov "go${FV_GO_VERSION:-}" "$RUN/fuzz.json.tmp" > /dev/null \
     && mv "$RUN/fuzz.json.tmp" "$RUN/fuzz.json" \
     || { echo "ERROR: fuzz.json could not be written completely; the intended verdict was $v (exit $1): $3" >&2
          rm -f "$RUN/fuzz.json.tmp"
@@ -1162,7 +1208,176 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     fi
     impl="$impl_dir"
     ;;
-  *) verdict 3 ERROR "unknown --lang $lang (cpp|go|rust|python|evm|tron-tvm|ton-tvm)" ;;
+  jvm)
+    # Java / Kotlin (docs/LANGUAGES.md): Jazzer (libFuzzer inside the JVM, bytecode coverage) on the pinned JDK 21
+    # and, for .kt sources, the pinned Kotlin compiler. The loop is the harness's (fuzz/jvm/fv/FvDiff.java), the
+    # labels-only replay too (fuzz/jvm/fv/FvClassify.java); the project supplies an fv.Binding class in its fuzz
+    # directory ([jvm] binding in fv.toml); the oracle is called through the harness's JNI bridge.
+    jvm_off() { capped bwrap --dev-bind / / --unshare-net --bind "$TMPDIR" /tmp -- "$@"; }
+    jdk="${FV_JDK21_HOME:-$FV_ROOT/jdk-$FV_JDK21_VERSION}"; jz="${FV_JAZZER_HOME:-$FV_ROOT/jazzer-$FV_JAZZER_VERSION}"
+    kt="${FV_KOTLINC_HOME:-$FV_ROOT/kotlinc-$FV_KOTLINC_VERSION}"
+    # Physical paths (as the Python venv's): what is digested, run and recorded is the directory itself.
+    phys() { (cd "$1" 2>/dev/null && pwd -P) || printf '%s\n' "$1"; }
+    jdk=$(phys "$jdk"); jz=$(phys "$jz"); kt=$(phys "$kt")
+    env_path jdk21 "$jdk"; env_path jazzer "$jz"
+    [ -x "$jdk/bin/javac" ] && [ -x "$jdk/bin/java" ] && [ -x "$jz/jazzer" ] && [ -f "$jz/jazzer_standalone.jar" ] \
+      || verdict 3 ERROR "JDK 21 or Jazzer not installed ($jdk, $jz; docs/LANGUAGES.md)"
+    for v in FV_JDK21_TREE_SHA256 FV_JAZZER_TREE_SHA256 FV_KOTLINC_TREE_SHA256; do
+      [[ "${!v:-}" =~ ^[0-9a-f]{64}$ ]] || verdict 3 ERROR "$v is not set to a sha256 (config/pins.env): the JVM toolchain must be pinned"
+    done
+    # The JVM's influence channels. The clean re-exec already dropped the caller's; one set again here (a site file
+    # that exports it) is refused, never silently used: the JVM, its launchers and Jazzer would read it, and the
+    # dynamic loader's LD_* and GLIBC_TUNABLES would reach taskset, bwrap and env before env -i clears the rest. Every
+    # JAZZER_*, JDK_* (JDK_JAVA_OPTIONS, JDK_JAVAC_OPTIONS) and LD_* name (LD_PRELOAD, LD_LIBRARY_PATH, LD_AUDIT, ...) counts.
+    for v in CLASSPATH JAVA_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS JAVA_OPTS JAVACMD JAVA_FUZZER_CLASSPATH \
+             JAVA_RUNFILES KOTLIN_HOME KOTLIN_COMPILER KOTLIN_RUNNER KOTLIN_TOOL GLIBC_TUNABLES \
+             $(compgen -v | grep -E '^(JAZZER|JDK|LD)_' || true); do
+      [ -z "${!v+x}" ] || verdict 3 ERROR "$v is set in the environment: it would reach the JVM or a JVM tool; unset it"
+    done
+    env_tree jdk21 "$jdk" "$FV_JDK21_TREE_SHA256"
+    env_tree jazzer "$jz" "$FV_JAZZER_TREE_SHA256"
+    impl_dir="$SRC_IMPL_DIR"
+    bcls=$(python3 -I -c 'import sys, tomllib
+try: print(tomllib.load(open(sys.argv[1], "rb")).get("jvm", {}).get("binding", ""))
+except OSError: print("")' "$cmake_dir/fv.toml")
+    [[ "$bcls" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ -f "$cmake_dir/$bcls.java" ] \
+      || verdict 3 ERROR "[jvm] binding in fv.toml must name a class whose source $cmake_dir/<name>.java exists (got '$bcls')"
+    # Hygiene: the project defines no fuzzer entry point of its own (Jazzer only ever runs fv.FvDiff / fv.FvClassify,
+    # so one would never run; a text grep, so it is not a barrier). Captured, never piped into grep -q: under pipefail
+    # an early exit there would read a hit as none. Classes in the harness's or Jazzer's packages are refused after
+    # compiling (below).
+    own=$(grep -rlE 'fuzzerTestOneInput|fuzzerInitialize|fuzzerTearDown' "$cmake_dir" "$impl_dir" --include='*.java' --include='*.kt' 2>/dev/null)
+    if [ -n "$own" ]; then
+      verdict 3 ERROR "the JVM binding or implementation must not define fuzzerTestOneInput / fuzzerInitialize / fuzzerTearDown (fuzz/jvm/fv/FvDiff.java drives the fuzzer)"
+    fi
+    mapfile -t kts < <(find "$impl_dir" -type f -name '*.kt' | LC_ALL=C sort)
+    mapfile -t jvs < <(find "$impl_dir" -type f -name '*.java' | LC_ALL=C sort)
+    [ ${#kts[@]} -gt 0 ] || [ ${#jvs[@]} -gt 0 ] || verdict 3 ERROR "no .java or .kt sources in $impl_dir"
+    ktt=""
+    if [ ${#kts[@]} -gt 0 ]; then   # Kotlin sources: the pinned kotlinc, checked before anything is built
+      [ -x "$kt/bin/kotlinc" ] && [ -f "$kt/lib/kotlin-stdlib.jar" ] || verdict 3 ERROR "Kotlin sources but no Kotlin compiler at $kt (docs/LANGUAGES.md)"
+      env_path kotlinc "$kt"; env_tree kotlinc "$kt" "$FV_KOTLINC_TREE_SHA256"; ktt="$FV_KOTLINC_TREE_SHA256"
+    fi
+    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+      verdict 3 ERROR "oracle build failed (see $LOG)"
+    fi
+    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    J="$RUN/jvm"; [ ! -e "$J" ] || { chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; }
+    mkdir -p "$J/impl" "$J/driver" "$J/binding" "$J/home" "$J/cwd" "$J/reproducers"
+    [[ "$TMPDIR$J$jdk$jz$kt" != *:* ]] || verdict 3 ERROR "the run directory or a JVM toolchain path holds a ':' (the JVM's path lists cannot carry it)"
+    # Every JVM process: a clean environment, its own HOME and TMPDIR, started from RUN/jvm/cwd, an explicit class
+    # path, offline, and with RUN/tmp as its /tmp (jvm_off): the JVM puts its perf data and attach socket in /tmp
+    # whatever java.io.tmpdir says, and Jazzer attaches its agent through them. The heap is half of rss_limit_mb.
+    heap=$(( RSS_MB / 2 ))
+    jclean=(env -i PATH=/usr/bin:/bin HOME="$J/home" LC_ALL=C.UTF-8 TMPDIR="$TMPDIR")
+    jflags=("-Xmx${heap}m" "-Djava.io.tmpdir=$TMPDIR" "-Duser.home=$J/home")
+    jrun() { (cd "$J/cwd" && jvm_off "${jclean[@]}" "$@"); }
+    capped_off clang -shared -fPIC -O2 -I"$jdk/include" -I"$jdk/include/linux" "$HERE/jvm/fv_oracle_jni.c" -ldl -o "$J/libfv_oracle_jni.so" >> "$LOG" 2>&1 \
+      || verdict 3 ERROR "the JNI bridge did not build (see $LOG)"
+    cp_impl="$J/impl"; ktv=""
+    if [ ${#kts[@]} -gt 0 ]; then
+      jrun JAVA_HOME="$jdk" "$kt/bin/kotlinc" "${jflags[@]/#/-J}" -nowarn -jdk-home "$jdk" -d "$J/impl" "${kts[@]}" "${jvs[@]}" >> "$LOG" 2>&1 \
+        || verdict 3 ERROR "kotlinc failed on $impl_dir (see $LOG)"
+      cp_impl="$J/impl:$kt/lib/kotlin-stdlib.jar"
+      ktv=$(jrun JAVA_HOME="$jdk" "$kt/bin/kotlinc" "${jflags[@]/#/-J}" -version 2>&1 | grep -m1 -oE 'kotlinc-jvm [^ ]+.*')
+      env_tool kotlinc "$ktv"
+    fi
+    if [ ${#jvs[@]} -gt 0 ]; then
+      jrun "$jdk/bin/javac" "${jflags[@]/#/-J}" -nowarn -encoding UTF-8 -implicit:none -proc:none -d "$J/impl" -cp "$cp_impl" "${jvs[@]}" >> "$LOG" 2>&1 \
+        || verdict 3 ERROR "javac failed on $impl_dir (see $LOG)"
+    fi
+    # The harness's classes alone, then the binding against them: each output is then exactly what it should hold.
+    jrun "$jdk/bin/javac" "${jflags[@]/#/-J}" -nowarn -encoding UTF-8 -implicit:none -proc:none -d "$J/driver" \
+      "$HERE"/jvm/fv/*.java >> "$LOG" 2>&1 || verdict 3 ERROR "javac failed on the harness's driver (see $LOG)"
+    jrun "$jdk/bin/javac" "${jflags[@]/#/-J}" -nowarn -encoding UTF-8 -implicit:none -proc:none -d "$J/binding" \
+      -cp "$J/driver:$cp_impl" "$cmake_dir"/*.java >> "$LOG" 2>&1 || verdict 3 ERROR "javac failed on the binding (see $LOG)"
+    # No class of the implementation or the binding in the harness's package (fv), in a package of the Jazzer jar
+    # (com.code_intelligence, jaz), or in any package Jazzer never instruments, whatever the source spelled: checked on
+    # the compiled output. Such a class would get no coverage feedback and no comparison hooks, and in fv package access
+    # to the driver. The list was copied by hand from the pinned Jazzer jar (the built-in exclusions in
+    # com/code_intelligence/jazzer/utils/ClassNameGlobberKt.class, and the jar's own top-level packages) and holds for
+    # that tree only: another Jazzer tree is refused until the list is read again from it and this pin moved with it.
+    JVM_PKG_LIST_JAZZER_TREE=33b1b5dfbe93f069b99136a684a76d5af8186c4e8a15a08b3a98be7b65c2ed99
+    [ "$FV_JAZZER_TREE_SHA256" = "$JVM_PKG_LIST_JAZZER_TREE" ] \
+      || verdict 3 ERROR "the uninstrumented-package list (fuzz/run_fuzz.sh) was read from Jazzer tree ${JVM_PKG_LIST_JAZZER_TREE:0:12}, not the pinned ${FV_JAZZER_TREE_SHA256:0:12}: read it again from the new jar"
+    shadow=$(cd "$J" && for d in impl binding; do for k in fv com/code_intelligence jaz java javax jdk sun com/sun kotlin org/jetbrains \
+               net/bytebuddy org/jacoco org/junit org/mockito com/azul/tooling com/google/testing/coverage; do
+               [ ! -d "$d/$k" ] || find "$d/$k" -type f; done; done | LC_ALL=C sort | head -3 | tr '\n' ' ')
+    [ -z "$shadow" ] || verdict 3 ERROR "the JVM implementation or binding compiled classes in package fv or com.code_intelligence (the harness's and Jazzer's) or in a package Jazzer never instruments: ${shadow% }"
+    # Read-only from here on: the compiled classes and the bridge, and the pinned trees (their digests do not cover
+    # modes); the fuzz processes also see them read-only (jvm_run), and verdict() digests them all again.
+    JVM_RW=("$J" "$so")
+    chmod -R a-w -- "$J/impl" "$J/driver" "$J/binding" "$J/libfv_oracle_jni.so" "$so" "$jdk" "$jz" >> "$LOG" 2>&1
+    [ ${#kts[@]} -eq 0 ] || chmod -R a-w -- "$kt" >> "$LOG" 2>&1
+    for t in "$J/impl" "$J/driver" "$J/binding" "$J/libfv_oracle_jni.so" "$so" "$jdk" "$jz" $([ ${#kts[@]} -eq 0 ] || printf '%s' "$kt"); do
+      w=$(find "$t" -perm /222 ! -type l -print -quit 2>/dev/null)
+      [ -z "$w" ] || verdict 3 ERROR "$w stays writable after chmod -R a-w (another owner?): the JVM run needs its pinned trees and compiled classes read-only"
+    done
+    jv=$(jrun "$jdk/bin/java" "${jflags[@]}" -version 2>&1 | head -1); env_tool java "$jv"
+    tdg() { "$HERE/../scripts/tree_digest.sh" "$1" 2>/dev/null; }
+    # The fuzz JVM also runs with Java assertions on (-ea), as the Rust build keeps debug assertions on.
+    runflags=("${jflags[@]}" -ea)
+    jzargs=(--instrumentation_excludes='fv.**' --reproducer_path="$J/reproducers" --jvm_args="$(IFS=:; echo "${runflags[*]}")")
+    # Everything the JVM runs, one line each: the trees (observed digests), the compiled classes, the bridge and the oracle.
+    # Each is read at the resolved path it is bound at (JVM_BOUND, filled where the mounts are made), not through links.
+    jbp() { echo "${JVM_BOUND[$1]:-$1}"; }
+    jvm_digests() {
+      echo "jdk21 $(tdg "$(jbp "$jdk")")"; echo "jazzer $(tdg "$(jbp "$jz")")"; [ ${#kts[@]} -eq 0 ] || echo "kotlinc $(tdg "$(jbp "$kt")")"
+      echo "impl $(tdg "$(jbp "$J/impl")")"; echo "driver $(tdg "$(jbp "$J/driver")")"; echo "binding $(tdg "$(jbp "$J/binding")")"
+      echo "jni $(sha256sum < "$(jbp "$J/libfv_oracle_jni.so")" | cut -d' ' -f1)"; echo "oracle $(sha256sum < "$(jbp "$so")" | cut -d' ' -f1)"
+      echo "lean_runtime $(sha256sum < "$(jbp "$LEAN_TC/lib/lean/libleanshared.so")" | cut -d' ' -f1)"
+      local w; for w in "$RUN/fuzz-$target" "$RUN/classify-$target"; do w=$(jbp "$w"); [ ! -f "$w" ] || echo "wrapper_${w##*/} $(sha256sum < "$w" | cut -d' ' -f1)"; done
+    }
+    # The fuzzer: Jazzer takes libFuzzer's flags (replay, campaign, retention, merge) after its own.
+    jwrap() { # jwrap FILE TARGET_CLASS CLASS_PATH EXTRA_ENV
+      # A reused --out holds the previous run's wrapper (read-only): removed first, and the write checked.
+      rm -f -- "$1" && printf '#!/bin/sh\ncd %q || exit 3\nexec env -i PATH=/usr/bin:/bin HOME=%q LC_ALL=C.UTF-8 TMPDIR=%q JAVA_HOME=%q FV_BINDING_CLASS=%q FV_ORACLE_SO=%q FV_ORACLE_JNI=%q FV_FUZZ_ARTIFACT_DIR=%q ${FV_FUZZ_WORKER:+FV_FUZZ_WORKER="$FV_FUZZ_WORKER"} %s %q --cp=%q --target_class=%q %s "$@"\n' \
+        "$J/cwd" "$J/home" "$TMPDIR" "$jdk" "$bcls" "$so" "$J/libfv_oracle_jni.so" "$RUN/artifacts" "$4" "$jz/jazzer" "$3" "$2" "$(printf '%q ' "${jzargs[@]}")" > "$1" \
+        && chmod +x "$1" || verdict 3 ERROR "cannot write the JVM wrapper $1"
+    }
+    # Wrappers a previous run left in a reused --out (the classify one too, when this run has none) never survive.
+    rm -f -- "$RUN/fuzz-$target" "$RUN/classify-$target" || verdict 3 ERROR "cannot remove a previous run's JVM wrapper in $RUN"
+    BIN="$RUN/fuzz-$target"; jwrap "$BIN" fv.FvDiff "$J/driver:$J/binding:$cp_impl" ""
+    # The labels-only replay: the binding and the harness only, without the implementation's classes.
+    if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
+      BIN_CLS="$RUN/classify-$target"
+      jwrap "$BIN_CLS" fv.FvClassify "$J/driver:$J/binding" \
+        '${FV_CLASSIFY+FV_CLASSIFY="$FV_CLASSIFY"} ${FV_CLASSIFY_RENDER+FV_CLASSIFY_RENDER="$FV_CLASSIFY_RENDER"} ${FV_CLASSIFY_RETAIN+FV_CLASSIFY_RETAIN="$FV_CLASSIFY_RETAIN"} ${FV_CLASSIFY_RETAIN_CURRENT+FV_CLASSIFY_RETAIN_CURRENT="$FV_CLASSIFY_RETAIN_CURRENT"}'
+    fi
+    # The fuzz processes (replay, campaign, retention, merge, classification): as jvm_off, and with the pinned trees,
+    # the compiled classes, the bridge and the oracle mounted read-only.
+    chmod a-w -- "$BIN" ${BIN_CLS:+"$BIN_CLS"}
+    jro=(); for t in "$jdk" "$jz" $([ ${#kts[@]} -eq 0 ] || printf '%s' "$kt") "$J/impl" "$J/driver" "$J/binding" "$J/libfv_oracle_jni.so" "$so" \
+                     "$LEAN_TC/lib/lean/libleanshared.so" "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do
+      # Bound at its resolved path: bwrap cannot create a mount point below a symbolic link (a relocated FV_ROOT links
+      # elan and the JVM trees into place), and every access through the link lands on the read-only mount.
+      jrp=$(realpath -e -- "$t") || verdict 3 ERROR "cannot resolve $t for its read-only mount"
+      jro+=(--ro-bind "$jrp" "$jrp"); JVM_BOUND["$t"]=$jrp
+    done
+    # The start digests (N3: the trees as observed must be the pins env_tree checked), then the test hook.
+    JVM_DIGESTS_START=$(jvm_digests)
+    for t in "jdk21 $FV_JDK21_TREE_SHA256" "jazzer $FV_JAZZER_TREE_SHA256" $([ ${#kts[@]} -eq 0 ] || printf '%s' "kotlinc:$FV_KOTLINC_TREE_SHA256"); do
+      t=${t/:/ }; [ "$(awk -v k="${t%% *}" '$1 == k { print $2 }' <<< "$JVM_DIGESTS_START")" = "${t#* }" ] \
+        || verdict 3 ERROR "the ${t%% *} tree changed between its pin check and the build"
+    done
+    dg() { awk -v k="$1" '$1 == k { print $2 }' <<< "$JVM_DIGESTS_START"; }
+    EVM_JSON=$(jq -nc --arg j "$jv" --arg jt "$(dg jdk21)" --arg zv "$FV_JAZZER_VERSION" --arg zt "$(dg jazzer)" \
+      --arg k "$ktv" --arg kt "$(dg kotlinc)" --arg b "$bcls" --arg ia "$(dg impl)" --arg da "$(dg driver)" --arg ba "$(dg binding)" \
+      --arg lr "$(dg lean_runtime)" --argjson ks "$([ ${#kts[@]} -eq 0 ] && echo false || echo true)" \
+      --arg jni "$(dg jni)" --arg fl "${runflags[*]}" --arg za "${jzargs[*]}" \
+      '{jdk: $j, jdk_tree_sha256: $jt, jazzer: $zv, jazzer_tree_sha256: $zt, kotlinc: (if $k == "" then null else $k end),
+        kotlin_sources: $ks, kotlinc_tree_sha256: (if $kt == "" then null else $kt end), binding: $b, impl_classes_sha256: $ia, driver_classes_sha256: $da,
+        binding_classes_sha256: $ba, jni_bridge_sha256: $jni, lean_runtime_sha256: $lr, jvm_flags: $fl, jazzer_flags: $za,
+        rechecked_at_verdict: "the trees, classes, bridge, oracle, Lean runtime and the two wrappers are digested again before the verdict; a change is ERROR",
+        environment: "env -i: PATH=/usr/bin:/bin, HOME and TMPDIR under the run, LC_ALL=C.UTF-8; JAVA_HOME the pinned JDK for kotlinc and Jazzer (javac and java run by absolute path); class paths explicit; the toolchains, classes, bridge and oracle read-only in the fuzz processes"}')
+    if [ -n "${FV_TEST_HOOK_JVM_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the build
+      chmod u+w "$J/impl" && printf 'written after the build (test hook)\n' > "$J/impl/fv-test-hook.txt" && chmod a-w "$J/impl" "$J/impl/fv-test-hook.txt" \
+        || verdict 3 ERROR "FV_TEST_HOOK_JVM_EDIT: could not write into $J/impl"
+    fi
+    jvm_run() { capped bwrap --dev-bind / / --unshare-net --bind "$TMPDIR" /tmp "${jro[@]}" -- "$@"; }
+    impl="$impl_dir"
+    ;;
+  *) verdict 3 ERROR "unknown --lang $lang (cpp|go|rust|python|evm|tron-tvm|ton-tvm|jvm)" ;;
 esac
 classify_line_in() { # a verdict log must never come from the classify build
   local f; for f in "$@"; do [ -f "$f" ] && grep -q 'diff-oracle: CLASSIFY BUILD' "$f" && return 0; done; return 1
@@ -1217,6 +1432,14 @@ fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or not
     echo "LEAK: $(grep -m1 -oE '(Direct|Indirect) leak of [0-9]+ byte\(s\) in [0-9]+ object\(s\)' "$l")"
   elif grep -q 'Uncaught Python exception' "$l"; then
     echo "python exception: $(grep -A40 'Uncaught Python exception' "$l" | grep -m1 -E '^[A-Za-z_.]*(Error|Exception)' | cut -c1-140)"
+  elif grep -q '^== Java Exception: ' "$l"; then  # JVM (Jazzer): an exception the implementation threw
+    # Jazzer 0.30.0 reports an OutOfMemoryError or a StackOverflowError as its own FuzzerSecurityIssueLow ("Out of
+    # memory", "Stack overflow") with the error as its cause: the class on the first "Caused by:" line of that same
+    # finding (its stack trace, up to the first line that is neither indented nor "Caused by:") is named as well.
+    local cause; cause=$(awk '/^== Java Exception: / { if (seen) exit; seen = 1; next }
+      seen { if (match($0, /^Caused by: [A-Za-z_$][A-Za-z0-9_.$]*/)) { print substr($0, 12, RLENGTH - 11); exit }
+             if ($0 !~ /^[ \t]/) exit }' "$l")
+    echo "java exception: $(grep -m1 '^== Java Exception: ' "$l" | sed 's/^== Java Exception: //' | cut -c1-150)${cause:+ (caused by $cause)}"
   elif grep -q "panicked at" "$l"; then  # Rust: overflow checks, explicit panics, unwraps
     echo "panic: $(grep -m1 -A1 'panicked at' "$l" | tr '\n' ' ' | sed -E "s/^thread '[^']*' //" | cut -c1-160)"
   elif grep -q '^panic: ' "$l" && grep -qE '^goroutine [0-9]+ .*\[running' "$l"; then  # Go: a panic the code did not recover (the
@@ -1254,6 +1477,8 @@ if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   done
   CAP_BIN=capped; [ -n "$BIN_CLS" ] && CAP_CLS=capped
 fi
+# --lang jvm: offline too, with the run's own /tmp and the JVM's inputs read-only (jvm_run, above).
+[ "$lang" != jvm ] || { CAP_BIN=jvm_run; CAP_CLS=jvm_run; }
 if [ -n "${FV_TEST_HOOK_SRC_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the build
   he="$SRC_IMPL_DIR/$FV_TEST_HOOK_SRC_EDIT"
   case "$(realpath -m "$he")/" in "$(realpath "$SRC_IMPL_DIR")"/?*) ;; *) verdict 3 ERROR "FV_TEST_HOOK_SRC_EDIT names a path outside the implementation directory" ;; esac
@@ -1788,7 +2013,7 @@ if [ "$merge" -eq 1 ]; then
   executor_verdict "$RUN/merge.log"   # TRON-TVM: the executor's failure is ERROR / BLOCKED, never a finding
   # A finding (mismatch, sanitizer, panic, exception, timeout, OOM, deadly signal) or a new artifact: FAIL,
   # the reproducer joins the corpus. An inner process that died without a finding: ERROR.
-  if grep -qE 'diff-oracle: (MISMATCH|DOMAIN)|ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception' "$RUN/merge.log" \
+  if grep -qE 'diff-oracle: (MISMATCH|DOMAIN)|ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|^== Java Exception: ' "$RUN/merge.log" \
      || [ "$a1" -gt "$a0" ]; then
     keep_reproducers
     classify findings

@@ -12,10 +12,11 @@
 #   python  examples/risk-limit-py     (impl, impl-drift)
 #   evm     examples/risk-limit-evm    (contract, contract-drift)
 #   tron-tvm examples/token-faucet-tron-tvm (contract, contract-drift)
+#   jvm     examples/risk-limit-jvm    (impl, impl-drift)
 # Checks per language: the closure's fuzz.lang is the task's, the implementation digests list the
-# example's own files (not a C++ default), the evm / tron-tvm pins are recorded for those languages (go: the closure's
-# fuzz.go record, its tree digest the one the environment record shows matching the pin, and the go pins line in
-# closure.md), and the
+# example's own files (not a C++ default), the evm / tron-tvm / jvm pins are recorded in the closure for those languages
+# (go: the closure's fuzz.go record, its tree digest the one the environment record shows matching the pin, and the go
+# pins line in closure.md), and the
 # drift task's bugfix record names the language. Every example is copied first: the COUPLE corpus
 # merge writes only to the copy. Exit 0 iff every language behaves as expected.
 set -uo pipefail
@@ -39,6 +40,7 @@ for lang in "${langs[@]}"; do
     python) ex=risk-limit-py; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     evm) ex=risk-limit-evm; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=contract; bad=contract-drift; tgt=diff_risk; given=0 ;;
     tron-tvm) ex=token-faucet-tron-tvm; lean=token-faucet-tron-tvm/lean; lock=token-faucet; fz=fuzz; good=contract; bad=contract-drift; tgt=diff_faucet; given=0 ;;
+    jvm) ex=risk-limit-jvm; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     # TON-TVM wallets (--lang ton-tvm): the signed spec with its coupling pins, CLOSED; no drift task here (the
     # wallets' drifts are control c77's: a patched code whose hash is pinned in the control's own fv.toml).
     ton-v1r3|ton-v2r2|ton-v3r2|ton-v4r2|ton-v5r1|ton-hl3)
@@ -75,10 +77,14 @@ for lang in "${langs[@]}"; do
                 elif ($l == "go") then .fuzz.evm == null and (.fuzz.go | type) == "object" and (.fuzz.go.toolchain | startswith("go1."))
                   and .fuzz.go.toolchain_tree_sha256 == .fuzz.env.trees.go.sha256 and .fuzz.env.trees.go.match == "yes"
                   and (.fuzz.go.go_mod_sum_sha256 | length) == 64 and (.fuzz.go | has("impl_archive_sha256") | not) and .fuzz.go.go_env.GOPROXY == "off"
+                elif ($l == "jvm") then .fuzz.evm == null and .fuzz.tron_tvm == null and (.fuzz.jvm | type) == "object"
+                  and (.fuzz.jvm.jdk_tree_sha256 | type) == "string" and (.fuzz.jvm.jazzer_tree_sha256 | type) == "string"
+                  and (.fuzz.jvm.impl_classes_sha256 | type) == "string" and .fuzz.env.trees.jdk21.match == "yes" and .fuzz.env.trees.jazzer.match == "yes"
                 else .fuzz.evm == null and .fuzz.tron_tvm == null end)' "$C" > /dev/null \
          && grep -q "language: \`$fl\`" "$TASKS/$T/closure.md" \
-         && { [ "$fl" != go ] || grep -q '^- go pins: .*toolchain_tree_sha256 `' "$TASKS/$T/closure.md"; }; then
-        echo "OK    $lang: $CLOSED_STATE, closure fuzz.lang $fl, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$fl" = evm ] || [ "$fl" = tron-tvm ] || [ "$fl" = ton-tvm ] || [ "$fl" = go ] && echo ", $fl pins recorded")"
+         && { [ "$fl" != go ] || grep -q '^- go pins: .*toolchain_tree_sha256 `' "$TASKS/$T/closure.md"; } \
+         && { [ "$fl" != jvm ] || grep -q '^- jvm pins: .*jdk_tree_sha256 `[0-9a-f]\{64\}`' "$TASKS/$T/closure.md"; }; then
+        echo "OK    $lang: $CLOSED_STATE, closure fuzz.lang $fl, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$fl" = evm ] || [ "$fl" = tron-tvm ] || [ "$fl" = ton-tvm ] || [ "$fl" = go ] && echo ", $fl pins recorded")$([ "$fl" = jvm ] && echo ", closure fuzz.jvm: JDK and Jazzer trees, impl classes $(jq -r '.fuzz.jvm.impl_classes_sha256 // "none" | .[0:12]' "$C")")"
       else
         # The line names the language's own closure record and its type (closure fuzz.<lang> null, object, ...), and
         # whether closure.md names the language, so a red's reason can be read from it. C++, Rust and Python keep no

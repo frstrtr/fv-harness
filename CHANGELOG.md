@@ -277,6 +277,44 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   (c94 (e1)-(e9), (g1)-(g4), (f)-(f5)). `FV_GO_CASES` (reds only) gives c94 no verdict: a selected run is never OK
   (c20b (c), (d)).
 
+### Java and Kotlin language pack
+
+- **`--lang jvm`: Java and Kotlin implementations under Jazzer.** `fuzz/run_fuzz.sh --lang jvm` (and
+  `formal_task.py init --lang jvm`) runs Jazzer v0.30.0 on a pinned Eclipse Temurin JDK 21.0.13.1+2 with the
+  harness's loop (`fuzz/jvm/fv/FvDiff.java`); the project supplies an `fv.Binding` class (`[jvm] binding` in
+  `fv.toml`), the oracle is called through the harness's JNI bridge (`fuzz/jvm/fv_oracle_jni.c`), and `.kt`
+  sources are compiled by a pinned Kotlin compiler 2.4.21. The JDK, Jazzer and kotlinc trees are pinned by their
+  digests in `config/pins.env` (`FV_JDK21_TREE_SHA256`, `FV_JAZZER_TREE_SHA256`, `FV_KOTLINC_TREE_SHA256`, with the
+  archives' URLs and sha256); another tree, or a run without the pins, is ERROR before anything is built. Every JVM
+  process (javac, kotlinc, Jazzer) runs offline, under `env -i`, from the run's own directory, with the run's `/tmp`;
+  the oracle and the JNI bridge are built by cmake and clang in the gate's cleaned environment, offline. The compiled
+  classes, the bridge, the oracle and the pinned trees are read-only during the campaign and digested again before
+  the verdict (a change is ERROR); classes compiled into the harness's package, a package of the Jazzer jar, or a package
+  Jazzer never instruments are refused (that list was copied by hand from the pinned jar and is tied to the Jazzer tree
+  pin: another Jazzer tree is ERROR until the list is read again). An exception
+  of the implementation is a FAIL; one of the binding or of loading the oracle is ERROR. The edge-case
+  classification and the class-guided retention run for JVM bindings too (`fuzz/jvm/fv/FvClassify.java`, the
+  binding's `describe()` with `fuzz/jvm/fv/Sink.java`; generic classes only). `fuzz.json` records `jvm`, CLOSE
+  requires it complete and carries it into the closure. Example: `examples/risk-limit-jvm` (Java, Kotlin, drift and
+  wrap variants, on the risk-limit spec and its signed lock). Ported from the earlier language-pack line onto this
+  line's environment guard, source record, tree pins, network namespaces and classification; see docs/LANGUAGES.md.
+- **Controls c96–c101 and c151** (`tests/harness_fv_controls/run_jvm_controls.sh`, part of `run_controls.sh`; SKIP
+  without the toolchain, WRONG when `jvm` is in `FV_REQUIRE_LANGS`): clean Java (PASS) and Kotlin (PASS with two
+  workers and the corpus merge); drift and wrap FAIL; c100: another tree or a pin unset, the project's own fuzzer
+  entry point, classes in the harness's or Jazzer's package, a binding that throws, an oracle function with too many
+  arguments, compiled classes changed after the build: ERROR; an exception thrown by the implementation, a hang, an
+  unbounded heap allocation, memory held outside the heap past `rss_limit_mb` and a stack overflow: FAIL; the correct
+  implementation under `rss_limit_mb = 1000`: PASS, its peak RSS printed (ERROR when the host leaves it too little
+  room); writes into the class path: none land; a setup failure of a control: ERROR, never WRONG;
+  c101: a 64-bit equality in Java code reached by Jazzer's comparison hooks; c151: with the caller's `CLASSPATH`,
+  `JAVA_HOME`, `JAVACMD`, `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`, `JAVA_OPTS`,
+  `JAVA_FUZZER_CLASSPATH`, `JAZZER_*` set and a class and a jar planted, no marker and no change (of these, the agent
+  options and `JAVACMD` were seen live in a red run without the defences; the class path ones and the planted class
+  were not, the class path being explicit), a site file that exports `JAVA_TOOL_OPTIONS` is ERROR, and a name a
+  site file exports that is on no refusal list does not reach the JVM. `tests/lang_rehearsal.sh jvm`: the clean task
+  CLOSED with the JVM record in the closure, the drift task CPP_BUGFIX.
+- Not in this pack: domain classes for JVM bindings, `--remote` workers for `--lang jvm`.
+
 <!-- v0.4.2 packs: Go, JVM and JS pack notes go here -->
 
 <!-- v0.4.2 depaudit: dependency audit notes go here -->

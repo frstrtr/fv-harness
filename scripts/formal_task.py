@@ -924,6 +924,15 @@ def cmd_close(a):
                                 ("package_dirs", isinstance(tt.get("package_dirs"), list) and len(tt["package_dirs"]) > 0)) if not ok]
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the Go fuzz record lacks {', '.join(miss)}")
+    if fz.get("lang") == "jvm":  # the JVM toolchain and the compiled classes must be named
+        jv = fz.get("jvm") or {}
+        miss = [k for k in ("jdk_tree_sha256", "jazzer_tree_sha256", "impl_classes_sha256", "driver_classes_sha256",
+                            "binding_classes_sha256", "jni_bridge_sha256")
+                if not re.fullmatch(r"[0-9a-f]{64}", str(jv.get(k) or ""))] + ([] if jv.get("binding") else ["binding"])
+        if (jv.get("kotlin_sources") is not False or jv.get("kotlinc")) and not re.fullmatch(r"[0-9a-f]{64}", str(jv.get("kotlinc_tree_sha256") or "")):
+            miss.append("kotlinc_tree_sha256 (a Kotlin build)")
+        if miss:
+            t.move(st, "ERROR", f"CLOSE refused: the JVM fuzz record lacks {', '.join(miss)}")
             return 3
     # The closure is about what the gate audited and the campaign fuzzed, checked before any human decision on coverage.
     # Every file is read once: the lock (with its signature, checked from these bytes) and a snapshot of the project.
@@ -1103,7 +1112,7 @@ def cmd_close(a):
                     "con_leche_compare": grab("con_leche_compare", r"^con-leche: (accepted|theorem)")},
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
-                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "env")},
+                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "jvm", "env")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
@@ -1159,7 +1168,7 @@ def cmd_close(a):
            + (f"; walled: {s['wall_reason']}" if s.get("wall_reason") else "") for n, s in st["stubs"].items()]
     md += ["", "## Differential fuzz", f"- language: `{fz.get('lang', 'cpp')}`, implementation `{bundle['source_digests']['impl']['dir']}`",
            f"- {fz.get('stats', '').strip()}", f"- {fz.get('campaign_seconds')} s"]
-    ex = fz.get("evm") or fz.get("tron_tvm") or fz.get("ton_tvm") or fz.get("go")
+    ex = fz.get("evm") or fz.get("tron_tvm") or fz.get("ton_tvm") or fz.get("go") or fz.get("jvm")
     if ex:
         md += [f"- {fz.get('lang')} pins: " + ", ".join(f"{k} `{ex[k]}`" for k in sorted(ex) if isinstance(ex[k], (str, int))
                                                       and k not in ("contract_coverage",))[:2000]]
@@ -1502,7 +1511,7 @@ def main():
     p.add_argument("--project", required=True); p.add_argument("--lock", required=True)
     p.add_argument("--cmake-dir", required=True); p.add_argument("--target", required=True)
     p.add_argument("--impl-dir", help="production sources (default: run_fuzz.sh's for the language; C++: CMAKE_DIR/../impl)")
-    p.add_argument("--lang", choices=("cpp", "go", "rust", "python", "evm", "tron-tvm", "ton-tvm"), default="cpp",
+    p.add_argument("--lang", choices=("cpp", "go", "rust", "python", "evm", "tron-tvm", "ton-tvm", "jvm"), default="cpp",
                    help="the implementation's language, passed to fuzz/run_fuzz.sh --lang")
     p.add_argument("--budget", type=int); p.add_argument("--max-attempts", type=int)
     p.add_argument("--same-failure-wall", choices=("on", "off"))

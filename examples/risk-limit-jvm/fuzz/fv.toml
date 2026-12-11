@@ -1,0 +1,3 @@
+# Per-project settings read by fuzz/run_fuzz.sh.
+[jvm]
+binding = "RiskBinding"   # a class in this directory implementing fv.Binding (fuzz/jvm/fv/Binding.java)

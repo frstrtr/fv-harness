@@ -45,6 +45,19 @@ the model card's licence field and the licence file at the pinned revision.
 |---|---|---|---|
 | Atheris | 3.1.0 (cp314 manylinux x86_64 wheel sha256 `315a0b5c819852b1ffe1ca72efc389c7724881f2c33e4aacb8c6bcec49bd5011`) | Apache-2.0 | pypi.org/project/atheris, github.com/google/atheris |
 
+## Java and Kotlin (optional; only for JVM implementations under test, `--lang jvm`)
+
+| Component | Pinned version | Licence | Source |
+|---|---|---|---|
+| Jazzer | v0.30.0 (`jazzer-linux-x86-64.tar.gz` sha256 `6eeaf0026d75599b07527d93b576593ce847cfca8b337a579971a5a9cdf792d0`; tree `FV_JAZZER_TREE_SHA256`); run as a separate program | Apache-2.0 | github.com/CodeIntelligenceTesting/jazzer |
+| Eclipse Temurin JDK | 21.0.13.1+2 (`OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz` sha256 `bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e`; tree `FV_JDK21_TREE_SHA256`); its headers build the JNI bridge | GPL-2.0 with Classpath Exception | adoptium.net, github.com/adoptium/temurin21-binaries |
+| Kotlin compiler | 2.4.21 (`kotlin-compiler-2.4.21.zip` sha256 `7cc140e76daf416a0424a5557f99afd7ca89ebd463ea1101261e3e01c33e75cd`; tree `FV_KOTLINC_TREE_SHA256`); a compiler, and its `kotlin-stdlib.jar` on a Kotlin implementation's class path | Apache-2.0 | github.com/JetBrains/kotlin |
+
+Both archives bundle third-party components: the Kotlin compiler lists theirs, with each licence, in the archive's
+`kotlinc/license/third_party`; `jazzer_standalone.jar` carries no licence files, and its bundled components were not
+checked one by one. Nothing from either archive is redistributed here; of their contents only `kotlin-stdlib.jar`
+(Apache-2.0) is ever on an implementation's class path.
+
 ## EVM (optional; only for contracts under test)
 
 | Component | Pinned version | Licence | Source |

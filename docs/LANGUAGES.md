@@ -50,8 +50,12 @@ an example whose drift variant (a one-unit error) must FAIL.
   `spec/coupling.pins`. Examples: the six standard wallets, `examples/wallet-v1r3-ton-tvm` …
   `examples/highload-v3-ton-tvm`; their drift controls patch the code and pin the patched hash (c77). Details in
   `docs/TON-TVM-REFERENCE.md`.
+- **Java and Kotlin (v0.4.2, `--lang jvm`):** Jazzer runs a harness-owned loop (`fuzz/jvm/fv/FvDiff.java`) on a
+  pinned JDK 21; the binding (an `fv.Binding` class) calls the oracle through the harness's JNI bridge, and `.kt`
+  sources are compiled by a pinned kotlinc. Every JVM process starts in a clean environment, offline, with the
+  run's own `/tmp`. Example: `examples/risk-limit-jvm` (Java and Kotlin implementations).
 
-Planned: Java/Kotlin and TypeScript/JavaScript (see the matrix and the recommended order below).
+Planned: TypeScript/JavaScript (see the matrix and the recommended order below).
 
 ## Support matrix
 
@@ -64,7 +68,7 @@ Checked at source on 2026-11-22.
 | Rust | cargo-fuzz 0.13.2 + libfuzzer-sys 0.4.13 ((MIT OR Apache-2.0) AND NCSA); a pinned **nightly** toolchain | `oracle_shared` linked by `build.rs` | ASan (via cargo-fuzz), LeakSanitizer | **shipped** (`examples/risk-limit-rust`) | UBSan has no Rust equivalent. The fuzz build runs with **overflow checks on**, so an arithmetic overflow panics and FAILs. Release builds wrap silently unless the code uses `checked_*`, `wrapping_*` or `saturating_*`, so write the intended behaviour explicitly. |
 | Python | Atheris 3.1.0 (Apache-2.0); wheels for CPython 3.12–3.14 | `ctypes` on `oracle_shared` | none for pure Python (memory-safe); C extensions can be built with ASan | **shipped** (`examples/risk-limit-py`) | Python integers are unbounded, so the binding must reduce to the model's widths (e.g. mod 2^64). That is a **modelling assumption**, listed in the review note, and its drift control includes a difference only above 2^64. |
 | Go | libFuzzer: the Go implementation is built by Go 1.27.4 (BSD-3-Clause) as a c-archive with libFuzzer coverage and comparison instrumentation (`-tags=libfuzzer -gcflags=all=-d=libfuzzer`) and linked into the C++ comparison loop | the C++ template; the Go code exports C functions (cgo `//export`) | ASan, UBSan and LeakSanitizer over the C++ side; none inside Go code (Go code using `unsafe` or cgo can corrupt memory unseen) | **shipped** (v0.4.2, `examples/risk-limit-go`) | Go integers **wrap silently** (no overflow checks), so an overflow is found only as a mismatch (c93). The Go runtime runs inside the fuzzer process. Not `go test -fuzz`: libFuzzer keeps the harness's one engine, corpus format and verdict rules. Dependencies must be vendored. |
-| Java / Kotlin | Jazzer (Apache-2.0) | JNA or the Panama FFI on `oracle_shared` | none for JVM code; native parts can use ASan | planned | needs a JVM; GC timing makes per-input timeouts noisier |
+| Java / Kotlin | Jazzer v0.30.0 (Apache-2.0): libFuzzer inside the JVM, bytecode coverage and comparison hooks; Eclipse Temurin JDK 21.0.13.1+2; the Kotlin compiler 2.4.21 for `.kt` sources | the harness's JNI bridge (`fuzz/jvm/fv_oracle_jni.c`) on `oracle_shared`; the loop is the harness's `fuzz/jvm/fv/FvDiff.java`, the project supplies an `fv.Binding` class | none for JVM code (memory-safe); an exception the implementation throws is a FAIL | **shipped** (v0.4.2, `--lang jvm`, `examples/risk-limit-jvm`) | uint64 travels in `long`: compare with `Long.compareUnsigned`; Java and Kotlin integers wrap silently, so an overflow is caught only as a mismatch (c99). Generic edge-case classes only (no domain classes yet). |
 | TypeScript / JavaScript | Jazzer.js (Apache-2.0) | N-API or an FFI module on `oracle_shared` | none for JS | planned | Number vs BigInt: 64-bit values must be BigInt end to end |
 | TRON-TVM contracts | the Python loop (Atheris); the contract runs on java-tron's own TRON-TVM, built from source at a pinned release and run offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (energy is its cost measure) | **shipped** (`examples/token-faucet-tron-tvm`) | a JVM reference executor: slower per call than an in-process EVM |
 | TON-TVM contracts | the Python loop (Atheris); the contract runs on TON's own emulator library (release v2026.10), in process and offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (gas is its cost measure, recorded and not compared) | **shipped** (v0.4.0; the six standard wallets, `examples/*-ton-tvm`) | balance, fees and gas are recorded, not compared; see the reference's limits |
@@ -353,14 +357,172 @@ Each `fv_class` must therefore be a literal call with a string name and a lambda
 only. Any transaction it sends is a classification error. Its executor status and coverage files
 are its own, so it never counts as the run's TRON-TVM observation.
 
+## Java and Kotlin: setup, pins and what runs (v0.4.2)
+
+Three archives, each checked by its sha256 before unpacking (`scripts/fetch_pinned.sh`; the URLs are
+`FV_*_ARCHIVE_URL` in `config/pins.env`), installed user-local under `$FV_ROOT`, read-only, off PATH:
+
+| Component | Archive | Archive sha256 | Directory |
+|---|---|---|---|
+| Jazzer v0.30.0 | `jazzer-linux-x86-64.tar.gz` (github.com/CodeIntelligenceTesting/jazzer, release v0.30.0) | `6eeaf0026d75599b07527d93b576593ce847cfca8b337a579971a5a9cdf792d0` | `$FV_ROOT/jazzer-0.30.0` (`jazzer`, `jazzer_standalone.jar`) |
+| Eclipse Temurin JDK 21.0.13.1+2 | `OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz` (adoptium.net) | `bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e` | `$FV_ROOT/jdk-21.0.13.1+2` |
+| Kotlin compiler 2.4.21 | `kotlin-compiler-2.4.21.zip` (github.com/JetBrains/kotlin, release v2.4.21) | `7cc140e76daf416a0424a5557f99afd7ca89ebd463ea1101261e3e01c33e75cd` | `$FV_ROOT/kotlinc-2.4.21` (the zip's `kotlinc/`) |
+
+```sh
+. config/pins.env; D=$(mktemp -d "$FV_ROOT/dl.XXXXXX")
+scripts/fetch_pinned.sh "$FV_JAZZER_ARCHIVE_URL" "$FV_JAZZER_ARCHIVE_SHA256" "$D/jazzer.tgz"
+scripts/fetch_pinned.sh "$FV_JDK21_ARCHIVE_URL" "$FV_JDK21_ARCHIVE_SHA256" "$D/jdk.tgz"
+scripts/fetch_pinned.sh "$FV_KOTLINC_ARCHIVE_URL" "$FV_KOTLINC_ARCHIVE_SHA256" "$D/kotlinc.zip"
+Z=$FV_ROOT/jazzer-$FV_JAZZER_VERSION; J=$FV_ROOT/jdk-$FV_JDK21_VERSION; K=$FV_ROOT/kotlinc-$FV_KOTLINC_VERSION
+mkdir "$Z" "$J" && tar -xzf "$D/jazzer.tgz" -C "$Z" && tar -xzf "$D/jdk.tgz" -C "$J" --strip-components=1
+python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$D/kotlinc.zip" "$D/k" \
+  && mv "$D/k/kotlinc" "$K" && chmod +x "$K"/bin/*
+chmod -R a-w "$Z" "$J" "$K"
+for t in "$Z $FV_JAZZER_TREE_SHA256" "$J $FV_JDK21_TREE_SHA256" "$K $FV_KOTLINC_TREE_SHA256"; do
+  set -- $t; [ "$(scripts/tree_digest.sh "$1")" = "$2" ] && echo "tree ok: $1" || echo "STOP: $1 differs"; done
+```
+
+`config/pins.env` pins each tree by its digest (`scripts/tree_digest.sh`): `FV_JDK21_TREE_SHA256`,
+`FV_JAZZER_TREE_SHA256`, `FV_KOTLINC_TREE_SHA256`. The digest is the archive's contents, so it is the same on any
+host that unpacks the same archive (on the reference host, a fresh unpack of each archive gave the installed tree's
+digest). A run with another tree, or without the pins, is ERROR before anything is compiled (c100).
+`FV_JDK21_HOME`, `FV_JAZZER_HOME` and `FV_KOTLINC_HOME` (config/hosts.env) relocate the directories; the digest is
+taken of the physical directory.
+
+What `run_fuzz.sh --lang jvm` does:
+- builds the oracle as a shared library (`<target>_oracle`, as for Python) and the JNI bridge
+  (`fuzz/jvm/fv_oracle_jni.c`) with clang against the pinned JDK's headers;
+- compiles the implementation directory (`--impl-dir`, default `CMAKE_DIR/../impl`): `.kt` sources with kotlinc
+  (with the `.java` ones beside them for reference), then `.java` sources with javac (`-proc:none`: no annotation
+  processing); then the harness's classes (`fuzz/jvm/fv/*.java`) alone, and the project's binding (`CMAKE_DIR/*.java`,
+  the class named by `[jvm] binding` in `fv.toml`) against them, each into its own directory;
+- refuses (ERROR) any compiled class of the implementation or the binding in the package `fv` (the harness's) or
+  `com.code_intelligence` (Jazzer's), checked on the compiled output whatever the source spelled (c100 (e), (g));
+- makes the compiled classes, the JNI bridge, the oracle library and the pinned trees read-only (`chmod -R a-w`, and
+  read-only mounts in every fuzz process), and digests them all; `verdict()` digests them again, and any change is
+  ERROR (c100 (i), (j)). The run's own compiled files are made writable again after the verdict;
+- runs Jazzer with libFuzzer's flags on the harness's loop `fv.FvDiff` (the harness's own classes are not
+  instrumented; the binding and the implementation are), and the labels-only replay `fv.FvClassify` from its own
+  wrapper, whose class path holds the binding and the harness but not the implementation's classes.
+
+**The JVM's influence channels (c151).** The JVM, its launchers and Jazzer read settings from the environment:
+`JAVA_TOOL_OPTIONS` and `_JAVA_OPTIONS` (every JVM, e.g. a `-javaagent`), `JDK_JAVA_OPTIONS` (the `java` launcher,
+which kotlinc and Jazzer's agent attacher use), `JAVA_OPTS` (the kotlinc script and the Jazzer launcher),
+`JAVA_HOME` and `JAVACMD` (which JVM runs), `CLASSPATH`, `JAVA_FUZZER_CLASSPATH` and `JAZZER_*` (Jazzer's options),
+`JDK_JAVAC_OPTIONS` (javac), and the loader's `LD_*`.
+With the defences below patched out, c151's markers showed `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS`, `JDK_JAVA_OPTIONS`,
+`JAVA_OPTS` and `JAVACMD` reaching a JVM process, and a site file's exported `JAVA_TOOL_OPTIONS` too; `CLASSPATH`,
+`JAVA_FUZZER_CLASSPATH`, the `JAZZER_*` names tried and the planted class were not observed to take effect (the
+class path is always explicit), nor was `JAVA_HOME` (every JVM tool is started by its absolute path, and kotlinc and
+Jazzer get the pinned `JAVA_HOME` explicitly); they are kept out all the same. Three layers keep them out:
+`run_fuzz.sh`'s clean re-exec drops the caller's; a name of the list above, or any `JAZZER_*`, `JDK_*` or `LD_*` name,
+that a site file sets is ERROR; and every JVM process (javac, kotlinc, `java -version`, Jazzer and the agent
+attacher it starts) runs under `env -i` with only `PATH=/usr/bin:/bin`, `HOME` (`RUN/jvm/home`, also as `user.home`),
+`LC_ALL`, `TMPDIR` and the harness's own settings (and the pinned `JAVA_HOME` for kotlinc and Jazzer), so a name a
+site file exports that is on no list (c151 (d)) never reaches a JVM either. Each gets an explicit class path and
+starts from `RUN/jvm/cwd`, so a class or jar in the caller's
+directory or next to the implementation is never on it. It runs offline, with `RUN/tmp` mounted as its `/tmp`: the
+JVM puts its perf data and attach socket in `/tmp` whatever `java.io.tmpdir` says, and Jazzer attaches its agent
+through them. The heap is half of `rss_limit_mb` (`-Xmx`; Jazzer's launcher carries a default `-Xmx1800m`, and the
+gate's is the one in effect: c100 (l1) reads the JVM's maximum heap), so an unbounded allocation in the heap ends as
+a `java.lang.OutOfMemoryError`, and a footprint past `rss_limit_mb` below the heap limit ends as libFuzzer's RSS limit,
+a FAIL either way, with a crash artifact and a `Crash_*.java` reproducer for the first. Jazzer 0.30.0 reports an
+`OutOfMemoryError` or a `StackOverflowError` as its own `FuzzerSecurityIssueLow` ("Out of memory", "Stack overflow")
+with the error as the cause; the verdict names that cause: `java exception: …FuzzerSecurityIssueLow: Out of memory
+(…) (caused by java.lang.OutOfMemoryError)` (c100 (l1), (p)). The cause is read from that finding's stack trace, which
+ends at the first line that is neither indented nor `Caused by:`. So an exception whose message spans several lines
+ends it early, and then no cause is named; and a message line that itself starts with `Caused by:` (for example
+`Caused by: java.lang.OutOfMemoryError`) is named as the cause, although no such error was thrown. The detail is text
+only: it never decides between PASS and FAIL. libFuzzer's RSS limit reads `OOM: out-of-memory (used: NMb; limit:
+LMb)`; it samples the RSS about once a second, so `used` can be well past `limit` (c100 (l2)). The
+gate's `-timeout` and `-rss_limit_mb` are the ones in effect: Jazzer 0.30.0 appends no libFuzzer flag after them
+(c100 (k): libFuzzer's alarm at the configured 3 s; (l2) and (n2): the RSS limit at the configured 1000 MB). A HANG
+detail states the configured timeout, not the one libFuzzer applied. libFuzzer's alarm text ticks in whole seconds (a
+2 s timeout also reads "working on the last Unit for 3 seconds"), so (k) reads the timeout value libFuzzer states
+("and the timeout value is 3"). The JVM's
+own footprint counts against `rss_limit_mb`. Measured on the v0.4.2 JVM pack (Temurin 21.0.13.1+2, Jazzer 0.30.0, the
+example's correct Java implementation, every fuzz process of a run): a peak RSS of 493 MB at `-Xmx250m`
+(`rss_limit_mb = 500`), 582 MB at `-Xmx500m` (`rss_limit_mb = 1000`, c100 (n1)) and 759 MB at `-Xmx1024m` (the
+default 2048). A limit much below about 1000 MB therefore leaves a correct JVM implementation little or no room on the
+host it was measured on; c100 (n1) prints the peak of each run at 1000 MB and is ERROR ("host too
+close") at 80 % of it. `malloc_limit_mb` is recorded but has no effect
+in a JVM: libFuzzer's malloc limit needs a sanitizer runtime's malloc hooks. The fuzz JVM runs with Java assertions
+on (`-ea`), as the Rust build keeps debug assertions on. Jazzer's Java reproducers (`Crash_*.java`) go to
+`RUN/jvm/reproducers` (c100 (d)).
+
+**The binding** (`fuzz/jvm/fv/Binding.java`) implements `oracleFunctions` (name to number of uint64 arguments),
+`initialState`, `makeOp`, `oracleStep`, `implStep`, `same`, `showState`, `showOp`, and optionally
+`describe(Sink k, before, op, after)` for the edge-case classes (`fuzz/jvm/fv/Sink.java`: `field`, `size`,
+`division`, `arith` and `outcome`, the same class names as the C++ and Python sinks). As hygiene, a binding or
+implementation source that defines `fuzzerTestOneInput`, `fuzzerInitialize` or `fuzzerTearDown` is refused (ERROR,
+c100 (c); a text check: Jazzer only ever runs `fv.FvDiff` and `fv.FvClassify`, so such a method would never run). A
+mismatch writes `mismatch-<sha1>` and halts with 86, as the Python loop does (libFuzzer's exit callback turns the
+process status into 77; the verdict reads the mismatch line). An exception the implementation throws (`implStep`) is
+Jazzer's finding, a FAIL `java exception: …` (c100 (d)). An exception or error from the binding anywhere else
+(`initialState`, `makeOp`, `oracleStep`, `same`, the `show*` methods) or from loading the binding and the oracle (a
+missing library, an oracle function declared with more than 16 arguments) is the binding's or the harness's: ERROR
+(`diff-oracle: ORACLE ERROR` with the cause chain, the input kept as `binding-error-<sha1>`), never a FAIL of the
+implementation (c100 (h), (h2)). Two edges: an `OutOfMemoryError` or a `StackOverflowError` raised
+while the binding runs between steps is rethrown and stays a FAIL, since it can be the implementation's (a leak, or
+implementation code the binding reached); Jazzer reports it as above, `… Stack overflow (…) (caused by
+java.lang.StackOverflowError)`, with a crash artifact and a `Crash_*.java` reproducer (c100 (p)); and the binding's own
+code inside `implStep` counts as the
+implementation's (a FAIL). So only `implStep` should call implementation code, and it should only convert and call.
+
+**Threat model.** As in every language here, the binding is trusted (see the threat model of the coupling below),
+and the implementation is assumed non-adversarial: it runs inside the driver's JVM, in the same unnamed module, and
+could reach the driver by reflection whatever the fields' access. The refusals and the read-only mounts guard against
+accidents and stray configuration, not against a hostile implementation.
+
+**Installed read-only.** The JDK, Jazzer and kotlinc trees must be installed read-only by the user who runs the gate
+(as above): each run sets them `chmod -R a-w` and refuses one that stays writable, such as a tree another user owns
+with ordinary modes (`FV_*_HOME`). They stay read-only after the run; only the run's own compiled classes, bridge
+and oracle are made writable again (after the verdict, or when the run is interrupted), so run directories can be
+removed. The Lean runtime the oracle loads (`libleanshared.so` of the pinned Lean toolchain) and the two wrapper
+scripts are digested and mounted read-only too. Every read-only input is mounted at its resolved path (an input that
+cannot be resolved is ERROR) and digested there, at the start and again at the verdict, where each must still resolve
+to that same path (ERROR otherwise): a symbolic link on the way, such as a relocated `FV_ROOT`'s, is not itself
+read-only. Each run writes its wrappers afresh (a reused `--out` keeps nothing of
+the previous run's, c100 (q)). Classes compiled into a package of the Jazzer jar (`com.code_intelligence`, `jaz`) or
+into any package Jazzer never instruments are refused, like `fv`. That list (`java`, `javax`, `jdk`, `sun`, `com.sun`,
+`kotlin`, `org.jetbrains`, `net.bytebuddy`, `org.jacoco`, `org.junit`, `org.mockito`, `com.azul.tooling`,
+`com.google.testing.coverage`) was copied by hand from the pinned jar (its built-in exclusions and its own top-level
+packages) and is tied to the Jazzer tree pin: a run with another Jazzer tree is ERROR until the list has been read
+again from the new jar and its pin in `fuzz/run_fuzz.sh` moved with it (a maintenance step of every Jazzer update).
+
+**Integers.** uint64 values travel in Java `long`s (the same 64 bits): compare them with `Long.compareUnsigned`,
+divide with `Long.divideUnsigned`, print with `Long.toUnsignedString`. Java and Kotlin integer arithmetic wraps
+silently (`Math.addExact` and friends are the explicit alternative), so the comparison, not the build, catches an
+overflow (c99). Kotlin's `ULong` is the same 64 bits.
+
+`fuzz.json` records `jvm`: the JDK's version and tree, Jazzer's version and tree, kotlinc's version and tree (or
+null), the binding class, the digests of the compiled implementation classes, the compiled driver and binding
+classes and the JNI bridge (each as observed), the JVM flags and Jazzer's flags; `env.trees` holds the tree checks (two
+for a Java-only run, three with Kotlin). A PASS record must hold all of these digests, and CLOSE refuses a JVM record
+without them. CLOSE carries the record into the closure (`closure.json` `fuzz.jvm`, and its pins line in `closure.md`).
+
+Measured on the gate host (examples/risk-limit-jvm, two cores): about 100,000 executions per second once the JVM
+has started (about 4 s); 200,000 executions take about 6.5 s (Java and Kotlin alike); the drift and wrap variants
+FAIL after about 4,000 executions; the 64-bit equality of c101 was reached after 556,095 executions (budget
+10,000,000).
+
+Controls c96–c101 and c151 (`tests/harness_fv_controls/run_jvm_controls.sh`); the runner also prints a note on how
+Jazzer behaves on the other JDK installed (Temurin 8, `jvm_min_jdk`). Not done yet: domain classes for the
+classification (a JVM binding has generic classes only), `--remote` workers (`--lang cpp` only, as for every other
+language).
+
 ## Threat model of the coupling: the binding is trusted
 
-In every language the **binding is trusted and must be human-reviewed**. It implements
+In every language the **binding is trusted and must be human-reviewed**. The binding implements
 `oracle_step` and `impl_step`, so it can always defeat the comparison: by calling the wrong
 function, by comparing the wrong fields, or, in Python, by monkeypatching the driver at run time.
 
+The implementation under test is assumed non-adversarial as well: in C++, Rust, Python and Java/Kotlin it runs
+inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too (a
+TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library).
+
 The harness-owned driver (`diff_oracle_template.cpp`, `fuzz/rust/fv_diff.rs`,
-`fuzz/python/fv_diff.py`), the vendored-file pins and the run-time guards protect the **loop and
+`fuzz/python/fv_diff.py`, `fuzz/jvm/fv/FvDiff.java`), the vendored-file pins and the run-time guards protect the **loop and
 the verdict mechanics** against:
 - accidental weakening;
 - the environment (`FV_CLASSIFY*`, `CARGO_PROFILE_*`);

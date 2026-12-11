@@ -35,7 +35,7 @@ MISMATCH, INTERRUPTED = 86, 72
 
 FAILURE = re.compile(r"diff-oracle: (MISMATCH|DOMAIN|ORACLE ERROR)|^==[0-9]+==ERROR: |ERROR: (AddressSanitizer|LeakSanitizer|"
                      r"UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|"
-                     r"^fv_tron_tvm: (EXECUTOR ERROR|DEPLOYED CODE MISMATCH)", re.M)
+                     r"^fv_tron_tvm: (EXECUTOR ERROR|DEPLOYED CODE MISMATCH)|^== Java Exception: ", re.M)
 
 
 def read(log):
