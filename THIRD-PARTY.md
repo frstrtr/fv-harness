@@ -33,6 +33,12 @@ the model card's licence field and the licence file at the pinned revision.
 | cargo-fuzz | 0.13.2 | Apache-2.0 or MIT | github.com/rust-fuzz/cargo-fuzz |
 | libfuzzer-sys | 0.4.13 (crate checksum `a9fd2f41…29d2`, pinned in Cargo.lock) | (MIT OR Apache-2.0) AND NCSA | crates.io/crates/libfuzzer-sys |
 
+## Go (optional; only for Go implementations under test)
+
+| Component | Pinned version | Licence | Source |
+|---|---|---|---|
+| Go (the archive's LICENSE checked on 2026-12-09) | 1.27.4 (`go1.27.4.linux-amd64.tar.gz` sha256 `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840`; unpacked tree digest `889a09a4450d6579a215d323b545d09f31266b88268e20adaf32d0a56163fc82`) | BSD-3-Clause | go.dev, github.com/golang/go |
+
 ## Python (optional; only for Python implementations under test)
 
 | Component | Pinned version | Licence | Source |

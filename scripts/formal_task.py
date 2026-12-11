@@ -911,6 +911,20 @@ def cmd_close(a):
         if miss:
             t.move(st, "ERROR", f"CLOSE refused: the TON-TVM fuzz record lacks {', '.join(miss)}")
             return 3
+    if fz.get("lang") == "go":  # the toolchain and the module must be named by digest, the tree matching its pin
+        tt = fz.get("go") or {}
+        tr = ((fz.get("env") or {}).get("trees") or {}).get("go") or {}
+        hx = lambda v: isinstance(v, str) and re.fullmatch(r"[0-9a-f]{64}", v) is not None
+        miss = [k for k, ok in (("toolchain", isinstance(tt.get("toolchain"), str) and re.fullmatch(r"go1\.[0-9.]+", tt["toolchain"]) is not None),
+                                ("toolchain_tree_sha256", hx(tt.get("toolchain_tree_sha256"))),
+                                ("go_mod_sum_sha256", hx(tt.get("go_mod_sum_sha256"))),
+                                ("env.trees.go matching its pin", tr.get("match") == "yes" and hx(tr.get("pinned"))
+                                 and tr.get("sha256") == tt.get("toolchain_tree_sha256")),
+                                ("go_env.GOPROXY off", (tt.get("go_env") or {}).get("GOPROXY") == "off"),
+                                ("package_dirs", isinstance(tt.get("package_dirs"), list) and len(tt["package_dirs"]) > 0)) if not ok]
+        if miss:
+            t.move(st, "ERROR", f"CLOSE refused: the Go fuzz record lacks {', '.join(miss)}")
+            return 3
     # The closure is about what the gate audited and the campaign fuzzed, checked before any human decision on coverage.
     # Every file is read once: the lock (with its signature, checked from these bytes) and a snapshot of the project.
     # The checks run on those bytes, and the closure records exactly them; a git tree recorded later is checked
@@ -1089,7 +1103,7 @@ def cmd_close(a):
                     "con_leche_compare": grab("con_leche_compare", r"^con-leche: (accepted|theorem)")},
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
-                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "env")},
+                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "env")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
@@ -1145,7 +1159,7 @@ def cmd_close(a):
            + (f"; walled: {s['wall_reason']}" if s.get("wall_reason") else "") for n, s in st["stubs"].items()]
     md += ["", "## Differential fuzz", f"- language: `{fz.get('lang', 'cpp')}`, implementation `{bundle['source_digests']['impl']['dir']}`",
            f"- {fz.get('stats', '').strip()}", f"- {fz.get('campaign_seconds')} s"]
-    ex = fz.get("evm") or fz.get("tron_tvm") or fz.get("ton_tvm")
+    ex = fz.get("evm") or fz.get("tron_tvm") or fz.get("ton_tvm") or fz.get("go")
     if ex:
         md += [f"- {fz.get('lang')} pins: " + ", ".join(f"{k} `{ex[k]}`" for k in sorted(ex) if isinstance(ex[k], (str, int))
                                                       and k not in ("contract_coverage",))[:2000]]
@@ -1488,7 +1502,7 @@ def main():
     p.add_argument("--project", required=True); p.add_argument("--lock", required=True)
     p.add_argument("--cmake-dir", required=True); p.add_argument("--target", required=True)
     p.add_argument("--impl-dir", help="production sources (default: run_fuzz.sh's for the language; C++: CMAKE_DIR/../impl)")
-    p.add_argument("--lang", choices=("cpp", "rust", "python", "evm", "tron-tvm", "ton-tvm"), default="cpp",
+    p.add_argument("--lang", choices=("cpp", "go", "rust", "python", "evm", "tron-tvm", "ton-tvm"), default="cpp",
                    help="the implementation's language, passed to fuzz/run_fuzz.sh --lang")
     p.add_argument("--budget", type=int); p.add_argument("--max-attempts", type=int)
     p.add_argument("--same-failure-wall", choices=("on", "off"))

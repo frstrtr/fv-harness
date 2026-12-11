@@ -5,14 +5,14 @@
 unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
-#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm]
+#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|go|rust|python|evm]
 #                    [--impl-dir DIR] [--runs N | --time SECONDS] [--corpus DIR]
 #                    [--no-merge] [--out RUNDIR] [--draft] [--cmake-arg -DNAME=VALUE ...]
 #
 # --cmake-arg -DNAME=VALUE (repeatable), and FV_CMAKE_ARGS (config/hosts.env, whitespace-separated)
 #    for site defaults: extra CMake definitions for the project's fuzz directory, e.g. where a host
 #    keeps the project's prebuilt dependencies. Each must be ONE -D definition with no whitespace;
-#    names the harness owns (CMAKE_*, FV_*, LEAN_*, IMPL_DIR) are refused, so these can never change
+#    names the harness owns (CMAKE_*, FV_*, LEAN_*, IMPL_DIR, GO_IMPL_ARCHIVE) are refused, so these can never change
 #    the compiler, flags, sanitizers or the oracle. Anything else is ERROR before a build. Every arg is
 #    recorded in fuzz.json "cmake_args" with its source (site or command line) and, for each absolute
 #    path in its value (";"-separated), the sha256 of the file or of the directory's file manifest.
@@ -64,6 +64,35 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    fuzz.json "tron_tvm" records the compiler, java-tron commit, classpath and JDK manifests, driver and
 #    client sha256, both bytecodes (and the metadata-stripped runtime), and, as observed in the fuzz
 #    processes, the network, the driver's config and the cpu-time limit. OUT_OF_TIME is not covered.
+#    --lang go: the implementation directory (default CMAKE_DIR/../impl) is a Go module (go.mod) exporting C functions
+#    (cgo //export). The pinned Go toolchain ($FV_GO_HOME, default $FV_ROOT/go-$FV_GO_VERSION; its tree must hash to
+#    FV_GO_TREE_SHA256, a fixed pin, before and after the build, and go env must report go$FV_GO_VERSION, else ERROR)
+#    builds it as a c-archive with libFuzzer coverage and comparison instrumentation (go build -mod=vendor
+#    -buildvcs=false -tags=libfuzzer -buildmode=c-archive -gcflags=all=-d=libfuzzer -trimpath), which the project's
+#    CMakeLists.txt links into the C++ comparison loop and its classify build (GO_IMPL_ARCHIVE). Refused before any
+#    build (ERROR, fuzz/go/check_sources.py): C/C++/assembly sources and headers and .syso objects in the directory or
+#    vendor/, a cgo preamble with more than system #include <...> lines, and a build constraint naming libfuzzer (code
+#    the build would not instrument, or would build differently from production). A GO* or CGO_* name exported in the
+#    gate's environment (the site file) is ERROR: it would reach the Go runtime of the fuzz processes. The build runs
+#    offline in a network namespace, in an environment the script sets whole (env -i): GOPROXY=off, GOTOOLCHAIN=local,
+#    GOENV=off (no user go/env file), GOWORK=off (no go.work from any parent directory), GOFLAGS empty, and HOME,
+#    GOPATH, GOMODCACHE and GOCACHE in RUN/go, empty at the start; nothing of the caller's or the site's settings or
+#    caches reaches it (control c150), and go env must show exactly those settings. Dependencies must be vendored in
+#    the implementation directory (vendor/, recorded with its files); nothing is downloaded, and every package the go
+#    command would compile (go list -deps, before the build) must lie inside the implementation directory (a replace by
+#    a directory elsewhere is ERROR), hold no non-Go files or #cgo flags, and have only cgo files check_sources.py
+#    checked; the Go parser's own reading of each preamble (fuzz/go/cgo_preamble.go) must agree. go.mod and go.sum must not change during the build. An archive that defines libFuzzer or sanitizer hooks
+#    (LLVMFuzzer*, __libfuzzer_*, __sanitizer_*, __sancov_*, __asan_*, __lsan_*, __msan_*, __tsan_*, __ubsan_*,
+#    __dfsan_*), or any C name that is neither the binding's (extern "C" in binding.hpp) nor the cgo runtime's, is ERROR, and so is an nm failure.
+#    fuzz.json "go" records the toolchain version and tree digest, the go.mod/go.sum digest, the build command, the Go
+#    settings as the go command saw them (go env, in the build's environment), the package directories compiled and
+#    the fuzz processes' runtime setting (GOTRACEBACK=single). The archive's own sha256 depends on where the module
+#    directory sits, so no record anchors on it: it is only logged, as informational, in fuzz.log.
+#    Go integers wrap silently, so an overflow is found as a mismatch, not by the build. A panic the Go code does not
+#    recover aborts the fuzz process: FAIL "go panic: ...", a runtime fatal error FAIL "go fatal error: ...", the
+#    input kept as crash-* (controls c92, c92b). Code that ends the process itself (os.Exit, log.Fatal) skips
+#    libFuzzer's report: in the campaign that is ERROR, and a replay that exits 0 before running every input is ERROR
+#    (c92c).
 # 3. Regression replay: every file in the persisted corpus must pass.
 # 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
 #    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
@@ -419,8 +448,9 @@ verdict() { # verdict EXIT VERDICT DETAIL
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" then null else $evm end),
-      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
+      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" then null else $evm end),
+      tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
+      go:(if $lang == "go" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
@@ -428,7 +458,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
                  and (.tron_tvm.processes.with_transactions // 0) >= 1))
         and (.lang != "ton-tvm" or (.verdict | test("PASS") | not)
              or (.ton_tvm.emulator_sha256 and .ton_tvm.install_tree_sha256 and .ton_tvm.config_profile.config_cell_hash
-                 and .ton_tvm.code_hash and (.ton_tvm.processes.with_transactions // 0) >= 1))' "$RUN/fuzz.json.tmp" > /dev/null \
+                 and .ton_tvm.code_hash and (.ton_tvm.processes.with_transactions // 0) >= 1))
+        and (.lang != "go" or (.verdict | test("PASS") | not)
+             or (.go.toolchain == $gov and (.go.toolchain_tree_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
+                 and (.go.go_mod_sum_sha256 | type == "string" and test("^[0-9a-f]{64}$"))
+                 and .go.go_env.GOPROXY == "off" and .go.go_env.GOFLAGS == "" and .go.go_env.GOWORK == "off"
+                 and .go.go_env.GOTOOLCHAIN == "local" and (.go.package_dirs | type == "array" and length > 0)))' --arg gov "go${FV_GO_VERSION:-}" "$RUN/fuzz.json.tmp" > /dev/null \
     && mv "$RUN/fuzz.json.tmp" "$RUN/fuzz.json" \
     || { echo "ERROR: fuzz.json could not be written completely; the intended verdict was $v (exit $1): $3" >&2
          rm -f "$RUN/fuzz.json.tmp"
@@ -490,7 +525,7 @@ for src in site cli; do
   for a in "${list[@]}"; do
     if ! [[ "$a" =~ ^-D([A-Za-z_][A-Za-z0-9_]*)(:[A-Z]+)?=([^[:space:]]*)$ ]]; then bad_args+="'$a' (not one -DNAME=VALUE) "; continue; fi
     name=${BASH_REMATCH[1]}; val=${BASH_REMATCH[3]}
-    if [[ "$name" =~ ^(CMAKE_|FV_|LEAN_) ]] || [ "$name" = IMPL_DIR ]; then bad_args+="'$a' (harness-owned name $name) "; continue; fi
+    if [[ "$name" =~ ^(CMAKE_|FV_|LEAN_) ]] || [ "$name" = IMPL_DIR ] || [ "$name" = GO_IMPL_ARCHIVE ]; then bad_args+="'$a' (harness-owned name $name) "; continue; fi
     paths="[]"
     IFS=';' read -r -a parts <<< "$val"
     for v in "${parts[@]}"; do
@@ -550,6 +585,171 @@ case "$lang" in
        && [ -x "$RUN/build/${target}_classify" ]; then
       BIN_CLS="$RUN/build/${target}_classify"
     fi
+    ;;
+  go)
+    # Go (see the header and docs/LANGUAGES.md): the module is built by the pinned toolchain as a libFuzzer-instrumented
+    # c-archive and linked into the C++ comparison loop, as cpp is.
+    # The site file's exports reach this script's environment (the clean re-exec keeps only the caller's allowlisted
+    # names). A GO* or CGO_* name among them would reach the Go runtime of every fuzz process (GODEBUG, GOTRACEBACK,
+    # GOGC, GOMEMLIMIT, GOMAXPROCS) or a go command run without env -i: ERROR, never silently used.
+    gox=$(compgen -e | grep -E '^GO[A-Z0-9]*$|^CGO_' | LC_ALL=C sort | tr '\n' ' ')   # Go's own names (not GOOGLE_*)
+    [ -z "$gox" ] || verdict 3 ERROR "exported in the gate's environment (config/hosts.env?): ${gox% }; they would reach the go command or the Go runtime of the fuzz processes: unset them"
+    gh="${FV_GO_HOME:-$FV_ROOT/go-$FV_GO_VERSION}"; env_path go_home "$gh"
+    [ -x "$gh/bin/go" ] && [ ! -L "$gh" ] || verdict 3 ERROR "Go not installed at $gh, or it is a link (docs/LANGUAGES.md)"
+    [[ "${FV_GO_TREE_SHA256:-}" =~ ^[0-9a-f]{64}$ ]] || verdict 3 ERROR "FV_GO_TREE_SHA256 is not set to a sha256 (config/pins.env): the Go toolchain must be pinned"
+    env_tree go "$gh" "$FV_GO_TREE_SHA256"
+    impl_dir="$SRC_IMPL_DIR"
+    [ -f "$impl_dir/go.mod" ] || verdict 3 ERROR "no go.mod in the Go implementation directory $impl_dir"
+    # Three layers refuse what the fuzz build would not instrument, or would build differently from production, each
+    # with its own label in the detail: "go source check" (fuzz/go/check_sources.py, a first pass over the files),
+    # "go parser check" (the preambles as the Go toolchain's parser reads them) and "go list check" (the go command's
+    # own view of the build).
+    if ! gsrc=$(python3 -I "$HERE/go/check_sources.py" "$impl_dir" 2>&1); then
+      verdict 3 ERROR "go source check: the Go implementation holds what the fuzz build would not instrument or would build differently: $(head -3 <<< "$gsrc" | tr '\n' ';' | cut -c1-300)"
+    fi
+    gcgo=$(sed -n 's/^cgo: //p' <<< "$gsrc")   # the files whose import "C" and preamble were checked
+    GD="$RUN/go"
+    rm -rf -- "${GD:?}" && [ ! -e "$GD" ] || verdict 3 ERROR "cannot remove the previous run's $GD"
+    mkdir -p "$GD/home" "$GD/gopath" "$GD/modcache" "$GD/cache" || verdict 3 ERROR "cannot create $GD"
+    # The whole environment of the go command, nothing inherited (env -i): no name the gate's environment holds reaches
+    # it (XDG_CONFIG_HOME, CPATH, CC, ...), nor a go/env file under the caller's HOME, nor a go.work in a parent directory.
+    goenv=(env -i HOME="$GD/home" PATH="$gh/bin:$FV_CLEAN_PATH" LC_ALL=C.UTF-8 TMPDIR="$TMPDIR" GOTMPDIR="$TMPDIR"
+           GOROOT="$gh" GOTOOLCHAIN=local GOENV=off GOWORK=off GOFLAGS= GOPROXY=off GOSUMDB=off
+           GOPATH="$GD/gopath" GOMODCACHE="$GD/modcache" GOCACHE="$GD/cache" CGO_ENABLED=1 CC=clang CXX=clang++)
+    # The settings the go command sees, in the build's directory and environment, before the build: GOWORK "off" (no
+    # go.work is read), GOENV empty (no go/env file), GOFLAGS and GOEXPERIMENT empty, GOPROXY "off", GOTOOLCHAIN "local",
+    # the cgo flags at their defaults, GOMOD the module's own go.mod, GOPATH, GOMODCACHE and GOCACHE this run's, and the
+    # pinned Go version. Anything else, or no answer, is ERROR. Recorded in fuzz.json.
+    gv=$(cd "$impl_dir" && capped_off "${goenv[@]}" "$gh/bin/go" env -json GOVERSION GOROOT GOFLAGS GOPROXY GOSUMDB GOTOOLCHAIN \
+           GOENV GOWORK GOMOD GOPATH GOMODCACHE GOCACHE GOTMPDIR GOEXPERIMENT CGO_ENABLED CC CXX CGO_CFLAGS CGO_CPPFLAGS \
+           CGO_CXXFLAGS CGO_LDFLAGS 2>> "$LOG") || verdict 3 ERROR "go env failed in the build's environment (see $LOG)"
+    jq -e 'type == "object" and (.GOVERSION | type) == "string"' <<< "$gv" > /dev/null 2>&1 \
+      || verdict 3 ERROR "go env gave no settings object in the build's environment (see $LOG)"
+    gbad=$(jq -r --arg g "$GD" --arg m "$impl_dir/go.mod" --arg v "go$FV_GO_VERSION" '[
+        (if .GOVERSION != $v then "GOVERSION=\(.GOVERSION) (pinned \($v))" else empty end),
+        (if .GOFLAGS != "" then "GOFLAGS=\(.GOFLAGS)" else empty end), (if .GOEXPERIMENT != "" then "GOEXPERIMENT=\(.GOEXPERIMENT)" else empty end),
+        (if .GOPROXY != "off" then "GOPROXY=\(.GOPROXY)" else empty end), (if .GOWORK != "off" then "GOWORK=\(.GOWORK)" else empty end),
+        (if .GOENV != "" then "GOENV=\(.GOENV)" else empty end), (if .GOTOOLCHAIN != "local" then "GOTOOLCHAIN=\(.GOTOOLCHAIN)" else empty end),
+        (if .CGO_ENABLED != "1" then "CGO_ENABLED=\(.CGO_ENABLED)" else empty end), (if .CC != "clang" then "CC=\(.CC)" else empty end), (if .CXX != "clang++" then "CXX=\(.CXX)" else empty end),
+        (if .CGO_CFLAGS != "-O2 -g" then "CGO_CFLAGS=\(.CGO_CFLAGS)" else empty end), (if .CGO_CPPFLAGS != "" then "CGO_CPPFLAGS=\(.CGO_CPPFLAGS)" else empty end),
+        (if .CGO_CXXFLAGS != "-O2 -g" then "CGO_CXXFLAGS=\(.CGO_CXXFLAGS)" else empty end), (if .CGO_LDFLAGS != "-O2 -g" then "CGO_LDFLAGS=\(.CGO_LDFLAGS)" else empty end),
+        (if .GOMOD != $m then "GOMOD=\(.GOMOD)" else empty end), (if .GOPATH != "\($g)/gopath" then "GOPATH=\(.GOPATH)" else empty end),
+        (if .GOMODCACHE != "\($g)/modcache" then "GOMODCACHE=\(.GOMODCACHE)" else empty end),
+        (if .GOCACHE != "\($g)/cache" then "GOCACHE=\(.GOCACHE)" else empty end)] | join(" ")' <<< "$gv") \
+      || verdict 3 ERROR "the go settings could not be checked (jq failed on the go env output)"
+    [ -z "$gbad" ] || verdict 3 ERROR "the go command would not run with the harness's settings: $gbad"
+    # The preambles as the Go toolchain's own parser reads them (fuzz/go/cgo_preamble.go, built by the pinned go in the
+    # build's environment): the files importing "C" must be exactly the ones check_sources.py checked, and every
+    # preamble line must be blank or #include <name> of a system header (a relative name). Anything else is ERROR.
+    # The reader is built as a module of its own (its own go.mod, in its own directory), so no go.mod above the run's
+    # directory can become its main module.
+    mkdir -p "$GD/reader" && cp -- "$HERE/go/cgo_preamble.go" "$GD/reader/" \
+      && printf 'module fvcgopreamble\n\ngo 1.21\n' > "$GD/reader/go.mod" || verdict 3 ERROR "cannot set up the cgo preamble reader in $GD/reader"
+    (cd "$GD/reader" && capped_off "${goenv[@]}" "$gh/bin/go" build -o "$GD/cgo_preamble" .) >> "$LOG" 2>&1 \
+      || verdict 3 ERROR "the cgo preamble reader could not be built (see $LOG)"
+    gpre=$(capped_off "${goenv[@]}" "$GD/cgo_preamble" "$impl_dir" 2>> "$LOG") \
+      || verdict 3 ERROR "the Go parser could not read every file of $impl_dir: $(jq -r 'select(.error) | "\(.file): \(.error)"' <<< "$gpre" 2>/dev/null | head -1 | cut -c1-150)"
+    gpbad=$(jq -rs --arg c "$gcgo" '($c | split("\n") | map(select(. != "")) | sort) as $checked
+        | (map(.file) | sort) as $seen
+        | (if $seen != ($checked | unique) or ($seen | length) != ($seen | unique | length)
+             then ["the files importing \"C\" (\($seen | join(","))) are not the ones checked (\($checked | join(",")))"] else [] end)
+          + [.[] | .file as $f | .preamble | split("\n")[]
+             | select((test("^\\s*(#include\\s*<[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*>\\s*)?$") | not) or contains(".."))
+             | "\($f): preamble line \(.[0:80])"]
+        | .[]' <<< "$gpre") || verdict 3 ERROR "the preambles could not be checked (jq failed)"
+    [ -z "$gpbad" ] || verdict 3 ERROR "go parser check: the Go parser reads a cgo preamble the fuzz build does not instrument: $(head -2 <<< "$gpbad" | tr '\n' ';' | cut -c1-300)"
+    # The go command's own view of what it will build, before the build (go list -deps, the build's environment, flags
+    # and tags): every non-standard package must lie inside the implementation directory (physical path, whole
+    # components; a replace by a directory elsewhere is ERROR), may hold no C, C++, assembly, other non-Go or .syso
+    # files and no #cgo flags, and its cgo files must be exactly ones whose canonical import "C" and preamble
+    # check_sources.py checked. A requirement that is not vendored fails here (-mod=vendor: inconsistent vendoring).
+    GLIST_FIELDS=ImportPath,Dir,Standard,CgoFiles,CFiles,CXXFiles,HFiles,SFiles,SysoFiles,MFiles,FFiles,SwigFiles,SwigCXXFiles,CgoCFLAGS,CgoCPPFLAGS,CgoCXXFLAGS,CgoFFLAGS,CgoLDFLAGS,CgoPkgConfig
+    glist=$(cd "$impl_dir" && capped_off "${goenv[@]}" "$gh/bin/go" list -mod=vendor -tags=libfuzzer -deps -json="$GLIST_FIELDS" . 2>> "$LOG") \
+      || verdict 3 ERROR "go list failed in the build's environment (see $LOG)"
+    gpk=$(jq -sc '[.[] | select(.Standard | not)]' <<< "$glist") || verdict 3 ERROR "go list gave no package list (see $LOG)"
+    gdirs=$(jq -r '.[].Dir' <<< "$gpk") || verdict 3 ERROR "go list gave no package directories (see $LOG)"
+    gout=""; GDEPS_JSON="[]"
+    while IFS= read -r d; do
+      [ -n "$d" ] || continue
+      r=$(realpath -e -- "$d" 2>/dev/null) || { gout+="$d (unresolvable) "; continue; }
+      case "$r/" in "$impl_dir"/*) GDEPS_JSON=$(jq -c --arg p "${r#"$impl_dir"}" '. + [if $p == "" then "." else ("." + $p) end]' <<< "$GDEPS_JSON") ;;
+                    *) gout+="$r " ;; esac
+    done <<< "$gdirs"
+    [ -z "$gout" ] || verdict 3 ERROR "go list check: the Go build would compile packages from outside the implementation directory: ${gout% } (vendor them)"
+    [ "$GDEPS_JSON" != "[]" ] || verdict 3 ERROR "go list named no package of the implementation directory (see $LOG)"
+    gcbad=$(jq -r '.[] | . as $p | ["CFiles","CXXFiles","HFiles","SFiles","SysoFiles","MFiles","FFiles","SwigFiles","SwigCXXFiles",
+                     "CgoCFLAGS","CgoCPPFLAGS","CgoCXXFLAGS","CgoFFLAGS","CgoLDFLAGS","CgoPkgConfig"][]
+                   | select(($p[.] // []) | length > 0) | "\($p.ImportPath): \(.) \($p[.] | join(","))"' <<< "$gpk") \
+      || verdict 3 ERROR "the go list output could not be checked (jq failed)"
+    gcf=$(jq -r '.[] | .Dir as $d | (.CgoFiles // [])[] | "\($d)/\(.)"' <<< "$gpk") \
+      || verdict 3 ERROR "the go list cgo files could not be read (jq failed)"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      rel=${f#"$impl_dir"/}
+      grep -qxF -- "$rel" <<< "$gcgo" || gcbad+=$'\n'"$rel: a cgo file whose import \"C\" and preamble were not checked"
+    done <<< "$gcf"
+    gcbad=$(sed '/^$/d' <<< "$gcbad")
+    [ -z "$gcbad" ] || verdict 3 ERROR "go list check: the go command would build what the fuzz build does not instrument: $(head -3 <<< "$gcbad" | tr '\n' ';' | cut -c1-300)"
+    gosum() { cat "$impl_dir/go.mod" "$impl_dir/go.sum" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+    gm0=$(gosum)
+    # -mod=vendor: dependencies come from vendor/ inside the implementation directory, hashed with the sources; a
+    # requirement that is not vendored (a download, or a replace by a directory elsewhere) fails the build.
+    # -buildvcs=false: no version-control stamp (git and the repository's configuration stay out of the build).
+    GO_BUILD=(build -mod=vendor -buildvcs=false -tags=libfuzzer -buildmode=c-archive -gcflags=all=-d=libfuzzer -trimpath)
+    if ! (cd "$impl_dir" && capped_off "${goenv[@]}" "$gh/bin/go" "${GO_BUILD[@]}" -o "$GD/impl.a" .) >> "$LOG" 2>&1; then
+      verdict 3 ERROR "Go build of $impl_dir failed (see $LOG)"
+    fi
+    [ "$(gosum)" = "$gm0" ] || verdict 3 ERROR "go.mod or go.sum changed during the build: dependencies must be pinned in the committed files"
+    [ -f "$GD/impl.a" ] || verdict 3 ERROR "the Go build produced no archive at $GD/impl.a"
+    # The archive's defined C-visible names. Any of them binds ahead of the same name in the shared C libraries, and
+    # libFuzzer and the sanitizer runtimes call some names whenever one is defined (libFuzzer's weak __msan_unpoison
+    # before every input, LLVMFuzzerCustomMutator, __lsan_is_turned_off, __sanitizer_report_error_summary, ...).
+    # Two checks, each ERROR: (1) no name with a libFuzzer or sanitizer prefix (LLVMFuzzer*, __libfuzzer_*,
+    # __sanitizer_*, __sancov_*, __asan_*, __lsan_*, __msan_*, __tsan_*, __ubsan_*, __dfsan_*); Go's instrumentation
+    # only references the names it uses, so a clean archive defines none; (2) an allowlist: every name is the cgo
+    # runtime's own (_cgo_*, x_cgo_*, _cgoexp_<hash>_<export>, crosscall1, crosscall2, fatalf, threadentry,
+    # x_crosscall2_ptr) or a function the binding declares in an extern "C" block of binding.hpp (the Go code's
+    # //export names it calls). nm must answer: an nm failure is ERROR, never "no names".
+    command -v nm > /dev/null || verdict 3 ERROR "nm (binutils) is missing: the archive's exported symbols cannot be checked"
+    gsyms=$(nm -g --defined-only "$GD/impl.a" 2> "$GD/nm.err") || verdict 3 ERROR "nm failed on the Go archive: $(head -1 "$GD/nm.err" | cut -c1-150)"
+    [ -n "$gsyms" ] || verdict 3 ERROR "nm listed no symbol of the Go archive"
+    gnames=$(awk 'NF >= 2 {print $NF}' <<< "$gsyms" | LC_ALL=C sort -u) || verdict 3 ERROR "the Go archive's names could not be listed"
+    ghooks=$(grep -E '^(LLVMFuzzer|__(libfuzzer|sanitizer|sancov|asan|lsan|msan|tsan|ubsan|dfsan)_)' <<< "$gnames" | tr '\n' ' ')
+    [ -z "$ghooks" ] || verdict 3 ERROR "the Go archive defines libFuzzer or sanitizer hooks: ${ghooks% }"
+    [ -f "$cmake_dir/binding.hpp" ] || verdict 3 ERROR "no binding.hpp in $cmake_dir: the Go archive's exported names cannot be checked"
+    gbind=$(python3 -I -c 'import re, sys
+t = re.sub(r"//[^\n]*|/\*.*?\*/", "", open(sys.argv[1], encoding="utf-8", errors="replace").read(), flags=re.S)
+names = set()
+for blk in re.findall(r"extern\s+\"C\"\s*\{(.*?)\}", t, flags=re.S):
+    names.update(re.findall(r"([A-Za-z_][A-Za-z0-9_]*)\s*\(", blk))
+names.update(re.findall(r"extern\s+\"C\"\s+[^;{]*?([A-Za-z_][A-Za-z0-9_]*)\s*\(", t))
+print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "the binding's extern \"C\" names could not be read from $cmake_dir/binding.hpp"
+    gextra=$(GBIND="$gbind" awk 'BEGIN { n = split(ENVIRON["GBIND"], a, "\n"); for (i = 1; i <= n; i++) ok[a[i]] = 1 }
+      !($0 in ok) && $0 !~ /^(_cgo_[A-Za-z0-9_]+|x_cgo_[A-Za-z0-9_]+|_cgoexp_[0-9a-f]+_[A-Za-z0-9_]+|crosscall1|crosscall2|fatalf|threadentry|x_crosscall2_ptr)$/' <<< "$gnames" | tr '\n' ' ') \
+      || verdict 3 ERROR "the Go archive's names could not be checked (awk failed)"
+    [ -z "$gextra" ] || verdict 3 ERROR "the Go archive defines C names that are neither the binding's (extern \"C\" in binding.hpp) nor the cgo runtime's: $(cut -c1-200 <<< "${gextra% }")"
+    env_tree go "$gh" "$FV_GO_TREE_SHA256"   # again after the build: a toolchain that changed during it is ERROR too
+    env_tool go "$(jq -r .GOVERSION <<< "$gv")"
+    # The archive's sha256 changes with the module directory's path (the same sources elsewhere give another archive),
+    # so it is no pin and no record field: logged only, marked informational.
+    echo "go: archive $GD/impl.a sha256 $(sha256sum < "$GD/impl.a" | cut -d' ' -f1) (informational: depends on the module directory's path; not recorded)" >> "$LOG"
+    # The Go runtime of every fuzz process: GOTRACEBACK set here (the goroutine line the "go panic" detail needs);
+    # every other GO* name was refused above.
+    export GOTRACEBACK=single
+    EVM_JSON=$(jq -nc --arg v "$(jq -r .GOVERSION <<< "$gv")" --arg t "$(jq -r .trees.go.sha256 <<< "$ENV_JSON")" --arg m "$gm0" \
+      --arg b "go ${GO_BUILD[*]}" --argjson e "$gv" --argjson d "$GDEPS_JSON" \
+      '{toolchain: $v, toolchain_tree_sha256: $t, go_mod_sum_sha256: $m, build: $b, go_env: $e, package_dirs: $d,
+        runtime_env: {GOTRACEBACK: "single"}}')
+    cfg+=(-DGO_IMPL_ARCHIVE="$GD/impl.a")
+    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+      verdict 3 ERROR "fuzzer build failed (see $LOG)"
+    fi
+    BIN="$RUN/build/$target"
+    if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \
+       && [ -x "$RUN/build/${target}_classify" ]; then
+      BIN_CLS="$RUN/build/${target}_classify"
+    fi
+    impl="$impl_dir"
     ;;
   rust|evm)
     rh="${FV_RUST_HOME:-$FV_ROOT/rust}"; env_path rust_home "$rh"
@@ -962,7 +1162,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     fi
     impl="$impl_dir"
     ;;
-  *) verdict 3 ERROR "unknown --lang $lang (cpp|rust|python|evm|tron-tvm|ton-tvm)" ;;
+  *) verdict 3 ERROR "unknown --lang $lang (cpp|go|rust|python|evm|tron-tvm|ton-tvm)" ;;
 esac
 classify_line_in() { # a verdict log must never come from the classify build
   local f; for f in "$@"; do [ -f "$f" ] && grep -q 'diff-oracle: CLASSIFY BUILD' "$f" && return 0; done; return 1
@@ -1019,6 +1219,12 @@ fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or not
     echo "python exception: $(grep -A40 'Uncaught Python exception' "$l" | grep -m1 -E '^[A-Za-z_.]*(Error|Exception)' | cut -c1-140)"
   elif grep -q "panicked at" "$l"; then  # Rust: overflow checks, explicit panics, unwraps
     echo "panic: $(grep -m1 -A1 'panicked at' "$l" | tr '\n' ' ' | sed -E "s/^thread '[^']*' //" | cut -c1-160)"
+  elif grep -q '^panic: ' "$l" && grep -qE '^goroutine [0-9]+ .*\[running' "$l"; then  # Go: a panic the code did not recover (the
+    # c-archive's runtime then aborts, and libFuzzer keeps the input as crash-*)
+    echo "go panic: $(grep -m1 '^panic: ' "$l" | sed 's/^panic: //' | cut -c1-150)"
+  elif grep -q '^fatal error: ' "$l" && grep -qE '^goroutine [0-9]+ ' "$l"; then  # Go: a runtime fatal error (concurrent map
+    # writes, stack overflow, out of memory): the runtime aborts the fuzz process
+    echo "go fatal error: $(grep -m1 '^fatal error: ' "$l" | sed 's/^fatal error: //' | cut -c1-150)"
   elif grep -qE 'ERROR: (AddressSanitizer|UndefinedBehaviorSanitizer)|runtime error:' "$l"; then
     echo "sanitizer: $(grep -m1 -oE '(AddressSanitizer|UndefinedBehaviorSanitizer): [A-Za-z-]+|runtime error: .{0,80}' "$l")"
   elif grep -q 'ERROR: libFuzzer' "$l"; then echo "fuzzer: $(grep -m1 -oE 'ERROR: libFuzzer: [a-z-]+' "$l")"
@@ -1054,9 +1260,22 @@ if [ -n "${FV_TEST_HOOK_SRC_EDIT:-}" ]; then   # controls only (recorded in test
   [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_SRC_EDIT names no regular file in the implementation directory"
   printf '\n' >> "$he"
 fi
+# A -runs=0 replay that exits 0 ran every input only if libFuzzer reached its INITED line with at least as many runs as
+# the inputs it found: code that ends the process with status 0 (Go's os.Exit, log.Fatal after a zero status, a C
+# _exit) skips libFuzzer's own report, and the inputs after it would never be compared. replay_runs LOG prints the
+# INITED count, or nothing when the replay stopped short.
+replay_runs() {
+  local n found
+  n=$(grep -m1 -oE '^#[0-9]+[[:space:]]+INITED' "$1" | grep -oE '[0-9]+')
+  found=$(grep -oE '^INFO: +[0-9]+ files found in ' "$1" | grep -oE '[0-9]+' | awk '{s += $1} END {print s + 0}')
+  [ -n "$n" ] && [ "$n" -ge "$found" ] && echo "$n"
+}
 # 3. Regression replay of the persisted corpus.
 $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/" "$corpus" > "$RUN/replay.log" 2>&1
 replay_rc=$?
+if [ $replay_rc -eq 0 ] && [ -z "$(replay_runs "$RUN/replay.log")" ]; then
+  verdict 3 ERROR "the regression replay exited 0 before running every input (no INITED line, or fewer runs than inputs): the implementation ended the process (os.Exit or log.Fatal in Go?); see $RUN/replay.log"
+fi
 classify_line_in "$RUN/replay.log" && verdict 3 ERROR "the replay ran a classify build, which never compares"
 executor_verdict() { # executor_verdict LOG: an executor failure is ERROR / BLOCKED, never a finding
   if grep -q '^fv_ton_tvm: DEPLOYED CODE MISMATCH' "$1"; then
@@ -1523,6 +1742,11 @@ retention() {
   rr=$?
   classify_line_in "$RUN/retain-replay.log" && verdict 3 ERROR "the retention replay ran a classify build, which never compares"
   RETAIN_JSON=$(jq -c --argjson n "$n" '.replayed = $n' <<< "$RETAIN_JSON")
+  if [ $rr -eq 0 ]; then   # every retained input compared, counted (replay_runs): a process that ended early is ERROR
+    local rn; rn=$(replay_runs "$RUN/retain-replay.log")
+    [ -n "$rn" ] || verdict 3 ERROR "the retention replay exited 0 before comparing every retained input ($n in the set; no INITED line, or fewer runs): the implementation ended the process (os.Exit or log.Fatal in Go?); see $RUN/retain-replay.log"
+    RETAIN_JSON=$(jq -c --argjson r "$rn" '.replay_runs = $r' <<< "$RETAIN_JSON")
+  fi
   if [ $rr -ne 0 ]; then
     executor_verdict "$RUN/retain-replay.log"
     cat "$RUN/retain-replay.log" >> "$RUN/campaign.log"

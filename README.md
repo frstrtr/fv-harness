@@ -15,7 +15,7 @@ The pipeline:
   them. These check that the proofs are valid, not that they prove the signed statements: that is the job of two
   statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
   master's `--compare`.
-- A **differential fuzzer** runs the shipped implementation (C/C++, Rust, Python, Solidity, or a TRON-TVM or TON-TVM
+- A **differential fuzzer** runs the shipped implementation (C/C++, Go, Rust, Python, Solidity, or a TRON-TVM or TON-TVM
   contract) and the proved model side by side, compares them after every step, and reports the first input where
   they differ. This is testing, not proof.
 
@@ -62,12 +62,13 @@ The pipeline:
 |---|---|---|---|
 | C++ (and C) | libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer | `examples/risk-limit` | shipped |
 | Rust | cargo-fuzz, a pinned nightly toolchain | `examples/risk-limit-rust` | shipped |
+| Go | libFuzzer: a pinned Go 1.27.4 builds the implementation as an instrumented c-archive in the C++ loop | `examples/risk-limit-go` | shipped (v0.4.2) |
 | Python | Atheris | `examples/risk-limit-py` | shipped |
 | Solidity | an in-process EVM (revm), a pinned solc | `examples/risk-limit-evm` | shipped |
 | TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` | shipped |
 | TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | `examples/wallet-v1r3-ton-tvm` … `examples/highload-v3-ton-tvm` | shipped (v0.4.0) |
 
-Go, Java/Kotlin and JavaScript/TypeScript follow in v0.4.2; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
+Go is shipped in v0.4.2 (`examples/risk-limit-go`); Java/Kotlin and JavaScript/TypeScript follow in v0.4.2; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 
@@ -102,7 +103,7 @@ your project".
   ended within 20 s is named and left, and the lock is then free (control c147). Not covered: a KILL or a crash of the
   step's own process, a second `formal_task.py` (the gate's or campaign's parent; `pkill -9 -f formal_task.py` hits it
   too), which leaves the step's processes running without the lock, as in v0.4.0 (`CHANGELOG.md`).
-- Upgrading from v0.4.0: `CHANGELOG.md`. Next, in v0.4.2: the Go, Java/Kotlin and JavaScript/TypeScript language packs.
+- Upgrading from v0.4.0: `CHANGELOG.md`. Next, in v0.4.2: the Go, Java/Kotlin and JavaScript/TypeScript language packs (Go: `examples/risk-limit-go`).
 
 ### v0.4.0 (tagged 2026-12-06)
 
@@ -153,8 +154,8 @@ All release notes, newest first: `CHANGELOG.md`.
 - `docs/HARDWARE.md`: machine profiles (minimum and recommended) and the prover models by GPU class. No GPU is needed for the gate.
 - `docs/LANGUAGES.md`: languages beyond C++. Rust, Python, Solidity/EVM and TRON-TVM contracts are
   shipped (`examples/risk-limit-rust`, `examples/risk-limit-py`, `examples/risk-limit-evm`,
-  `examples/token-faucet-tron-tvm`), and so are TON-TVM contracts (the six standard wallets, `examples/*-ton-tvm`);
-  Go, Java/Kotlin and JavaScript/TypeScript follow. It also covers how each binds to the oracle.
+  `examples/token-faucet-tron-tvm`), and so are TON-TVM contracts (the six standard wallets, `examples/*-ton-tvm`)
+  and Go (`examples/risk-limit-go`, v0.4.2); Java/Kotlin and JavaScript/TypeScript follow. It also covers how each binds to the oracle.
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`). Third-party tools and models are referenced, not
 vendored (`THIRD-PARTY.md`). Commit ids cited in reports refer to the development history from
@@ -197,7 +198,7 @@ before this repository's single root commit.
 | `scripts/pretag_check.sh` | Run before a tag: no TO-CONFIRM-BEFORE-TAG marker left, every evidence directory passes the guard |
 | `docs/release-signers` | The release key that signs the tags |
 | `scripts/deploy_manifest.sh` | Records a deployment's commit and file manifest, so a closure can name the harness it ran on |
-| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM, TRON-TVM and TON-TVM) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
+| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM, TRON-TVM, TON-TVM and Go) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
 | `scripts/lean_lsp_mcp.sh`, `scripts/preflight_lake_build.sh` | Module 1: sandboxed lean-lsp MCP server; pre-flight build |
 | `prover/` | Module 3: Tier-2 endpoint (`tier2_server.sh`) and `dispatch_local_prover` (`dispatch.sh`) |
 | `config/tier2.env` | Tier-2 endpoint and server settings (the endpoint is config only) |
@@ -342,7 +343,10 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
-    Python import from outside);
+    Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
+    code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);
+  - Go: files the fuzz build leaves out by build tag (`!cgo`, other platforms) are not fuzzed, and the Go runtime's
+    own packages may not be instrumented (`docs/LANGUAGES.md`, Go);
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
   - the gate records neither FV_ROOT nor the paths of the checkers it selects: the Lean toolchain tree (the kernel and
     the bundled checkers) is compared with the host's pin only when FV_LEAN_TC_TREE_SHA256 is set, and con-leche master
@@ -541,4 +545,4 @@ its file's sha256 on every start.
 | lean-lsp-mcp | 0.33.0 (leanclient 0.13.2, mcp 2.2.0, Python 3.14.4) | `uv tool install` under `$FV_ROOT/uv` |
 | llama.cpp | b12387 = a956a852c9c8bc1fb07206364838ddef299178c0, CUDA sm_86 | `$FV_ROOT/src/llama.cpp`, built with the web UI off |
 | Other | jq, python3, bc; passwordless `sudo` (only for `unshare --net`) | preinstalled |
-| Language toolchains (installed later) | Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md` and `docs/TRON-TVM-REFERENCE.md`; the TON-TVM install is host-bound (pins and scope in `docs/TON-TVM-REFERENCE.md`) |
+| Language toolchains (installed later) | Go 1.27.4; Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md` and `docs/TRON-TVM-REFERENCE.md`; the TON-TVM install is host-bound (pins and scope in `docs/TON-TVM-REFERENCE.md`) |

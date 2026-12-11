@@ -11,9 +11,10 @@ watch the implementation.
 only the C++ toolchain. It runs the gate controls and the C++ fuzz controls (c1–c14, c20, c30).
 The language controls c15–c29 (Rust, Python, EVM) report **SKIP** there, because their toolchains
 are not installed. Their evidence is a run on a gate host that has all three toolchains
-(`tests/harness_fv_controls/evidence/`). They are not CI-verified.
+(`tests/harness_fv_controls/evidence/`). They are not CI-verified. The same holds for the Go controls (c91–c95,
+c150, `tests/harness_fv_controls/run_go_controls.sh`), which SKIP without the Go toolchain.
 
-`fuzz/run_fuzz.sh --lang cpp|rust|python|evm|tron-tvm|ton-tvm` selects the build. The replay, campaign, merge, reproducers,
+`fuzz/run_fuzz.sh --lang cpp|go|rust|python|evm|tron-tvm|ton-tvm` selects the build. The replay, campaign, merge, reproducers,
 verdict codes and the edge-case classification replay stay the same wherever the fuzzer speaks
 libFuzzer's command line.
 
@@ -25,6 +26,10 @@ an example whose drift variant (a one-unit error) must FAIL.
 - **C++ (and C):** the fuzz target links the oracle's static library; the binding is a C++ header
   (`binding.hpp`) built into `diff_oracle_template.cpp`. Under ASan, UBSan and LeakSanitizer. Example:
   `examples/risk-limit`, and the fixture.
+- **Go (v0.4.2):** the Go implementation is built by a pinned Go toolchain as a c-archive with libFuzzer
+  coverage and comparison instrumentation and linked into the C++ comparison loop; the binding is a C++ header
+  calling the functions the Go code exports through cgo. The build runs offline with an environment the harness
+  sets whole, so the caller's Go settings and caches never reach it. Example: `examples/risk-limit-go`.
 - **Rust:** `cargo-fuzz` with a harness-owned driver (`fuzz/rust/fv_diff.rs`); the oracle comes in as
   `oracle_shared`. Overflow checks stay on in the fuzz build, so a wrapping overflow is a finding.
   Example: `examples/risk-limit-rust`.
@@ -46,7 +51,7 @@ an example whose drift variant (a one-unit error) must FAIL.
   `examples/highload-v3-ton-tvm`; their drift controls patch the code and pin the patched hash (c77). Details in
   `docs/TON-TVM-REFERENCE.md`.
 
-Planned: Go, Java/Kotlin and TypeScript/JavaScript (see the matrix and the recommended order below).
+Planned: Java/Kotlin and TypeScript/JavaScript (see the matrix and the recommended order below).
 
 ## Support matrix
 
@@ -58,7 +63,7 @@ Checked at source on 2026-11-22.
 | C | libFuzzer | the same template (C headers included from C++) | ASan, UBSan, LeakSanitizer | trivial: use the C++ template | — |
 | Rust | cargo-fuzz 0.13.2 + libfuzzer-sys 0.4.13 ((MIT OR Apache-2.0) AND NCSA); a pinned **nightly** toolchain | `oracle_shared` linked by `build.rs` | ASan (via cargo-fuzz), LeakSanitizer | **shipped** (`examples/risk-limit-rust`) | UBSan has no Rust equivalent. The fuzz build runs with **overflow checks on**, so an arithmetic overflow panics and FAILs. Release builds wrap silently unless the code uses `checked_*`, `wrapping_*` or `saturating_*`, so write the intended behaviour explicitly. |
 | Python | Atheris 3.1.0 (Apache-2.0); wheels for CPython 3.12–3.14 | `ctypes` on `oracle_shared` | none for pure Python (memory-safe); C extensions can be built with ASan | **shipped** (`examples/risk-limit-py`) | Python integers are unbounded, so the binding must reduce to the model's widths (e.g. mod 2^64). That is a **modelling assumption**, listed in the review note, and its drift control includes a difference only above 2^64. |
-| Go | native fuzzing (`go test -fuzz`, Go 1.27, BSD-3-Clause) | cgo to the static library | `-asan` with clang | planned | A different engine and command line: it needs its own runner, and its corpus format differs. |
+| Go | libFuzzer: the Go implementation is built by Go 1.27.4 (BSD-3-Clause) as a c-archive with libFuzzer coverage and comparison instrumentation (`-tags=libfuzzer -gcflags=all=-d=libfuzzer`) and linked into the C++ comparison loop | the C++ template; the Go code exports C functions (cgo `//export`) | ASan, UBSan and LeakSanitizer over the C++ side; none inside Go code (Go code using `unsafe` or cgo can corrupt memory unseen) | **shipped** (v0.4.2, `examples/risk-limit-go`) | Go integers **wrap silently** (no overflow checks), so an overflow is found only as a mismatch (c93). The Go runtime runs inside the fuzzer process. Not `go test -fuzz`: libFuzzer keeps the harness's one engine, corpus format and verdict rules. Dependencies must be vendored. |
 | Java / Kotlin | Jazzer (Apache-2.0) | JNA or the Panama FFI on `oracle_shared` | none for JVM code; native parts can use ASan | planned | needs a JVM; GC timing makes per-input timeouts noisier |
 | TypeScript / JavaScript | Jazzer.js (Apache-2.0) | N-API or an FFI module on `oracle_shared` | none for JS | planned | Number vs BigInt: 64-bit values must be BigInt end to end |
 | TRON-TVM contracts | the Python loop (Atheris); the contract runs on java-tron's own TRON-TVM, built from source at a pinned release and run offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (energy is its cost measure) | **shipped** (`examples/token-faucet-tron-tvm`) | a JVM reference executor: slower per call than an in-process EVM |
@@ -143,6 +148,134 @@ for the reviewer, and in the verdict build it compiles to nothing. `classes()` a
 binary with `--cfg fv_classify`. It replays the corpus through the oracle and never compares. It
 also writes the predicate sources that ran. The report checks them against the target file: a
 difference is a classification error, never silently accepted. The verdict is unaffected either way.
+
+## Go: setup, pins and what runs
+
+User-local, read-only, off PATH, from go.dev; the archive's sha256 is checked before unpacking:
+
+```sh
+G=$FV_ROOT/go-1.27.4; D=$(mktemp -d)
+curl -sSfL -o "$D/go.tgz" https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+echo "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840  $D/go.tgz" | sha256sum -c
+mkdir "$G" && tar -xzf "$D/go.tgz" -C "$G" --strip-components=1 && chmod -R a-w "$G"
+scripts/tree_digest.sh "$G"    # 889a09a4450d6579a215d323b545d09f31266b88268e20adaf32d0a56163fc82
+```
+
+| Component | Pin |
+|---|---|
+| Go | 1.27.4, `go1.27.4.linux-amd64.tar.gz` sha256 `7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840` (`FV_GO_ARCHIVE_SHA256`) |
+| the unpacked tree | `FV_GO_TREE_SHA256` = `889a09a4450d6579a215d323b545d09f31266b88268e20adaf32d0a56163fc82` (`scripts/tree_digest.sh`); the same on every host that unpacked the archive; a host whose tree differs sets its own in `config/hosts.env` |
+
+What `run_fuzz.sh --lang go` does:
+- **The toolchain** is `$FV_GO_HOME` (default `$FV_ROOT/go-$FV_GO_VERSION`). Its tree digest is recorded in
+  `fuzz.json` (`.env.trees.go`) and checked before and after the build. `FV_GO_TREE_SHA256` is a fixed pin
+  (`config/pins.env`; neither the site file nor the caller can change it). A tree that differs, or a go command that
+  does not report `go$FV_GO_VERSION`, is ERROR before any build (c94).
+- **The implementation directory** (default `CMAKE_DIR/../impl`) is a Go module (`go.mod`) whose functions
+  are exported to C (`//export`). It is built with
+  `go build -mod=vendor -buildvcs=false -tags=libfuzzer -buildmode=c-archive -gcflags=all=-d=libfuzzer -trimpath`:
+  the module's packages and their dependencies are instrumented for libFuzzer's coverage and comparison feedback, so
+  the campaign also reaches branches that only the Go code tests (c95). The runtime's own packages may be exempt.
+- **Refused before the build** (ERROR, c94 (e1)-(e9), (g1)-(g4)), in three layers; the ERROR detail names the layer
+  that refused (`go source check:`, `go parser check:`, `go list check:`).
+  1. A first pass, `fuzz/go/check_sources.py`, reads the directory and `vendor/`: C, C++, assembly and other non-Go
+     sources and headers and `.syso` objects; a cgo preamble other than `//` lines of `#include <name>` of a system
+     header (a relative name: no leading `/`, no `..`), so no C code, no `#cgo` flags or libraries, no quoted or
+     absolute include; an `#include <name>` whose name is also a file in the including file's directory (c94 (g4):
+     the include resolves to that file, since the package directory is searched before the system directories, and
+     its C code would be compiled into the archive uninstrumented; with this check removed, such a case builds and
+     PASSes); a block comment (`/* */`) anywhere in the comment group cgo reads; a build
+     constraint naming `libfuzzer`; and any import of `"C"` but the exact line `import "C"`. It reads the imports as
+     Go tokens (comments and literals skipped as the Go scanner skips them), so `import` and `"C"` on separate lines,
+     or a grouped import whose earlier line holds `)` in a comment, is refused (c94 (g3)). Every c94 (e) and (g) case is
+     refused here, and the control requires this layer's label.
+  2. The Go toolchain's own parser (`fuzz/go/cgo_preamble.go`, built by the pinned go as a module of its own) then
+     reads every preamble as cgo would (the import's whole doc comment group): its files must be the ones the first
+     pass read, and its lines blank or such includes. It checks the spelling of each include, not where it resolves.
+     Like the first pass, it groups comments by physical lines: the pinned Go parser groups comments by unadjusted
+     positions (`go/parser`'s `lineFor`), so a `//line` directive cannot join comment lines that a blank line
+     separates.
+  3. The go command's own view (`go list -deps`, in the build's environment, before the build) must agree: no package
+     may have C, C++, assembly, `.syso` or other non-Go files or `#cgo` flags, and its cgo files must be exactly the
+     ones the first pass read.
+
+  Layers 2 and 3 are shown by reds (outside the suite), each with the layers before it switched off: with the first pass off, c94 (g3) is
+  refused by the parser layer; with the first pass and the parser layer off, by the go list layer. Each refused item
+  is code the build would not instrument (no coverage, no comparison hooks, no sanitizer) or would build differently
+  from production. This refuses some commonly vendored modules: `golang.org/x/sys` and `golang.org/x/crypto` ship
+  assembly (`.s`) files, and a `testdata/` directory with such files is refused too. Such a dependency cannot be
+  fuzzed through this pack. Other over-refusals, all ERROR: a `.go` file the Go parser cannot read anywhere in the
+  directory (a `testdata/` fixture included), or one whose imports the first pass cannot read as Go tokens; two
+  `import "C"` in one file; an import path written with escapes.
+  A limit: a header that the first pass allows (`#include <name>` of a system header) may itself include further
+  headers; a file in the package directory named like one of those would be read instead.
+  Headers with C or C++ suffixes are refused anywhere in the directory, so this needs a system header that includes
+  a name without such a suffix, and a hostile implementation.
+- **The build's environment is set whole** (`env -i`), in a network namespace: `GOPROXY=off`,
+  `GOTOOLCHAIN=local` (a `go.mod` asking for a newer Go fails; nothing is fetched), `GOENV=off` (no go/env
+  file), `GOWORK=off` (no `go.work` from a parent directory), `GOFLAGS` empty, and `HOME`, `GOPATH`,
+  `GOMODCACHE` and `GOCACHE` in the run's own directory, empty at the start. The caller's `GOFLAGS`,
+  `GOPROXY`, `GOPATH`, `GOMODCACHE`, `GOCACHE`, `GOENV`, `GOWORK`, a go/env file under the caller's `HOME`,
+  a planted `go.work` and the site file's other exports (`XDG_CONFIG_HOME`, `CPATH`, ...) never reach it (c150). The
+  settings the go command sees (`go env`, in the build's directory and environment) are checked before the build
+  (`GOEXPERIMENT` empty and the cgo flags at their defaults included; anything else is ERROR) and recorded in
+  `fuzz.json` (`.go.go_env`).
+- **The site file.** A `GO*` or `CGO_*` name the site file (`config/hosts.env`) exports is ERROR (c150 (f)): it would
+  reach the Go runtime of every fuzz process (`GODEBUG` changes library and runtime semantics, `GOTRACEBACK=none`
+  hides the panic report, `GOGC`, `GOMEMLIMIT`, `GOMAXPROCS` shift timing). The fuzz processes run with
+  `GOTRACEBACK=single`, recorded (`.go.runtime_env`).
+- **Dependencies** must be vendored in the implementation directory (`go mod vendor`; `vendor/` is then hashed
+  with the other sources): the build reads them only from `vendor/` (`-mod=vendor`), nothing is downloaded, and
+  every package compiled (`go list -deps`) must lie inside the implementation directory. A requirement replaced by a
+  directory elsewhere (`replace example.com/x => ../x`) is ERROR (c94 (d)): vendor it. `go.mod` and `go.sum` must not
+  change during the build. The package directories are recorded (`.go.package_dirs`).
+- **Linking.** The archive is passed to the project's CMake as `GO_IMPL_ARCHIVE` (a name `--cmake-arg`
+  cannot set) and linked into the usual C++ comparison loop and its classify build. Every C name the archive
+  defines binds ahead of the same name elsewhere, and libFuzzer and the sanitizer runtimes call some names whenever
+  one is defined (libFuzzer calls a defined `__msan_unpoison` on every input before the target sees it). Two checks
+  on the archive's defined names (`nm`), each ERROR:
+  1. no libFuzzer or sanitizer name: `LLVMFuzzer*`, `__libfuzzer_*`, `__sanitizer_*`, `__sancov_*`, `__asan_*`,
+     `__lsan_*`, `__msan_*`, `__tsan_*`, `__ubsan_*`, `__dfsan_*` (c94 (f) `LLVMFuzzerCustomMutator`, (f2)
+     `__lsan_is_turned_off`, (f3) `__sanitizer_report_error_summary`, (f4) `__msan_unpoison`). Go's
+     instrumentation only references the names it uses, so a clean archive defines none;
+  2. an allowlist: every defined name is the cgo runtime's own (`_cgo_*`, `x_cgo_*`, `_cgoexp_<hash>_<export>`,
+     `crosscall1`, `crosscall2`, `fatalf`, `threadentry`, `x_crosscall2_ptr`; the set the pinned Go 1.27.4 emits) or a
+     function the binding declares in an `extern "C"` block of `binding.hpp` (c94 (f5)). An `//export` the binding
+     does not declare, in the module or a vendored package, is refused; another Go version that adds a runtime name
+     fails closed here until the list is updated.
+
+  An `nm` failure is ERROR. The binding
+  (`fuzz/binding.hpp`) and the domain classes (`fuzz/classes.hpp`) are C++, as for `--lang cpp`.
+- **The record.** `fuzz.json` `go` holds the toolchain version, its tree digest, the `go.mod`/`go.sum`
+  digest, the build command, the go settings, the package directories and the runtime setting; `.env.tools.go` the
+  version. A PASS record without them (or with an empty digest) is not written, and CLOSE refuses one (c91b). The
+  closure carries the same record. The archive's own sha256 is not recorded: it changes with the module directory's
+  path, so trust rests on the tree and `go.mod`/`go.sum` digests and the source digests; `fuzz.log` shows it, marked
+  informational.
+
+**A modelling assumption: the fuzz build is not the production build.** The fuzz build sets the `libfuzzer` tag,
+uses cgo (`CGO_ENABLED=1`) and targets linux/amd64. Files under `//go:build !cgo` (common in `CGO_ENABLED=0`
+production builds), other platforms' files and files under other tags are not fuzzed; a file constrained to
+`libfuzzer` is refused. State the production build's tags in the review note when they differ.
+
+**How a Go failure ends the run.** A panic the Go code does not recover aborts the fuzz process: FAIL
+"go panic: ...", the input kept as `crash-*` (c92 (b); a nil dereference is one, c92b (d)). A runtime fatal error
+(concurrent map writes, stack overflow) is "go fatal error: ..." (c92b (b), (c)); an endless loop is HANG (c92b (a)).
+Go heap growth is bounded by the RSS limit only (`malloc_limit_mb` does not see Go's allocator). A panic in a package
+`init()` fails the first replay, before any input, with no reproducer. Code that ends the process itself (`os.Exit`,
+`log.Fatal`) skips libFuzzer's report and reproducer: in the campaign that is ERROR, and a replay that exits 0 before
+running every input is ERROR (c92c), never PASS. That replay rule (libFuzzer's INITED line, with at least as many
+runs as inputs found) applies to the regression and retention replays of every language. The classification replay
+(labels only) is not counted: it can only under-report classes.
+
+**Go integers wrap silently.** Go has no overflow checks: `pos + open + q` that passes 2^64 wraps, and the
+wrap variant accepts an order of 2^64 − 1 units. Only the comparison with the model shows it (c93).
+
+On the gate host, two cores: about 30,000 executions per second (examples/risk-limit-go). Controls c91–c95, c91b,
+c92b, c92c and c150 (`tests/harness_fv_controls/run_go_controls.sh`); c20b checks that runner's SKIP and required
+cases. A copy without the build's own environment turns c150 red; a copy that does not build the Go code with
+`-gcflags=all=-d=libfuzzer` turns
+c95 red.
 
 ## Python: setup, pins and measured results
 
@@ -238,6 +371,13 @@ They do **not** protect against a hostile binding. Therefore every project's REV
 its binding: the binding header or module, its `initial_state` (which inputs count as
 admissible), and the exact fields compared.
 
+**Go runs in the same process.** The Go implementation is linked into the fuzz process (the C++ binding, the
+comparison loop and the oracle share its address space). Go code can therefore call the oracle's exported C
+functions through cgo, write through `unsafe` pointers into the loop's memory, leave goroutines running between steps
+(a panic in one is blamed on whatever input is current), and end the process with `os.Exit`. The checks above
+(refused sources, the archive's symbols, the replay counts) guard against accidents; they do not make the comparison
+safe against a hostile implementation, which is reviewed like the binding.
+
 ## TRON virtual machine (TRON-TVM): a reference executor
 
 TRON-TVM contracts use opcodes that revm does not have: CALLTOKEN, TOKENBALANCE, CALLTOKENVALUE,
@@ -276,8 +416,8 @@ wallet slices cover and their limits; controls c76–c87, c110 and c111.
 5. **TRON-TVM contracts**: TRC-10 opcodes and TRON's energy rules, which an EVM does not have;
    shipped, with a reference executor.
 6. **TON-TVM contracts**: the standard wallets on TON's own emulator; shipped in v0.4.0.
-7. **Go**, then **Java/Kotlin**, then **TypeScript/JS**. Each needs a runner for a different engine
-   or a managed runtime.
+7. **Go**: shipped in v0.4.2, on libFuzzer through a c-archive (no runner of its own).
+8. **Java/Kotlin**, then **TypeScript/JS**. Each needs a runner for a managed runtime.
 
 ## The shape of a binding in any language
 

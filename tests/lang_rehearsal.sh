@@ -7,12 +7,15 @@
 # the host's load. The clean task keeps --fuzz-time 10 (a PASS there needs no detection power, and it keeps
 # the time-bounded campaign path in the rehearsal).
 #   cpp     examples/risk-limit        (impl, impl-buggy)
+#   go      examples/risk-limit-go     (impl, impl-drift)
 #   rust    examples/risk-limit-rust   (impl, impl-drift)
 #   python  examples/risk-limit-py     (impl, impl-drift)
 #   evm     examples/risk-limit-evm    (contract, contract-drift)
 #   tron-tvm examples/token-faucet-tron-tvm (contract, contract-drift)
 # Checks per language: the closure's fuzz.lang is the task's, the implementation digests list the
-# example's own files (not a C++ default), the evm / tron-tvm pins are recorded for those languages, and the
+# example's own files (not a C++ default), the evm / tron-tvm pins are recorded for those languages (go: the closure's
+# fuzz.go record, its tree digest the one the environment record shows matching the pin, and the go pins line in
+# closure.md), and the
 # drift task's bugfix record names the language. Every example is copied first: the COUPLE corpus
 # merge writes only to the copy. Exit 0 iff every language behaves as expected.
 set -uo pipefail
@@ -24,13 +27,14 @@ DRIFT_RUNS=100000   # over 10x the largest find so far (9204 executions, EVM)
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
-langs=("$@"); [ ${#langs[@]} -gt 0 ] || langs=(cpp rust python evm tron-tvm)
+langs=("$@"); [ ${#langs[@]} -gt 0 ] || langs=(cpp go rust python evm tron-tvm)
 fails=0; rm -rf "${W:?}"; mkdir -p "$W" "$TASKS"
 # A run identifier first, so a reader can tell one run's log from another's.
 echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, extra}')"
 for lang in "${langs[@]}"; do
   case "$lang" in
     cpp) ex=risk-limit; lean=risk-limit/lean; lock=risk-limit; fz=cpp/fuzz; good=cpp/impl; bad=cpp/impl-buggy; tgt=diff_risk; given=1 ;;
+    go) ex=risk-limit-go; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     rust) ex=risk-limit-rust; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     python) ex=risk-limit-py; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=impl; bad=impl-drift; tgt=diff_risk; given=0 ;;
     evm) ex=risk-limit-evm; lean=risk-limit/lean; lock=risk-limit; fz=fuzz; good=contract; bad=contract-drift; tgt=diff_risk; given=0 ;;
@@ -68,11 +72,22 @@ for lang in "${langs[@]}"; do
            and .source_digests.impl.lang == $l and .source_digests.impl.dir == $d and (.source_digests.impl.files | length) > 0
            and (if ($l == "evm") then (.fuzz.evm | type) == "object" elif ($l == "tron-tvm") then (.fuzz.tron_tvm | type) == "object"
                 elif ($l == "ton-tvm") then (.fuzz.ton_tvm | type) == "object" and (.fuzz.ton_tvm.coupling_pins.file_sha256 | type) == "string"
+                elif ($l == "go") then .fuzz.evm == null and (.fuzz.go | type) == "object" and (.fuzz.go.toolchain | startswith("go1."))
+                  and .fuzz.go.toolchain_tree_sha256 == .fuzz.env.trees.go.sha256 and .fuzz.env.trees.go.match == "yes"
+                  and (.fuzz.go.go_mod_sum_sha256 | length) == 64 and (.fuzz.go | has("impl_archive_sha256") | not) and .fuzz.go.go_env.GOPROXY == "off"
                 else .fuzz.evm == null and .fuzz.tron_tvm == null end)' "$C" > /dev/null \
-         && grep -q "language: \`$fl\`" "$TASKS/$T/closure.md"; then
-        echo "OK    $lang: $CLOSED_STATE, closure fuzz.lang $fl, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$fl" = evm ] || [ "$fl" = tron-tvm ] || [ "$fl" = ton-tvm ] && echo ", $fl pins recorded")"
+         && grep -q "language: \`$fl\`" "$TASKS/$T/closure.md" \
+         && { [ "$fl" != go ] || grep -q '^- go pins: .*toolchain_tree_sha256 `' "$TASKS/$T/closure.md"; }; then
+        echo "OK    $lang: $CLOSED_STATE, closure fuzz.lang $fl, impl $(jq -r '.source_digests.impl.files | length' "$C") file(s) from $good$([ "$fl" = evm ] || [ "$fl" = tron-tvm ] || [ "$fl" = ton-tvm ] || [ "$fl" = go ] && echo ", $fl pins recorded")"
       else
-        echo "WRONG $lang: state $st $(jq -c '{lang: .fuzz.lang, verdict: .fuzz.verdict, impl: .source_digests.impl.dir}' "$C" 2>/dev/null) $(tail -3 "$D/steps.out" | tr '\n' ' ' | cut -c1-300)"; fails=1
+        # The line names the language's own closure record and its type (closure fuzz.<lang> null, object, ...), and
+        # whether closure.md names the language, so a red's reason can be read from it. C++, Rust and Python keep no
+        # record of their own, which the line says instead of a type.
+        case "$fl" in
+          cpp|rust|python) rec="closure fuzz.${fl//-/_} not kept for this language" ;;
+          *) rec="closure fuzz.${fl//-/_} $(jq -r --arg k "${fl//-/_}" '.fuzz[$k] | type' "$C" 2>/dev/null || echo unreadable)" ;;
+        esac
+        echo "WRONG $lang: state $st $(jq -c '{lang: .fuzz.lang, verdict: .fuzz.verdict, impl: .source_digests.impl.dir}' "$C" 2>/dev/null) $rec, closure.md language line $(grep -q "language: \`$fl\`" "$TASKS/$T/closure.md" 2>/dev/null && echo present || echo missing) $(tail -3 "$D/steps.out" | tr '\n' ' ' | cut -c1-300)"; fails=1
       fi
     else
       B=$(ls "$TASKS/$T"/cpp-bugfix-*.json 2>/dev/null | head -1)

@@ -22,11 +22,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.2
 
-Core harness. (The language packs and the dependency audit have their own entries below.)
+### Core harness
 
-<!-- v0.4.2 packs: Go, JVM and JS pack notes go here -->
+(The language packs and the dependency audit have their own entries below.)
 
-<!-- v0.4.2 depaudit: dependency audit notes go here -->
 
 - **Spec checkers against a hostile spec.** `prover/FvSpecCheck.lean` and `prover/FvMutCheck.lean` are elaborated
   against the toolchain alone and import the Challenge at run time; their inputs are JSON values, never Lean source,
@@ -243,6 +242,44 @@ Core harness. (The language packs and the dependency audit have their own entrie
   toolchain trees; RUN lines print the full harness record; corpus files are binary.
 - `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
   red run on the code before the fix.
+
+### Go language pack
+
+- **`--lang go`.** A Go implementation (a module exporting C functions through cgo) is built by the pinned Go
+  1.27.4 toolchain as a c-archive with libFuzzer coverage and comparison instrumentation
+  (`-tags=libfuzzer -buildmode=c-archive -gcflags=all=-d=libfuzzer -trimpath`) and linked into the C++ comparison
+  loop and its classify build (`GO_IMPL_ARCHIVE`, which `--cmake-arg` cannot set). The toolchain is pinned by its tree
+  digest (`FV_GO_TREE_SHA256`, `scripts/tree_digest.sh`; ERROR when it differs) and recorded in `.env.trees.go`;
+  `fuzz.json` `go` records the version, the `go.mod`/`go.sum` digest (not the archive's sha256), the build command and the
+  go command's settings. `formal_task.py init --lang go`; `tests/lang_rehearsal.sh go` (CLOSED with the clean
+  implementation, CPP_BUGFIX with the drift one). Example: `examples/risk-limit-go` (the risk-limit spec, unchanged
+  lock). Docs: `docs/LANGUAGES.md` (Go), `THIRD-PARTY.md`.
+- **The Go build's environment is the harness's.** The go command runs offline in a network namespace with an
+  environment set whole (`env -i`): `GOPROXY=off`, `GOTOOLCHAIN=local`, `GOENV=off`, `GOWORK=off`, `GOFLAGS` empty,
+  `HOME`, `GOPATH`, `GOMODCACHE` and `GOCACHE` in the run's directory. The settings it sees are checked before the
+  build (ERROR otherwise). Changed from the earlier unreleased pack: its module cache was a shared one
+  (`FV_GO_MODCACHE`, default `$FV_ROOT/go-modcache`); it is now the run's own and empty, so dependencies must be
+  vendored in the implementation directory, where they are hashed with the sources.
+- **Controls c91–c95 and c150** (`tests/harness_fv_controls/run_go_controls.sh`, part of `run_controls.sh`; SKIP
+  without the toolchain unless `go` is in `FV_REQUIRE_LANGS`): c91 clean PASS with the record, c92 drift, c93 the
+  silent wrap, c94 the pins (tree, a module that is not vendored, a newer Go in `go.mod`), c95 a branch only the Go
+  code tests, reached through the instrumentation; c150 the caller's `GOFLAGS`, `GOPROXY`, `GOMODCACHE`, `GOPATH`,
+  `GOCACHE`, `GOENV`, a go/env file under the caller's `HOME`, a `go.work` in a parent directory and one named by
+  `GOWORK` never reach the build.
+- **What the Go build would not instrument is refused before it, in three layers** (`docs/LANGUAGES.md`): a first
+  pass over the files (`fuzz/go/check_sources.py`; it reads imports as Go tokens), the Go parser's reading of every
+  cgo preamble, and the go command's own view (`go list -deps`). Refused: C, C++, assembly and other non-Go files,
+  `.syso` objects, a cgo preamble with more than `#include <name>` of a system header, an include that resolves to a
+  file in the package directory, any import of `"C"` but the exact line `import "C"`, a file constrained to `libfuzzer`, a
+  package from outside the implementation directory, an archive defining a libFuzzer or sanitizer name (`__msan_*`
+  included: libFuzzer calls a defined `__msan_unpoison` on every input), and an archive defining any C name that is
+  neither the binding's (`extern "C"` in `binding.hpp`) nor the cgo runtime's. The ERROR detail names the layer
+  (c94 (e1)-(e9), (g1)-(g4), (f)-(f5)). `FV_GO_CASES` (reds only) gives c94 no verdict: a selected run is never OK
+  (c20b (c), (d)).
+
+<!-- v0.4.2 packs: Go, JVM and JS pack notes go here -->
+
+<!-- v0.4.2 depaudit: dependency audit notes go here -->
 
 ### Fixed
 

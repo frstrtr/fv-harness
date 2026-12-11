@@ -778,6 +778,14 @@ CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_m
 # shellcheck disable=SC2086
 collect classify "$OUT/classify.out" $rcc $CLS_IDS
 
+# Go (docs/LANGUAGES.md; tests/harness_fv_controls/run_go_controls.sh): SKIP without the Go toolchain, WRONG when go is
+# in FV_REQUIRE_LANGS. The ids are the runner's own ALL list (as c20b reads it), so a new Go control cannot be missed.
+GO_IDS=$(sed -n 's/^ALL="\(.*\)"$/\1/p' "$ROOT/tests/harness_fv_controls/run_go_controls.sh")
+[ -n "$GO_IDS" ] || report go_runner WRONG "no ALL= list in tests/harness_fv_controls/run_go_controls.sh"
+"$ROOT/tests/harness_fv_controls/run_go_controls.sh" "$OUT/go" > "$OUT/go.out" 2>&1; rcg=$?
+# shellcheck disable=SC2086
+collect go "$OUT/go.out" $rcg $GO_IDS
+
 # TON-TVM wallets on the TON reference executor (docs/TON-TVM-REFERENCE.md): SKIP when it is not installed,
 # WRONG when ton-tvm is in FV_REQUIRE_LANGS. About 7 hours on 4 cores.
 TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers
@@ -847,6 +855,11 @@ if [ $r1 -ne 0 ] && [ "$n20w" -ge 20 ] && [ "$n20w" = "$n20s" ] && [ $r2 -eq 0 ]
 else
   report c20_required_lang WRONG "required exit=$r1 [$(head -1 "$D20/req.out")]; optional exit=$r2 [$(head -1 "$D20/opt.out")]"
 fi
+
+# Control 20, the Go runner's case (tests/harness_fv_controls/c20_go_required.sh): SKIP when go is not required, WRONG
+# and exit 1 when it is.
+"$ROOT/tests/harness_fv_controls/c20_go_required.sh" "$OUT/c20b" > "$OUT/c20b.out" 2>&1; rc20b=$?
+collect c20b "$OUT/c20b.out" $rc20b c20b_go_required_lang
 
 # c31: one rule for site settings: an EXPORTED variable overrides config/hosts.env, which only supplies
 # defaults; a plain shell assignment that is not exported never reaches a child process.
