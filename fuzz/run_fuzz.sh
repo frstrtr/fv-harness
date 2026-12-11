@@ -977,7 +977,8 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     done
     jtc=$(git -C "$jt" rev-parse HEAD 2>/dev/null)
     [ "$jtc" = "$FV_JAVA_TRON_COMMIT" ] || verdict 3 ERROR "java-tron at $jt is ${jtc:-not a git tree}, pinned $FV_JAVA_TRON_COMMIT"
-    [ -z "$(git -C "$jt" status --porcelain --untracked-files=no 2>/dev/null)" ] || verdict 3 ERROR "java-tron tree at $jt has local changes"
+    # --no-optional-locks: git status must not refresh and rewrite the pinned tree's index (its stat cache)
+    [ -z "$(git --no-optional-locks -C "$jt" status --porcelain --untracked-files=no 2>/dev/null)" ] || verdict 3 ERROR "java-tron tree at $jt has local changes"
     solc="${FV_TRON_SOLC:-$th/tron-solc-$FV_TRON_SOLC_VERSION}"
     [ -x "$solc" ] || verdict 3 ERROR "TRON solc not installed at $solc (docs/LANGUAGES.md)"; env_path tron_solc "$solc"; env_path tron_tvm_home "$th"
     ssha=$(sha256sum < "$solc" | cut -d' ' -f1)
@@ -1132,7 +1133,8 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       repo=${BASH_REMATCH[1]}; com=${BASH_REMATCH[2]}; spath=${BASH_REMATCH[3]}
       cache="${FV_TON_TVM_SRC_CACHE:-$FV_ROOT/ton/src-cache}/$repo"
       # git as CLOSE uses it (v0.3.4): no replace objects, no system or global configuration
-      tgit() { GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git -C "$cache" "$@"; }
+      # GIT_OPTIONAL_LOCKS=0: status must not refresh and rewrite the cache's index (its stat cache)
+      tgit() { GIT_NO_REPLACE_OBJECTS=1 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 git -C "$cache" "$@"; }
       chead=$(tgit rev-parse HEAD 2>/dev/null)
       [[ "$chead" == "$com"* ]] || verdict 3 ERROR "source cache $cache is at ${chead:-no commit}, not $com"
       [ -z "$(tgit status --porcelain 2>/dev/null)" ] || verdict 3 ERROR "source cache $cache has local changes"
