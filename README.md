@@ -16,8 +16,8 @@ The pipeline:
   statement comparators, comparator (run on the native build and again on the gate's own exports) and con-leche
   master's `--compare`.
 - A **differential fuzzer** runs the shipped implementation (C/C++, Go, Rust, Python, Java/Kotlin, JavaScript, Solidity,
-  or a TRON-TVM or TON-TVM contract) and the proved model side by side, compares them after every step, and reports the first input where
-  they differ. This is testing, not proof.
+  or a TRON-TVM or TON-TVM contract) and the proved model side by side, compares them after every step, and reports
+  the first input where they differ. This is testing, not proof.
 
 ## What it checks, and what it does not
 

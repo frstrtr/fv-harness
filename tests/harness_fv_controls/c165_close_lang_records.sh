@@ -34,26 +34,28 @@ rec() { # rec LANG -> a complete fuzz record of LANG
     js)  jq -n --arg h "$H" "$base"' | .lang = "js" | .js = {node_tree_sha256: $h, node_modules_sha256: $h, package_lock_sha256: $h,
            napi_bridge_sha256: $h, oracle_sha256: $h, lean_runtime_sha256: $h, driver_sha256: $h, node_tree_pin: $h, node_modules_pin: $h}' ;;
   esac; }
-close_case() { # close_case NAME LANG JQ-EDIT: a task in CLOSE with that record; sets rc, st, why, cl
-  local n="$1" l="$2" f="$3" d="$W/couple-$1"
+close_case() { # close_case NAME LANG JQ-EDIT LABEL: a task in CLOSE with that record; sets rc, st, why, cl, and inh (how
+  # many history entries are LABEL's own refusal, "CLOSE refused: the LABEL fuzz record lacks ...")
+  local n="$1" l="$2" f="$3" lb="$4" d="$W/couple-$1"
   mkdir -p "$d" "$R/tasks/$T-$n" && rec "$l" | jq "$f" > "$d/fuzz.json" \
     && jq --arg a "$W/audit" --arg c "$d" --arg t "$T-$n" --arg l "$l" '.task = $t | .state = "CLOSE" | .cpp.lang = $l | .last_audit = $a | .last_couple = $c' \
          "$R/tasks/$T/state.json" > "$R/tasks/$T-$n/state.json" || { se+="($n) the record or the task state could not be written; "; return 1; }
   "${FT[@]}" close "$T-$n" >> "$W/close.out" 2>&1; rc=$?
   local sj="$R/tasks/$T-$n/state.json"
   st=$(jq -r .state "$sj" 2>/dev/null); why=$(jq -r '.history[-1].note // ""' "$sj" 2>/dev/null)
+  inh=$(jq -r --arg p "CLOSE refused: the $lb fuzz record lacks " '[.history[].note // "" | select(startswith($p))] | length' "$sj" 2>/dev/null)
   cl=$({ [ -e "$R/tasks/$T-$n/closure.json" ] || [ -e "$R/tasks/$T-$n/closure.md" ]; } && echo yes || echo no); }
 r=""; okline=""
 for c in "go:Go:package_dirs:del(.go.package_dirs)" "jvm:JVM:jni_bridge_sha256:del(.jvm.jni_bridge_sha256)" "js:JS:napi_bridge_sha256:del(.js.napi_bridge_sha256)"; do
   IFS=: read -r l name key edit <<< "$c"
-  close_case "$l-full" "$l" . || break; ref=$why; refst=$st
+  close_case "$l-full" "$l" . "$name" || break; ref=$why; refst=$st
   if [ $rc -ne 3 ] || [ "$refst" != ERROR ] || [[ "$ref" == *"fuzz record lacks"* ]] || [[ "$ref" != "CLOSE refused: the lock digests differ"* ]]; then
     se+="($l) setup: the complete $name record was not refused at the lock digests (rc=$rc state=$refst [${ref:0:100}]); "; continue; fi
-  close_case "$l-part" "$l" "$edit" || break
+  close_case "$l-part" "$l" "$edit" "$name" || break
   if [ $rc -eq 3 ] && [ "$st" = ERROR ] && [ "$cl" = no ] && [[ "$why" == "CLOSE refused: the $name fuzz record lacks "*"$key"* ]]; then
     okline+="($l) without $key: ERROR, no closure, last [${why:0:60}]; "
-  elif [ "$why" = "$ref" ] || [ "$st" = CLOSED ] || [ "$cl" = yes ]; then
-    r+="($l) CLOSE carried on past the $name refusal: a record without $key ended rc=$rc state=$st closure=$cl, last history entry [${why:0:90}] (the complete record's: [${ref:0:40}]); "
+  elif [ "${inh:-0}" -ge 1 ] && { [ "$why" = "$ref" ] || [ "$st" = CLOSED ] || [ "$cl" = yes ]; }; then
+    r+="($l) CLOSE carried on past the $name refusal (recorded $inh time(s), not last): a record without $key ended rc=$rc state=$st closure=$cl, last history entry [${why:0:90}] (the complete record's: [${ref:0:40}]); "
   else r+="($l) a record without $key: close rc=$rc state=$st closure=$cl [${why:0:110}]; "; fi
 done
 if [ -n "$se" ]; then echo "c165_close_lang_records ERROR setup: $se"; exit 2; fi

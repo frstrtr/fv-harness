@@ -239,6 +239,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - **Smaller:** `writes_outside.py` resolves the executed program (execve and execveat, relative names against the
   tracked working directory) and only the pinned bwrap makes a jail (c143); the pre-sign rehearsal checks the real
   toolchain trees; RUN lines print the full harness record; corpus files are binary.
+- CLOSE stops at each language's fuzz-record refusal (control c165)
 - `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
   red run on the code before the fix.
 
