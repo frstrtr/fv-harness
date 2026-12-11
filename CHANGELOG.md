@@ -22,6 +22,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.2
 
+The dependency audit announced in the v0.4.1 notes is not in this release. It moves to v0.4.3, so that it can cover the Go, Java/Kotlin and JavaScript packs from the start.
+
 ### Core harness
 
 (The language packs have their own entries below.)
