@@ -356,6 +356,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 ### Fixed
 
 - Control c40 could not observe an interrupt (INT or QUIT) sent to its decoy process, because the decoy was started with those signals ignored; a guard that interrupted the decoy would have passed. The decoy now starts with default signal handling, and a red control covers the interrupt path. This affects the controls shipped in v0.4.0 and v0.4.1; the guard itself is unchanged.
+- The TRON-TVM and TON-TVM source checks no longer write into pinned trees. They ran `git status` on the pinned java-tron tree (since v0.3.0) and on the TON source cache (since v0.4.0), which rewrote the tree's git index. Both checks now run git without optional locks. Only the index's stat cache changed; the indexed content did not.
+- Rust builds no longer write cargo's cache tracker (`.global-cache`) into the pinned Rust toolchain tree. cargo now runs under bwrap, with a directory of the run mounted at the pinned CARGO_HOME path and the registry, cargo's `bin` directory and RUSTUP_HOME read-only, so the paths cargo passes to rustc are unchanged. Rust builds, including the EVM lane's build and the TON-TVM controls' driver build, now need bwrap. With a pinned cargo that keeps this tracker, earlier releases wrote it into the pinned tree on every build. The built harness and oracle are byte-identical to before.
+- The pre-sign rehearsal now removes its working root when it ends, unless asked to keep it. The root holds hard links into the pinned toolchain trees, so a kept root must not be written in place.
 
 ## Changes in v0.4.1
 
