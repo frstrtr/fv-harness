@@ -98,7 +98,7 @@ of the run is bound at that path, so cargo's own files (the cache tracker `.glob
 in the run; the registry, cargo's `bin`, a `git/` directory if there is one and `RUSTUP_HOME` are bound back
 read-only, so nothing is written into the pinned tree. A cargo configuration in `CARGO_HOME` (`config`,
 `config.toml`) is copied into the run's directory, so cargo reads the same one (the pinned procedure above creates
-none). Every bind is at the resolved path, so a `FV_ROOT` or `FV_RUST_HOME` reached through a symbolic link works.
+none). Every bind is made at the resolved path (bwrap cannot make a mount point through a symbolic link).
 Without a usable bwrap the run is ERROR before any build, naming bwrap; without the binds there is no build.
 
 | Component | Pin |

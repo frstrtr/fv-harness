@@ -12,8 +12,9 @@
 #      the real trees through the shared inodes; instead the runner lists every file of the real trees (inode, size,
 #      mode, mtime, owner, group, link count, ctime) after linking and again at the end; a difference in anything but
 #      ctime and the link count is WRONG, and one in those alone is settled by content: every tree is hashed after
-#      linking, the affected trees again at the end, equal is unchanged and anything else, a hash that fails
-#      included, is WRONG); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
+#      linking (a tree that cannot be hashed then aborts the run, before the key), the affected trees again at the
+#      end, equal is unchanged and anything else, a hash that fails included, is WRONG); tasks, work, runs and the
+#      lock store are new and empty. Nothing outside R is written, except the scratch
 #      of the real harness's record (formal_task.py harness makes and removes FV_ROOT/tmp/harness.XXXXXX).
 #      The root (its hard links into the real trees) is removed when the runner ends, however it ends; R keeps the
 #      logs and the tree listings (FV_REHEARSAL_KEEP_ROOT=1 keeps the root, on purpose).
@@ -56,12 +57,15 @@ SUITE=("$@"); [ ${#SUITE[@]} -gt 0 ] || SUITE=(tests/harness_fv_controls/run_con
 # rehearsal, whose harness copy carries the rehearsal's locks) reaches them too.
 for d in keys private; do case " ${LINK_DIRS[*]} " in *" $d "*) die "FV_REHEARSAL_LINK_DIRS names $d" ;; esac; done
 for d in "${LINK_DIRS[@]}"; do
+  # every entry present is a directory or a symlink accepted below (a regular file would never be listed or hashed)
+  [ ! -e "$FV_ROOT/$d" ] || [ -L "$FV_ROOT/$d" ] || [ -d "$FV_ROOT/$d" ] || die "FV_REHEARSAL_LINK_DIRS names $d, which is neither a directory nor a symlink"
   [ -L "$FV_ROOT/$d" ] || continue
   t=$(readlink -- "$FV_ROOT/$d")
   case "$t" in ''|.|..|*/*) die "FV_REHEARSAL_LINK_DIRS: $d is a symlink to '$t', not to a sibling under FV_ROOT" ;; esac
   case " ${LINK_DIRS[*]} " in *" $t "*) ;; *) die "FV_REHEARSAL_LINK_DIRS names $d, a symlink to $t, but not $t: the copy would dangle" ;; esac
   # a symlinked entry is left out of the tree listing and hashes: allowed only when it resolves to a listed entry that
   # is no symlink (whose listing covers it); a chain or a cycle of symlinks is refused
+  # a cycle (a -> b -> a, both listed) passes the name check above and ends here
   rd=$(realpath -e -- "$FV_ROOT/$d" 2>/dev/null) || die "FV_REHEARSAL_LINK_DIRS: $d does not resolve (a dangling link or a cycle)"
   cov=""; for e in "${LINK_DIRS[@]}"; do [ -e "$FV_ROOT/$e" ] && [ ! -L "$FV_ROOT/$e" ] && [ "$(realpath -e -- "$FV_ROOT/$e")" = "$rd" ] && cov=$e; done
   [ -n "$cov" ] || die "FV_REHEARSAL_LINK_DIRS names $d, a symlink that resolves to no listed entry that is not a symlink: its tree would go unchecked"

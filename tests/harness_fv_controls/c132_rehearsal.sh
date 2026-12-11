@@ -27,7 +27,9 @@
 #       aborts before the suite (before the key), naming the tree. Each scratch tree is removed after. (c) runs with
 #       FV_REHEARSAL_KEEP_ROOT=1 (the key directory absent from the kept root), (c2) without it (the root gone). (l) the
 #       only linked entry a symlink to a scratch tree that is not listed: ABORT naming it (never skipped unchecked).
-#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(d)/(h)-(l) skipped (nested)".
+#       (m) a chain x -> y -> an unlisted scratch tree, x and y listed: x passes the name check and is refused as
+#       resolving to no listed entry that is not a symlink.
+#       Not run inside a rehearsal (its own runner reports the same of itself): "(c)/(c2)/(d)/(h)-(m) skipped (nested)".
 # No key is made by this control outside the runner: the fingerprints of (a)-(g) are strings and public keys.
 # Prints one line "c132_rehearsal OK|WRONG ...".
 set -uo pipefail
@@ -131,7 +133,7 @@ esac
   || r+="(e) guard on the rehearsal task exit=$re1 [$(tr '\n' ' ' < "$W/e1.out" | cut -c1-160)], on a closure without it exit=$re2 [$(tr '\n' ' ' < "$W/e2.out" | cut -c1-200)]$e_note; "
 # (c)/(d): the runner itself
 cd_note=""
-if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(c2)/(d)/(h)-(l) skipped (nested: this rehearsal's runner reports them)"
+if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then cd_note="(c)/(c2)/(d)/(h)-(m) skipped (nested: this rehearsal's runner reports them)"
 else
   sums() { (cd "$ROOT" && sha256sum config/signer_pins.txt locks/*) | LC_ALL=C sort -k2; }
   S0=$(sums); RDIR="$W/runner"; mkdir -p "$RDIR"
@@ -211,6 +213,21 @@ else
   fi
   lr=$(realpath -e -- "$FV_ROOT" 2>/dev/null); sr=$(realpath -e -- "$scl" 2>/dev/null)
   if [ -n "$sr" ] && [ "$(dirname "$sr")" = "$lr" ] && [[ "$(basename "$sr")" == c132-scratch.* ]]; then rm -rf -- "${sr:?}"; else r+="(l) the scratch tree $scl was not removed; "; fi
+  # (m) a chain: entry x a symlink to y, y (listed too) a symlink to a scratch tree that is not listed. x passes the
+  # name check (its target y is listed) and must be refused because it resolves to no listed entry that is not a
+  # symlink; nothing is made
+  scm=$(mktemp -d "$FV_ROOT/c132-scratch.XXXX") && mx="$(basename "$scm").x" && my="$(basename "$scm").y" \
+    && ln -s "$(basename "$scm")" "$FV_ROOT/$my" && ln -s "$my" "$FV_ROOT/$mx" || r+="(m) setup: no scratch tree or links under $FV_ROOT; "
+  if [ -L "$FV_ROOT/${mx:-none}" ]; then
+    env -u FV_TEST_HOOK_REHEARSAL_KEY FV_REHEARSAL_DIR="$RDIR/m" FV_REHEARSAL_LINK_DIRS="$mx $my" \
+      "$ROOT/tests/presign_rehearsal.sh" tests/harness_fv_controls/c132_probe_write.sh > "$W/m.out" 2>&1; rcm=$?
+    mw=$(grep -m1 '^PRESIGN-REHEARSAL ABORT' "$W/m.out")
+    { [ $rcm -eq 2 ] && [[ "$mw" == *"names $mx, a symlink that resolves to no listed entry that is not a symlink"* ]] && [ ! -e "$RDIR/m" ]; } \
+      || r+="(m) a chain of symlinks (x -> y -> an unlisted tree): exit=$rcm [${mw:0:200}], expected ABORT naming $mx as resolving to no listed entry that is not a symlink; "
+    rm -f -- "${FV_ROOT:?}/${mx:?}" "${FV_ROOT:?}/${my:?}"
+  fi
+  mr=$(realpath -e -- "$FV_ROOT" 2>/dev/null); sm=$(realpath -e -- "$scm" 2>/dev/null)
+  if [ -n "$sm" ] && [ "$(dirname "$sm")" = "$mr" ] && [[ "$(basename "$sm")" == c132-scratch.* ]]; then rm -rf -- "${sm:?}"; else r+="(m) the scratch tree $scm was not removed; "; fi
   # (k) a tree the runner cannot hash completely (a file of mode 0200 beside f) and the in-place write of (i): the hash
   # taken before the suite fails, so the runner aborts there (before the key), naming the tree; never "unchanged in
   # content" from the same error text twice.
@@ -229,7 +246,7 @@ else
     if [ -n "$sr" ] && [ "$(dirname "$sr")" = "$fr" ] && [[ "$(basename "$sr")" == c132-scratch.* ]]; then rm -rf -- "${sr:?}"
     else r+="(k) the scratch tree $scr was not removed; "; fi
   fi
-  cd_note="(c) TERM after the key was made, the root kept: no key directory in it, no signature; (c2) the same without the keep flag: the root gone; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged, the root (its hard links) removed; (h) a write through a hard link into a real tree: the runner fails naming that file alone; (i) an in-place write with the mtime set back: it fails, the tree hashed again different; (j) a second hard link made and removed: unchanged in content, no failure; (k) a tree that cannot be hashed completely: ABORT before the suite, naming it; (l) a linked entry that is a symlink to an unlisted tree: ABORT naming it, nothing made"
+  cd_note="(c) TERM after the key was made, the root kept: no key directory in it, no signature; (c2) the same without the keep flag: the root gone; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged, the root (its hard links) removed; (h) a write through a hard link into a real tree: the runner fails naming that file alone; (i) an in-place write with the mtime set back: it fails, the tree hashed again different; (j) a second hard link made and removed: unchanged in content, no failure; (k) a tree that cannot be hashed completely: ABORT before the suite, naming it; (l) a linked entry that is a symlink to an unlisted tree: ABORT naming it, nothing made; (m) a chain of symlinks to an unlisted tree: ABORT, resolving to no listed entry that is not a symlink"
 fi
 if [ -z "$r" ]; then
   echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task and its locks copied elsewhere, passes a closure$e_note; $cd_note"

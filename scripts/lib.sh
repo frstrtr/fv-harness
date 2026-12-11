@@ -57,7 +57,7 @@ capped_off() { capped bwrap --dev-bind / / --unshare-net -- "$@"; }
 cargo_home_binds() { local rh="$1" ch="$2" f c r b u g; CARGO_BINDS=()
   c=$(realpath -e -- "$rh/cargo") && r=$(realpath -e -- "$rh/cargo/registry") && b=$(realpath -e -- "$rh/cargo/bin") \
     && u=$(realpath -e -- "$rh/rustup") || return 1
-  mkdir -p "$ch/registry" "$ch/bin" || return 1
+  mkdir -p "$ch/registry" "$ch/bin" && ch=$(realpath -e -- "$ch") || return 1
   for f in .crates.toml .crates2.json env config config.toml; do [ ! -f "$c/$f" ] || cp -p -- "$c/$f" "$ch/$f" || return 1; done
   local binds=(--bind "$ch" "$c" --ro-bind "$r" "$c/registry" --ro-bind "$b" "$c/bin" --ro-bind "$u" "$u")
   if [ -e "$c/git" ]; then g=$(realpath -e -- "$c/git") && mkdir -p "$ch/git" || return 1; binds+=(--ro-bind "$g" "$c/git"); fi
