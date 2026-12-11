@@ -862,6 +862,10 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     ;;
   rust|evm)
     rh="${FV_RUST_HOME:-$FV_ROOT/rust}"; env_path rust_home "$rh"
+    # cargo runs under bwrap (scripts/lib.sh cargo_home_binds), resolved as for the TRON-TVM and TON-TVM lanes: checked
+    # before anything of the build (the EVM lane's solc compile included)
+    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
+      || verdict 3 ERROR "cannot run bwrap (bwrap --unshare-net): the $lang build runs cargo under bwrap, its cache files in the run and the pinned Rust tree read-only"
     [ -x "$rh/cargo/bin/cargo-fuzz" ] || verdict 3 ERROR "cargo-fuzz not installed under $rh (docs/LANGUAGES.md)"
     impl_dir="$SRC_IMPL_DIR"
     # The comparison loop is the harness's (fuzz/rust/fv_diff.rs): the target must use it.
@@ -901,10 +905,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       xenv=(FV_EVM_RS="$HERE/evm/fv_evm.rs" FV_EVM_CREATION="$RUN/evm/creation.bin" FV_EVM_RUNTIME="$RUN/evm/runtime.bin"
             FV_EVM_SPEC="$(jq -r .settings.evm_version <<< "$EVM_JSON")" CARGO_NET_OFFLINE=true)
     fi
-    # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds): cargo
-    # runs under bwrap, resolved as for the TRON-TVM and TON-TVM lanes
-    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
-      || verdict 3 ERROR "cannot run bwrap (bwrap --unshare-net): the $lang build runs cargo under bwrap, its cache files in the run and the pinned Rust tree read-only"
+    # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds)
     cargo_home_binds "$rh" "$RUN/cargo-home" || verdict 3 ERROR "cannot set up the run's cargo home $RUN/cargo-home"
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS
       (cd "$cmake_dir" && capped bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \

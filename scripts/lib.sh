@@ -50,11 +50,18 @@ capped_off() { capped bwrap --dev-bind / / --unshare-net -- "$@"; }
 # (the cache tracker .global-cache with its SQLite journal, the .package-cache locks) land in RUN_CARGO_HOME. The
 # registry, cargo's bin and RUSTUP_HOME are bound back read-only: a write into the pinned toolchain tree fails instead
 # of happening through it (and through every hard-linked copy of it).
-cargo_home_binds() { local rh="$1" ch="$2" f
+# Every bind is at the resolved path (bwrap cannot make a mount point through a symbolic link; a FV_ROOT or
+# FV_RUST_HOME reached through one works). cargo's own config files (config, config.toml) are copied into the run's
+# directory, so cargo reads the same configuration; a git/ directory (git dependencies) is bound back read-only like the
+# registry. A failure leaves CARGO_BINDS empty and returns 1: the caller then does not build.
+cargo_home_binds() { local rh="$1" ch="$2" f c r b u g; CARGO_BINDS=()
+  c=$(realpath -e -- "$rh/cargo") && r=$(realpath -e -- "$rh/cargo/registry") && b=$(realpath -e -- "$rh/cargo/bin") \
+    && u=$(realpath -e -- "$rh/rustup") || return 1
   mkdir -p "$ch/registry" "$ch/bin" || return 1
-  for f in .crates.toml .crates2.json env; do [ ! -f "$rh/cargo/$f" ] || cp -p -- "$rh/cargo/$f" "$ch/$f" || return 1; done
-  CARGO_BINDS=(--bind "$ch" "$rh/cargo" --ro-bind "$rh/cargo/registry" "$rh/cargo/registry" --ro-bind "$rh/cargo/bin" "$rh/cargo/bin"
-               --ro-bind "$rh/rustup" "$rh/rustup"); }
+  for f in .crates.toml .crates2.json env config config.toml; do [ ! -f "$c/$f" ] || cp -p -- "$c/$f" "$ch/$f" || return 1; done
+  local binds=(--bind "$ch" "$c" --ro-bind "$r" "$c/registry" --ro-bind "$b" "$c/bin" --ro-bind "$u" "$u")
+  if [ -e "$c/git" ]; then g=$(realpath -e -- "$c/git") && mkdir -p "$ch/git" || return 1; binds+=(--ro-bind "$g" "$c/git"); fi
+  CARGO_BINDS=("${binds[@]}"); }
 
 # sbx [--rw DIR] [--ro PATH] [--chdir DIR] [--env NAME VALUE] [--share-net] -- CMD ARGS...
 # Unprivileged bwrap jail: whole filesystem read-only, home/tmp masked, no network, no

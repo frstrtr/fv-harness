@@ -386,10 +386,13 @@ fi
 
 # --- the second reading: fv-tycho-driver, built offline from the committed Cargo.lock ---
 TYB="$OUT/tycho-target"
-cargo_home_binds "${FV_RUST_HOME:-$FV_ROOT/rust}" "$OUT/tycho-cargo-home"   # cargo's writable files here, the pinned Rust tree read-only
-( cd "$ROOT/fuzz/ton-tvm/tycho-driver" && bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/rustup" CARGO_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo" \
-    PATH="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
-    cargo build --release --locked --offline --target-dir "$TYB" ) > "$OUT/tycho-build.log" 2>&1
+# cargo's writable files here, the pinned Rust tree read-only (scripts/lib.sh): without the binds there is no build
+# (a build without them would write into the pinned tree), and c80 and c82 read WRONG on the missing driver
+if cargo_home_binds "${FV_RUST_HOME:-$FV_ROOT/rust}" "$OUT/tycho-cargo-home"; then
+  ( cd "$ROOT/fuzz/ton-tvm/tycho-driver" && bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/rustup" CARGO_HOME="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo" \
+      PATH="${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
+      cargo build --release --locked --offline --target-dir "$TYB" ) > "$OUT/tycho-build.log" 2>&1
+else echo "setup: the cargo binds are unavailable (scripts/lib.sh cargo_home_binds): fv-tycho-driver not built" | tee "$OUT/tycho-build.log" >&2; fi
 TY="$TYB/release/fv-tycho-driver"
 [ -x "$TY" ] || echo "setup: fv-tycho-driver did not build (see $OUT/tycho-build.log)" >&2
 # The driver as pinned (config/pins.env): its sources before the build, its binary after (when a pin is set).
