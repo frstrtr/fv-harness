@@ -226,9 +226,17 @@ os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/for
   # Poll every 0.2 s for up to 30 s. The lock must never be free while a process of the step is alive (the order).
   left="" lk=held early=""; t0=$(date +%s)
   while :; do
-    left="$(alive "$snap") $(procs "$TD/audit-")"; left=$(tr ' ' '\n' <<< "$left" | sort -u | tr '\n' ' '); left=${left# }; left=${left% }
+    # The lock first, then the processes: a process still there after the lock was seen free outlived the lock (the
+    # other order read a step that ended between the two reads as one that outlived it). A zombie is dead: it counts
+    # only while its parent is a step process that is alive itself (not a zombie).
     lockfree && lk=free || lk=held
-    [ "$lk" = free ] && [ -n "$left" ] && [ -z "$early" ] && early="$left"
+    left="$(alive "$snap") $(procs "$TD/audit-")"; left=$(tr ' ' '\n' <<< "$left" | sort -u | tr '\n' ' '); left=${left# }; left=${left% }
+    if [ "$lk" = free ] && [ -n "$left" ] && [ -z "$early" ]; then
+      live=""; zom=""
+      for p in $left; do s2=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f1,2); case "$s2" in "") ;; Z\ *) zom+="$p:${s2#Z } " ;; *) live+="$p " ;; esac; done
+      for z in $zom; do case " $live " in *" ${z#*:} "*) live+="${z%%:*} " ;; esac; done
+      live=${live% }; [ -z "$live" ] || early="$live"
+    fi
     [ -z "$left" ] && [ "$lk" = free ] && break
     [ $(( $(date +%s) - t0 )) -ge 30 ] && break; sleep 0.2
   done
