@@ -26,8 +26,11 @@ b=$(run "$fns" "$OUT/b.out" 2)
 grep -qE '^c998_fake +WRONG +no verdict line' <<< "$b" && grep -qE '^fake_runner +WRONG +exited 2 without' <<< "$b" || r+="(b) no line and exit 2: [$(tr '\n' '|' <<< "$b" | cut -c1-300)]; "
 c=$(run "$fns" "$OUT/c.out" 0)
 [ "$(grep -c . <<< "$c")" = 1 ] && grep -qE '^c998_fake +OK +fine$' <<< "$c" || r+="(c) an OK line and exit 0: [$(tr '\n' '|' <<< "$c" | cut -c1-300)]; "
+# The red in the control only where (a)-(c) pass: on a collect that does not take ERROR, (a) is already WRONG and the
+# patterns to take out are not there.
 old=$(sed 's/(OK|WRONG|ERROR|SKIP|SKIPPED) /(OK|WRONG|SKIP|SKIPPED) /; s/+(WRONG|ERROR) /+WRONG /' <<< "$fns")
-if [ "$old" != "$fns" ]; then
+if [ -n "$r" ]; then :
+elif [ "$old" != "$fns" ]; then
   x=$(run "$old" "$OUT/a.out" 2)
   [ "$(grep -cE '^(c998_fake|fake_runner) +WRONG ' <<< "$x")" = 2 ] || r+="(red a) without ERROR in the patterns: [$(tr '\n' '|' <<< "$x" | cut -c1-300)], expected two WRONG lines; "
 else echo "c161_collect_error ERROR (red a) setup: the red patch did not apply (collect's verdict patterns not found in run_controls.sh)"; exit 2; fi
