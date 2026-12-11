@@ -92,6 +92,12 @@ chmod +x "$R/dl/rustup-init"
 (cd examples/risk-limit-rust/fuzz && "$CARGO_HOME/bin/cargo" fetch --locked)
 ```
 
+The harness runs cargo under **bwrap** (required for Rust, and so for the EVM lane's Rust build and the TON-TVM
+second reading's tycho driver build): `CARGO_HOME` keeps its pinned path, so the build is unchanged, but a directory
+of the run is bound at that path, so cargo's own files (the cache tracker `.global-cache` and its locks) are written
+in the run; the registry, cargo's `bin` and `RUSTUP_HOME` are bound back read-only, so nothing is written into the
+pinned tree. Without a usable bwrap the run is ERROR before any build, naming bwrap.
+
 | Component | Pin |
 |---|---|
 | rustup-init | 1.29.3, sha256 `b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55` |
