@@ -18,3 +18,8 @@
 # was a Python SyntaxError, the probe printed nothing, and the control read no sites. The green half of (g) was not
 # affected. The replacement now keeps the colon (the red generator compiles and gives the patterns' sites too).
 c130_spec_mutation WRONG (red g) without the pattern mask: sites [], expected the patterns' too;
+
+# c165 (CLOSE stops at each language's fuzz-record refusal), the control as of 91c805f run on cb13a7b, the release
+# candidate whose Go and JVM CLOSE blocks had lost their `return 3`; 2026-12-11, runs/red-c165-cb13a7b.jAYj. The Go
+# and JVM refusals were recorded and CLOSE carried on to the next check; the JS block stopped (no (js) case).
+c165_close_lang_records WRONG (go) CLOSE carried on past the Go refusal (recorded 1 time(s), not last): a record without package_dirs ended rc=3 state=ERROR closure=no, last history entry [CLOSE refused: the lock digests differ: task None, lock file now 'fd41b28de34de77e7026f2d5] (the complete record's: [CLOSE refused: the lock digests differ: ]); (jvm) CLOSE carried on past the JVM refusal (recorded 1 time(s), not last): a record without jni_bridge_sha256 ended rc=3 state=ERROR closure=no, last history entry [CLOSE refused: the lock digests differ: task None, lock file now 'fd41b28de34de77e7026f2d5] (the complete record's: [CLOSE refused: the lock digests differ: ]);
