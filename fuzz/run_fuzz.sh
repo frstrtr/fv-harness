@@ -441,6 +441,7 @@ kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c";
 # directory: a link put in its place (or in place of a directory above it) never gets its target chmodded. SIGKILL
 # skips the trap: chmod -R u+w such a run directory before removing it.
 JS_RW=()
+JVM_RW=()   # --lang jvm: the run's own files made read-only for the campaign; writable again after it (verdict, EXIT)
 js_restore() { local p rp; rp=$(realpath -- "$RUN" 2>/dev/null) || return 0
   for p in ${JS_RW[@]+"${JS_RW[@]}"}; do
     [ -e "$p" ] && [ ! -L "$p" ] || continue
@@ -477,7 +478,6 @@ if [ "$draft" -eq 1 ]; then
 fi
 SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
 JVM_CHECKED=""; JVM_DIGESTS_START=""   # --lang jvm: the same for the JVM's toolchains, classes, bridge and oracle
-JVM_RW=()   # --lang jvm: the run's own files made read-only for the campaign; writable again after it (verdict, EXIT)
 declare -gA JVM_BOUND=()   # --lang jvm: each read-only input as written -> the resolved path it is bound (and digested) at
 JS_NM=""; JS_ND=""; JS_JZ=""   # --lang js: the run's Jazzer.js node_modules (in RUN/js/jz) and the Node.js tree, checked again by verdict()
 JS_DIG=(); JS_DIGESTS_START=""   # --lang js: "name path" of the bridge, oracle, Lean runtime and wrappers; their digests at the start
