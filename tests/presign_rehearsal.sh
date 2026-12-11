@@ -60,6 +60,11 @@ for d in "${LINK_DIRS[@]}"; do
   t=$(readlink -- "$FV_ROOT/$d")
   case "$t" in ''|.|..|*/*) die "FV_REHEARSAL_LINK_DIRS: $d is a symlink to '$t', not to a sibling under FV_ROOT" ;; esac
   case " ${LINK_DIRS[*]} " in *" $t "*) ;; *) die "FV_REHEARSAL_LINK_DIRS names $d, a symlink to $t, but not $t: the copy would dangle" ;; esac
+  # a symlinked entry is left out of the tree listing and hashes: allowed only when it resolves to a listed entry that
+  # is no symlink (whose listing covers it); a chain or a cycle of symlinks is refused
+  rd=$(realpath -e -- "$FV_ROOT/$d" 2>/dev/null) || die "FV_REHEARSAL_LINK_DIRS: $d does not resolve (a dangling link or a cycle)"
+  cov=""; for e in "${LINK_DIRS[@]}"; do [ -e "$FV_ROOT/$e" ] && [ ! -L "$FV_ROOT/$e" ] && [ "$(realpath -e -- "$FV_ROOT/$e")" = "$rd" ] && cov=$e; done
+  [ -n "$cov" ] || die "FV_REHEARSAL_LINK_DIRS names $d, a symlink that resolves to no listed entry that is not a symlink: its tree would go unchecked"
 done
 hrec=$(python3 -I -B "$H/scripts/formal_task.py" harness) || die "no harness record"
 commit=$(jq -r .commit <<< "$hrec"); [ "$(jq -r .dirty <<< "$hrec")" = false ] && [ -n "$commit" ] \
