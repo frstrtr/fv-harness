@@ -175,8 +175,10 @@ PY
 ); urc=$?
 # A crash of this control's own code, or a child not running before a call, is a setup failure (ERROR), never WRONG.
 gsetup=""
-if [ $urc -ne 0 ] || [ "$(wc -w <<< "$unit")" != 6 ] || grep -q ':SETUP(' <<< "$unit"; then
-  gsetup="(g) setup: the check of the step group's functions did not complete (exit $urc, $(wc -w <<< "$unit") of 6 cases) [$(tr ' ' '\n' <<< "$unit" | grep ':SETUP(' | head -2 | tr '\n' ' ' | cut -c1-240)]; its stderr: $W/unit.err"
+# The six cases, counted by their tags (a WRONG note holds spaces): pidfd parent nopidfd esrch emptywalk termignored.
+ncase=$(grep -oE '(^| )(pidfd|parent|nopidfd|esrch|emptywalk|termignored):(ok|WRONG|SETUP)' <<< "$unit" | wc -l)
+if [ $urc -ne 0 ] || [ "$ncase" != 6 ] || grep -q ':SETUP(' <<< "$unit"; then
+  gsetup="(g) setup: the check of the step group's functions did not complete (exit $urc, $ncase of 6 cases) [$(tr ' ' '\n' <<< "$unit" | grep ':SETUP(' | head -2 | tr '\n' ' ' | cut -c1-240)]; its stderr: $W/unit.err"
 elif [ "$unit" != "pidfd:ok parent:ok nopidfd:ok esrch:ok emptywalk:ok termignored:ok" ]; then why+="(g) the step group's functions: [$unit]; "; fi
 res=""
 setup=""; [ -z "$(grep -v '^(g)' <<< "$why")" ] || setup="$why"
