@@ -44,7 +44,7 @@ next_tick() { # wait (at most $1 s) for a new guard reading; it then sleeps FV_G
 bad=""; newhead
 ( while :; do newhead; sleep 1; done ) & hpid=$!   # a fresh, advancing head throughout: the guard never pauses on its own
 trap 'kill "$hpid" 2>/dev/null' EXIT
-FV_GUARDS=1 bash "$B/fv_worker.sh" "$B" 0 1 "" 300 1 -timeout=10 > "$X/worker.out" 2>&1 & wpid=$!
+FV_GUARDS=1 env --default-signal=HUP,INT,QUIT bash "$B/fv_worker.sh" "$B" 0 1 "" 300 1 -timeout=10 > "$X/worker.out" 2>&1 & wpid=$!
 for i in $(seq 1 60); do [ "$(alive "$O/pids")" -ge 1 ] && break; newhead; sleep 0.5; done
 [ "$(alive "$O/pids")" -ge 1 ] || bad+="batch 0 never ran [$(head -1 "$X/worker.out")]; "
 # the PAUSE, right after a reading
@@ -74,7 +74,7 @@ okall=$([ -z "$bad" ] && echo 1 || echo 0)
 unset FV_GUARD_INTERVAL FV_GUARD_CPU_WINDOW
 slow_worker() { # slow_worker CASE [ENV...] : the slow-start bundle's worker in the background (wpid, O)
   local c="$1"; shift; mkdir -p "$X/$c"; tar -xf "$STAR" -C "$X/$c"; B="$X/$c/bundle"; O="$B/out"
-  env "$@" bash "$B/fv_worker.sh" "$B" 0 1 "" 300 1 -timeout=10 > "$X/$c.out" 2>&1 & wpid=$!; }
+  env --default-signal=HUP,INT,QUIT "$@" bash "$B/fv_worker.sh" "$B" 0 1 "" 300 1 -timeout=10 > "$X/$c.out" 2>&1 & wpid=$!; }
 end_within() { # end_within SECONDS : wait for the worker; past that, kill its tree. Sets rw (exit, 124 if killed), tw.
   local t0 i; t0=$(date +%s); for ((i = 0; i < $1; i++)); do kill -0 "$wpid" 2>/dev/null || break; sleep 1; done
   if kill -0 "$wpid" 2>/dev/null; then rw=124; kill_tree "$wpid"; wait "$wpid" 2>/dev/null; else wait "$wpid"; rw=$?; fi

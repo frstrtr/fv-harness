@@ -43,7 +43,7 @@ stop_worker() {
 alive() { local p w st n=0; while read -r p w st; do [ -d "/proc/$p" ] && n=$((n + 1)); done < "$1" 2>/dev/null; echo $n; }
 worker() { # worker NAME : a fresh copy of the bundle, its runner in the background (pid in $wpid, out dir in $O)
   mkdir -p "$X/$1"; tar -xf "$TAR" -C "$X/$1"; B="$X/$1/bundle"; O="$B/out"
-  FV_GUARDS=1 bash "$B/fv_worker.sh" "$B" 0 2 "" 600 1 -timeout=10 > "$X/$1.out" 2>&1 & wpid=$!; }
+  FV_GUARDS=1 env --default-signal=HUP,INT,QUIT bash "$B/fv_worker.sh" "$B" 0 2 "" 600 1 -timeout=10 > "$X/$1.out" 2>&1 & wpid=$!; }
 r=""; bad=0
 # (a) silent for 6 s at start, then answering
 mode=silent; newhead; worker a; tick 6; mode=fresh

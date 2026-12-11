@@ -46,7 +46,7 @@ stop_worker() {
 }
 alive() { local p w st n=0; while read -r p w st; do [ -d "/proc/$p" ] && n=$((n + 1)); done < "$1" 2>/dev/null; echo $n; }
 worker() { mkdir -p "$X/$1"; tar -xf "$TAR" -C "$X/$1"; B="$X/$1/bundle"; O="$B/out"
-  FV_GUARDS=1 bash "$B/fv_worker.sh" "$B" 0 2 "" 900 1 -timeout=10 > "$X/$1.out" 2>&1 & wpid=$!; }
+  FV_GUARDS=1 env --default-signal=HUP,INT,QUIT bash "$B/fv_worker.sh" "$B" 0 2 "" 900 1 -timeout=10 > "$X/$1.out" 2>&1 & wpid=$!; }
 r=""; bad=0
 outage() { # outage N LABEL : node silent 6 s, then answering; prints "branch resume_seconds_after_recovery"
   local k=$1 t1 i

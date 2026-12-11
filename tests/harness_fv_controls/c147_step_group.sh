@@ -186,11 +186,11 @@ for case in a:TERM b:KILL c:KILL d:KILL e:KILL f:KILL; do
   [ -z "$setup" ] || break
   k=${case%%:*} sig=${case#*:} esc=""; [ "$k" = d ] && esc="$MARK"
   [ "$(st)" = AUDIT ] || { why+="($k) not run: the task is in $(st), not AUDIT; "; continue; }
-  if [ -n "$esc" ]; then (cd "$W" && exec env FV_TEST_HOOK_STEP_ESCAPE="$esc" "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
-  elif [ "$k" = f ]; then (cd "$W" && exec python3 -I -c 'import os, signal, sys
+  if [ -n "$esc" ]; then (cd "$W" && exec env --default-signal=HUP,INT,QUIT FV_TEST_HOOK_STEP_ESCAPE="$esc" "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
+  elif [ "$k" = f ]; then (cd "$W" && exec env --default-signal=HUP,INT,QUIT python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!
-  else (cd "$W" && exec "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!; fi
+  else (cd "$W" && exec env --default-signal=HUP,INT,QUIT "${FT[@]}" audit "$T") < /dev/null > "$W/audit-$k.out" 2>&1 & FP=$!; fi
   snap="" leader="" lpg=""
   if [ "$k" = c ]; then   # as soon as the step's own process exists (FP's child), for up to 5 s
     for _ in $(seq 500); do [ -n "$(ps -o pid= --ppid "$FP" 2>/dev/null)" ] && break; kill -0 "$FP" 2>/dev/null || break; sleep 0.01; done

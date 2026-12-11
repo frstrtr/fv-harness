@@ -84,7 +84,7 @@ cleanup_t
 if [ "$(st "$T")" = DECOMPOSE ]; then
   (cd "$W" && $FTS decompose "$T" --by c155 && $FTS discharge "$T") > "$W/setup.out" 2>&1
   if [ "$(st "$T")" = AUDIT ]; then
-    script -qec "stty tostop; exec $FTS audit $T" "$W/c.typescript" < /dev/null > /dev/null 2>&1 & SP=$!
+    env --default-signal=HUP,INT,QUIT script -qec "stty tostop; exec $FTS audit $T" "$W/c.typescript" < /dev/null > /dev/null 2>&1 & SP=$!
     t0=$(date +%s); fp=""
     while [ $(( $(date +%s) - t0 )) -lt 300 ]; do
       [ -n "$(procs "gate_inner.sh")" ] && [ -n "$(procs "$FV_ROOT/tasks/$T/audit-")" ] && fp=$(ftparent "$T" audit) && [ -n "$fp" ] && break

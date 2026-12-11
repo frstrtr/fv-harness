@@ -45,8 +45,8 @@ printf '{"other":{"timestamp":%s000},"block_header":{"raw_data":{"number":7,"tim
 start "stale head + fresh decoy timestamp elsewhere" 1
 mode=fresh; newhead; start "fresh head, NTP" 0
 # --- running campaign
-bash -c 'exec -a java sleep 900' & decoy=$!
-FV_GUARDS=1 bash "$B/fv_worker.sh" "$B" 0 2 "" 600 1 -timeout=10 > "$X/worker.out" 2>&1 & wpid=$!
+env --default-signal=HUP,INT,QUIT bash -c 'exec -a java sleep 900' & decoy=$!
+FV_GUARDS=1 env --default-signal=HUP,INT,QUIT bash "$B/fv_worker.sh" "$B" 0 2 "" 600 1 -timeout=10 > "$X/worker.out" 2>&1 & wpid=$!
 O="$B/out"; decoy_stopped=0; busy=0
 alive() { local p w st n=0; while read -r p w st; do [ -d "/proc/$p" ] && n=$((n + 1)); done < "$1"; echo $n; }
 tick() { # tick SECONDS : keep the fake readings moving, watch the decoy and that nothing of ours is stopped

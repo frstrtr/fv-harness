@@ -73,7 +73,7 @@ step() { local c="$1" want="$2"; shift 2
 step spec-lock DECOMPOSE; step decompose DISCHARGE --by c149; step discharge AUDIT
 if [ -z "$why" ]; then
   # formal_task.py started with HUP, INT and TERM ignored (an exec keeps an ignored disposition)
-  (cd "$W" && exec python3 -I -c 'import os, signal, sys
+  (cd "$W" && exec env --default-signal=HUP,INT,QUIT python3 -I -c 'import os, signal, sys
 signal.signal(signal.SIGHUP, signal.SIG_IGN); signal.signal(signal.SIGINT, signal.SIG_IGN); signal.signal(signal.SIGTERM, signal.SIG_IGN)
 os.execv(sys.executable, [sys.executable] + sys.argv[1:])' -I "$ROOT/scripts/formal_task.py" audit "$T") < /dev/null > "$W/audit.out" 2>&1 & FP=$!
   seen=""; for _ in $(seq 1200); do
