@@ -23,3 +23,33 @@ c130_spec_mutation WRONG (red g) without the pattern mask: sites [], expected th
 # candidate whose Go and JVM CLOSE blocks had lost their `return 3`; 2026-12-11, runs/red-c165-cb13a7b.jAYj. The Go
 # and JVM refusals were recorded and CLOSE carried on to the next check; the JS block stopped (no (js) case).
 c165_close_lang_records WRONG (go) CLOSE carried on past the Go refusal (recorded 1 time(s), not last): a record without package_dirs ended rc=3 state=ERROR closure=no, last history entry [CLOSE refused: the lock digests differ: task None, lock file now 'fd41b28de34de77e7026f2d5] (the complete record's: [CLOSE refused: the lock digests differ: ]); (jvm) CLOSE carried on past the JVM refusal (recorded 1 time(s), not last): a record without jni_bridge_sha256 ended rc=3 state=ERROR closure=no, last history entry [CLOSE refused: the lock digests differ: task None, lock file now 'fd41b28de34de77e7026f2d5] (the complete record's: [CLOSE refused: the lock digests differ: ]);
+
+# c132 (the pre-sign rehearsal's real-tree check), 2026-12-11/12, runs/red-c132-*. The real-tree check was added on
+# this line (7b7251d, 9fec50a) and is in no released line (v0.4.0, v0.4.1/dev, main: no "real toolchain tree" in
+# tests/presign_rehearsal.sh), so its faults below never shipped and have no CHANGELOG line. Each red copy's manifest
+# was made again after its patch (the rehearsal refuses a dirty deployment).
+# The control as of 1405805 run on 88880db (the check before b23d821): a complete rehearsal failed, because the hard
+# links into the rehearsal root change the real files' ctime and link count (runs/red-c132-falsealarm-88880db.ICxv).
+c132_rehearsal WRONG (d) complete run exit=1 key dirs left=0 [PRESIGN-REHEARSAL == c132_probe exit 0 ...: 1 OK, 0 WRONG PRESIGN-REHEARSAL WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?) ...];
+# 1405805 without its comparison of the real trees (patch notreecheck; runs/red-c132-notree-1405805.8Yga).
+c132_rehearsal WRONG (h) a write through a hard link into the real tree: exit=0 [PRESIGN-REHEARSAL real toolchain trees: unchanged (inode, size, mode, mtime, ctime)], expected the runner's WRONG naming .../c132-scratch.5au1/f alone; (i) an in-place write with the mtime set back (ctime only): exit=0 [...], expected the runner's WRONG, the tree hashed again different; (j) ...: exit=0 [...], expected unchanged in content and no failure;
+# 1405805 taking a ctime or link-count difference as unchanged without hashing the tree again (patch nohashcheck;
+# runs/red-c132-nohash-1405805.7wZW).
+c132_rehearsal WRONG (i) an in-place write with the mtime set back (ctime only): exit=0 [PRESIGN-REHEARSAL real toolchain trees: unchanged in content (1 path(s) with a new ctime or link count only; c132-scratch.OIXG hashed again, equal to before)], expected the runner's WRONG, the tree hashed again different;
+# e01720f with tree_hash as it was at 5eb010b (tree_digest.sh's exit status dropped, its last line taken; patch
+# e1revert; runs/red-c132-e1revert-e01720f.RtJQ).
+c132_rehearsal WRONG (k) a tree that cannot be hashed completely: exit=0 [PRESIGN-REHEARSAL real toolchain trees: unchanged in content (1 path(s) with a new ctime or link count only; c132-scratch.SIaa hashed again, equal to before)], expected ABORT before the suite naming c132-scratch.SIaa;
+# e01720f whose shred_key does nothing (patch noshred; runs/red-c132-noshred-e01720f.c01W).
+c132_rehearsal WRONG (c) aborted run, root kept: paused=1 exit=130 root=.../presign-rehearsal.vECZ8j (kept) key dirs left=1; (d) complete run exit=2 key dirs left=0 [PRESIGN-REHEARSAL ABORT: the key directory .../root/key.c6Gygf remains ]; (h) setup: the probe did not write (append) []; ...
+# d308388 without the realpath rule for a symlinked linked entry, only the name check kept (patch nochain;
+# runs/red-c132-nochain-d308388.AV9Z).
+c132_rehearsal WRONG (m) a chain of symlinks (x -> y -> an unlisted tree): exit=2 [PRESIGN-REHEARSAL ABORT: FV_REHEARSAL_LINK_DIRS names c132-scratch.IJLs.y, a symlink to c132-scratch.IJLs, but not c132-scratch.IJLs: the copy would dangle], expected ABORT naming c132-scratch.IJLs.x as resolving to no listed entry that is not a symlink;
+# The green: the control on d308388, unpatched (runs/v042-fixrun.0LV8, 2026-12-12).
+c132_rehearsal OK (a) REHEARSED, ...; (c) TERM after the key was made, the root kept: no key directory in it, no signature; (c2) the same without the keep flag: the root gone; (d) complete: key shredded, none left, real pins and locks unchanged (37 files), real toolchain trees unchanged, the root (its hard links) removed; (h) ...; (i) ...; (j) ...; (k) a tree that cannot be hashed completely: ABORT before the suite, naming it; (l) a linked entry that is a symlink to an unlisted tree: ABORT naming it, nothing made; (m) a chain of symlinks to an unlisted tree: ABORT, resolving to no listed entry that is not a symlink
+
+# The TON control's tycho build without the cargo binds (bdf508a), 2026-12-12, runs/v042-e5n.0b2T: the build step of
+# run_ton_controls.sh run alone, its lines cut verbatim from each commit (lines 90-93 and 387-394 at 5eb010b, 90-93
+# and 387-397 at d308388; cmp equal), on a copy of the pinned Rust tree, with OUT/tycho-cargo-home a regular file so
+# that cargo_home_binds cannot make its directory.
+diag-e5n-old: 5eb010b built the tycho driver without the binds and wrote the copy's .global-cache [32183340 118784 1797012041.439686500 1797023623.801827200] -> [32183340 118784 1797023626.198814200 1797023626.198814200]
+diag-e5n-new: d308388 did not build without the binds (setup: the cargo binds are unavailable ... not built); the copy unchanged [32183340 118784 1797023626.198814200 1797023626.198814200]
