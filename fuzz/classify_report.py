@@ -56,9 +56,11 @@ def squash(s: str) -> str:
     return re.sub(r"\s+", "", s)
 
 
-def macro_sources(path: pathlib.Path, macro: str, closure: bool) -> dict:
+def macro_sources(path: pathlib.Path, macro: str, closure: bool, arrow: bool = False) -> dict:
     """MACRO("name", expression) -> {name: expression source}: FV_CLASS in classes.hpp, or
-    fv_class!("name", |before, op, after| expression) in a Rust target (closure=True)."""
+    fv_class!("name", |before, op, after| expression) in a Rust target (closure=True), or
+    fv_class("name", (before, op, after) => expression) in a JavaScript classes.js (arrow=True; the same reading as
+    fuzz/js/fv_classify.js)."""
     src = re.sub(r"//[^\n]*", "", path.read_text())
     out, i = {}, 0
     while True:
@@ -79,6 +81,8 @@ def macro_sources(path: pathlib.Path, macro: str, closure: bool) -> dict:
         body = src[k:e - 1]
         if closure:
             body = re.sub(r"^\s*\|[^|]*\|", "", body)
+        if arrow:
+            body = re.sub(r"^\s*(\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>", "", body)
         out[name] = re.sub(r"\s+", " ", body).strip()
         i = e
     return out
@@ -170,7 +174,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--corpus", nargs="*", default=[])
     ap.add_argument("--classes-header")
-    ap.add_argument("--classes-file", help="the Rust fuzz target (fv_class!) or classes.py (fv_class)")
+    ap.add_argument("--classes-file", help="the Rust fuzz target (fv_class!), classes.py or classes.js (fv_class)")
     ap.add_argument("--classes-file-sha256", help="the classes file's sha256 when its build ran (Rust)")
     ap.add_argument("--findings", nargs="*", default=[])
     ap.add_argument("--retention", default="null", help="the retention pass's record (fuzz/run_fuzz.sh step 4b), JSON")
@@ -202,7 +206,8 @@ def main():
     src_error = None
     if a.classes_file:
         try:
-            sources = (py_sources(cfile) if cfile.suffix == ".py" else macro_sources(cfile, "fv_class!(", True)) \
+            sources = (py_sources(cfile) if cfile.suffix == ".py" else macro_sources(cfile, "fv_class(", False, arrow=True)
+                       if cfile.suffix == ".js" else macro_sources(cfile, "fv_class!(", True)) \
                 if cfile.is_file() else {}
         except (ValueError, SyntaxError) as e:
             sources, src_error = {}, f"classes file: {e}"

@@ -14,7 +14,7 @@ are not installed. Their evidence is a run on a gate host that has all three too
 (`tests/harness_fv_controls/evidence/`). They are not CI-verified. The same holds for the Go controls (c91–c95,
 c150, `tests/harness_fv_controls/run_go_controls.sh`), which SKIP without the Go toolchain.
 
-`fuzz/run_fuzz.sh --lang cpp|go|rust|python|evm|tron-tvm|ton-tvm` selects the build. The replay, campaign, merge, reproducers,
+`fuzz/run_fuzz.sh --lang cpp|go|rust|python|evm|tron-tvm|ton-tvm|jvm|js` selects the build. The replay, campaign, merge, reproducers,
 verdict codes and the edge-case classification replay stay the same wherever the fuzzer speaks
 libFuzzer's command line.
 
@@ -55,7 +55,9 @@ an example whose drift variant (a one-unit error) must FAIL.
   sources are compiled by a pinned kotlinc. Every JVM process starts in a clean environment, offline, with the
   run's own `/tmp`. Example: `examples/risk-limit-jvm` (Java and Kotlin implementations).
 
-Planned: TypeScript/JavaScript (see the matrix and the recommended order below).
+- **JavaScript (v0.4.2):** Jazzer.js drives a harness-owned loop (`fuzz/js/fv_diff.js`) on a pinned Node.js; the
+  binding calls the oracle through the harness's Node-API bridge, and every uint64 is a BigInt end to end. Jazzer.js
+  is installed per run from a committed lock and a pinned cache, offline. Example: `examples/risk-limit-js`.
 
 ## Support matrix
 
@@ -69,7 +71,7 @@ Checked at source on 2026-11-22.
 | Python | Atheris 3.1.0 (Apache-2.0); wheels for CPython 3.12–3.14 | `ctypes` on `oracle_shared` | none for pure Python (memory-safe); C extensions can be built with ASan | **shipped** (`examples/risk-limit-py`) | Python integers are unbounded, so the binding must reduce to the model's widths (e.g. mod 2^64). That is a **modelling assumption**, listed in the review note, and its drift control includes a difference only above 2^64. |
 | Go | libFuzzer: the Go implementation is built by Go 1.27.4 (BSD-3-Clause) as a c-archive with libFuzzer coverage and comparison instrumentation (`-tags=libfuzzer -gcflags=all=-d=libfuzzer`) and linked into the C++ comparison loop | the C++ template; the Go code exports C functions (cgo `//export`) | ASan, UBSan and LeakSanitizer over the C++ side; none inside Go code (Go code using `unsafe` or cgo can corrupt memory unseen) | **shipped** (v0.4.2, `examples/risk-limit-go`) | Go integers **wrap silently** (no overflow checks), so an overflow is found only as a mismatch (c93). The Go runtime runs inside the fuzzer process. Not `go test -fuzz`: libFuzzer keeps the harness's one engine, corpus format and verdict rules. Dependencies must be vendored. |
 | Java / Kotlin | Jazzer v0.30.0 (Apache-2.0): libFuzzer inside the JVM, bytecode coverage and comparison hooks; Eclipse Temurin JDK 21.0.13.1+2; the Kotlin compiler 2.4.21 for `.kt` sources | the harness's JNI bridge (`fuzz/jvm/fv_oracle_jni.c`) on `oracle_shared`; the loop is the harness's `fuzz/jvm/fv/FvDiff.java`, the project supplies an `fv.Binding` class | none for JVM code (memory-safe); an exception the implementation throws is a FAIL | **shipped** (v0.4.2, `--lang jvm`, `examples/risk-limit-jvm`) | uint64 travels in `long`: compare with `Long.compareUnsigned`; Java and Kotlin integers wrap silently, so an overflow is caught only as a mismatch (c99). Generic edge-case classes only (no domain classes yet). |
-| TypeScript / JavaScript | Jazzer.js (Apache-2.0) | N-API or an FFI module on `oracle_shared` | none for JS | planned | Number vs BigInt: 64-bit values must be BigInt end to end |
+| JavaScript (TypeScript compiled to JS) | Jazzer.js 4.0.0 (Apache-2.0): libFuzzer inside Node.js 24 LTS, source instrumentation | the harness's Node-API bridge (`fuzz/js/fv_oracle_napi.c`) on `oracle_shared`; the loop is `fuzz/js/fv_diff.js`, the project supplies `fuzz/binding.js` | none for JS (memory-safe) | **shipped** (v0.4.2, `examples/risk-limit-js`) | Number vs BigInt: every uint64 must be a BigInt in [0, 2^64), else DOMAIN (c105); Number arithmetic rounds above 2^53 (c104). TypeScript is not compiled by the harness (see below). |
 | TRON-TVM contracts | the Python loop (Atheris); the contract runs on java-tron's own TRON-TVM, built from source at a pinned release and run offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (energy is its cost measure) | **shipped** (`examples/token-faucet-tron-tvm`) | a JVM reference executor: slower per call than an in-process EVM |
 | TON-TVM contracts | the Python loop (Atheris); the contract runs on TON's own emulator library (release v2026.10), in process and offline | `ctypes` on `oracle_shared`, as for Python | none for the contract (gas is its cost measure, recorded and not compared) | **shipped** (v0.4.0; the six standard wallets, `examples/*-ton-tvm`) | balance, fees and gas are recorded, not compared; see the reference's limits |
 | Solidity / EVM | libFuzzer through cargo-fuzz; the contract runs in revm 43.0.3 (MIT), in process; solc 0.8.39 (GPL-3.0, used as a compiler) | the oracle is linked natively into the same process | ASan over the EVM and the binding; the contract itself has none (gas and energy are its cost measure) | **shipped** (`examples/risk-limit-evm`) | A different shape (see below) |
@@ -510,19 +512,209 @@ Controls c96–c101 and c151 (`tests/harness_fv_controls/run_jvm_controls.sh`); 
 Jazzer behaves on the other JDK installed (Temurin 8, `jvm_min_jdk`). Not done yet: domain classes for the
 classification (a JVM binding has generic classes only), `--remote` workers (`--lang cpp` only, as for every other
 language).
+## JavaScript: setup, pins and what runs
+
+<!-- JavaScript pack (v0.4.2) begins -->
+**CommonJS only.** The JS pack in this release supports CommonJS implementations only. ES modules (`.mjs` files, a
+`package.json` with `"type": "module"`, `import`/`export` syntax reached through `require()`, and any dynamic `import()`
+from the implementation, of a file or of a `data:` URL) are refused with "ES modules are not supported by the JS pack
+in this release; use CommonJS", naming the file or URL.
+
+Jazzer.js is libFuzzer inside Node.js, so the replay, campaign, merge, reproducers and verdicts are the
+same as for C++. Two things are installed, both user-local and off PATH (made read-only by the steps below):
+
+- **Node.js v24.22.3 LTS**, nodejs.org's `node-v24.22.3-linux-x64.tar.xz`, fetched by `scripts/fetch_pinned.sh`
+  (the sha256 nodejs.org lists in the release's `SHASUMS256.txt`, pinned as `FV_NODE_ARCHIVE_SHA256`). The GPG
+  signature of `SHASUMS256.txt` was not verified when the pin was taken: the pinned sha256 is the anchor.
+
+  ```sh
+  . config/pins.env; D=$(mktemp -d)
+  scripts/fetch_pinned.sh "$FV_NODE_ARCHIVE_URL" "$FV_NODE_ARCHIVE_SHA256" "$D/node.tar.xz"
+  mkdir "$FV_ROOT/node-$FV_NODE_VERSION" && tar -xJf "$D/node.tar.xz" -C "$FV_ROOT/node-$FV_NODE_VERSION" --strip-components=1
+  chmod -R a-w "$FV_ROOT/node-$FV_NODE_VERSION"
+  scripts/tree_digest.sh "$FV_ROOT/node-$FV_NODE_VERSION"    # must print FV_NODE_TREE_SHA256
+  ```
+
+  `FV_NODE_TREE_SHA256` is the tree digest of the archive unpacked, the same on every host; the gate host's install
+  was checked against a fresh download of the pinned archive. A run with another tree is ERROR before any build.
+- **The npm cache** holding Jazzer.js 4.0.0 and its dependencies (105 packages), filled once with the network:
+
+  ```sh
+  N=$FV_ROOT/node-$FV_NODE_VERSION; W=$(mktemp -d); cp fuzz/js/npm/package.json fuzz/js/npm/package-lock.json "$W/"
+  (cd "$W" && env -i HOME="$W" PATH="$N/bin:/usr/bin:/bin" "$N/bin/npm" ci --ignore-scripts --cache "$FV_ROOT/npm-cache")
+  chmod -R a-w "$FV_ROOT/npm-cache"    # each run copies it (and makes its copy writable for npm)
+  ```
+
+  `fuzz/js/npm/package-lock.json` is the harness's: lockfile v3 with an integrity (sha512) for every package. No
+  package has an install script, and the fuzzer's native addon is prebuilt in `@jazzer.js/fuzzer` (no node-gyp).
+
+Every `--lang js` run then installs Jazzer.js afresh, offline: `npm ci --offline --ignore-scripts` of that lock from a
+per-run copy of `$FV_NPM_CACHE` (default `$FV_ROOT/npm-cache`) into `RUN/js/jz`, in a network namespace. npm checks
+every tarball against the lock's integrity (control c106 (e) exercises that check of npm's own); the resulting
+`node_modules` must have the tree digest `FV_JAZZERJS_NODE_MODULES_SHA256` (c106 (b)) and is then made read-only for
+the campaign (`js.jazzer_tree_read_only_at_verdict` records that it still was at the verdict; c102; informational:
+neither the PASS check nor CLOSE requires it). The run's Node-API bridge, oracle library and wrappers are made
+read-only too (`chmod a-w`), and every fuzz process (replay, campaign, retention, merge, classification) sees them,
+the Lean runtime the oracle loads (`libleanshared.so` of the pinned Lean toolchain) and the harness's JS drivers
+(`fuzz/js/fv_diff.js`, `fv_input.js`, `fv_classify.js`, `fv_sink.js`, `fv_esm_guard.js`) through read-only mounts, in a PID namespace of
+its own. So an implementation that tries to write them through their paths fails (c106i). Observed on the gate
+host: writes through `/proc/<ancestor>/root` were refused (EACCES), also with the PID namespace removed; the cause (the
+namespace itself or the host's policy for unprivileged user namespaces) is not established, so on another host the PID namespace, which hides every process outside the sandbox, may be the
+only layer. It has no red of its own. Other routes stay open to code that does it on purpose (renaming the
+writable directory around a file between two processes, for example); the re-digests at the start and at the verdict
+catch a change that lasts until the verdict, not one made and undone between two processes. Each of these files is made writable again when the run ends,
+also when it is interrupted (TERM, INT, HUP; c102e), by its stored path and only while it is no symbolic link and lies
+inside the run directory (c102f), so the run directory can be removed; a SIGKILL skips that: `chmod -R u+w` such a
+run directory before removing it (`tests/lang_rehearsal.sh` does).
+**What is checked again before the verdict:** the tree digests of the run's `node_modules` and of the Node.js tree,
+against their pins (c106 (f), (g)); the sha256 of the bridge, the oracle, the Lean runtime, the wrappers and the
+harness's JS drivers, against their digests taken before the replay (c102c names the ones that changed, c102g the Lean
+runtime; a file that cannot be read when those digests are taken is ERROR at once, c102h); and the implementation and
+binding files (`source_digests`). A change is ERROR. The archive itself is checked only when it is fetched (`fetch_pinned.sh`).
+`fuzz.json` records the Node and npm versions, the observed digests next to their pins, the lock's sha256, the
+bridge's, the oracle's, the Lean runtime's and the driver's sha256 (`js`, which the closure keeps as `fuzz.js`), and
+the trees in `.env.trees`. A PASS record must carry the bridge, oracle and Lean runtime digests; CLOSE refuses a
+`--lang js` record that lacks any of the tree, lock, bridge, oracle, Lean runtime and driver digests, or whose tree
+digests are not their pins (c102d).
+
+**The Node influence channel.** Node and npm read more than their command line: `NODE_OPTIONS` (code to preload,
+flags), `NODE_PATH` and the global folders `$HOME/.node_modules` and `$HOME/.node_libraries` (module search),
+`NODE_EXTRA_CA_CERTS`, npm's `npm_config_*` and `.npmrc` files, Jazzer.js's `JAZZER_*`, and every `node_modules`
+directory and `package.json` above a module (module search, package scope, `"imports"`). The clean re-exec of
+`run_fuzz.sh` already drops every non-`FV_*` variable; in addition every Node process (npm, the fuzzers, the
+classification) runs under `env -i` with `HOME=RUN/js/home` (empty), `PATH`, `TMPDIR` and its own `FV_*` settings
+only, and a `node_modules` or `package.json` in any directory above the implementation, the binding, the harness's
+driver or the run's Jazzer.js tree is ERROR before any build. Control c152 plants `NODE_OPTIONS`, `NODE_PATH`,
+`NODE_EXTRA_CA_CERTS`, `npm_config_*`, a `JAZZER_*` name, a `HOME` holding `.node_modules`, `.node_libraries` and an
+`.npmrc`, a `node_modules` and a `package.json` above the implementation and the binding, and a `node_modules` above
+the driver and above the Jazzer.js tree. A project's own `package.json` inside the implementation directory is
+allowed and recorded with the sources (`source_digests`). Vendored `node_modules` there are limited: `source_digests`
+refuses symbolic links (npm's `.bin` entries are links, so an `npm install` output is refused as it stands), and
+Jazzer.js does not instrument anything under `node_modules`, so vendored code gets no coverage guidance.
+Dependencies outside the implementation directory are not supported.
+
+The split is the same as for Python:
+- **`fuzz/js/fv_diff.js` (harness)** loads the oracle through `fuzz/js/fv_oracle_napi.node` (built with clang against
+  the pinned Node's headers), decodes (`fuzz/js/fv_input.js`), compares after every step, checks that every value in
+  `u64Values` is a **BigInt in [0, 2^64)** (a Number, or a value outside, FAILs as `domain: …`, c105), and writes
+  the mismatch report with exit 86. A binding, implementation or oracle that does not load, and an oracle call the
+  bridge refuses (an argument that is not a BigInt in [0, 2^64)), is ERROR (`diff-oracle: SETUP ERROR` / `ORACLE
+  ERROR`, exit 88; c105 (b)), never a finding. Those lines count only with the driver's exit 88: the implementation
+  runs in the same process and could print them itself (c105 (c)). The driver leaves with `_exit` through the bridge
+  (as Python's `os._exit`): a normal exit inside the fuzz loop would become libFuzzer's "fuzz target exited" with its
+  own status. An exit 88 keeps no input: no reproducer is written for it (the JVM driver keeps `binding-error-<sha1>`),
+  so an oracle call the bridge refused is found again by replaying the run's corpus and logs.
+- **`fuzz/binding.js` (project)** exports `ORACLE_FUNCS`, `IMPL_MODULE` (a file in the implementation directory),
+  `initialState`, `makeOp`, `oracleStep` (`lean.call(name, ...BigInt)`), `implStep`, `u64Values`, `same`,
+  `showState` and `showOp`. Jazzer.js only ever calls `fv_diff.js`'s export; as a guard against confusion,
+  `run_fuzz.sh` refuses a binding or implementation file whose text visibly exports a `fuzz` function
+  (`module.exports.fuzz = …`, `exports = {… fuzz …}`; c106 (c)). It is a text check, not a proof: other spellings
+  pass it, and change nothing about what Jazzer.js calls.
+- An exception the implementation throws FAILs as `js exception: …` (Jazzer.js's "Uncaught Exception", c106 (d));
+  `fuzz/worker/merge.py` counts that line as a failure too (c105 (d)). So does an exception the binding's own code
+  throws while an input runs (`initialState`, `makeOp`, `oracleStep` outside `lean.call`, `implStep`, `u64Values`,
+  `same`, `showState`, `showOp`): nothing tells it from the implementation's, so it is blamed on the implementation, a
+  FAIL (the JVM pack makes the binding's own errors ERROR). Keep the binding to converting and calling. A Jazzer.js bug
+  detector's report FAILs as `js finding: …`. The wrapper passes libFuzzer's `-timeout` to Jazzer.js as its own
+  `--timeout` too: Jazzer.js otherwise appends `-timeout=5` after the harness's flags (c106h: a 4.5 s input with
+  `timeout = 2` is a HANG; libFuzzer's alarm ticks every 2 s there, so every stall of 4.5 s is caught).
+
+**Numbers.** A JavaScript Number is a double: exact only up to 2^53. `examples/risk-limit-js/impl-number` is the
+correct check written with Numbers; it FAILs as a mismatch (c104). Bitwise operators on Numbers work on 32 bits.
+Write 64-bit quantities as BigInt.
+
+**Classification.** Put `classes.js` next to `binding.js`: `describe(k, before, op, after)` with the Sink of
+`fuzz/js/fv_sink.js` (the C++ classes plus `arith` and `float_exact`, above 2^53, where a Number rounds),
+`CLASSES = [fv_class("name", (before, op, after) => expression), ...]` (`const { fv_class } = require("fv_sink")`)
+and `UNIVERSE`. Each `fv_class` must be a literal call with a double-quoted name and an arrow function whose body is
+one expression. The labels-only replay `fuzz/js/fv_classify.js` runs from its own wrapper, never requires the
+implementation, hashes the bytes of `classes.js` it compiles and records each expression; the report re-reads the
+file and must find the same sha256, names and expressions. The class-guided retention pass runs as for Python.
+
+**CommonJS only, and only code Jazzer.js instruments.** The implementation is loaded with `require()` and instrumented
+by Jazzer.js's CommonJS hook. Code the fuzzer does not instrument gets no coverage guidance, and a campaign over it
+would PASS without saying so (every input still runs through the comparison: this is a coverage gap, not a verdict
+gap). So these are refused (ERROR, c107b):
+- an implementation or binding directory whose physical path contains `node_modules` anywhere, also as part of a
+  name, and any entry inside them whose name contains it, other than a directory named exactly `node_modules`
+  (Jazzer.js 4.0.0 excludes every file whose path contains that text: a substring test in its instrumentor);
+- native addons (`.node`) and TypeScript files (`.ts`, `.mts`, `.cts`);
+- ES modules (see "CommonJS only" above): `.mjs` files and a `package.json` whose `"type"` is `"module"` (or that does
+  not read as a JSON object), before any build; at run time, Node runs with `--no-require-module`, so an ES module
+  reached through `require()` (a `.js` file with `import`/`export` syntax, one that exports a `"module.exports"` name,
+  an ES helper a CommonJS file requires, also one first required while an input runs) does not load and is refused
+  with the same text, an ERROR, never a finding; and with the harness's preload `fuzz/js/fv_esm_guard.js`
+  (`--require`, through `module.registerHooks`), which refuses any dynamic `import()` that does not come from the run's
+  Jazzer.js tree, any URL that is not a `file:` or `node:` URL (a `data:` URL), and any module whose format is an ES
+  module or WebAssembly outside that tree;
+- `.cjs` files, refused as not verified;
+- at load, too: `fv_diff.js` checks, positively, the functions exported by every module loaded from the implementation
+  directory by then (outside vendored `node_modules`): the export itself, the own properties of the export and of its
+  prototype chain (a class instance's methods), an exported class's prototype methods, and a bound function's target.
+  Each one is located through Node's inspector. A function defined in the implementation directory must carry
+  Jazzer.js's coverage counter in its compiled text, every one of them, not only one per module (an arrow function with
+  an expression body carries none and is exempt, whatever its parameter list holds). A class is checked through its
+  methods, not its own text, so an empty `class E extends Error {}` passes. A function compiled at run time (`eval`,
+  `new Function`, the `vm` module) is refused, and so is an exported Proxy (export the plain function). A function
+  defined elsewhere is not checked: a vendored package's wrapper (such as a memoizer), and a Node.js builtin, native
+  or written in JavaScript (an `EventEmitter` or stream subclass's inherited methods, a re-exported `util` function, a
+  `util.promisify` result). At least one exported function of the implementation must be checked this way. An error
+  thrown while an input runs that is a SyntaxError naming `import` or `export` is taken as an ES module reached
+  through `require()` and is ERROR, also when the implementation's own code throws it (`JSON.parse`, `new RegExp`):
+  conservative, since an ERROR never passes.
+These are searched in the implementation and binding directories outside vendored `node_modules` directories.
+**Coverage limits (accepted, not detected):** code in vendored `node_modules` (not instrumented); code compiled at run
+time by `eval`, `new Function` or the `vm` module and not exported (called from an exported function instead), or
+given an absolute file name outside the implementation directory or a `node:` file name (it reads as code defined
+elsewhere, or as a builtin); a class whose only code is its constructor, in an implementation file Jazzer.js did not
+instrument (a class is exempt by its own text, and its constructor is not walked as a method); the target of
+a vendored wrapper (a memoized function); WebAssembly instantiated from bytes; a native library loaded with
+`process.dlopen`, or through `Module._extensions[".node"]`, from a file not named `.node`; code run in
+`worker_threads` or in child processes; an implementation that installs its own require hook (`Module._extensions`,
+`Module.prototype._compile`) or its own module hooks (`module.registerHooks` with `shortCircuit`, `module.register`),
+which run before the harness's preload; and CommonJS modules first required after `fv_diff.js` has loaded the
+implementation (they are instrumented through the hook, but not checked).
+
+**TypeScript.** The harness does not compile TypeScript: no TypeScript compiler is installed or pinned, and `.ts`
+files in the implementation directory are refused (Node 24 could load them by stripping types, outside what is
+verified here); `.d.ts` declaration files, which Node never runs, are allowed. A TypeScript implementation is coupled through its compiled JavaScript (`tsc` output with
+`"module": "commonjs"`, in the implementation directory, where `source_digests` records it); keep the `.ts` sources
+outside it: they are then outside what the campaign records. Running
+TypeScript directly would need a pinned compiler in the per-run npm install (another lock entry and its integrity),
+the compile step inside the network namespace, and the `.ts` sources and the compiler's output both recorded.
+
+**Threat model.** As in every language here, the binding is trusted (see the threat model of the coupling below), and
+the implementation is assumed non-adversarial: it runs inside the driver's Node process, next to `fv_diff.js`. From
+there it can reach the binding and the driver through `require.cache` (for example to replace `same`), and the bridge
+through `FV_ORACLE_NAPI`, including the bridge's `exit`: a deliberate exit 88 with forged ERROR lines stays possible.
+It can also register module hooks of its own that answer before the harness's preload (`module.registerHooks` with
+`shortCircuit`), and so load an ES module on purpose. The exit-88 rule, the own-target text check, the refusals, the
+preload, the positive check, the read-only files and mounts and the re-digests guard against accidents and stray
+configuration, not against a hostile implementation.
+
+Controls c102–c107 (c102b: a write into the Jazzer.js tree before the verdict, hook `FV_TEST_HOOK_JS_TREE_EDIT`;
+c102c: the bridge, oracle and wrappers, hook `FV_TEST_HOOK_JS_RUN_EDIT`; c102d: CLOSE's js record check; c102e: an
+interrupted run; c102f: the restore never through a link; c102g: the Lean runtime changed; c102h: a file unreadable at
+the start digests, hook `FV_TEST_HOOK_JS_DIGEST_UNREADABLE`; c106h: the timeout; c106i: the read-only mounts and the
+PID namespace; c107b: the uninstrumented code refused) and c152 (`tests/harness_fv_controls/run_js_controls.sh`); `tests/lang_rehearsal.sh js`
+takes the example through `formal_task.py` (CLOSED, and CPP_BUGFIX for the drift).
+<!-- JavaScript pack (v0.4.2) ends -->
 
 ## Threat model of the coupling: the binding is trusted
 
 In every language the **binding is trusted and must be human-reviewed**. The binding implements
 `oracle_step` and `impl_step`, so it can always defeat the comparison: by calling the wrong
-function, by comparing the wrong fields, or, in Python, by monkeypatching the driver at run time.
+function, by comparing the wrong fields, or, in Python or JavaScript, by monkeypatching the driver at run time.
+
+The implementation under test is assumed non-adversarial as well: in C++, Rust, Python and JavaScript it runs inside
+the fuzzer's process, next to the harness's loop (a Solidity contract runs in the in-process EVM there too).
 
 The implementation under test is assumed non-adversarial as well: in C++, Rust, Python and Java/Kotlin it runs
 inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too (a
 TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library).
 
 The harness-owned driver (`diff_oracle_template.cpp`, `fuzz/rust/fv_diff.rs`,
-`fuzz/python/fv_diff.py`, `fuzz/jvm/fv/FvDiff.java`), the vendored-file pins and the run-time guards protect the **loop and
+`fuzz/python/fv_diff.py`, `fuzz/jvm/fv/FvDiff.java`, `fuzz/js/fv_diff.js`), the vendored-file pins and the run-time guards protect the **loop and
 the verdict mechanics** against:
 - accidental weakening;
 - the environment (`FV_CLASSIFY*`, `CARGO_PROFILE_*`);
@@ -579,7 +771,8 @@ wallet slices cover and their limits; controls c76–c87, c110 and c111.
    shipped, with a reference executor.
 6. **TON-TVM contracts**: the standard wallets on TON's own emulator; shipped in v0.4.0.
 7. **Go**: shipped in v0.4.2, on libFuzzer through a c-archive (no runner of its own).
-8. **Java/Kotlin**, then **TypeScript/JS**. Each needs a runner for a managed runtime.
+8. **Java/Kotlin** and **JavaScript** (CommonJS; TypeScript through its compiled JavaScript): shipped in v0.4.2, each
+   with a runner for its managed runtime.
 
 ## The shape of a binding in any language
 

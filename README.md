@@ -67,8 +67,9 @@ The pipeline:
 | Solidity | an in-process EVM (revm), a pinned solc | `examples/risk-limit-evm` | shipped |
 | TRON-TVM contracts | java-tron's own TRON-TVM, built from source at a pinned release, run offline | `examples/token-faucet-tron-tvm` | shipped |
 | TON-TVM contracts: the standard TON wallets v1r3, v2r2, v3r2, v4r2, W5 (v5r1) and highload v3 | TON's own emulator library from a pinned official release, run offline | `examples/wallet-v1r3-ton-tvm` … `examples/highload-v3-ton-tvm` | shipped (v0.4.0) |
+| JavaScript (TypeScript through its compiled JavaScript) | Jazzer.js on a pinned Node.js 24, installed per run offline from a committed lock; uint64 as BigInt | `examples/risk-limit-js` | shipped (v0.4.2) |
 
-Go is shipped in v0.4.2 (`examples/risk-limit-go`); Java/Kotlin and JavaScript/TypeScript follow in v0.4.2; they are planned, not shipped. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
+Go, Java/Kotlin and JavaScript (CommonJS) are shipped in v0.4.2 (`examples/risk-limit-go`, `examples/risk-limit-jvm`, `examples/risk-limit-js`). Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 

@@ -732,8 +732,8 @@ else
 fi
 
 # Control 1 (fuzz leg) and Control 6 (C++ drift): the differential fuzzer (Module 5).
-# Every expected control must report a line (OK, WRONG, or SKIPPED with its reason), and a runner that
-# exits non-zero without a WRONG line of its own (it crashed, or a control script stopped early) is a
+# Every expected control must report a line (OK, WRONG, ERROR, or SKIPPED with its reason), and a runner that
+# exits non-zero without a WRONG or ERROR line of its own (it crashed, or a control script stopped early) is a
 # failure too.
 collect() { # collect RUNNER_NAME OUT_FILE EXIT EXPECTED_IDS...
   local name="$1" f="$2" rc="$3" c id res detail; shift 3
@@ -770,6 +770,13 @@ collect fuzz "$OUT/fuzz.out" $rcf $FUZZ_IDS
 FV_LANG_CONTROLS="rust python evm tron-tvm" "$ROOT/tests/harness_fv_controls/run_lang_controls.sh" "$OUT/lang" > "$OUT/lang.out" 2>&1; rcl=$?
 # shellcheck disable=SC2086
 collect lang "$OUT/lang.out" $rcl $LANG_IDS
+
+# JavaScript (--lang js, docs/LANGUAGES.md): SKIP without Node.js and the npm cache, WRONG when js is in FV_REQUIRE_LANGS.
+JS_IDS="c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift
+  c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env"
+"$ROOT/tests/harness_fv_controls/run_js_controls.sh" "$OUT/js" > "$OUT/js.out" 2>&1; rcj=$?
+# shellcheck disable=SC2086
+collect js "$OUT/js.out" $rcj $JS_IDS
 
 # The edge-case classifier beyond C++ and the class-guided retention pass (labels; retention replays are verdicts).
 CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c75_py_classify_isolation

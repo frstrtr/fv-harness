@@ -87,6 +87,22 @@ checked one by one. Nothing from either archive is redistributed here; of their 
 | Wallet sources: wallet v4r2, W5 (v5r1), highload wallet v3 | read at a pinned commit from a read-only source cache (`spec/coupling.pins` pins each file read); not redistributed | MIT | github.com/ton-blockchain/wallet-contract, github.com/ton-blockchain/wallet-contract-v5 (a fork of github.com/tonkeeper/w5, the name the W5 example's files use), github.com/ton-blockchain/highload-wallet-contract-v3 |
 | TON mainnet config | `fuzz/ton-tvm/profiles/mainnet-key107303851.boc`, the public configuration of masterchain key block 107303851 (fetched 2026-11-24; its metadata in the `.meta.json` beside it) | public chain data | the TON mainnet |
 
+## JavaScript (optional; only for JavaScript implementations under test)
+
+<!-- JavaScript pack (v0.4.2) begins -->
+Checked at source on 2026-12-09: each package's `license` field in its installed `package.json` (equal to the one
+in `fuzz/js/npm/package-lock.json` for all 105 packages) and Node's own `LICENSE`.
+
+| Component | Pinned version | Licence | Source |
+|---|---|---|---|
+| Node.js (with its bundled npm 11.19.1, Artistic-2.0) | v24.22.3 LTS, `node-v24.22.3-linux-x64.tar.xz` sha256 `4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb` (as listed in the release's `SHASUMS256.txt`); tree digest `FV_NODE_TREE_SHA256` | MIT (`LICENSE`; it lists the licences of the components Node bundles) | nodejs.org/dist/v24.22.3 |
+| Jazzer.js (`@jazzer.js/core`, `fuzzer`, `instrumentor`, `hooking`, `bug-detectors`) | 4.0.0, by the integrity of each package in `fuzz/js/npm/package-lock.json`; the native addon (libFuzzer inside) ships prebuilt in `@jazzer.js/fuzzer` | Apache-2.0 | npmjs.com/package/@jazzer.js/core, github.com/CodeIntelligenceTesting/jazzer.js |
+| Their dependencies (100 packages, installed by `npm ci --offline` from the lock, not shipped) | as in the lock (lockfile v3, sha512 integrity for each) | MIT (69), ISC (16), BlueOak-1.0.0 (6: chownr, graceful-fs, isexe, minipass, tar, yallist 5), BSD-3-Clause (6: istanbul-lib-coverage, -hook, -instrument, -report, istanbul-reports, source-map), Apache-2.0 (1: baseline-browser-mapping), CC-BY-4.0 (1: caniuse-lite, a data package), BSD-2-Clause OR MIT OR Apache-2.0 (1: rc) | registry.npmjs.org |
+
+The counts are over all 105 packages in the lock: the 5 Jazzer.js packages are the 5 Apache-2.0 entries not listed
+in the dependencies row. No package has an install script; `npm ci` runs with `--ignore-scripts` in any case.
+<!-- JavaScript pack (v0.4.2) ends -->
+
 ## Sandbox, compiler and fuzzer (distribution packages)
 
 | Component | Version used | Licence | Source |

@@ -26,7 +26,6 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 (The language packs and the dependency audit have their own entries below.)
 
-
 - **Spec checkers against a hostile spec.** `prover/FvSpecCheck.lean` and `prover/FvMutCheck.lean` are elaborated
   against the toolchain alone and import the Challenge at run time; their inputs are JSON values, never Lean source,
   and every name they are given must be a plain dotted identifier (no `«»`, space, quote or line end; the patterns end
@@ -315,7 +314,43 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   CLOSED with the JVM record in the closure, the drift task CPP_BUGFIX.
 - Not in this pack: domain classes for JVM bindings, `--remote` workers for `--lang jvm`.
 
-<!-- v0.4.2 packs: Go, JVM and JS pack notes go here -->
+### JavaScript language pack
+
+- **JavaScript implementations (`--lang js`), CommonJS only:** ES modules are not supported by the JS pack in this
+  release and are refused (use CommonJS). Jazzer.js 4.0.0 (libFuzzer inside Node.js) on a pinned Node.js v24.22.3
+  drives a harness-owned loop (`fuzz/js/fv_diff.js`); the oracle is called through the harness's Node-API bridge
+  (`fuzz/js/fv_oracle_napi.c`), and every uint64 is a BigInt end to end: a returned value that is not a BigInt in
+  [0, 2^64) FAILs as `domain: …`, an exception the code throws as `js exception: …`. Node.js is pinned by the tree
+  digest of nodejs.org's archive (`FV_NODE_TREE_SHA256`; the gate host's install was checked against a fresh download
+  of the pinned archive). Jazzer.js is installed afresh in every run, offline: `npm ci --offline --ignore-scripts` of
+  the harness's `fuzz/js/npm/package-lock.json` (sha512 integrity for each of 105 packages) from a copy of the pinned
+  npm cache, in a network namespace; the resulting tree must equal `FV_JAZZERJS_NODE_MODULES_SHA256` and is made
+  read-only; that tree and the Node.js tree are digested again before the verdict. Edge-case classification (`classes.js`, `fuzz/js/fv_sink.js`, `fuzz/js/fv_classify.js`) and the
+  class-guided retention pass work as for Python, so a JavaScript campaign closes without `--reduced-coverage`.
+  `formal_task.py init --lang js`. Example `examples/risk-limit-js` (the risk-limit spec, no new lock); controls
+  c102–c107; `tests/lang_rehearsal.sh js`. The closure keeps the campaign's `js` record (`fuzz.js`, and the pins line
+  of closure.md), as it keeps `evm`, `tron_tvm` and `ton_tvm`. `fuzz/worker/merge.py` counts Jazzer.js's
+  "Uncaught Exception" line as a failure. CommonJS implementations only: code Jazzer.js would not instrument is
+  refused (a path or a name containing `node_modules`, `.node` and TypeScript files, `.cjs` files as not verified, and
+  every ES module form, a dynamic `import()` included; Node runs with `--no-require-module` and the harness's
+  preload `fuzz/js/fv_esm_guard.js`; and `fv_diff.js` checks that every function the
+  implementation defines and exports carries the coverage counters (builtins, vendored wrappers and expression-bodied
+  arrows are not checked; classes through their methods); c107b). The driver's SETUP / ORACLE ERROR lines count only with its exit 88, and its exit statuses (86,
+  88) leave through the bridge's `_exit`; an exit 88 keeps no input. The run's bridge, oracle and wrappers are
+  read-only for the campaign and mounted read-only with the Lean runtime and the harness's JS drivers in every fuzz
+  process, in a PID namespace of its own; all of them are digested again before the verdict, and one that cannot be
+  read at the start is ERROR (c102c, c102g, c102h, c106i; test hooks `FV_TEST_HOOK_JS_TREE_EDIT`,
+  `FV_TEST_HOOK_JS_RUN_EDIT` and `FV_TEST_HOOK_JS_DIGEST_UNREADABLE` for c102b, c102c, c102h); CLOSE refuses a js record without those digests or with trees other than their pins (c102d). Ported from the language-pack line of 2026-11-26 onto this release's
+  rules (environment guard, source record, network namespace, tree digests, run-local TMPDIR); new against that port:
+  the per-run install, the classification, the merge path, the `-timeout` passed to Jazzer.js (which otherwise
+  appends `-timeout=5` after the harness's flags), and c152. TypeScript is not compiled by the harness: a TypeScript
+  implementation is coupled through its compiled JavaScript (`docs/LANGUAGES.md`).
+- **The Node influence channel is closed (control c152).** Every Node process of a run (npm, the fuzzers, the
+  classification) runs under `env -i` with an empty home of its own, so a caller's `NODE_OPTIONS`, `NODE_PATH`,
+  `NODE_EXTRA_CA_CERTS`, `npm_config_*`, `JAZZER_*`, a user `.npmrc` and the global folders (`$HOME/.node_modules`)
+  never reach it (the clean re-exec already drops every non-`FV_*` variable; this is a second layer), and a
+  `node_modules` or `package.json` in a directory above the implementation, the binding, the driver or the Jazzer.js
+  tree is ERROR before any build.
 
 <!-- v0.4.2 depaudit: dependency audit notes go here -->
 

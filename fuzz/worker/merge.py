@@ -18,7 +18,7 @@ Rules (every number is validated; nothing missing is ever read as success):
     else the campaign is not countable (ERROR). A batch the guards paused during its corpus replay
     (exit 72, final stats, no INITED yet) counts 0 executions, not an ERROR;
   - a batch that exited 0 or 72 but whose log holds a failure line (a mismatch, a sanitizer or
-    libFuzzer error, a panic, a Python exception, an executor error: e.g. a pause signal that arrived
+    libFuzzer error, a panic, a Python or JavaScript (Jazzer.js) exception, an executor error: e.g. a pause signal that arrived
     while a failure was being reported) is a FAILING batch, never a pass;
   - the statistics are libFuzzer's last final-stats line and its first INITED status line (status
     lines carry "cov:"): the target's own output cannot easily stand in for them.
@@ -34,7 +34,7 @@ MISMATCH, INTERRUPTED = 86, 72
 
 
 FAILURE = re.compile(r"diff-oracle: (MISMATCH|DOMAIN|ORACLE ERROR)|^==[0-9]+==ERROR: |ERROR: (AddressSanitizer|LeakSanitizer|"
-                     r"UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|"
+                     r"UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|^==[0-9]+== Uncaught Exception: |"
                      r"^fv_tron_tvm: (EXECUTOR ERROR|DEPLOYED CODE MISMATCH)|^== Java Exception: ", re.M)
 
 

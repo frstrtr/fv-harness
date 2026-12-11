@@ -1,0 +1,8 @@
+{
+  "name": "fv-jazzer-js",
+  "private": true,
+  "version": "0.0.0",
+  "dependencies": {
+    "@jazzer.js/core": "4.0.0"
+  }
+}

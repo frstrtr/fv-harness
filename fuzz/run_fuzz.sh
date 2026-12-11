@@ -5,7 +5,7 @@
 unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # run_fuzz.sh — differential fuzz campaign (COUPLE stage, Module 5).
 #
-#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm|go|jvm|...]
+#   fuzz/run_fuzz.sh --lean-project DIR --lock LOCKFILE --cmake-dir DIR --target NAME [--lang cpp|rust|python|evm|go|jvm|js]
 #                    [--impl-dir DIR] [--runs N | --time SECONDS] [--corpus DIR]
 #                    [--no-merge] [--out RUNDIR] [--draft] [--cmake-arg -DNAME=VALUE ...]
 #
@@ -110,6 +110,32 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    ERROR (ORACLE ERROR); one of the implementation is a FAIL. fuzz.json "jvm" records the JDK, Jazzer and kotlinc
 #    versions and observed trees, the binding, and the sha256 of the compiled implementation, driver and binding
 #    classes, the JNI bridge and the JVM flags.
+#    --lang js (JavaScript, docs/LANGUAGES.md): the same oracle library, called through the harness's Node-API
+#    bridge (fuzz/js/fv_oracle_napi.c, built with clang against the pinned Node's headers); the harness's driver
+#    fuzz/js/fv_diff.js runs under Jazzer.js (libFuzzer inside Node) and loads CMAKE_DIR/binding.js and the
+#    implementation from --impl-dir; uint64 values are BigInt end to end, a returned value that is not a BigInt in
+#    [0, 2^64) FAILs as "domain: ...", an exception the code throws as "js exception: ...". Node.js is pinned by its
+#    tree (FV_NODE_TREE_SHA256, config/pins.env; $FV_NODE_HOME, default $FV_ROOT/node-$FV_NODE_VERSION). Jazzer.js is
+#    installed per run: `npm ci --offline --ignore-scripts` of the harness's committed fuzz/js/npm/package-lock.json
+#    (an integrity for every package) from a per-run copy of the pinned npm cache ($FV_NPM_CACHE, default
+#    $FV_ROOT/npm-cache), in a network namespace, into RUN/js/jz; the node_modules tree must equal
+#    FV_JAZZERJS_NODE_MODULES_SHA256 and is made read-only; it and the Node.js tree are digested again before the
+#    verdict (a change is ERROR). The driver's SETUP / ORACLE ERROR lines count only with its exit 88 (the
+#    implementation runs in the same process). Every Node process (npm, the fuzzers, the
+#    classification) runs under env -i with HOME=RUN/js/home, so NODE_OPTIONS, NODE_PATH, NODE_EXTRA_CA_CERTS,
+#    npm_config_*, a user .npmrc and the global folders ($HOME/.node_modules) never reach it; a node_modules or
+#    package.json in any directory above the implementation, the binding, the driver or the Jazzer.js tree (which
+#    Node's module search would read) is ERROR before any build (control c152). Labels: classes.js next to
+#    binding.js (fuzz/js/fv_sink.js, fuzz/js/fv_classify.js). fuzz.json "js" records Node, the trees and the lock.
+#    The run's Node-API bridge, oracle library and two wrappers are read-only for the campaign (chmod a-w, and read-only
+#    mounts in every fuzz process, in a PID namespace of its own, with the Lean runtime the oracle loads and the harness's
+#    JS drivers); all of them are digested before the campaign and again before the verdict (a change, or a file that
+#    cannot be read, is ERROR). Code Jazzer.js would not instrument is refused: a physical implementation or binding path
+#    containing "node_modules", any entry inside whose name contains it (other than a vendored node_modules directory),
+#    .mjs/.cjs/.ts/.mts/.cts (not .d.ts) and .node files, a package.json with "type": "module"; Node runs with
+#    --no-require-module and the preload fuzz/js/fv_esm_guard.js (which refuses a dynamic import() and any ES module
+#    outside the Jazzer.js tree), and fv_diff.js checks that the implementation's exported functions carry Jazzer.js's
+#    coverage counters.
 # 3. Regression replay: every file in the persisted corpus must pass.
 # 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
 #    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
@@ -377,6 +403,14 @@ RETAIN_JSON=null
 #     recorded here as "worker:NAME".
 #   FV_TEST_HOOK_SRC_EDIT=REL  after the build, append an empty line to the implementation file REL (a regular file
 #     inside the implementation directory, else ERROR), so the re-check before the verdict must see the change.
+#   FV_TEST_HOOK_JS_TREE_EDIT=REL  (--lang js) after the last process that loads the run's Jazzer.js tree (the
+#     classification), append an empty line to its file REL (a regular file inside RUN/js/jz/node_modules, else ERROR),
+#     so the tree's re-digest before the verdict must see the change.
+#   FV_TEST_HOOK_JS_RUN_EDIT=1  (--lang js) at the same point, append an empty line to the run's Node-API bridge, oracle
+#     library and both wrappers (never the Lean runtime or the harness's drivers), so their re-digest before the verdict
+#     must see the change.
+#   FV_TEST_HOOK_JS_DIGEST_UNREADABLE=1  (--lang js) just before the start digests, make the run's classify wrapper
+#     unreadable, so the start digest must be ERROR.
 # Shell variables, not only the environment: one set in config/hosts.env without export acts all the same.
 TEST_HOOKS_JSON=$(compgen -v | grep -E '^FV_TEST_HOOK_[A-Z0-9_]*$' | grep -vx FV_TEST_HOOK_REHEARSAL_KEY | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(. != ""))')
 # The pre-sign rehearsal's identifier (as in verify_proof.sh): recorded as fuzz.json "rehearsal", not in test_hooks.
@@ -401,7 +435,18 @@ rm -f "$RUN/fuzz.json" "$RUN/fuzz.json.tmp" "$RUN/campaign.log" "$RUN/merge.log"
 # Interrupted, the gate takes its local fuzz processes and workers with it, each with its whole process
 # tree (the remote side: remote_cleanup).
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
-kill_local() { local p; for p in $(jobs -pr); do kill_tree "$p"; done
+# --lang js: the run's own files made read-only for the campaign (its Jazzer.js tree, bridge, oracle and wrappers),
+# writable again after it (verdict(), and the EXIT trap when the run is interrupted), so the run directory can be
+# removed. Each is restored by its own stored path, only while it is no symbolic link and resolves inside the run
+# directory: a link put in its place (or in place of a directory above it) never gets its target chmodded. SIGKILL
+# skips the trap: chmod -R u+w such a run directory before removing it.
+JS_RW=()
+js_restore() { local p rp; rp=$(realpath -- "$RUN" 2>/dev/null) || return 0
+  for p in ${JS_RW[@]+"${JS_RW[@]}"}; do
+    [ -e "$p" ] && [ ! -L "$p" ] || continue
+    case "$(realpath -- "$p" 2>/dev/null)/" in "$rp"/?*) chmod -R u+w -- "$p" 2>/dev/null ;; esac
+  done; }
+kill_local() { local p; for p in $(jobs -pr); do kill_tree "$p"; done; js_restore
   # --lang jvm: the run's compiled classes, bridge and oracle are read-only during the campaign; an interrupted run
   # makes them writable again, as verdict() does, so the run directory stays removable (the pinned toolchain trees stay
   # read-only, as installed). SIGKILL leaves them read-only: chmod -R u+w the run directory before removing it.
@@ -434,12 +479,21 @@ SRC_CHECKED=""   # set by verdict() once the sources are checked again; never in
 JVM_CHECKED=""; JVM_DIGESTS_START=""   # --lang jvm: the same for the JVM's toolchains, classes, bridge and oracle
 JVM_RW=()   # --lang jvm: the run's own files made read-only for the campaign; writable again after it (verdict, EXIT)
 declare -gA JVM_BOUND=()   # --lang jvm: each read-only input as written -> the resolved path it is bound (and digested) at
+JS_NM=""; JS_ND=""; JS_JZ=""   # --lang js: the run's Jazzer.js node_modules (in RUN/js/jz) and the Node.js tree, checked again by verdict()
+JS_DIG=(); JS_DIGESTS_START=""   # --lang js: "name path" of the bridge, oracle, Lean runtime and wrappers; their digests at the start
+js_digests() { local e; for e in ${JS_DIG[@]+"${JS_DIG[@]}"}; do echo "${e%% *} $(sha256sum < "${e#* }" 2>/dev/null | cut -d' ' -f1)"; done; }
 verdict() { # verdict EXIT VERDICT DETAIL
   # The sources again: what fuzz.json records must be what was built and run.
   if [ -n "${SRC_JSON_START:-}" ] && [ -z "$SRC_CHECKED" ]; then
-    SRC_CHECKED=1
+    SRC_CHECKED=1; local jnow
     if [ "$(src_json)" != "$SRC_JSON_START" ]; then
       set -- 3 ERROR "the implementation or binding files changed during the campaign (fuzz.json records them as they were at the start)"
+    elif [ -n "${JS_NM:-}" ] && [ "$("$HERE/../scripts/tree_digest.sh" "$JS_NM" 2>&1)" != "$FV_JAZZERJS_NODE_MODULES_SHA256" ]; then
+      set -- 3 ERROR "the run's Jazzer.js tree $JS_NM changed during the campaign (it is no longer FV_JAZZERJS_NODE_MODULES_SHA256)"
+    elif [ -n "${JS_ND:-}" ] && [ "$("$HERE/../scripts/tree_digest.sh" "$JS_ND" 2>&1)" != "$FV_NODE_TREE_SHA256" ]; then
+      set -- 3 ERROR "the Node.js tree $JS_ND changed during the campaign (it is no longer FV_NODE_TREE_SHA256)"
+    elif [ -n "$JS_DIGESTS_START" ] && jnow=$(js_digests) && [ "$jnow" != "$JS_DIGESTS_START" ]; then
+      set -- 3 ERROR "the run's Node-API bridge, oracle, Lean runtime or wrappers changed during the campaign ($(LC_ALL=C comm -13 <(LC_ALL=C sort <<< "$JS_DIGESTS_START") <(LC_ALL=C sort <<< "$jnow") | cut -d' ' -f1 | tr '\n' ' ' | sed 's/ $//')): fuzz.json records them as they were at the start"
     fi
   fi
   # --lang jvm: the toolchain trees, the compiled classes, the JNI bridge and the oracle again (a change is ERROR); then
@@ -467,6 +521,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
       || echo '{"labels_only": true, "error": "coverage report failed"}' > "$RUN/tron-tvm/coverage.json"
     EVM_JSON=$(jq -c --slurpfile c "$RUN/tron-tvm/coverage.json" '. + {contract_coverage: $c[0]}' <<< "$EVM_JSON")
   fi
+  if [ -n "${JS_JZ:-}" ]; then   # --lang js: read-only through the campaign (recorded, informational: neither the PASS
+    # check nor CLOSE requires it), then the run's own files writable again so the run can be removed (js_restore)
+    local ro=true; { [ -L "$JS_JZ" ] || [ -n "$(find "$JS_JZ" ! -type l -perm -u+w -print -quit 2>/dev/null)" ]; } && ro=false
+    EVM_JSON=$(jq -c --argjson r "$ro" 'if type == "object" then . + {jazzer_tree_read_only_at_verdict: $r} else . end' <<< "${EVM_JSON:-null}")
+  fi
+  js_restore
   local v="$2"; [ "$draft" -eq 1 ] && v="DRAFT $2"
   # Large JSON parts go through files: an argument over the kernel's 128 KiB limit would fail jq.
   local J="$RUN/.verdict-parts"; mkdir -p "$J"
@@ -489,10 +549,13 @@ verdict() { # verdict EXIT VERDICT DETAIL
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" then null else $evm end),
+      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
-      go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
+      go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
+        and (.lang != "js" or (.verdict | test("PASS") | not)
+             or (.js.node_tree_sha256 and .js.node_modules_sha256 and .js.package_lock_sha256
+                 and ([.js.napi_bridge_sha256, .js.oracle_sha256, .js.lean_runtime_sha256] | all(type == "string" and test("^[0-9a-f]{64}$")))))
         and (.lang != "tron-tvm" or (.verdict | test("PASS") | not)
              or (.tron_tvm.java_tron_commit and .tron_tvm.chain_profile.sha256 and .tron_tvm.driver_config
                  and .tron_tvm.classpath_manifest_sha256 and .tron_tvm.jdk_tree_sha256
@@ -1377,7 +1440,155 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     jvm_run() { capped bwrap --dev-bind / / --unshare-net --bind "$TMPDIR" /tmp "${jro[@]}" -- "$@"; }
     impl="$impl_dir"
     ;;
-  *) verdict 3 ERROR "unknown --lang $lang (cpp|go|rust|python|evm|tron-tvm|ton-tvm|jvm)" ;;
+  js)
+    # JavaScript (docs/LANGUAGES.md; see the header): Jazzer.js on the pinned Node.js, the harness's loop
+    # (fuzz/js/fv_diff.js), the project's fuzz/binding.js, the oracle through the harness's Node-API bridge.
+    nd="${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}"
+    [ -x "$nd/bin/node" ] && [ -f "$nd/lib/node_modules/npm/bin/npm-cli.js" ] || verdict 3 ERROR "Node.js not installed at $nd (docs/LANGUAGES.md)"
+    nd="$(cd "$nd" && pwd -P)"; env_path node "$nd"   # the physical tree: what is digested is what runs
+    for v in FV_NODE_TREE_SHA256 FV_JAZZERJS_NODE_MODULES_SHA256; do
+      [[ "${!v:-}" =~ ^[0-9a-f]{64}$ ]] || verdict 3 ERROR "$v is not set to a sha256 (config/pins.env): the Node.js and Jazzer.js trees must be pinned"
+    done
+    env_tree node "$nd" "$FV_NODE_TREE_SHA256"
+    JS_ND="$nd"
+    npc="${FV_NPM_CACHE:-$FV_ROOT/npm-cache}"
+    [ -d "$npc/_cacache" ] && [ ! -L "$npc/_cacache" ] || verdict 3 ERROR "no npm cache at $npc/_cacache (docs/LANGUAGES.md: the pinned Jazzer.js packages)"
+    npc="$(cd "$npc" && pwd -P)"; env_path npm_cache "$npc"
+    impl_dir="$SRC_IMPL_DIR"
+    bnd="$cmake_dir/binding.js"
+    [ -f "$bnd" ] || verdict 3 ERROR "no JS binding $bnd"
+    # The loop is the harness's (fuzz/js/fv_diff.js): neither the binding nor the implementation exports a fuzz target.
+    # (captured, not piped into grep -q: under pipefail a match could end grep -r with SIGPIPE and read as no match)
+    own=$(grep -rlE '(module\.)?exports\.fuzz[[:space:]]*=|exports[[:space:]]*=[[:space:]]*\{[^}]*\bfuzz\b' "$bnd" "$impl_dir" \
+         --include='*.js' --include='*.cjs' --include='*.mjs' --exclude-dir=node_modules 2>/dev/null)
+    if [ -n "$own" ]; then
+      verdict 3 ERROR "the JS binding or implementation must not export a fuzz target of its own (fuzz/js/fv_diff.js drives the fuzzer)"
+    fi
+    # Code the pinned Jazzer.js would not instrument gets no coverage guidance, and a campaign over it would PASS without
+    # saying so: refused before any build (control c107b). An implementation or binding directory whose physical path
+    # contains "node_modules" (Jazzer.js 4.0.0 excludes every file whose path contains that text, a substring test), and
+    # any entry inside them whose name contains it, other than a directory named exactly node_modules (vendored code, not
+    # instrumented either; docs/LANGUAGES.md); native addons (.node); TypeScript (.ts/.mts/.cts; .d.ts declarations are
+    # allowed, Node never runs them); .cjs files, as not verified; and ES modules (.mjs files, a package.json with
+    # "type": "module"), which the JS pack does not support in this release ("use CommonJS"). At run time Node has
+    # require() of ES modules turned off (--no-require-module), the preload fuzz/js/fv_esm_guard.js refuses a dynamic
+    # import() and any ES module outside the Jazzer.js tree, and fv_diff.js checks the implementation's exported
+    # functions for Jazzer.js's coverage counters.
+    for d in "$impl_dir" "$cmake_dir"; do
+      case "$(cd "$d" && pwd -P)" in
+        *node_modules*) verdict 3 ERROR "the JS implementation or binding directory $(cd "$d" && pwd -P) has \"node_modules\" in its path: Jazzer.js would not instrument it" ;;
+      esac
+    done
+    unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o -name '*node_modules*' -print 2>/dev/null | LC_ALL=C sort | head -3 | tr '\n' ' ')
+    [ -z "$unins" ] || verdict 3 ERROR "entries in the JS implementation or binding whose names contain \"node_modules\" (Jazzer.js would not instrument them): ${unins% }"
+    unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o -name '*.mjs' -print 2>/dev/null | LC_ALL=C sort | head -3 | tr '\n' ' ')
+    [ -z "$unins" ] || verdict 3 ERROR "${unins% }: ES modules are not supported by the JS pack in this release; use CommonJS"
+    unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o \( -name '*.cjs' -o -name '*.mts' -o -name '*.cts' -o \( -name '*.ts' ! -name '*.d.ts' \) -o -name '*.node' \) -print 2>/dev/null \
+            | LC_ALL=C sort | head -3 | tr '\n' ' ')
+    [ -z "$unins" ] || verdict 3 ERROR ".cjs, TypeScript or native addon files in the JS implementation or binding (CommonJS .js only): ${unins% }"
+    unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o -name package.json -type f -print 2>/dev/null | LC_ALL=C sort | while IFS= read -r f; do
+              t=$(jq -r 'if type == "object" then (.type // "") else "not an object" end' "$f" 2>/dev/null) || t="not JSON"
+              [ "$t" = module ] || [ "$t" = "not an object" ] || [ "$t" = "not JSON" ] && echo "$f ($t)"
+            done | head -3 | tr '\n' ' ')
+    [ -z "$unins" ] || verdict 3 ERROR "${unins% }: ES modules are not supported by the JS pack in this release; use CommonJS (a package.json in the JS implementation or binding declares them, or does not read)"
+    J="$RUN/js"; chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; mkdir -p "$J/home" "$J/jz" || verdict 3 ERROR "cannot create $J"
+    # Node's module search reads every directory above a module (node_modules, package.json): none may hold either,
+    # above the implementation, the binding, the harness's driver or the run's Jazzer.js tree.
+    anc=$(for d in "$impl_dir" "$cmake_dir" "$(cd "$HERE/js" && pwd -P)" "$J/jz"; do
+            a=$(dirname "$d"); while :; do
+              for n in node_modules package.json; do { [ -e "$a/$n" ] || [ -L "$a/$n" ]; } && echo "${a%/}/$n"; done
+              [ "$a" = / ] && break; a=$(dirname "$a")
+            done
+          done | LC_ALL=C sort -u | head -5 | tr '\n' ' ')
+    [ -z "$anc" ] || verdict 3 ERROR "Node would read ${anc% } (above the implementation, binding, driver or Jazzer.js tree): remove it or move the project (control c152)"
+    # Every Node process: a fixed environment (env -i), a home of its own (no user .npmrc, no global folders).
+    nenv=(/usr/bin/env -i HOME="$J/home" PATH="$nd/bin:/usr/bin:/bin" TMPDIR="$TMPDIR" LC_ALL=C.UTF-8)
+    cp -- "$HERE/js/npm/package.json" "$HERE/js/npm/package-lock.json" "$J/jz/" && mkdir -- "$J/npm-cache" && cp -r -- "$npc/_cacache" "$J/npm-cache/" && chmod -R u+w -- "$J/npm-cache" \
+      || verdict 3 ERROR "cannot copy the npm project or the npm cache into $J"
+    if ! (cd "$J/jz" && capped_off "${nenv[@]}" "$nd/bin/node" "$nd/lib/node_modules/npm/bin/npm-cli.js" ci --offline --ignore-scripts \
+            --no-audit --no-fund --no-update-notifier --cache "$J/npm-cache" --userconfig "$J/home/.npmrc") > "$J/npm-ci.log" 2>&1; then
+      verdict 3 ERROR "npm ci --offline of fuzz/js/npm/package-lock.json from $npc failed: $(grep -m1 -E 'npm error (code|request|[A-Za-z])' "$J/npm-ci.log" | cut -c1-200)"
+    fi
+    rm -rf -- "$J/npm-cache"
+    cmp -s "$HERE/js/npm/package-lock.json" "$J/jz/package-lock.json" || verdict 3 ERROR "npm ci changed the package-lock.json"
+    env_tree jazzer_js_node_modules "$J/jz/node_modules" "$FV_JAZZERJS_NODE_MODULES_SHA256"
+    JS_JZ="$J/jz"; JS_RW=("$JS_JZ")   # set before the chmod: an interrupt from here on restores it
+    chmod -R a-w -- "$J/jz" || verdict 3 ERROR "cannot make $J/jz read-only"   # re-digested by verdict(), then made writable again
+    JS_NM="$J/jz/node_modules"
+    jcli="$J/jz/node_modules/@jazzer.js/core/dist/cli.js"; [ -f "$jcli" ] || verdict 3 ERROR "no Jazzer.js command line at $jcli"
+    env_tool node "$("${nenv[@]}" "$nd/bin/node" --version 2>&1)"
+    env_tool jazzer_js "$(jq -r .version "$J/jz/node_modules/@jazzer.js/core/package.json" 2>&1)"
+    chmod u+w -- "$RUN/build/lib${target}_oracle.so" 2>/dev/null   # a reused --out after a SIGKILL: left read-only
+    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+      verdict 3 ERROR "oracle build failed (see $LOG)"
+    fi
+    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    capped_off clang -shared -fPIC -O2 -I"$nd/include/node" "$HERE/js/fv_oracle_napi.c" -ldl -o "$J/fv_oracle_napi.node" >> "$LOG" 2>&1 \
+      || verdict 3 ERROR "the Node-API bridge did not build (see $LOG)"
+    EVM_JSON=$(jq -nc --arg n "$("${nenv[@]}" "$nd/bin/node" --version 2>&1)" --arg nt "$(jq -r .trees.node.sha256 <<< "$ENV_JSON")" \
+      --arg mt "$(jq -r .trees.jazzer_js_node_modules.sha256 <<< "$ENV_JSON")" --arg ntp "$FV_NODE_TREE_SHA256" --arg mtp "$FV_JAZZERJS_NODE_MODULES_SHA256" \
+      --arg jv "$(jq -r .version "$J/jz/node_modules/@jazzer.js/core/package.json")" --arg pl "$(sha256sum < "$HERE/js/npm/package-lock.json" | cut -d' ' -f1)" \
+      --arg npm "$("${nenv[@]}" "$nd/bin/node" "$nd/lib/node_modules/npm/bin/npm-cli.js" --version 2>&1)" \
+      --arg dr "$(cat "$HERE/js/fv_diff.js" "$HERE/js/fv_input.js" | sha256sum | cut -d' ' -f1)" \
+      '{node: $n, node_tree_sha256: $nt, node_tree_pin: $ntp, jazzer_js: $jv, node_modules_sha256: $mt, node_modules_pin: $mtp,
+        package_lock_sha256: $pl, npm: $npm,
+        install: "npm ci --offline --ignore-scripts (per run, pinned cache copied)", driver_sha256: $dr,
+        environment: "env -i: HOME, PATH, TMPDIR, LC_ALL and the driver'"'"'s FV_* only"}')
+    # The wrapper: Jazzer.js takes corpus paths before "--" and libFuzzer flags after it; libFuzzer's -timeout is also
+    # given as Jazzer.js's own --timeout (milliseconds), which it would otherwise append as -timeout=5 after ours.
+    js_wrapper() { # js_wrapper OUT DRIVER EXTRA_ENV...
+      local o="$1" drv="$2"; shift 2
+      # A reused --out holds the previous run's wrapper (read-only after a SIGKILL): removed first, and the write checked.
+      rm -f -- "$o" && { echo '#!/bin/bash -p'
+        echo 'p=(); f=(); t=()'
+        echo 'for a in "$@"; do case "$a" in -timeout=*) f+=("$a"); t=(--timeout=$(( ${a#-timeout=} * 1000 ))) ;; -*) f+=("$a") ;; *) p+=("$a") ;; esac; done'
+        echo 'e=(); for v in FV_FUZZ_ARTIFACT_DIR FV_FUZZ_WORKER FV_CLASSIFY FV_CLASSIFY_RENDER FV_CLASSIFY_RETAIN; do [ -z "${!v+x}" ] || e+=("$v=${!v}"); done'
+        printf 'exec %s "${e[@]}"' "$(printf '%q ' "${nenv[@]}")"
+        printf ' %q' FV_BINDING="$bnd" FV_ORACLE_SO="$so" FV_ORACLE_NAPI="$J/fv_oracle_napi.node" FV_JS_TREE="$J/jz" "$@" \
+          "$nd/bin/node" --no-require-module --require "$HERE/js/fv_esm_guard.js" "$jcli" "$drv"
+        echo ' "${p[@]}" --sync "${t[@]}" -- "${f[@]}"'
+      } > "$o" && chmod +x "$o" || verdict 3 ERROR "cannot write the JS wrapper $o"
+    }
+    # Wrappers a previous run left in a reused --out (the classify one too, when this run has none) never survive.
+    rm -f -- "$RUN/fuzz-$target" "$RUN/classify-$target" || verdict 3 ERROR "cannot remove a previous run's JS wrapper in $RUN"
+    BIN="$RUN/fuzz-$target"
+    js_wrapper "$BIN" "$HERE/js/fv_diff.js" FV_IMPL_DIR="$impl_dir"
+    # The labels-only replay (fuzz/js/fv_classify.js): its own wrapper, never the implementation.
+    if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
+      BIN_CLS="$RUN/classify-$target"
+      js_wrapper "$BIN_CLS" "$HERE/js/fv_classify.js" FV_CLASSES_JS="$cmake_dir/classes.js"
+      CLS_FILE=(--classes-file "$cmake_dir/classes.js")
+    fi
+    # The run's own inputs of every Node process after the install: the bridge, the oracle and the wrappers are
+    # read-only from here on (chmod a-w, made writable again by js_restore), and every fuzz process sees them, the Lean
+    # runtime the oracle loads (the pinned toolchain's libleanshared.so) and the harness's JS drivers through read-only
+    # mounts (js_run), in a PID namespace of its own (no /proc/<pid>/root of a process outside it). All of them are
+    # digested now and again by verdict(); a change is ERROR naming it, and a file that cannot be read is ERROR now
+    # (controls c102c, c102g, c102h, c106i).
+    lrt="$LEAN_TC/lib/lean/libleanshared.so"; [ -f "$lrt" ] || verdict 3 ERROR "no Lean runtime $lrt"
+    JS_DIG=("napi_bridge $J/fv_oracle_napi.node" "oracle $so" "lean_runtime $lrt" "wrapper_fuzz $BIN")
+    [ -z "${BIN_CLS:-}" ] || JS_DIG+=("wrapper_classify $BIN_CLS")
+    for jt in fv_diff fv_input fv_classify fv_sink fv_esm_guard; do JS_DIG+=("driver_$jt $HERE/js/$jt.js"); done
+    JS_RW+=("$J/fv_oracle_napi.node" "$so" "$BIN" ${BIN_CLS:+"$BIN_CLS"})
+    chmod a-w -- "$J/fv_oracle_napi.node" "$so" "$BIN" ${BIN_CLS:+"$BIN_CLS"} || verdict 3 ERROR "cannot make the run's bridge, oracle or wrappers read-only"
+    # By physical path: bwrap cannot make a mount point through a symbolic link (an FV_ROOT whose elan is a link).
+    jsro=(); for je in "${JS_DIG[@]}"; do
+      jt="${je#* }"; jp=$(realpath -e -- "$jt") || verdict 3 ERROR "cannot resolve $jt for its read-only mount"; jsro+=(--ro-bind "$jp" "$jp"); done
+    js_run() { capped bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc "${jsro[@]}" -- "$@"; }
+    if [ -n "${FV_TEST_HOOK_JS_DIGEST_UNREADABLE:-}" ] && [ -n "${BIN_CLS:-}" ]; then   # controls only (recorded in test_hooks)
+      chmod a-r -- "$BIN_CLS" || verdict 3 ERROR "FV_TEST_HOOK_JS_DIGEST_UNREADABLE: cannot make $BIN_CLS unreadable"
+    fi
+    JS_DIGESTS_START=$(js_digests)
+    nodig=$(awk 'NF < 2 { printf "%s ", $1 }' <<< "$JS_DIGESTS_START")
+    [ -z "$nodig" ] || verdict 3 ERROR "cannot read the run's ${nodig% } for its digest"
+    dg() { awk -v k="$1" '$1 == k { print $2 }' <<< "$JS_DIGESTS_START"; }
+    EVM_JSON=$(jq -c --arg br "$(dg napi_bridge)" --arg os "$(dg oracle)" --arg lr "$(dg lean_runtime)" \
+      '. + {napi_bridge_sha256: $br, oracle_sha256: $os, lean_runtime_sha256: $lr,
+            node_flags: "--no-require-module --require fuzz/js/fv_esm_guard.js",
+            rechecked_at_verdict: "the Node.js and Jazzer.js trees, the bridge, the oracle, the Lean runtime, the wrappers and the harness JS drivers are digested again before the verdict; a change is ERROR"}' <<< "$EVM_JSON")
+    impl="$impl_dir"
+    ;;
+  *) verdict 3 ERROR "unknown --lang $lang (cpp|go|rust|python|evm|tron-tvm|ton-tvm|jvm|js)" ;;
 esac
 classify_line_in() { # a verdict log must never come from the classify build
   local f; for f in "$@"; do [ -f "$f" ] && grep -q 'diff-oracle: CLASSIFY BUILD' "$f" && return 0; done; return 1
@@ -1421,7 +1632,7 @@ classify() { # classify corpus|findings — labels only; sets CLASSES_JSON, neve
 }
 
 fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or nothing
-  local l="$1"
+  local l="$1" jsf
   if grep -q 'diff-oracle: DOMAIN' "$l"; then  # Python: a value outside the declared integer width
     echo "domain: $(grep -m1 -oE 'diff-oracle: DOMAIN at step [0-9]+ \(.*\)' "$l" | sed 's/^diff-oracle: DOMAIN //' | cut -c1-140)"
   elif grep -q 'diff-oracle: MISMATCH' "$l"; then echo "oracle/implementation mismatch"
@@ -1440,6 +1651,10 @@ fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or not
       seen { if (match($0, /^Caused by: [A-Za-z_$][A-Za-z0-9_.$]*/)) { print substr($0, 12, RLENGTH - 11); exit }
              if ($0 !~ /^[ \t]/) exit }' "$l")
     echo "java exception: $(grep -m1 '^== Java Exception: ' "$l" | sed 's/^== Java Exception: //' | cut -c1-150)${cause:+ (caused by $cause)}"
+  elif grep -qE '^==[0-9]+== Uncaught Exception: ' "$l"; then  # JavaScript (Jazzer.js): an exception the code threw
+    echo "js exception: $(grep -m1 -E '^==[0-9]+== Uncaught Exception: ' "$l" | sed -E 's/^==[0-9]+== Uncaught Exception: //' | cut -c1-150)"
+  elif [ "$lang" = js ] && jsf=$(grep -E '^==[0-9]+== ' "$l" | grep -vE '^==[0-9]+== (ERROR|WARNING|INFO|NOTE|SUMMARY):') && [ -n "$jsf" ]; then  # a Jazzer.js bug detector
+    echo "js finding: $(head -1 <<< "$jsf" | sed -E 's/^==[0-9]+== //' | cut -c1-150)"
   elif grep -q "panicked at" "$l"; then  # Rust: overflow checks, explicit panics, unwraps
     echo "panic: $(grep -m1 -A1 'panicked at' "$l" | tr '\n' ' ' | sed -E "s/^thread '[^']*' //" | cut -c1-160)"
   elif grep -q '^panic: ' "$l" && grep -qE '^goroutine [0-9]+ .*\[running' "$l"; then  # Go: a panic the code did not recover (the
@@ -1479,6 +1694,8 @@ if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
 fi
 # --lang jvm: offline too, with the run's own /tmp and the JVM's inputs read-only (jvm_run, above).
 [ "$lang" != jvm ] || { CAP_BIN=jvm_run; CAP_CLS=jvm_run; }
+# --lang js: offline too, with the run's bridge, oracle, wrappers and the Lean runtime read-only (js_run, above).
+[ "$lang" != js ] || { CAP_BIN=js_run; CAP_CLS=js_run; }
 if [ -n "${FV_TEST_HOOK_SRC_EDIT:-}" ]; then   # controls only (recorded in test_hooks): a writer after the build
   he="$SRC_IMPL_DIR/$FV_TEST_HOOK_SRC_EDIT"
   case "$(realpath -m "$he")/" in "$(realpath "$SRC_IMPL_DIR")"/?*) ;; *) verdict 3 ERROR "FV_TEST_HOOK_SRC_EDIT names a path outside the implementation directory" ;; esac
@@ -1502,7 +1719,10 @@ if [ $replay_rc -eq 0 ] && [ -z "$(replay_runs "$RUN/replay.log")" ]; then
   verdict 3 ERROR "the regression replay exited 0 before running every input (no INITED line, or fewer runs than inputs): the implementation ended the process (os.Exit or log.Fatal in Go?); see $RUN/replay.log"
 fi
 classify_line_in "$RUN/replay.log" && verdict 3 ERROR "the replay ran a classify build, which never compares"
-executor_verdict() { # executor_verdict LOG: an executor failure is ERROR / BLOCKED, never a finding
+executor_verdict() { # executor_verdict LOG [EXIT]: an executor failure is ERROR / BLOCKED, never a finding
+  # --lang js: the driver's ORACLE ERROR / SETUP ERROR lines count only with the driver's exit 88 (the implementation
+  # runs in the same process and could print either line itself).
+  local js88=1; [ "$lang" = js ] && [ "${2:-}" != 88 ] && js88=0
   if grep -q '^fv_ton_tvm: DEPLOYED CODE MISMATCH' "$1"; then
     verdict 2 BLOCKED "$(grep -m1 '^fv_ton_tvm: DEPLOYED CODE MISMATCH' "$1" | sed 's/^fv_ton_tvm: //' | cut -c1-200)"
   elif grep -q '^fv_ton_tvm: EXECUTOR ERROR' "$1"; then
@@ -1513,8 +1733,10 @@ executor_verdict() { # executor_verdict LOG: an executor failure is ERROR / BLOC
     verdict 2 BLOCKED "$(grep -m1 '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1" | sed 's/^fv_tron_tvm: //' | cut -c1-200)"
   elif grep -q '^fv_tron_tvm: EXECUTOR ERROR' "$1"; then
     verdict 3 ERROR "TRON-TVM reference executor: $(grep -m1 '^fv_tron_tvm: EXECUTOR ERROR' "$1" | sed 's/^fv_tron_tvm: EXECUTOR ERROR: //' | cut -c1-200)"
-  elif grep -q '^diff-oracle: ORACLE ERROR' "$1"; then
+  elif [ $js88 = 1 ] && grep -q '^diff-oracle: ORACLE ERROR' "$1"; then
     verdict 3 ERROR "oracle: $(grep -m1 '^diff-oracle: ORACLE ERROR' "$1" | sed 's/^diff-oracle: ORACLE ERROR: //' | cut -c1-200)"
+  elif [ $js88 = 1 ] && grep -q '^diff-oracle: SETUP ERROR' "$1"; then   # --lang js: the binding, implementation or bridge did not load
+    verdict 3 ERROR "setup: $(grep -m1 '^diff-oracle: SETUP ERROR' "$1" | sed 's/^diff-oracle: SETUP ERROR: //' | cut -c1-200)"
   elif [ "$lang" = tron-tvm ] && grep -q 'ERROR: libFuzzer: timeout' "$1"; then
     # The contract's own execution is bounded by energy; an input over the per-input timeout means the
     # reference executor was slow (JVM, trace, host), not a contract finding: ERROR, nothing kept.
@@ -1522,7 +1744,7 @@ executor_verdict() { # executor_verdict LOG: an executor failure is ERROR / BLOC
   fi
 }
 if [ $replay_rc -ne 0 ]; then
-  executor_verdict "$RUN/replay.log"
+  executor_verdict "$RUN/replay.log" "$replay_rc"
   cp "$RUN/replay.log" "$RUN/campaign.log"
   classify findings
   rkind=$(fail_kind "$RUN/replay.log")
@@ -1824,7 +2046,7 @@ classify_line_in "$RUN/campaign.log" && verdict 3 ERROR "the campaign ran a clas
 mrc=$(jq -r .rc <<< "$MERGE")
 if [ "$mrc" = 1 ]; then
   flog=$(jq -r .fail.log <<< "$MERGE"); fw=$(jq -r .fail.worker <<< "$MERGE"); rc=$(jq -r .fail.exit <<< "$MERGE")
-  executor_verdict "$flog"
+  executor_verdict "$flog" "$rc"
   keep_reproducers
   classify findings
   kind=$(fail_kind "$flog")
@@ -1973,7 +2195,7 @@ retention() {
     RETAIN_JSON=$(jq -c --argjson r "$rn" '.replay_runs = $r' <<< "$RETAIN_JSON")
   fi
   if [ $rr -ne 0 ]; then
-    executor_verdict "$RUN/retain-replay.log"
+    executor_verdict "$RUN/retain-replay.log" "$rr"
     cat "$RUN/retain-replay.log" >> "$RUN/campaign.log"
     # The verdict binary can die inside libFuzzer's crash handler too (clang 18's ASan) and leave no reproducer: every
     # input this replay ran is then kept as a candidate (the failing one is among them; libFuzzer did not name it).
@@ -2010,10 +2232,10 @@ if [ "$merge" -eq 1 ]; then
   mrc=$?
   classify_line_in "$RUN/merge.log" && verdict 3 ERROR "the merge ran a classify build"
   a1=$(find "$RUN/artifacts" -maxdepth 1 -type f ! -name '*slow-unit-*' | wc -l)
-  executor_verdict "$RUN/merge.log"   # TRON-TVM: the executor's failure is ERROR / BLOCKED, never a finding
+  executor_verdict "$RUN/merge.log" "$mrc"   # TRON-TVM: the executor's failure is ERROR / BLOCKED, never a finding
   # A finding (mismatch, sanitizer, panic, exception, timeout, OOM, deadly signal) or a new artifact: FAIL,
   # the reproducer joins the corpus. An inner process that died without a finding: ERROR.
-  if grep -qE 'diff-oracle: (MISMATCH|DOMAIN)|ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|^== Java Exception: ' "$RUN/merge.log" \
+  if grep -qE 'diff-oracle: (MISMATCH|DOMAIN)|ERROR: (AddressSanitizer|LeakSanitizer|UndefinedBehaviorSanitizer|libFuzzer)|runtime error:|panicked at|Uncaught Python exception|^== Java Exception: |^==[0-9]+== Uncaught Exception: ' "$RUN/merge.log" \
      || [ "$a1" -gt "$a0" ]; then
     keep_reproducers
     classify findings
@@ -2033,4 +2255,16 @@ tron_tvm_observed   # and the merge's
 ton_tvm_observed
 # 6. Edge-case classification (labels only).
 classify corpus
+if [ -n "${FV_TEST_HOOK_JS_TREE_EDIT:-}" ] && [ -n "$JS_NM" ]; then   # controls only (recorded in test_hooks)
+  he="$JS_NM/$FV_TEST_HOOK_JS_TREE_EDIT"
+  case "$(realpath -m "$he")/" in "$(realpath "$JS_NM")"/?*) ;; *) verdict 3 ERROR "FV_TEST_HOOK_JS_TREE_EDIT names a path outside the Jazzer.js tree" ;; esac
+  [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_JS_TREE_EDIT names no regular file in the Jazzer.js tree"
+  chmod u+w -- "$he" && printf '\n' >> "$he"
+fi
+if [ -n "${FV_TEST_HOOK_JS_RUN_EDIT:-}" ] && [ ${#JS_DIG[@]} -gt 0 ]; then   # controls only (recorded in test_hooks)
+  for je in "${JS_DIG[@]}"; do
+    case "${je%% *}" in napi_bridge|oracle|wrapper_fuzz|wrapper_classify) ;; *) continue ;; esac   # the run's own files only
+    he="${je#* }"; chmod u+w -- "$he" && printf '\n' >> "$he" && chmod a-w -- "$he" || verdict 3 ERROR "FV_TEST_HOOK_JS_RUN_EDIT: cannot append to $he"
+  done
+fi
 verdict 0 PASS "no mismatch"
