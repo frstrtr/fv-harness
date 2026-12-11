@@ -24,7 +24,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Core harness
 
-(The language packs and the dependency audit have their own entries below.)
+(The language packs have their own entries below.)
 
 - **Spec checkers against a hostile spec.** `prover/FvSpecCheck.lean` and `prover/FvMutCheck.lean` are elaborated
   against the toolchain alone and import the Challenge at run time; their inputs are JSON values, never Lean source,
@@ -352,8 +352,6 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   never reach it (the clean re-exec already drops every non-`FV_*` variable; this is a second layer), and a
   `node_modules` or `package.json` in a directory above the implementation, the binding, the driver or the Jazzer.js
   tree is ERROR before any build.
-
-<!-- v0.4.2 depaudit: dependency audit notes go here -->
 
 ### Fixed
 
