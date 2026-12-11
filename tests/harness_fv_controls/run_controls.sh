@@ -855,6 +855,10 @@ collect c155 "$OUT/c155.out" $rc155 c155_tty_foreground c155b_tty_background
 # Control 161: this file's collect keeps a control's ERROR line as ERROR (tests/harness_fv_controls/c161_collect_error.sh).
 "$ROOT/tests/harness_fv_controls/c161_collect_error.sh" "$OUT/c161" > "$OUT/c161.out" 2>&1; rc161=$?
 collect c161 "$OUT/c161.out" $rc161 c161_collect_error
+# Control 165: CLOSE stops at the Go, JVM and JS record checks: an incomplete record's own refusal is the task's last
+# history entry, with no closure (tests/harness_fv_controls/c165_close_lang_records.sh).
+"$ROOT/tests/harness_fv_controls/c165_close_lang_records.sh" "$OUT/c165" > "$OUT/c165.out" 2>&1; rc165=$?
+collect c165 "$OUT/c165.out" $rc165 c165_close_lang_records
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
