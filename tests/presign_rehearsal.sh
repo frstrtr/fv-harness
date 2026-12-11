@@ -12,6 +12,8 @@
 #      the real trees through the shared inodes; instead the runner lists every file of the real trees (inode, size,
 #      mode, mtime, ctime) after linking and again at the end, and a difference is WRONG); tasks, work, runs and the lock store are new and empty. Nothing outside R is written, except the scratch
 #      of the real harness's record (formal_task.py harness makes and removes FV_ROOT/tmp/harness.XXXXXX).
+#      The root (its hard links into the real trees) is removed when the runner ends, however it ends; R keeps the
+#      logs and the tree listings (FV_REHEARSAL_KEEP_ROOT=1 keeps the root, on purpose).
 #   2. The key is generated in a mktemp mode-700 directory inside R/root, and shredded by an EXIT trap (on success,
 #      failure or a signal) right after the 9 locks are signed; the runner then checks that no key file remains.
 #   3. It is trusted only via the copy's own config/signer_pins.txt and locks/*.allowed_signers, written in R. The real
@@ -74,6 +76,16 @@ say "real trust files before: $(sha256sum <<< "$BEFORE" | cut -c1-16) ($(wc -l <
 
 # --- the FV_ROOT copy ----------------------------------------------------------------------------------------------
 RT="$R/root"; mkdir -p "$RT/harness" "$RT/tasks" "$RT/work" "$RT/runs" "$RT/run" "$RT/logs" "$RT/lock-store"
+# The root holds hard links into the real toolchain trees: it is removed when the runner ends, however it ends
+# (FV_REHEARSAL_KEEP_ROOT=1 keeps it, on purpose), so no retained root keeps a live link a later tool could write
+# through. Only the root: R keeps the logs and the tree listings. Directories are made writable first, never a file
+# (a chmod of a linked file changes the real inode). The EXIT trap shreds the key first (shred_key, below).
+remove_root() { local rr rd; rr=$(realpath -e -- "$RT" 2>/dev/null) || return 0; rd=$(realpath -e -- "$R" 2>/dev/null) || return 1
+  [ "$rr" = "$rd/root" ] || { say "WRONG: the root $RT does not resolve to R/root; not removed"; return 1; }
+  find "$rr" -type d ! -perm -u+w -exec chmod u+w -- {} + 2>/dev/null
+  rm -rf -- "${rr:?}"; [ ! -e "$rr" ]; }
+on_exit() { declare -F shred_key > /dev/null && shred_key; [ "${FV_REHEARSAL_KEEP_ROOT:-0}" = 1 ] || remove_root > /dev/null 2>&1; return 0; }
+trap on_exit EXIT; trap 'exit 130' INT TERM HUP
 if [ -f "$H/DEPLOYED_COMMIT" ]; then   # a deployment: exactly its manifest's files (clean, checked above)
   (cd "$H" && cut -d' ' -f3- DEPLOYED_MANIFEST.sha256 | tr '\n' '\0' | xargs -0 cp --parents -p -t "$RT/harness" --) || die "copy"
   cp -p "$H/DEPLOYED_COMMIT" "$H/DEPLOYED_MANIFEST.sha256" "$RT/harness/"
@@ -112,7 +124,7 @@ say "real toolchain trees listed: $TREES_BEFORE ($(wc -l < "$R/trees-before.txt"
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
 K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
 shred_key() { [ -d "$K" ] && { find "$K" -type f -exec shred -u -- {} + 2>/dev/null; rmdir "$K" 2>/dev/null; }; return 0; }
-trap 'shred_key' EXIT; trap 'shred_key; exit 130' INT TERM HUP
+trap on_exit EXIT; trap 'exit 130' INT TERM HUP   # on_exit: the key shredded, then the root removed
 ssh-keygen -q -t ed25519 -N "" -C "pre-sign rehearsal $ID (one-time)" -f "$K/key" || die "ssh-keygen"
 FP=$(ssh-keygen -lf "$K/key.pub" | awk '{print $2}'); PUB=$(cat "$K/key.pub")
 say "rehearsal key $FP (one-time, in $K)"
@@ -170,5 +182,8 @@ prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
 left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)
 keyish=$(find "$R" "${prune[@]}" -type f -print0 2>/dev/null | xargs -0 -r grep -lIx -- '-----BEGIN OPENSSH PRIVATE KEY-----' 2>/dev/null | head -3)
 if [ -z "$left$keyish" ]; then say "no key file remains under $R"; else say "WRONG: key material remains: $left $keyish"; fails=$((fails + 1)); fi
+if [ "${FV_REHEARSAL_KEEP_ROOT:-0}" = 1 ]; then say "root kept (FV_REHEARSAL_KEEP_ROOT=1): $RT holds hard links into the real toolchain trees"
+elif remove_root; then say "root removed: $RT (no hard link into a real tree remains under $R)"
+else say "WRONG: the rehearsal root $RT could not be removed"; fails=$((fails + 1)); fi
 say "DONE $ID fails=$fails (REHEARSAL — never evidence; R=$R)"
 exit $((fails > 0))

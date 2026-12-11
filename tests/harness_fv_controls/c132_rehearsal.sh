@@ -145,7 +145,7 @@ else
   { [ $rcd -eq 0 ] && [ "$keys_d" = 0 ] && grep -q "PRESIGN-REHEARSAL 9 locks signed; key shredded; no key file remains" "$W/d.out" \
     && grep -q "^c132-probe OK" "$Rd/c132_probe.log" && grep -q "PRESIGN-REHEARSAL tasks: 0 REHEARSED, 0 CLOSED" "$W/d.out" \
     && grep -q "PRESIGN-REHEARSAL real config/signer_pins.txt and locks/\*: unchanged" "$W/d.out" \
-    && grep -q "PRESIGN-REHEARSAL real toolchain trees: unchanged" "$W/d.out" \
+    && grep -q "PRESIGN-REHEARSAL real toolchain trees: unchanged" "$W/d.out" && grep -q "PRESIGN-REHEARSAL root removed: $Rd/root" "$W/d.out" && [ ! -e "$Rd/root" ] \
     && grep -q "PRESIGN-REHEARSAL no key file remains under $Rd" "$W/d.out" && grep -q "PRESIGN-REHEARSAL DONE .* fails=0" "$W/d.out"; } \
     || r+="(d) complete run exit=$rcd key dirs left=${keys_d:-?} [$(grep -E 'ABORT|WRONG|DONE' "$W/d.out" | tr '\n' ' ' | cut -c1-200)]; "
   [ "$S0" = "$S1" ] || r+="(d) the real trust files changed: $(diff <(echo "$S0") <(echo "$S1") | head -3 | tr '\n' ' '); "
@@ -157,14 +157,14 @@ else
     Rh=$(sed -n 's/^PRESIGN-REHEARSAL RUN .* root //p' "$W/h.out" | head -1)
     hw=$(grep -m1 '^PRESIGN-REHEARSAL WRONG: a real toolchain tree changed' "$W/h.out")
     { [ $rch -ne 0 ] && grep -q '^c132-probe-write OK' "$Rh/c132_probe_write.log" 2>/dev/null \
-      && [[ "$hw" == *": 1 path(s) differ: $SCR/f (listings "* ]]; } \
+      && [[ "$hw" == *": 1 path(s) differ: $SCR/f (listings "* ]] && [ ! -e "$Rh/root" ]; } \
       || r+="(h) a write through a hard link into the real tree: exit=$rch [${hw:0:200}] [$(head -1 "$Rh/c132_probe_write.log" 2>/dev/null | cut -c1-100)], expected the runner's WRONG naming $SCR/f alone; "
     # the scratch tree is this control's own: removed only when it resolves under FV_ROOT with its own name
     sr=$(realpath -e -- "$SCR" 2>/dev/null); fr=$(realpath -e -- "$FV_ROOT" 2>/dev/null)
     if [ -n "$sr" ] && [ -n "$fr" ] && [ "$(dirname "$sr")" = "$fr" ] && [[ "$(basename "$sr")" == c132-scratch.* ]]; then rm -rf -- "${sr:?}"
     else r+="(h) the scratch tree $SCR was not removed (it does not resolve to FV_ROOT/c132-scratch.*); "; fi
   fi
-  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged; (h) a write through a hard link into a real tree: the runner fails naming that file alone"
+  cd_note="(c) TERM after the key was made: no key left, no signature; (d) complete: key shredded, none left, real pins and locks unchanged ($(wc -l <<< "$S0") files), real toolchain trees unchanged, the root (its hard links) removed; (h) a write through a hard link into a real tree: the runner fails naming that file alone"
 fi
 if [ -z "$r" ]; then
   echo "c132_rehearsal OK (a) REHEARSED, rehearsal key first, NOT COUNTABLE line, status not closed, audit/set/run refused; (b) record outside its rehearsal refused; (g) gate record without the ID, another ID: refused; (f) a pinned signer, an allowed signer, no real harness, this harness as the real one: refused; (e) evidence guard refuses the rehearsal task and its locks copied elsewhere, passes a closure$e_note; $cd_note"
