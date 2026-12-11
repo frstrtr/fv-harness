@@ -80,8 +80,11 @@ RT="$R/root"; mkdir -p "$RT/harness" "$RT/tasks" "$RT/work" "$RT/runs" "$RT/run"
 # (FV_REHEARSAL_KEEP_ROOT=1 keeps it, on purpose), so no retained root keeps a live link a later tool could write
 # through. Only the root: R keeps the logs and the tree listings. Directories are made writable first, never a file
 # (a chmod of a linked file changes the real inode). The EXIT trap shreds the key first (shred_key, below).
-remove_root() { local rr rd; rr=$(realpath -e -- "$RT" 2>/dev/null) || return 0; rd=$(realpath -e -- "$R" 2>/dev/null) || return 1
-  [ "$rr" = "$rd/root" ] || { say "WRONG: the root $RT does not resolve to R/root; not removed"; return 1; }
+remove_root() { local rr rd rb; rr=$(realpath -e -- "${RT:?}" 2>/dev/null) || return 0
+  rd=$(realpath -e -- "${R:?}" 2>/dev/null) && rb=$(realpath -e -- "${RD:?}" 2>/dev/null) || return 1
+  # only R/root, R a presign-rehearsal.* directory directly under the rehearsal directory (FV_REHEARSAL_DIR or runs/)
+  [ "$rr" = "$rd/root" ] && [ "$(dirname "$rd")" = "$rb" ] && [[ "$(basename "$rd")" == presign-rehearsal.* ]] \
+    || { say "WRONG: the root $RT does not resolve to <rehearsal dir>/presign-rehearsal.*/root; not removed"; return 1; }
   find "$rr" -type d ! -perm -u+w -exec chmod u+w -- {} + 2>/dev/null
   rm -rf -- "${rr:?}"; [ ! -e "$rr" ]; }
 on_exit() { declare -F shred_key > /dev/null && shred_key; [ "${FV_REHEARSAL_KEEP_ROOT:-0}" = 1 ] || remove_root > /dev/null 2>&1; return 0; }
@@ -115,11 +118,17 @@ done
 # runs with FV_ROOT set to the copy, whose entries are the same inodes under other paths. Both listings are kept in R;
 # a difference names the paths that differ. Control c132 (d) (nothing written: unchanged) and (h) (a write through a
 # hard link: the path named).
+# A difference in ctime or the link count alone (another hard link made or removed: a suite step's own cp -al of a
+# toolchain, inode, size, mode and mtime all equal) is settled by content: each tree is hashed here (scripts/
+# tree_digest.sh) and the affected trees again at the end; equal is unchanged, anything else is WRONG.
 REAL_ROOT="$FV_ROOT"
 tree_list() { local d; for d in "${LINK_DIRS[@]}"; do [ -e "$REAL_ROOT/$d" ] || continue
-  find "$REAL_ROOT/$d/" -printf '%p\t%i %s %m %T@ %C@\n' 2>&1; done | LC_ALL=C sort > "$1"; }
+  find "$REAL_ROOT/$d/" -printf '%p\t%i %s %m %T@ %n %C@\n' 2>&1; done | LC_ALL=C sort > "$1"; }
+tree_hash() { local d; for d in "$@"; do [ -d "$REAL_ROOT/$d" ] && [ ! -L "$REAL_ROOT/$d" ] || continue
+  printf '%s %s\n' "$d" "$("$H/scripts/tree_digest.sh" "$REAL_ROOT/$d" 2>&1 | tail -1)"; done; }
 tree_list "$R/trees-before.txt"; TREES_BEFORE=$(sha256sum < "$R/trees-before.txt" | cut -d' ' -f1)
-say "real toolchain trees listed: $TREES_BEFORE ($(wc -l < "$R/trees-before.txt") entries under $REAL_ROOT; $R/trees-before.txt)"
+tree_hash "${LINK_DIRS[@]}" > "$R/trees-digest-before.txt"
+say "real toolchain trees listed: $TREES_BEFORE ($(wc -l < "$R/trees-before.txt") entries under $REAL_ROOT; $R/trees-before.txt); $(wc -l < "$R/trees-digest-before.txt") tree(s) hashed ($R/trees-digest-before.txt)"
 
 # --- the one-time key: made, used for the 9 signatures, shredded -----------------------------------------------------
 K=$(mktemp -d "$RT/key.XXXXXX") || die "mktemp key"; chmod 700 "$K"
@@ -175,8 +184,34 @@ tree_list "$R/trees-after.txt"; TREES_AFTER=$(sha256sum < "$R/trees-after.txt" |
 if [ "$TREES_BEFORE" = "$TREES_AFTER" ]; then say "real toolchain trees: unchanged (inode, size, mode, mtime, ctime)"
 else
   tdiff=$(LC_ALL=C comm -3 "$R/trees-before.txt" "$R/trees-after.txt" | sed 's/^\t//' | cut -f1 | LC_ALL=C sort -u)
-  say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?): $(grep -c . <<< "$tdiff") path(s) differ: $(head -10 <<< "$tdiff" | tr '\n' ' ')(listings $R/trees-before.txt, $R/trees-after.txt)"
-  fails=$((fails + 1)); fi
+  # only ctime or the link count: every differing path in both listings, inode, size, mode and mtime equal
+  hard=$(python3 -I - "$R/trees-before.txt" "$R/trees-after.txt" <<'PY'
+import sys
+def rd(p):
+    d = {}
+    for l in open(p, encoding="utf-8", errors="surrogateescape"):
+        k, _, v = l.rstrip("\n").rpartition("\t") if "\t" in l else (l.rstrip("\n"), "", "")
+        d[k] = v.split()
+    return d
+b, a = rd(sys.argv[1]), rd(sys.argv[2])
+for k in sorted(set(b) | set(a)):
+    if b.get(k) == a.get(k): continue
+    if k not in b or k not in a or len(b[k]) < 6 or len(a[k]) < 6 or b[k][:4] != a[k][:4]: print(k)
+PY
+)
+  if [ -z "$hard" ]; then   # ctime / link count only: the affected trees' content again
+    aff=(); for d in "${LINK_DIRS[@]}"; do grep -qF -- "$REAL_ROOT/$d/" <<< "$tdiff" && aff+=("$d"); done
+    tree_hash "${aff[@]}" > "$R/trees-digest-after.txt"
+    chg=$(while read -r d h; do grep -qx -- "$d $h" "$R/trees-digest-before.txt" || echo "$d"; done < "$R/trees-digest-after.txt")
+    if [ ${#aff[@]} -gt 0 ] && [ "$(wc -l < "$R/trees-digest-after.txt")" = ${#aff[@]} ] && [ -z "$chg" ]; then
+      say "real toolchain trees: unchanged in content ($(grep -c . <<< "$tdiff") path(s) with a new ctime or link count only; ${aff[*]} hashed again, equal to before)"
+    else
+      say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?): ${chg:-${aff[*]}} hashed again differs from before (${#aff[@]} tree(s) affected); $(grep -c . <<< "$tdiff") path(s) with a new ctime or link count: $(head -10 <<< "$tdiff" | tr '\n' ' ')(listings $R/trees-before.txt, $R/trees-after.txt)"
+      fails=$((fails + 1)); fi
+  else
+    say "WRONG: a real toolchain tree changed during the rehearsal (written through a hard link?): $(grep -c . <<< "$tdiff") path(s) differ: $(head -10 <<< "$tdiff" | tr '\n' ' ')(listings $R/trees-before.txt, $R/trees-after.txt)"
+    fails=$((fails + 1)); fi
+fi
 # Everything in R but the hard-linked toolchains: no file named like a key, none with a private key's first line.
 prune=(); for d in "${LINK_DIRS[@]}"; do prune+=(-path "$RT/$d" -prune -o); done
 left=$(find "$R" "${prune[@]}" -type f \( -name key -o -name '*.key' -o -name 'id_*' \) ! -name '*.pub' -print 2>/dev/null | head -3)
