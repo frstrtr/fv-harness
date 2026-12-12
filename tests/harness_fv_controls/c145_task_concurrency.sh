@@ -34,7 +34,7 @@
 # step-lock file check (the other file is truncated). Red for (h): this formal_task.py opening the task directory
 # without O_NOFOLLOW and without the check that the path still names the locked directory (either one alone refuses a
 # link); for (i): without that check (the step runs). (h) with O_NOFOLLOW alone removed is also WRONG: the later check
-# refuses the step, but with its own message, and (h) wants the open's. Red for (j): b3e61a4 (the scratch directory is
+# refuses the step, but with its own message, and (h) wants the open's. Red for (j): f1a6ed0 (the scratch directory is
 # made first); for (k): this formal_task.py without the fchmod, with ensure_ascii, without the unlink (red-v042.txt). Prints one line "c145_task_concurrency OK|WRONG ...". The task
 # is removed at the end.
 set -uo pipefail

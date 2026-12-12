@@ -33,7 +33,7 @@
 # subreaper ((d)'s orphan is lost to the walk); v0.4.1's step group ((e): the step's processes go on, and the lock is
 # free at once); a parent-death signal of TERM, handled only when TERM was not ignored ((f): the step runs on); for
 # (g): os.kill in place of the pidfd, no parent check, this formal_task.py before the ESRCH and ECHILD fixes
-# (b3e61a4: "nopidfd" and "emptywalk" fail). All in red-v042.txt. Why the walk and not the group: a process group is not a step's property. A descendant can leave it
+# (f1a6ed0: "nopidfd" and "emptywalk" fail). All in red-v042.txt. Why the walk and not the group: a process group is not a step's property. A descendant can leave it
 # (setsid, as in (d)), and a process that is not the step's own leader shares its caller's group, so a signal to "the
 # group" from the wrong process reaches the caller (a red variant that did this from formal_task.py's side ended the
 # control's own runner, 2026-12-09). The walk follows parent links from the step's own process, through a subreaper,

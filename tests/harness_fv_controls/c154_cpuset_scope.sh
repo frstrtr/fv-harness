@@ -20,7 +20,7 @@
 # The control needs an inherited affinity whose last CPU is not 0 (on CPU 0 alone the old default 0-0 and the refused
 # 0-1 prove nothing): SKIP otherwise.
 # Red (v0.4.1): (a) gives 0-0 (nproc 1), outside C; (b) calls taskset -c 0-1; (c) goes on to its usage error; (d) gives
-# 12-15; (e) dies on the missing server instead. Red of (g), of 0-4000000000 in (h) and of (i): b3e61a4 ((g): "verdict:
+# 12-15; (e) dies on the missing server instead. Red of (g), of 0-4000000000 in (h) and of (i): f1a6ed0 ((g): "verdict:
 # command not found" and the campaign goes on; (h): seq runs until the 10 s limit; (i): the default is every CPU and
 # capped runs). Red of (f): this lib.sh with sbx's check removed (red-v042.txt).
 # Prints one line "c154_cpuset_scope OK|WRONG ...".

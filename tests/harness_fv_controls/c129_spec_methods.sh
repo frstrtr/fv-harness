@@ -31,7 +31,7 @@
 #        change: the second is BADCOPY (the same literal); (z2) `k._proofA (min n 5)` whose min-max mutant a macro
 #        (or the notation form) makes call `k._proofB`: BADCOPY, two differences.
 #        (z4) on the gate itself: `a+b + 2` has two + and one site: stage ERROR, the mutant's line ERROR SITES.
-#        Review of c80587a (N1, N2): spec code that runs while the spec is built. c129 (l) the spec lint: its own
+#        Review of 8d923b9 (N1, N2): spec code that runs while the spec is built. c129 (l) the spec lint: its own
 #        cases, and the gate ERROR with SPEC-LINT lines on every variant that holds a refused construct (LINTED);
 #        what the layers behind the lint make of those variants is read on HLN, the harness with the lint's one line
 #        off. c129 (m) a companion stored as a theorem with the kernel's check off: OK by the checker, ERROR by the
@@ -58,7 +58,7 @@
 #        (h2) the named proof is `unsafe def equiv_mm_mut1 : ∀ n, mm_mut1 n = mm n := equiv_mm_mut1` (the right type, no
 #        axioms, no proof): FAIL EQUIVBAD, not a theorem; (h3) the proof is a theorem by `sorry`: FAIL EQUIVBAD, uses
 #        axioms [sorryAx]; (h4) "proof" names a theorem that does not exist: FAIL EQUIVBAD, no theorem; (b2) the kill of
-#        bump_mut2 is such an unsafe def: FAIL NOTHEOREM. Red of (h2) and (b2): this control on b3e61a4 (EQUIV PROVED
+#        bump_mut2 is such an unsafe def: FAIL NOTHEOREM. Red of (h2) and (b2): this control on f1a6ed0 (EQUIV PROVED
 #        and KILLED, PASS; red-v042.txt).
 #        (k)-(o) against a hostile spec (v0.4.2): (k) a spec module named FvMutCheck in the built tree, whose main prints
 #        every mutant KILLED, and no kills: FAIL, three SURVIVES (the checker is elaborated against the toolchain alone
@@ -335,7 +335,7 @@ grep -q '^unsafe def kill_bump_mut2 : .* := kill_bump_mut2$' "$W/ku/project/$C" 
 #       SURVIVES: no kill is written); a swap whose new instance is the spec's own (`LE Tk` of the model) is BADCOPY
 #       MUTANT: a stated limit, it fails closed.
 #   Red of (t)-(v) in the control: a checker that takes any term over toolchain constants for the instance reads all
-#   three KILLED. Red of (t): this control on cd61807 (KILLED; red-v042.txt).
+#   three KILLED. Red of (t): this control on 7738b8f (KILLED; red-v042.txt).
 #   (y) the spec's own modules are all that are not the toolchain's (review M2): (n) with `buildDir = ".lake/alt"` in
 #       the locked lakefile reads the same lines as (n) (behind the lint, through HLN: the gate itself refuses the key,
 #       c129 (l)); in (x) the links to toolchain files count as outside (more
@@ -343,7 +343,7 @@ grep -q '^unsafe def kill_bump_mut2 : .* := kill_bump_mut2$' "$W/ku/project/$C" 
 #       in the jail at <toolchain>/lib/lean-evil, a path that only a string comparison takes for the library
 #       directory: SPEC-MUT-CONFIG (red: a checker comparing strings gives verdict lines); a checker whose helper
 #       search may visit 1 constant reads every mutant BADCOPY BUDGET. Red of the buildDir case: this control on
-#       cd61807 (mm_mut1 KILLED, PASS; red-v042.txt).
+#       7738b8f (mm_mut1 KILLED, PASS; red-v042.txt).
 #   (x) the reference import (the toolchain's modules, with initializer execution enabled: Lean loads instance tables
 #       no other way). The checker alone, run as the gate runs it on (r)'s gate run, with a directory first on the
 #       search path that holds a "Std" of links to the toolchain's files and one module of the control's (Std.Time,
@@ -379,9 +379,9 @@ LEAN
 # gate_inner.sh), on a comparator.json with one value changed at a time: challenge_module, a theorem name, a permitted
 # axiom, mutation.namespace, a mutation function, an equivalence's mutant, each as "a b", as "a\n" (a final newline) and
 # as a number, are named as not plain; an equivalence's proof as "a.b" (dotted), "a\n" and a number likewise; the
-# unchanged file gives nothing. Red: with "$" for the end of the string (b3e61a4) the values with a final newline pass.
+# unchanged file gives nothing. Red: with "$" for the end of the string (f1a6ed0) the values with a final newline pass.
 # (l3) one status line per listed name: a checker that prints no line for one theorem (spec_sat) and for one mutant
-# (spec_mutation) but the same last line: both stages ERROR (SPEC-SAT-COUNT, SPEC-MUT-COUNT). Red: b3e61a4's gate reads
+# (spec_mutation) but the same last line: both stages ERROR (SPEC-SAT-COUNT, SPEC-MUT-COUNT). Red: f1a6ed0's gate reads
 # PASS and FAIL patterns only, so the stages PASS (red-v042.txt).
 # (m2) spec_mutate.py itself on a model_file that is an absolute path, has "..", is a symbolic link, or lies under a
 # directory that is a symbolic link: refused (exit 1, its own message); the gate's check comes first in a gate run, so
@@ -603,7 +603,7 @@ rlok=$(grep -oE '^def fill_mut[0-9]+' "$W/rlo/project/spec/challenge/Mutants.lea
 for k in $rlok; do ins "$W/rlo/project/$C" "theorem kill_fill_mut$k : ¬ ∀ (s : Pq) (q : Nat), (fill_mut$k s q).pos + (fill_mut$k s q).openQty = s.pos + s.openQty :=
   fun h => absurd (h ⟨0, 3⟩ 1) (by decide)"; done
 rlomm=$(grep -cE '^/-- mutant [0-9]+ of `fill`: min-max at ' "$W/rlo/project/spec/challenge/Mutants.lean")
-# Review of c80587a, N1 and N2: spec code that runs while the spec is built.
+# Review of 8d923b9, N1 and N2: spec code that runs while the spec is built.
 # hk: its one-zero mutant (`let x := 0`) is 0 and survives hk_lt; the other mutants are killed at p = 1.
 hk_model() { # hk_model NAME: the model function hk, its statement, and K (the number of its one-zero mutant) in hkk
   ins "$W/$1/project/$MODEL" 'def hk (a : Nat) : Nat :=
@@ -704,7 +704,7 @@ ins "$W/nev/project/$C" '#eval show IO Unit from do
   let d : System.FilePath := ".lake/build/lib/lean/SM"
   IO.FS.writeBinFile (d / "Hook.olean.new") (← IO.FS.readBinFile (d / "Blank.olean"))
   IO.FS.rename (d / "Hook.olean.new") (d / "Hook.olean")'
-# (z0)-(z4), c129 (k) (review of 5fbf4d7, M1-M3).
+# (z0)-(z4), c129 (k) (review of 22bc561, M1-M3).
 # (z1) the change at another site: SM.Shift's macro makes the text of mutant 1 of sft (`a - b + 2`, which the statement
 # does not rule out) elaborate as mutant 2's change (`a + b - 2`, which it does).
 variant mst; roots_add mst SM.Shift
@@ -1030,7 +1030,7 @@ cmp -s <(grep '^SPEC-SAT ' "$W/pfg/run/stages/spec_sat.verdict.log") <(grep '^SP
   || r+="(i) the verdict lines changed with a forged probe line: [$(grep '^SPEC-SAT ' <<< "$l" | head -4 | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate phg "$HPT" short); l=$(lg phg spec_sat short); { [ "$(st phg spec_sat short)" = ERROR ] && grep -q '^SPEC-SAT-PROBE-ERROR the TRIVIAL probe timed out (15 s)' <<< "$l"; } \
   || r+="(j) a probe that hangs: spec_sat=$(st phg spec_sat short) [$(grep PROBE <<< "$l" | head -1 | cut -c1-120)]; "
-# (k) a companion that is not a theorem (review of 5fbf4d7, M3): with a statement the probe labels TRIVIAL, and with
+# (k) a companion that is not a theorem (review of 22bc561, M3): with a statement the probe labels TRIVIAL, and with
 # one it does not label. Red: a checker that takes any constant of the companion's type reads OK, the stage PASS (a
 # copy without the replay as well: the replay refuses a companion that is no theorem of the export).
 x=$(gate sun); [ "$x" = 1 ] && [ "$(st sun spec_sat)" = FAIL ] && grep -qE '^SPEC-SAT SM\.bump_vac NOTHEOREM SM\.bump_vac_sat( TRIVIAL)?$' <<< "$(lg sun spec_sat)" \
@@ -1043,7 +1043,7 @@ if [ $redok = 1 ]; then
     && [ "$y" = 0 ] && [ "$(st sun2 spec_sat anyconst)" = PASS ] && grep -qx 'SPEC-SAT SM.bump_le2 OK' <<< "$(lg sun2 spec_sat anyconst)" \
     || r+="(red k) a checker taking any constant for the companion (and no replay behind it): exit=$x,$y [$(lg sun spec_sat anyconst | grep bump_vac)] [$(lg sun2 spec_sat anyconst | grep bump_le2)], expected OK and PASS twice; "
 else r+="(red k) the red patch did not apply; "; fi
-# (l) the spec lint (review of c80587a, N1 and N2). The script on its own: one file per refused construct, each
+# (l) the spec lint (review of 8d923b9, N1 and N2). The script on its own: one file per refused construct, each
 # reported with its line; the same words in comments, and a clean file: clean; a comment marker after a string quote,
 # a string left open, a link: findings.
 r+="$lwhy"
@@ -1165,7 +1165,7 @@ lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
 # an arm at the start of a line, after `with`, after `fun` (the first is a pattern: no site); a `|>.` pipeline line and
 # a line of a block comment starting with `|` (neither is an arm: both are sites). Reds: the generator without its pattern mask
 # takes the three patterns too; the mask of v0.4.2 before this fix (from any line-start `|` to the next `=>` anywhere
-# later) loses the pipeline's and the comment's first site (this control on 578f6e8, red-v042.txt).
+# later) loses the pipeline's and the comment's first site (this control on 53678e3, red-v042.txt).
 pat() { python3 -I - "$1" <<'PY'
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("sm", sys.argv[1]); sm = importlib.util.module_from_spec(sp); sp.loader.exec_module(sm)
@@ -1301,7 +1301,7 @@ bad hm lim_mut1 'is not SM\.lim with one one-zero change' nsg && grep -qx 'SPEC-
   || r+="(v) a literal with another OfNat instance: [$(mline hm 'lim_mut[12]' nsg)]; "
 [ "$(lg hm spec_mutation nsg | grep -cE '^SPEC-MUT SM\.wrapb?_mut[12] SURVIVES$')" = 4 ] || r+="(w) honest instances at Fin 5 and BitVec 64 (want four SURVIVES, no BADCOPY): [$(mline hm 'wrapb?_mut[12]' nsg)]; "
 bad hm tlt_mut1 'is not SM\.tlt with one lt-le change' nsg || r+="(w) a swap to the spec's own instance (stated limit: BADCOPY): [$(mline hm 'tlt_mut1' nsg)]; "
-# (z0)-(z2): the review of 5fbf4d7 (M1, M2).
+# (z0)-(z2): the review of 22bc561 (M1, M2).
 # (z0) the syntax guard: every variant whose mutation module imports an own module with a macro or a notation reads
 # SPEC-MUT-CONFIG, before any mutant is judged; a notation in a module only the Challenge imports is fine (sok), as is
 # every other variant here (the toolchain's own notations: `n + 1`, `if`, `≤`).
@@ -1441,7 +1441,7 @@ if [ $redok = 1 ]; then
       || r+="(red z2) a proof by its name alone ($n): exit=$x [$(mline "$n" 'pk_mut1' byname)], expected PASS, KILLED; "
   done
 fi
-# (z6)-(z9): the review of c80587a (N1, N2), behind the lint (HLN).
+# (z6)-(z9): the review of 8d923b9 (N1, N2), behind the lint (HLN).
 grep -qE '^SPEC-REPLAY OK 3 name\(s\): con-leche and con-ron accept ' <<< "$(lg a spec_mutation)" && grep -q '^seconds [0-9]' "$W/a/run/stages/spec_mutation.replay.log" 2>/dev/null \
   || r+="(a) no kernel replay of the three kills: [$(lg a spec_mutation | grep SPEC-REPLAY | cut -c1-160)]; "
 # (z6) a macro registered by an initializer (N1), behind the lint: its module imports the compiler: CONFIG.

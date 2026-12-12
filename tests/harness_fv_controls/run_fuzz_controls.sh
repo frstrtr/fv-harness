@@ -69,7 +69,7 @@
 #                 manifest): the gate refuses it before any worker starts, BLOCKED. (e) this run's bundle with one
 #                 more member, bundle/../c39-escape, second in a member list of more than 128 KiB (3000 empty
 #                 files after it), SIGPIPE at its default action: BLOCKED "has members outside bundle/", nothing
-#                 extracted. Red: fuzz/run_fuzz.sh of 03c73ed, whose `! tar -tf | grep -q` under pipefail read the
+#                 extracted. Red: fuzz/run_fuzz.sh of 971616d, whose `! tar -tf | grep -q` under pipefail read the
 #                 found '..' as absent (tar ends by SIGPIPE, 141): the list check passes and the bundle goes on to
 #                 extraction, where GNU tar refuses the member (ERROR "cannot read bundle", exit 3; red-v042.txt).
 #   c40_guards     the shared-host guards (fuzz/worker/fv_guard.sh), driven by fake readings on this host:

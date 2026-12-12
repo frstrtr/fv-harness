@@ -36,6 +36,31 @@ step (20 OK). Every language (cpp, rust, python, evm, tron-tvm) reached CLOSED, 
 and implementation, and its drift implementation reached CPP_BUGFIX; the six TON-TVM wallet specs (v1 r3, v2 r2, v3
 r2, v4 r2, v5 r1, highload v3), under their signed locks, each reached CLOSED.
 
+## Commit names in red-v042.txt
+
+The history of the v0.4.2 line was rebuilt before release (commit messages, and two notes in `CHANGELOG.md` and
+`red-v042.txt` in the commits that had them; every other file of every tree the same). Runs were made on deployments
+of the line before the rebuild; their run directories keep their names on the host (such as
+`runs/red-c165-cb13a7b.jAYj`). The run directories name a commit as it was before the rebuild; read it through this
+list (the name before the rebuild, then the commit in this history):
+
+| before the rebuild | in this history |
+|---|---|
+| 9fec50a | fec66fb |
+| cb13a7b | cfec3a1 |
+| 91c805f | 6e902d1 |
+| 88880db | a1b703d |
+| 1405805 | 63b8d46 |
+| 5eb010b | c898420 |
+| e01720f | 532e7eb |
+| bdf508a | 284bac0 |
+| d308388 | 3c38f34 |
+| 6352f9a | 5cf8017 |
+| d038929 | b64446a |
+| cd61807 | 7738b8f |
+| 7b7251d | 0d78ab1 |
+| b23d821 | 786d4cd |
+
 ## Controls added and changed in v0.4.1
 
 The reds are in `red-v041.txt`: c145 (d)-(g), (c) and (e), c147 (against the code before the step's process group,

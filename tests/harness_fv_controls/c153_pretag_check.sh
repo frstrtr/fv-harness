@@ -11,7 +11,7 @@
 #   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line; the same for a
 #       link to a directory (before: os.walk listed it among the directories, and it was neither entered nor named).
 #   (f) and (g) are SKIP when run as root (which reads through any mode).
-# Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): b3e61a4 (exit 0, OK); of (g) with the guard's
+# Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): f1a6ed0 (exit 0, OK); of (g) with the guard's
 # own error handler removed: exit 1 (a traceback), red-v042.txt. Prints one line "c153_pretag_check OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

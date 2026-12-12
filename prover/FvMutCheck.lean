@@ -30,7 +30,7 @@ import of the spec would honestly change, reads BADCOPY: it fails closed, and th
 operation so that the toolchain's instance applies (a declared equivalence does not help: BADCOPY is decided before
 the equivalence list is read).
 
-The site (v0.4.2, after the review of 5fbf4d7). The kind of a mutant and its site come from the gate, which takes
+The site (v0.4.2, after the review of 22bc561). The kind of a mutant and its site come from the gate, which takes
 them from the generator's own output (ARGS.json `sites`), never from the elaborated doc comment.
 - The syntax guard: no own module that the mutation module imports, directly or through others (the model's module,
   the modules of mutation.imports, and their own imports), may declare syntax: a notation, a syntax, a macro, an
