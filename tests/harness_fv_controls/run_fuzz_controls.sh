@@ -947,14 +947,20 @@ fi
 # Control 113: a test hook set in config/hosts.env without export acts in run_fuzz.sh all the same, so it is
 # recorded too: a harness copy whose hosts.env sets FV_TEST_HOOK_C113 (a name no code reads) without export:
 # fuzz.json test_hooks names it.
-H113="$OUT/c113-harness"; rm -rf "$H113"; mkdir -p "$H113"
-(cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H113" && tar -xf -)
-printf '\nFV_TEST_HOOK_C113=1\n' >> "$H113/config/hosts.env"
-rm -rf "$OUT/c113"; mkdir -p "$OUT/c113"; cp -r "$CPP/corpus" "$OUT/c113/corpus"
-env -u FV_TEST_HOOK_C113 "$H113/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
-  --corpus "$OUT/c113/corpus" --no-merge --out "$OUT/c113/run" --runs 200 > "$OUT/c113/run_fuzz.out" 2>&1; rc=$?
-j="$OUT/c113/run/fuzz.json"
-if [ $rc -eq 0 ] && jq -e '.verdict == "PASS" and .test_hooks == ["FV_TEST_HOOK_C113"]' "$j" > /dev/null; then
+H113="$OUT/c113-harness"; rm -rf "$H113"; mkdir -p "$H113"; s113=""
+(cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H113" && tar -xf -) || s113+="the harness copy failed; "
+# The copy's hosts.env is this control's own file; an installed hosts.env may be read-only (0444), and tar keeps
+# that mode. A copy, chmod or append that fails is a setup failure (ERROR), never a verdict on the hook.
+[ -z "$s113" ] && [ -e "$H113/config/hosts.env" ] && { chmod u+w "$H113/config/hosts.env" || s113+="chmod u+w on the copy's hosts.env failed; "; }
+[ -z "$s113" ] && { printf '\nFV_TEST_HOOK_C113=1\n' >> "$H113/config/hosts.env" || s113+="the append to the copy's hosts.env failed; "; }
+[ -z "$s113" ] && { grep -qx 'FV_TEST_HOOK_C113=1' "$H113/config/hosts.env" || s113+="the copy's hosts.env does not hold the hook line; "; }
+rm -rf "$OUT/c113"; mkdir -p "$OUT/c113"; cp -r "$CPP/corpus" "$OUT/c113/corpus" || s113+="the corpus copy failed; "
+rc=-1; j="$OUT/c113/run/fuzz.json"
+[ -z "$s113" ] && { env -u FV_TEST_HOOK_C113 "$H113/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
+  --corpus "$OUT/c113/corpus" --no-merge --out "$OUT/c113/run" --runs 200 > "$OUT/c113/run_fuzz.out" 2>&1; rc=$?; }
+if [ -n "$s113" ]; then
+  echo "c113_hook_hosts_env ERROR setup: ${s113%; }"; fails=1
+elif [ $rc -eq 0 ] && jq -e '.verdict == "PASS" and .test_hooks == ["FV_TEST_HOOK_C113"]' "$j" > /dev/null; then
   echo "c113_hook_hosts_env OK a test hook set in hosts.env without export is recorded: test_hooks $(jq -c .test_hooks "$j")"
 else
   echo "c113_hook_hosts_env WRONG exit=$rc $(jq -c '{verdict, detail, test_hooks}' "$j" 2>/dev/null | cut -c1-200)"; fails=1
