@@ -242,8 +242,8 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   tracked working directory) and only the pinned bwrap makes a jail (c143); the pre-sign rehearsal checks the real
   toolchain trees; RUN lines print the full harness record; corpus files are binary.
 - CLOSE stops at each language's fuzz-record refusal (control c165)
-- Every script the control suite executes directly is executable, and 100755 in git in a checkout; hosted CI checks
-  the same with `tests/harness_fv_controls/runner_modes.py` (control c166).
+- Every script the control runners start by its path in the harness (`"$ROOT/…"`) is executable, and 100755 in git in
+  a checkout; hosted CI checks the same with `tests/harness_fv_controls/runner_modes.py` (control c166).
 - `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
   red run on the code before the fix.
 

@@ -858,8 +858,8 @@ collect c161 "$OUT/c161.out" $rc161 c161_collect_error
 # history entry, with no closure (tests/harness_fv_controls/c165_close_lang_records.sh).
 "$ROOT/tests/harness_fv_controls/c165_close_lang_records.sh" "$OUT/c165" > "$OUT/c165.out" 2>&1; rc165=$?
 collect c165 "$OUT/c165.out" $rc165 c165_close_lang_records
-# Control 166: every script this suite executes directly is executable, and 100755 in git in a checkout
-# (tests/harness_fv_controls/c166_runner_modes.sh, tests/harness_fv_controls/runner_modes.py).
+# Control 166: the scripts the runners start by their path in the harness are executable, and 100755 in git in a
+# checkout (tests/harness_fv_controls/c166_runner_modes.sh, tests/harness_fv_controls/runner_modes.py).
 "$ROOT/tests/harness_fv_controls/c166_runner_modes.sh" "$OUT/c166" > "$OUT/c166.out" 2>&1; rc166=$?
 collect c166 "$OUT/c166.out" $rc166 c166_runner_modes
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256

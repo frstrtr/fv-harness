@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# c166_runner_modes.sh OUTDIR — control c166: every script the control suite executes directly is executable.
+# c166_runner_modes.sh OUTDIR — control c166: the scripts the runners start by their path in the harness are executable.
 # tests/harness_fv_controls/runner_modes.py lists each script that run_controls.sh, the run_*_controls.sh it calls
 # and multihost_controls.sh execute in command position (not through bash, python3 or source; the sourced
 # libraries are exempt by name).
