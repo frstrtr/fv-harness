@@ -1,6 +1,8 @@
-RUN 20261208T053135-2194550 harness {"commit":"c1dd7b3f532a3c1dc630b2fb0d62887338d9380b","dirty":false}
+RUN 20261212T012155-2175512 harness {"commit":"6352f9aea0ed88d8a51fbd67016634f619fbf0a3","dirty":false,"changed":[],"extra":["config/hosts.env"]}
 OK    cpp: CLOSED, closure fuzz.lang cpp, impl 1 file(s) from cpp/impl
 OK    cpp: drift (cpp/impl-buggy) -> CPP_BUGFIX: oracle/implementation mismatch
+OK    go: CLOSED, closure fuzz.lang go, impl 2 file(s) from impl, go pins recorded
+OK    go: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    rust: CLOSED, closure fuzz.lang rust, impl 1 file(s) from impl
 OK    rust: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    python: CLOSED, closure fuzz.lang python, impl 1 file(s) from impl
@@ -9,9 +11,9 @@ OK    evm: CLOSED, closure fuzz.lang evm, impl 1 file(s) from contract, evm pins
 OK    evm: drift (contract-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    tron-tvm: CLOSED, closure fuzz.lang tron-tvm, impl 1 file(s) from contract, tron-tvm pins recorded
 OK    tron-tvm: drift (contract-drift) -> CPP_BUGFIX: regression replay failed on the persisted corpus: oracle/implementation mismatch
-OK    ton-v1r3: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
-OK    ton-v2r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
+OK    jvm: CLOSED, closure fuzz.lang jvm, impl 1 file(s) from impl, closure fuzz.jvm: JDK and Jazzer trees, impl classes c13fbd4c545b
+OK    jvm: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
+OK    js: CLOSED, closure fuzz.lang js, impl 1 file(s) from impl, js pins recorded
+OK    js: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    ton-v3r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
 OK    ton-v4r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
-OK    ton-v5r1: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
-OK    ton-hl3: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded

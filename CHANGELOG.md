@@ -363,11 +363,10 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
 - The TRON-TVM and TON-TVM source checks no longer write into pinned trees. They ran `git status` on the pinned java-tron tree (since v0.3.0) and on the TON source cache (since v0.4.0), which rewrote the tree's git index. Both checks now run git without optional locks. Only the index's stat cache changed; the indexed content did not.
 - Rust builds no longer write cargo's cache tracker (`.global-cache`) into the pinned Rust toolchain tree. cargo now runs under bwrap, with a directory of the run mounted at the pinned CARGO_HOME path and the registry, cargo's `bin` directory and RUSTUP_HOME read-only, so the paths cargo passes to rustc are unchanged. Rust builds, including the EVM lane's build and the TON-TVM controls' driver build, now need bwrap. With a pinned cargo that keeps this tracker, earlier releases wrote it into the pinned tree on every build. The built harness and oracle are byte-identical to before.
 - The pre-sign rehearsal now removes its working root when it ends, unless asked to keep it. The root holds hard links into the pinned toolchain trees, so a kept root must not be written in place.
-- The JavaScript control runner (`tests/harness_fv_controls/run_js_controls.sh`) is now committed executable. It was
-  committed without its execute bit, so `run_controls.sh` could not start it and reported every JavaScript control
-  WRONG ("no verdict line"); the runner's content is unchanged. Control c166 covers the modes of every runner.
-- Control c113 now makes its own copy of `config/hosts.env` writable before adding the hook line. With a read-only
-  installed `hosts.env` the line was not added and the control reported WRONG; a failed copy or edit is now ERROR.
+- Control c113 reported WRONG, not ERROR, when it could not add its hook line to its own copy of `config/hosts.env`
+  (as with a read-only installed `hosts.env`): the copy's campaign then ran without the hook, so there was nothing to
+  record. The control now makes its copy writable first, and a failed copy or edit is ERROR. This affects the control
+  as shipped since v0.3.3; the recording of test hooks is unchanged.
 
 ## Changes in v0.4.1
 

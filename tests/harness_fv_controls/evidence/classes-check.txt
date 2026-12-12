@@ -20,18 +20,26 @@ NO	PASS	c122/h/couple/fuzz.json	classes: 0 classes
 NO	PASS	c125/a.couple/fuzz.json	classes: 0 classes
 NO	PASS	c125/b.couple/fuzz.json	classes: 0 classes
 NO	ERROR	c127/c/run/fuzz.json	classes: no record
-NO	PASS	c132/c132.XxvH/a/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/b/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/f1/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/f2/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/f3/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/f4/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/g1/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.XxvH/g2/couple/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.3yyN/a/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.3yyN/b/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.3yyN/c/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.3yyN/d/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/a/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/b/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/f1/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/f2/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/f3/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/f4/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/g1/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.wCVp/g2/couple/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.xIVg/a/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.xIVg/b/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.xIVg/c/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.xIVg/d/fuzz.json	classes: 0 classes
+NO	ERROR	c154/c154.gypF/fz/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-go-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-go-part/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-js-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-js-part/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-jvm-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.jbVM/couple-jvm-part/fuzz.json	classes: no record
+NO	ERROR	c20b/stray2/c94e_cfile/run/fuzz.json	classes: no record
 OK	PASS	classify/c68_gap_rust/run/fuzz.json	classes: 18 classes
 OK	PASS	classify/c69_gap_py/run/fuzz.json	classes: 22 classes
 OK	PASS	classify/c70_gap_evm/run/fuzz.json	classes: 21 classes
@@ -52,7 +60,7 @@ NO	PASS	classify/c75f_describe_raises/run/fuzz.json	classes: error the classific
 OK	PASS	fuzz/c108/hooked/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108_small/run/fuzz.json	classes: 36 classes
 OK	FAIL	fuzz/c10_leak_class/run/fuzz.json	classes: 5 classes
-NO	FAIL	fuzz/c112 out/a run/fuzz.json	classes: error retention: the generation exited 77: ==1564876== ERROR: libFuzzer: deadly signal
+NO	FAIL	fuzz/c112 out/a run/fuzz.json	classes: error retention: the generation exited 77: ==2352793== ERROR: libFuzzer: deadly signal
 OK	PASS	fuzz/c112b/run/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c113/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/c116asan/run/fuzz.json	classes: no record
@@ -99,6 +107,7 @@ OK	PASS	fuzz/c32/set/run/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c38_jobs_clean/run/fuzz.json	classes: 36 classes
 OK	FAIL	fuzz/c38_jobs_one/run/fuzz.json	classes: 5 classes
 OK	PASS	fuzz/c39_remote_clean/run/fuzz.json	classes: 36 classes
+NO	BLOCKED	fuzz/c39_remote_dotdot/run/fuzz.json	classes: no record
 OK	FAIL	fuzz/c39_remote_one/run/fuzz.json	classes: 5 classes
 NO	BLOCKED	fuzz/c39_remote_remanifested/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c42/bad1/run/fuzz.json	classes: no record
@@ -123,26 +132,92 @@ NO	ERROR	fuzz/c65/f/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c65/g/run/fuzz.json	classes: no record
 OK	FAIL	fuzz/c6_cpp_drift/run/fuzz.json	classes: 5 classes
 OK	FAIL	fuzz/c7_lsan_leak/run/fuzz.json	classes: 5 classes
-NO	FAIL	fuzz/c89_retain_artifact/run/fuzz.json	classes: error retention: the generation exited 77: ==1563796== ERROR: libFuzzer: deadly signal
+NO	FAIL	fuzz/c89_retain_artifact/run/fuzz.json	classes: error retention: the generation exited 77: ==2351552== ERROR: libFuzzer: deadly signal
 NO	FAIL	fuzz/c8_vendored_tamper/run/fuzz.json	classes: no record
-NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1482 of 200000 executions (time guard): not reproducible
+NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1246 of 200000 executions (time guard): not reproducible
 NO	PASS	fuzz/c90b_no_classify/run/fuzz.json	classes: skipped
 OK	PASS	fuzz/c9_edge_not_exercised/run/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/multihost/c141/b/fuzz.json	classes: 36 classes
-NO	ERROR	fuzz/multihost/c141/c/fuzz.json	classes: no record
-OK	PASS	fuzz/multihost/c141/ooooooooooooooooooooooooooooooo/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/multihost/c43_killed/run/fuzz.json	classes: no record
 NO	BLOCKED	fuzz/multihost/c44_extra/run/fuzz.json	classes: no record
 NO	BLOCKED	fuzz/multihost/c44_outdir/run/fuzz.json	classes: no record
 NO	BLOCKED	fuzz/multihost/c44_outside/run/fuzz.json	classes: no record
 NO	BLOCKED	fuzz/multihost/c44_symlink/run/fuzz.json	classes: no record
 OK	PASS	fuzz/multihost/c45_pause/run/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/multihost/c46_ssh/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/multihost/c47/bad name/fuzz.json	classes: no record
 NO	ERROR	fuzz/multihost/c47/bad$(id)/fuzz.json	classes: no record
 NO	ERROR	fuzz/multihost/c47/bad;rm/fuzz.json	classes: no record
-OK	PASS	fuzz/multihost/c58a/run/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/multihost/c58b/run/fuzz.json	classes: 36 classes
+NO	PASS	go/c150a_exported/run/fuzz.json	classes: skipped
+NO	PASS	go/c150b_home_goenv/run/fuzz.json	classes: skipped
+NO	PASS	go/c150c_parent_gowork/run/fuzz.json	classes: skipped
+NO	PASS	go/c150d_exported_gowork/run/fuzz.json	classes: skipped
+NO	PASS	go/c150e_site_xdg/run/fuzz.json	classes: skipped
+NO	ERROR	go/c150f_site_go/run/fuzz.json	classes: no record
+OK	PASS	go/c91_go_clean/run/fuzz.json	classes: 33 classes
+OK	PASS	go/c91b/couple-a/fuzz.json	classes: 33 classes
+OK	PASS	go/c91b/couple-b/fuzz.json	classes: 33 classes
+OK	PASS	go/c91b/couple-c/fuzz.json	classes: 33 classes
+NO	FAIL	go/c92_go_drift/run/fuzz.json	classes: skipped
+NO	FAIL	go/c92b_go_panic/run/fuzz.json	classes: skipped
+NO	FAIL	go/c92b_hang/run/fuzz.json	classes: skipped
+NO	FAIL	go/c92b_map/run/fuzz.json	classes: skipped
+NO	FAIL	go/c92b_nil/run/fuzz.json	classes: skipped
+NO	FAIL	go/c92b_stack/run/fuzz.json	classes: skipped
+NO	ERROR	go/c92c_exit0/run/fuzz.json	classes: no record
+NO	ERROR	go/c92c_exit1/run/fuzz.json	classes: skipped
+NO	ERROR	go/c92c_replay/run/fuzz.json	classes: no record
+NO	FAIL	go/c93_go_wrap/run/fuzz.json	classes: skipped
+NO	PASS	go/c94a2_site_pin/run/fuzz.json	classes: skipped
+NO	ERROR	go/c94a_tree_pin/run/fuzz.json	classes: no record
+NO	ERROR	go/c94b_module/run/fuzz.json	classes: no record
+NO	ERROR	go/c94b_module_env/run/fuzz.json	classes: no record
+NO	ERROR	go/c94c_newer_go/run/fuzz.json	classes: no record
+NO	ERROR	go/c94d_replace/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_absinclude/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_block/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_blockabove/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_blockline/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_cfile/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_paren/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_preamble/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_semicolon/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_shadowinclude/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_splitimport/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_syso/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_tag/run/fuzz.json	classes: no record
+NO	ERROR	go/c94e_trailing/run/fuzz.json	classes: no record
+NO	ERROR	go/c94f2_hook/run/fuzz.json	classes: no record
+NO	ERROR	go/c94f3_hook/run/fuzz.json	classes: no record
+NO	ERROR	go/c94f4_hook/run/fuzz.json	classes: no record
+NO	ERROR	go/c94f5_export/run/fuzz.json	classes: no record
+NO	ERROR	go/c94f_hook/run/fuzz.json	classes: no record
+NO	FAIL	go/c95_go_coverage/run/fuzz.json	classes: skipped
+NO	ERROR	jvm/c100a_jdk_pin/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100b_kotlinc_pin/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100c_own_loop/run/fuzz.json	classes: no record
+NO	FAIL	jvm/c100d_throws/run/fuzz.json	classes: 0 classes
+NO	ERROR	jvm/c100e_harness_package/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100f_pin_unset/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100g_jazzer_package/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100h2_arity/run/fuzz.json	classes: no record
+NO	ERROR	jvm/c100h_binding_throws/run/fuzz.json	classes: no record
+OK	ERROR	jvm/c100i_class_edit/run/fuzz.json	classes: 18 classes
+OK	PASS	jvm/c100j_write_classes/run/fuzz.json	classes: 18 classes
+NO	FAIL	jvm/c100k_hang/run/fuzz.json	classes: 0 classes
+NO	FAIL	jvm/c100l1_heap/run/fuzz.json	classes: 0 classes
+NO	FAIL	jvm/c100l2_rss/run/fuzz.json	classes: 0 classes
+OK	PASS	jvm/c100n1_rss_clean/run/fuzz.json	classes: 18 classes
+NO	FAIL	jvm/c100n2_rss_leak/run/fuzz.json	classes: 0 classes
+NO	FAIL	jvm/c100p_stack/run/fuzz.json	classes: 0 classes
+OK	PASS	jvm/c100q_reuse/run/fuzz.json	classes: 18 classes
+NO	FAIL	jvm/c101_jvm_coverage/run/fuzz.json	classes: 0 classes
+OK	PASS	jvm/c151a_java/run/fuzz.json	classes: 18 classes
+OK	PASS	jvm/c151b_kotlin/run/fuzz.json	classes: 18 classes
+NO	ERROR	jvm/c151c_hosts_env/run/fuzz.json	classes: no record
+OK	PASS	jvm/c151d_site_probe/run/fuzz.json	classes: 18 classes
+OK	PASS	jvm/c96_jvm_clean/run/fuzz.json	classes: 18 classes
+OK	PASS	jvm/c97_jvm_kotlin/run/fuzz.json	classes: 18 classes
+NO	FAIL	jvm/c98_jvm_drift/run/fuzz.json	classes: 0 classes
+NO	FAIL	jvm/c99_jvm_wrap/run/fuzz.json	classes: 0 classes
 OK	PASS	lang/c109a_no_hook/run/fuzz.json	classes: 22 classes
 NO	ERROR	lang/c109b_retention/run/fuzz.json	classes: no record
 NO	ERROR	lang/c109c_merge/run/fuzz.json	classes: no record
@@ -233,7 +308,7 @@ NO	DRAFT BLOCKED	ton/c78g_pins/run/fuzz.json	classes: no record
 NO	DRAFT BLOCKED	ton/c78h_pins/run/fuzz.json	classes: no record
 NO	DRAFT BLOCKED	ton/c78i_pins/run/fuzz.json	classes: no record
 NO	DRAFT BLOCKED	ton/c78j_pins/run/fuzz.json	classes: no record
-NO	BLOCKED	ton/c78k.YUba/run/fuzz.json	classes: no record
+NO	BLOCKED	ton/c78k.EFEu/run/fuzz.json	classes: no record
 OK	DRAFT PASS	ton/c78l_red/run/fuzz.json	classes: 44 classes
 NO	DRAFT BLOCKED	ton/c78m_pins/run/fuzz.json	classes: no record
 NO	DRAFT BLOCKED	ton/c78n_pins/run/fuzz.json	classes: no record

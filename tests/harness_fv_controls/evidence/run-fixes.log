@@ -1,0 +1,42 @@
+== start 2026-12-12T11:29:23+04:00 outputs FV_ROOT/runs/v042-fixrun.Nezw tip a98fbc8: gitc166:a98fbc8 gitc166:784ee84 c113:a98fbc8 c113:784ee84 rcjs
+warning: You appear to have cloned an empty repository.
+== gitc166-a98fbc8 checkout a98fbc8; run_js_controls.sh in git: 100755, on disk: -rwxrwxr-x
+== gitc166-a98fbc8 exit 0 2026-12-12T11:29:23+04:00
+c166_runner_modes OK (a) 40 scripts executed directly; (b) each executable here; (c) each 100755 in git; (d) a copy with one runner not executable is reported by name
+warning: You appear to have cloned an empty repository.
+== red-gitc166-784ee84 checkout 784ee84; run_js_controls.sh in git: 100644, on disk: -rw-rw-r--
+== red-gitc166-784ee84 exit 1 2026-12-12T11:29:24+04:00
+raw| c166_runner_modes WRONG NOTEXEC tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;MODE 100644 tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;
+OK red-gitc166-784ee84 bit for its reason (WRONG, /^c166_runner_modes +WRONG NOTEXEC tests/harness_fv_controls/run_js_controls.sh [^;]*;MODE 100644 tests/harness_fv_controls/run_js_controls.sh /): c166_runner_modes WRONG NOTEXEC tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;MODE 100644 tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;
+== c113-a98fbc8 hosts.env in the deployment: -r--r--r--; trimmed suite of a98fbc8 sha256 1947d14e3fc7cba0
+== c113-a98fbc8 start 2026-12-12T11:29:24+04:00 record {"commit":"a98fbc89fbb2d7bdcc01af9f8917b7ed2d0502ab","dirty":false,"changed":[],"extra":["config/hosts.env"]}
+== c113-a98fbc8 exit 0 2026-12-12T11:29:42+04:00
+c113_hook_hosts_env OK a test hook set in hosts.env without export is recorded: test_hooks ["FV_TEST_HOOK_C113"]
+== red-c113-784ee84 hosts.env in the deployment: -r--r--r--; trimmed suite of 784ee84 sha256 13c17fc9fa59bae7
+== red-c113-784ee84 start 2026-12-12T11:29:42+04:00 record {"commit":"a98fbc89fbb2d7bdcc01af9f8917b7ed2d0502ab","dirty":false,"changed":[],"extra":["config/hosts.env"]}
+== red-c113-784ee84 exit 1 2026-12-12T11:30:01+04:00
+raw| c113_hook_hosts_env WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":[]}
+OK red-c113-784ee84 bit for its reason (WRONG, /^c113_hook_hosts_env +WRONG exit=0 .*"test_hooks":\[\]/): c113_hook_hosts_env WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":[]}
+== rcjs trimmed suite 112 lines, sha256 27c47b1dbb2106d2; run_js_controls.sh in the deployment: -rwxrwxr-x
+== rcjs start 2026-12-12T11:30:01+04:00 record {"commit":"a98fbc89fbb2d7bdcc01af9f8917b7ed2d0502ab","dirty":false,"changed":[],"extra":["config/hosts.env"]} FV_REQUIRE_LANGS=js
+== rcjs exit 0 2026-12-12T11:54:24+04:00
+c102_js_clean          OK     node v24.22.3, Jazzer.js 4.0.0 (node_modules 2384fa8aa544, lock 502493f055c8); 22 classes; retention 200000 executions; merge in 1 attempt, corpus 1 -> 89; Jazzer.js tree read-only through the campaign, removable after it; bridge d855539a11ed, oracle ae193201d31e, Lean runtime e2c403b41149 recorded as the files', writable again after the run; stat::number_of_executed_units: 200002 stat::average_exec_per_sec:     14285 stat::new_units_added:          209
+c102b_js_tree_edit     OK     a write after the classification, before the verdict: ERROR [the run's Jazzer.js tree FV_ROOT/runs/v042-fixrun.Nezw/out-rcjs/js/c102b_tree_edit/ru], hook recorded
+c102c_js_run_edit      OK     bridge, oracle and both wrappers written after the classification, before the verdict: ERROR [the run's Node-API bridge, oracle, Lean runtime or wrappers changed during the campaign (napi_bridge oracle wrapper_classify wrapp], hook recorded
+c102d_js_close         OK     (a) a clean record passes the js block (then: CLOSE refused: the lock digests differ: task None, lock file now 'f230); CLOSE refused, no closure: (b) no napi_bridge_sha256, (c) no lean_runtime_sha256, (d) node_modules_sha256 other than its pin, (e) no js record [null]
+c102e_js_term          OK     TERM during the campaign (handled on the exit path, once the foreground campaign ends): exit 130, no fuzz.json; the Jazzer.js tree, bridge, oracle and wrappers (read-only before the TERM) writable again
+c102f_js_restore_link  OK     node_modules replaced by a link to a read-only directory outside the run: ERROR [the run's Jazzer.js tree FV_ROOT/runs/v042-fixrun.Nezw/out-rcjs/js/c102f_re]; that directory still read-only after the run
+c102g_js_lean_edit     OK     the Lean runtime (a private copy of the toolchain) changed during the campaign: ERROR [the run's Node-API bridge, oracle, Lean runtime or wrappers changed during the campaign (lean_runtime): fuzz.j]
+c102h_js_unreadable    OK     an unreadable run file at the start digests: ERROR before the replay [cannot read the run's wrapper_classify for its digest], hook recorded
+c103_js_drift          OK     FAIL: diff-oracle: MISMATCH at step 0; op reduce q=18446744073709551613; oracle limit=65536 pos=0 open=7495 last=0; impl limit=65536 pos=1 open=7495 last=0;
+c104_js_number         OK     FAIL: diff-oracle: MISMATCH at step 0; op submit q=0; oracle limit=18446744073709551613 pos=18446743180339577337 open=0 last=1; impl limit=18446744073709551613 pos=18446743180339576832 open=0 last=1;
+c105_js_domain         OK     (a) FAIL: regression replay failed on the persisted corpus: domain: at step 0 (last = 1 (number) is outside [0, 2^64) or not a Big; (b) ERROR: oracle: fv_risk_pos(0 (bigint), 0 (bigint), 0 (bigint), 0 (number), 0 (bigint)): oracle arguments must be BigI; (c) forged lines ignored: js exception: RangeError: c105c; (d) merge.py: a failing batch ({"worker":0,"remote":false,"log":"FV_ROOT/run)
+c106_js_pins           OK     (a) Node tree, (b) Jazzer.js node_modules other than the pin: ERROR before any build; (c) own fuzz target: ERROR; (d) a throwing implementation: FAIL [js exception: RangeError: c106d]; (e) a lock integrity the cache does not hold: ERROR before any build (npm's check); changed while running: (f) the Jazzer.js tree, (g) the Node.js tree: ERROR [the Node.js tree FV_ROOT/runs/v042-fixrun.Nezw/out-rcjs]
+c106h_js_hang          OK     a 4.5 s input with timeout = 2: HANG: input exceeded 2 s
+c106i_js_run_readonly  OK     12 write attempts on the bridge, oracle and both wrappers by their paths, none landed (refused EACCES); 12 through /proc/<ancestor>/root, none landed (refused EACCES); PASS, the record's digests are the files'
+c107_js_coverage       OK     the JavaScript-only branch (q == 0x5EED5EED) was reached: FAIL diff-oracle: MISMATCH at step 35; op cancel q=1592614637; oracle limit=18446744073709551615 pos=0 open=0 last=0; impl limit=18446744073709551615 pos=0 open=0 last=2;
+c107b_js_uninstrumented OK     refused before any build: (b) .cjs, (c) .mjs, (d) "type": "module", (f) implementation and (g) binding path with "node_modules", (h) a name containing it, (i) .node, (j) .ts; at load: (k) an ES module exporting "module.exports", (l) a function compiled by vm, (m) an ES helper required during an input, (n) import() of an ES file, (o) import() of a data: URL, (p) a vm function beside an instrumented helper; (q) a class-instance export with a .d.ts file, (r) an EventEmitter subclass instance with an empty Error subclass, (s) a util.promisify result: PASS; (e) a detected ES module: ERROR at load; (a) .js: PASS; probe: a .js=instrumented
+c152_js_node_env       OK     (a) NODE_OPTIONS, NODE_PATH, NODE_EXTRA_CA_CERTS, npm_config_*, JAZZER_*, a planted HOME/.node_modules: PASS, no canary ran, probes=1: none saw NODE_*/npm_config_*/JAZZER_*, execArgv only the wrapper's --no-require-module --require fv_esm_guard.js, home c152a_env/run/js/home, npm silent; HOME's .node_libraries and .npmrc too; (b) node_modules, (c) package.json above the implementation and binding, a node_modules (d) above the driver, (e) above the Jazzer.js tree: ERROR before any build [Node would read FV_ROOT/runs/v042-fixrun.Nezw/out-rcjs/js/c152b-proj/node_m]
+c166_runner_modes      OK     (a) 40 scripts executed directly; (b) each executable here; (c) not a git checkout (a deployment): the commit's modes reach it through git archive; (d) a copy with one runner not executable is reported by name
+c114_no_stray_files    OK     nothing new in the harness root or the caller's directory after the suite
+== FIXRUN-DONE 2026-12-12T11:54:24+04:00 skipped 0

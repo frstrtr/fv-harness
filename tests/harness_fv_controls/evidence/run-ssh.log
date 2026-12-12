@@ -1,0 +1,16 @@
+== start 2026-12-12T13:43:57+04:00 outputs FV_ROOT/runs/v042-fixrun.CnMh tip a98fbc8: sshc
+== sshc trimmed suite 73 lines, sha256 19d2146b0eacfb6c
+== env sshc: this step's allow-list adds [XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS] (XDG_RUNTIME_DIR set DBUS_SESSION_BUS_ADDRESS set )
+== sshc start 2026-12-12T13:43:57+04:00 record {"commit":"a98fbc89fbb2d7bdcc01af9f8917b7ed2d0502ab","dirty":false,"changed":[],"extra":["config/hosts.env"]}
+== sshc exit 0 2026-12-12T14:01:49+04:00
+c39_remote_bundle OK 1+2 workers: PASS, 30000 executions, bundle df52f6ba80fb, worker glibc 2.43 libstdc++ 3.4.35; drift in bundle worker 2: FAIL; changed bundle file: the worker refuses it (BLOCKED, nothing started); a bundle not of this build: the gate refuses it before any worker; a '..' member early in a 218969-byte member list: BLOCKED before extraction
+c43_merge OK no-exit ok; no-stats ok; 72-unpaused ok; 72-paused ok; mismatch-first ok; fail-over-error ok; corpus-only ok; countable ok; short-by-one ok; paused-in-replay ok; failure-line-exit-0 ok; failure-line-exit-72 ok; forged-stats ok; killed-runner ok (the remote worker left no post-check (exit 137): )
+c44_bundle_strict OK extra: gate BLOCKED [the bundle is not exactly its manifest: holds files not in MANIFEST.sh], worker [BLOCKED: files not in MANIFEST.sha256: corpus/zz-extra]; symlink: gate BLOCKED [the bundle is not exactly its manifest: holds symbolic links: corpus/z], worker [BLOCKED: the bundle holds symbolic links: corpus/zz-link ]; outdir: gate BLOCKED [the bundle is not exactly its manifest: holds out/], worker [BLOCKED: the bundle already holds out/ (a bundle is shipped ]; outside: gate BLOCKED [the bundle FV_ROOT/runs/v042-fixrun.CnMh/out-sshc/multi], worker [(gate only: tar member)]; 
+c45_pause_no_hang OK paused 25 s (timeout 10 s): PASS, no HANG; remote batches paused/72,done/0; 400000 post-replay executions >= 400000
+c46_ssh_localhost OK OpenSSH_10.2p1 Ubuntu-2ubuntu3.8, OpenSSL 3.5.5 27 Jan 2026 on 127.0.0.1:27996 for this control only: PASS over ssh (20000 executions), scope fv-run-9289e272.scope cpu.max '100000 100000' memory.max 6442450944; guards on fake probes (13 overrides); afterwards: work dir, scope and control socket gone, port closed
+c141_ssh_control_path OK (a) a --out of 105 chars (RUN/ssh-ctl would exceed the socket limit): PASS over ssh, socket under xdg_runtime_dir (/run/user/1000/fv-ssh.*); (b) no XDG_RUNTIME_DIR: PASS, under /tmp; each control directory gone afterwards; (c) an XDG_RUNTIME_DIR of 163 chars: ERROR (too long for a Unix socket), nothing left in it
+c58_remote_same_name OK two runs named 'run' at once on one worker: both PASS (work dirs at the same moment: fv-run-47db20da fv-run-92e2e66f)
+c47_run_name OK [bad name] refused; [bad$(id)] refused; [bad;rm] refused;  before any build or ssh connection
+c60_runs_time OK [--runs 0] refused; [--runs -5] refused; [--runs 1e6] refused; [--time 0] refused; [--runs 2147483648] refused; [--time 4294967296] refused; 
+c61_out_unpack OK ok unpacked; symlink refused; hardlink refused; fifo refused; outside refused; dotdot refused; twice refused; 
+== FIXRUN-DONE 2026-12-12T14:01:49+04:00 skipped 0

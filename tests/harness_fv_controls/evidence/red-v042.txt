@@ -51,5 +51,22 @@ c132_rehearsal OK (a) REHEARSED, ...; (c) TERM after the key was made, the root 
 # run_ton_controls.sh run alone, its lines cut verbatim from each commit (lines 90-93 and 387-394 at c898420, 90-93
 # and 387-397 at 3c38f34; cmp equal), on a copy of the pinned Rust tree, with OUT/tycho-cargo-home a regular file so
 # that cargo_home_binds cannot make its directory.
-diag-e5n-old: c898420 built the tycho driver without the binds and wrote the copy's .global-cache [32183340 118784 1797012041.439686500 1797023623.801827200] -> [32183340 118784 1797023626.198814200 1797023626.198814200]
-diag-e5n-new: 3c38f34 did not build without the binds (setup: the cargo binds are unavailable ... not built); the copy unchanged [32183340 118784 1797023626.198814200 1797023626.198814200]
+diag-e5n-old: 5eb010b built the tycho driver without the binds and wrote the copy's .global-cache [32183340 118784 1797012041.439686500 1797023623.801827200] -> [32183340 118784 1797023626.198814200 1797023626.198814200]
+diag-e5n-new: d308388 did not build without the binds (setup: the cargo binds are unavailable ... not built); the copy unchanged [32183340 118784 1797023626.198814200 1797023626.198814200]
+
+# c166 (runner modes), the control as of a98fbc8 in a git checkout of 784ee84, whose run_js_controls.sh is 100644
+# (2026-12-12, runs/v042-fixrun.Nezw/gc-784ee84). The green: run-fixes.log and summary-js.txt.
+c166_runner_modes WRONG NOTEXEC tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;MODE 100644 tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;
+# The same tree in the full suite (summary.txt, 6352f9a): run_controls.sh could not start the JavaScript runner.
+js_runner              WRONG  exited 126 without a WRONG or ERROR line: tests/harness_fv_controls/run_controls.sh: line 777: FV_ROOT/runs/v042-fixrun.FB12/h-green/tests/harness_fv_controls/run_js_controls.sh: Permissi
+
+# c113 (a test hook in hosts.env), the control as of 784ee84 on a deployment of a98fbc8 whose config/hosts.env is
+# -r--r--r-- (2026-12-12, runs/v042-fixrun.Nezw/h-red-c113-784ee84): its copy could not take the hook line. The green:
+# run-fixes.log, the control as of a98fbc8 on a deployment of the same kind.
+c113_hook_hosts_env WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":[]}
+
+# c46, c141 and c58 in the full suite (summary.txt, 6352f9a), run without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS
+# in the environment (the runner's choice, not the harness's). The green: run-ssh.log, with both set.
+c46_ssh_localhost      SKIP   no user systemd manager (systemd-run --user fails): the ssh path is covered only by the worker dry run
+c141_ssh_control_path  SKIP   no user systemd manager (systemd-run --user fails) (the control socket cases need the test sshd of c46)
+c58_remote_same_name   SKIP   no user systemd manager (systemd-run --user fails) (the same-name ssh case needs the test sshd of c46)
