@@ -27,6 +27,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
 
+      - name: "Executed scripts are committed executable (control c166)"
+        run: python3 -I tests/harness_fv_controls/runner_modes.py . --check --git
+
       - name: FV_ROOT under the runner's temp directory
         run: echo "FV_ROOT=$RUNNER_TEMP/fv-harness" >> "$GITHUB_ENV"
 
