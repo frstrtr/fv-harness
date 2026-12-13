@@ -66,16 +66,22 @@ open Lean Meta Elab Term
 namespace FvMutCheck
 
 /-- A name under the substitution map: a mapped function, or a name under one (its auxiliary definitions, such as
-`o.match_1`, become the copy's `l.match_1`). -/
-def mapName (m : List (Name × Name)) (n : Name) : Option Name :=
+`o.match_1` or a where-helper `o.go`, become the copy's `l.match_1`, `l.go`) when the copy's name exists, declared in
+the copy's own module. A declaration named under `o` that the copy has no counterpart of (a model function or a
+theorem `o.helper` of its own, which the generator leaves as it is) is not mapped. -/
+def mapName (env : Environment) (m : List (Name × Name)) (n : Name) : Option Name :=
   match m.lookup n with
   | some l => some l
-  | none => m.findSome? fun (o, l) => if o.isPrefixOf n then some (n.replacePrefix o l) else none
+  | none => m.findSome? fun (o, l) =>
+      if o.isPrefixOf n then
+        let c := n.replacePrefix o l
+        if env.contains c && (env.getModuleIdxFor? c) == (env.getModuleIdxFor? l) then some c else none
+      else none
 
 /-- Every constant in the substitution map replaced by its image (the mutant, and the copies of its callers). -/
-def substAll (m : List (Name × Name)) (e : Expr) : Expr :=
+def substAll (env : Environment) (m : List (Name × Name)) (e : Expr) : Expr :=
   e.replace fun x => match x with
-    | .const n ls => (mapName m n).map (mkConst · ls)
+    | .const n ls => (mapName env m n).map (mkConst · ls)
     | _ => none
 
 /-- A name like an auxiliary proof constant's (`f._proof_1`, `f._auxLemma_1`, ...): Lean shares these between
@@ -103,18 +109,17 @@ def proofConst (n : Name) : MetaM Bool := do
 
 /-- A term in the form two copies are compared in. Lean shares a matcher, or an auxiliary proof, between definitions
 whose matches or obligations are the same, so a copy may use its original's (or another copy's) `o.match_1`,
-`o._sparseCasesOn_1` or `o._proof_1`: every matcher and `_sparseCasesOn` helper is replaced by its definition, and
+`o._sparseCasesOn_1` or `o._proof_1`: every matcher and sparse casesOn (Lean's tag; a helper of the spec's own named
+like one is not one) is replaced by its definition, and
 every auxiliary proof constant that is a proof (`proofConst`: `prf`) by one placeholder (proofs are irrelevant; the
 rest of the term fixes what they prove). -/
-def sparseCasesOn (n : Name) : Bool :=
-  match n with
-  | .str _ s => s.startsWith "_sparseCasesOn"
-  | _ => false
+def sparseCasesOn (env : Environment) (n : Name) : Bool :=
+  isSparseCasesOn env n   -- Lean's tag, never the name (a helper of the spec's own may be named like one)
 
 def inlineOnce (env : Environment) (prf : NameSet) (e : Expr) : Expr :=
   e.replace fun x => match x with
     | .const n ls =>
-      if Meta.isMatcherCore env n || sparseCasesOn n then (env.find? n).bind fun ci =>
+      if Meta.isMatcherCore env n || sparseCasesOn env n then (env.find? n).bind fun ci =>
         if ci.hasValue then some (ci.instantiateValueLevelParams! ls) else none
       else if prf.contains n then some (mkConst `FvMutCheck.auxProof)
       else none
@@ -462,10 +467,24 @@ partial def markSites (pid : String) (e : Expr) : StateT (Nat × Nat) MetaM Expr
     let f := e.getAppFn; let args := e.getAppArgs
     let info ← if f.isConst then (try some <$> (getFunInfoNArgs f args.size : MetaM FunInfo) catch _ => pure none) else pure none
     let decs ← if f.isConst then (decParams f args.size : MetaM (Array Bool)) else pure #[]
+    let env ← getEnv
+    let motiveIdx : Option Nat :=
+      if !f.isConst then none else
+      let fn := f.constName!
+      let indParams (t : Name) : Option Nat := match env.find? t with
+        | some (.inductInfo iv) => some iv.numParams
+        | _ => none
+      if let some mi := Meta.Match.Extension.getMatcherInfo? env fn then some mi.getMotivePos
+      else if isAuxRecursor env fn || (env.find? fn matches some (.recInfo _)) then indParams fn.getPrefix
+      else if let some si := getSparseCasesOnInfoCore env fn then indParams si.indName
+      else none
     let mut walked : Array Nat := #[]
     for i in [0:args.size] do
       let pi := info.bind (·.paramInfo[i]?)
       if (pi.map (·.isProp)).getD false then continue
+      -- and/or: a motive (of a matcher, a casesOn/rec/brecOn or a sparse casesOn, by its position) copies the
+      -- discriminant's text and is no site of it
+      if (pid == "and-or" || pid == "or-and") && motiveIdx == some i then continue
       if decs[i]?.getD false then continue
       unless (pi.map (·.binderInfo.isExplicit)).getD true do continue
       walked := walked.push i
@@ -479,6 +498,82 @@ partial def markSites (pid : String) (e : Expr) : StateT (Nat × Nat) MetaM Expr
       args' := args'.set! i (← markSites pid args[i]!)
     return wrap d (mkAppN f' args')
   | _ => return wrap (← reserve e) e
+
+/-- A constant's declaration range (the whole declaration), read from the declaration-range extension's per-module
+entries (exported or server level); `none` for what Lean makes without one. -/
+def declRange? (env : Environment) (c : Name) : Option DeclarationRange :=
+  ((declRangeExt.find? (level := .exported) env c) <|> (declRangeExt.find? (level := .server) env c)).map (·.range)
+
+/-- Whether the range `a` lies inside the range `b` (a where- or let-rec helper's inside its declaration's). -/
+def rangeWithin (a b : DeclarationRange) : Bool :=
+  let le (x y : Position) : Bool := x.line < y.line || (x.line == y.line && x.column ≤ y.column)
+  le b.pos a.pos && le a.endPos b.endPos
+
+/-- The auxiliary definitions of `o` that hold its body in the kernel: every definition named `o.<suffix>` (any depth,
+such as `o._f` of structural recursion, `o._unary` of well-founded recursion, a where- or let-rec helper `o.go` and its
+own `o.go._f`), declared in `o`'s own module, in name order; a model function of its own named under `o`
+(`def f.helper`) and the names of the substitution map are not auxiliaries. Excluded are only the exact forms Lean and its compiler
+make, each repeating a body that a kept one already holds or read another way: `_sunfold` (smart unfolding),
+`_unsafe_rec` (the compiler's copy), `_redArg`, `_cstage<n>`, `_closed_<n>`, `_lambda_<n>`, `_spec_<n>`, the matchers
+`match_<n>` and their `_sparseCasesOn_<n>` (inlined by `inlineMatchers`), the auxiliary proofs and equation lemmas
+(`_proof_<n>`, `_auxLemma_<n>`, `eq_<n>`, `eq_def`, `eq_unfold`; theorems are never kept) and a numbered component. A
+helper of the spec's own whose name only starts like one (`eq_len`, `match_side`) is kept and paired. -/
+def numbered (pre c : String) : Bool :=
+  c.startsWith pre && c.length > pre.length && (c.toList.drop pre.length).all Char.isDigit
+
+/-- Whether the name `p` (at or under an auxiliary of `o`) is one of the forms Lean and its compiler make, by its last
+component (an excluded name never hides the names under it: they are judged on their own). Registered forms by Lean's
+own records, never by their names alone: a matcher (`match_<n>`) only when it is a registered matcher of the spec
+(`ienv`, `ownMatchers`), its `splitter` only directly under one, a `_sparseCasesOn_<n>` only when Lean tagged it as one
+(`isSparseCasesOn`, read from the declaring module's entries; `sparseTagCheck` makes sure the read works here).
+`strict` (the copy check): only those are excluded; every other definition, the body copies `_sunfold` and
+`_unsafe_rec` included, is compared (they agree under the substitution). -/
+def auxExcluded (env ienv : Environment) (strict : Bool) (p : Name) : Bool :=
+  match p with
+  | .num .. => true
+  | .str q c =>
+    (numbered "match_" c && Meta.isMatcherCore ienv p) ||
+    (c == "splitter" && Meta.isMatcherCore ienv q) ||
+    (numbered "_sparseCasesOn_" c && isSparseCasesOn env p) ||
+    (!strict && (c == "_sunfold" || c == "_unsafe_rec" || c == "_redArg" || c == "eq_def" || c == "eq_unfold" ||
+      ["_cstage", "_closed_", "_lambda_", "_spec_", "_proof_", "_auxLemma_", "eq_"].any (fun q => numbered q c)))
+  | .anonymous => false
+
+/-- The auxiliary definitions of `o`: the definitions under it in its own module, less Lean's own forms (`auxExcluded`).
+On the original's side (`copySide` false), also less what lies under a separate declaration (`skip`, an instance, a
+non-definition). On a mutant's or a copy's side (`copySide`), nothing else is left out: each must have its original's
+partner (the generator never copies a separate declaration), fail closed. -/
+def auxDefs (o : Name) (skip : List Name) (ienv : Option Environment := none) (strict : Bool := false)
+    (copySide : Bool := false) : MetaM (Array Name) := do
+  let env ← getEnv
+  let ienv := ienv.getD env
+  let mut out : Array Name := #[]
+  for (n, ci) in env.constants.toList do
+    unless n != o && o.isPrefixOf n do continue
+    let .defnInfo _ := ci | continue
+    unless moduleOf env n == moduleOf env o do continue
+    if auxExcluded env ienv strict n then continue
+    unless copySide do
+      -- what lies under a separate declaration named under `o` belongs to that declaration, not to `o`: a model
+      -- function of its own (`def f.helper`, and its `_f`, its where-helpers), a name of the substitution map, an
+      -- instance, or anything that is not a definition (a theorem, a structure with its projections and recursors)
+      let mut sep := false
+      let mut p := n
+      for _ in [0:n.getNumParts - o.getNumParts] do
+        -- a listed name is a separate declaration unless Lean puts it inside `o`'s own declaration (the lists come
+        -- from the text; a where-helper listed by a misreading stays `o`'s)
+        let inside := match declRange? env p, declRange? env o with
+          | some rp, some ro => rangeWithin rp ro
+          | _, _ => false
+        if skip.contains p && !inside then sep := true
+        match env.find? p with
+        | some (.defnInfo _) => if isInstanceCore ienv p then sep := true
+        | some _ => if p != n then sep := true
+        | none => pure ()
+        p := p.getPrefix
+      if sep then continue
+    out := out.push n
+  return out.qsort (·.toString < ·.toString)
 
 /-- The gate's site of a mutant: its kind, and for the function it mutates the number `k` of this site among the
 `n` sites of that kind in the text (scripts/spec_mutate.py's order), all from the generator's own output. Only `n`
@@ -501,7 +596,7 @@ must be at a literal of the kind's value, and no earlier mutant of that kind of 
 same literal (no order is asked: a structure instance's fields again); that the literal is the text's own is not checked here, and rests on the syntax guard (`customSyntax`). `ienv`: the
 environment the matchers are inlined in. -/
 def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (tc : Environment) (ienv : Environment)
-    (site : Option Site) (used : IO.Ref (List (Name × String × Nat × Name))) : MetaM (Option String) := do
+    (site : Option Site) (used : IO.Ref (List (Name × String × Nat × Name))) (model : List Name := []) : MetaM (Option String) := do
   let env ← getEnv
   for (o, l) in m do
     unless moduleOf env o == some modelMod do return some s!"MODULE {o} is not declared in {modelMod}"
@@ -511,18 +606,46 @@ def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (
   let pid := site.kind
   match env.find? o, env.find? mt with
   | some oci, some mci =>
-    unless substAll m (← inlineMatchers ienv oci.type) == (← inlineMatchers ienv mci.type) do
+    unless substAll env m (← inlineMatchers ienv oci.type) == (← inlineMatchers ienv mci.type) do
       return some s!"MUTANT {mt} does not have the type of {o}"
     match oci.value?, mci.value? with
     | some ov, some mv =>
-      let (marked, (_, count)) ← (markSites pid ov).run (0, 0)
+      -- the function and its auxiliary definitions (`auxDefs`: the kernel definitions that hold its body, such as
+      -- `o._f`, `o._unary`, a where-helper), each paired with the mutant's own (`o.x` with `mt.x`); one without the
+      -- other is an ERROR (fail closed)
+      let skip := model ++ m.map (·.1) ++ m.map (·.2)
+      -- the skip list only removes names on the original's side (separate declarations, which the generator never
+      -- copies); every auxiliary of the mutant in its own module must have its original's partner (fail closed)
+      let oa ← auxDefs o skip (some ienv); let ma ← auxDefs mt [] (some ienv) (copySide := true)
+      for a in oa do
+        unless ma.contains (a.replacePrefix o mt) do
+          return some s!"AUX {a} has no counterpart {a.replacePrefix o mt} in {mt}"
+      for a in ma do
+        unless oa.contains (a.replacePrefix mt o) do
+          return some s!"AUX {a} has no counterpart {a.replacePrefix mt o} in {o}"
+      let mut pairs : Array (Expr × Expr) := #[(ov, mv)]
+      for a in oa do
+        match (env.find? a).bind (·.value?), (env.find? (a.replacePrefix o mt)).bind (·.value?) with
+        | some av, some bv => pairs := pairs.push (av, bv)
+        | _, _ => return some s!"AUX {a} or its counterpart has no value to compare"
+      -- the occurrences are numbered over the function first, then its auxiliary definitions in name order
+      let mut st : Nat × Nat := (0, 0)
+      let mut marked : Array (Expr × Expr) := #[]
+      for (a, b) in pairs do
+        let (ma', st') ← withEnv ienv ((markSites pid a).run st)
+        st := st'; marked := marked.push (ma', b)
+      let count := st.2
       -- an operator kind: the count first, so that every mutant of the kind reads it, whatever else is wrong with one
       let countOk := literalKinds.contains pid || count == site.n
       unless countOk do
         return some s!"SITES {o} has {count} occurrence(s) of what {pid} changes, the text has {site.n} site(s): the site of {mt} cannot be placed"
-      match ← diffNode (substAll m (← inlineMatchers ienv marked)) (← inlineMatchers ienv mv) with
-      | none => return some s!"MUTANT {mt} does not differ from {o}"
-      | some (x, y, lctx) =>
+      let mut diffs : Array (Expr × Expr × LocalContext) := #[]
+      for (a, b) in marked do
+        if let some d ← diffNode (substAll env m (← inlineMatchers ienv a)) (← inlineMatchers ienv b) then diffs := diffs.push d
+      match diffs.toList with
+      | [] => return some s!"MUTANT {mt} does not differ from {o}"
+      | _ :: _ :: _ => return some s!"MUTANT {mt} is not {o} with one {pid} change ({diffs.size} of {o} and its auxiliary definitions differ)"
+      | [(x, y, lctx)] =>
         unless ← withLCtx lctx #[] (changeOfKind tc pid x y) do return some s!"MUTANT {mt} is not {o} with one {pid} change"
         let (occ, pos) := match x with
           | .mdata d _ => (d.getNat `fvocc 0, d.getNat `fvpos 0)
@@ -549,36 +672,74 @@ def mutantCheck (m : List (Name × Name)) (mt : Name) (modelMod mutMod : Name) (
 `o` is exactly `o`'s value with the substitution applied; no model function outside the map reaches a mapped name (a
 caller not copied); the mutant does not reach the names it replaces. `none` if all hold. -/
 def copyCheck (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name := [])
-    (own : NameSet := {}) (ienv : Option Environment := none) : MetaM (Option String) := do
+    (own : NameSet := {}) (ienv : Option Environment := none) (decls : List Name := []) : MetaM (Option String) := do
   let env ← getEnv
   let ienv := ienv.getD env
   let dom := m.map (·.1)
   -- only a mapped model function itself counts as reached (exact names); auxiliaries are followed by `reach`
   let hits (c : Name) : Bool := dom.contains c
+  let skip := model ++ decls ++ dom ++ m.map (·.2)
   for (o, l) in m do
     if l != mt then
       match (env.find? o).bind (·.value?), (env.find? l).bind (·.value?) with
       | some ov, some lv =>
-        unless substAll m (← inlineMatchers ienv ov) == (← inlineMatchers ienv lv) do
+        unless substAll env m (← inlineMatchers ienv ov) == (← inlineMatchers ienv lv) do
           return some s!"COPY {l} is not {o} with the substitution"
       | _, _ => return some s!"OPAQUE {o} or {l} has no value to compare"
+      -- the caller's body may lie in its auxiliary definitions (`g.aux`, `g._f`): each is compared with the copy's
+      -- as in mutantCheck: no skip on the copy's side; strict: nothing but the registered matchers left out
+      let oa ← auxDefs o skip (some ienv) true; let la ← auxDefs l [] (some ienv) true (copySide := true)
+      for a in oa do
+        let b := a.replacePrefix o l
+        unless la.contains b do return some s!"COPY {l} has no counterpart {b} of {a}"
+        match (env.find? a).bind (·.value?), (env.find? b).bind (·.value?) with
+        | some av, some bv =>
+          unless substAll env m (← inlineMatchers ienv av) == (← inlineMatchers ienv bv) do
+            return some s!"COPY {b} is not {a} with the substitution"
+        | _, _ => return some s!"OPAQUE {a} or {b} has no value to compare"
+      for b in la do
+        unless oa.contains (b.replacePrefix l o) do return some s!"COPY {b} has no counterpart in {o}"
+  -- an auxiliary of a mapped function in `auxDefs`'s sense (its body: `o.go`, `o._f`, ...; never a matcher or an
+  -- auxiliary proof, which Lean may share between functions) that the copy has too: reaching it is reaching `o`
+  let mut auxs : NameSet := {}
+  for (o, _) in m do
+    for a in ← auxDefs o skip (some ienv) do auxs := auxs.insert a
+  let hitsAux (c : Name) : Bool := auxs.contains c && (mapName env m c).isSome
   for g in model do
     unless dom.contains g do
       let r := reach env ns [g] {}
-      if let some c := r.toList.find? (fun c => c != g && hits c) then
+      if let some c := r.toList.find? (fun c => c != g && (hits c || hitsAux c)) then
         return some s!"CALLER {g} reaches {c} but is not copied"
+  -- what the mapped functions themselves use, through any constant of the spec's own modules (in the namespace or not,
+  -- an instance, a root-level definition and its helpers), stopping at the mapped names: a definition there that uses a
+  -- mapped function is a caller the copies still call with the original (a copy would keep the original instance)
+  let mstarts := (← m.mapM fun (o, _) => do
+      let oa ← auxDefs o skip (some ienv)
+      pure ((depsOf env o) ++ oa.toList.flatMap (depsOf env ·))).flatten
+  let some mreached := reachOwn env own dom mstarts {}
+    | return some s!"BUDGET the mapped functions reach more than {reachBudget} constants through the spec's own modules"
+  for c in mreached.toList do
+    unless dom.contains c || auxs.contains c || Meta.isMatcherCore ienv c || isSparseCasesOn env c do
+      if let some (.defnInfo _) := env.find? c then
+        if let some d := (depsOf env c).find? (fun d => hits d || hitsAux d) then
+          return some s!"CALLER {c} uses {d} but is not copied (the copies would still call the original through it)"
   -- a declaration outside the model that a listed statement uses (directly or through others) must not depend on a
   -- mapped function, by its value, its type or its constructors: the substitution would leave it naming the original,
   -- and the statement would mix the two
   let starts := thms.flatMap fun t => ((env.find? t).map (fun ci => ci.type.getUsedConstants.toList ++ projStructs ci.type)).getD []
   let some reached := reachOwn env own dom starts {}
     | return some s!"BUDGET the listed statements reach more than {reachBudget} constants through the spec's own modules"
+  -- no listed statement may reach a constant of the mutation module (directly, or through the spec's own definitions,
+  -- in the namespace or not): with the substitution such a statement would compare a mutant with itself or another
+  let mmod := moduleOf env mt
+  if let some c := reached.toList.find? (fun c => mmod.isSome && moduleOf env c == mmod) then
+    return some s!"STATEMENT a listed statement reaches {c}, a constant of the mutation module"
   for c in reached.toList do
     unless dom.contains c || model.contains c do
-      if let some d := (depsOf env c).find? hits then
+      if let some d := (depsOf env c).find? (fun d => hits d || hitsAux d) then
         return some s!"HELPER {c} uses {d}, but is not a model function (not copied with the mutant)"
   let r := reach env ns [mt] {}
-  if let some c := r.toList.find? hits then return some s!"MUTANT {mt} still reaches {c}, which it replaces"
+  if let some c := r.toList.find? (fun c => hits c || hitsAux c) then return some s!"MUTANT {mt} still reaches {c}, which it replaces"
   return none
 
 /-- The statement a proof of equivalence must have: `∀ args, mt args = o args`, with the original's own binders and
@@ -608,17 +769,17 @@ def checkEquiv (m : List (Name × Name)) (mt : Name) (eqp : List (Name × Name))
 def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Name) (thms : List Name) (equiv : List Name)
     (permitted : List Name) (eqp : List (Name × Name)) (required : Bool) (own : NameSet := {})
     (mods : Option (Name × Name × Environment × Environment) := none) (site : Option Site := none)
-    (used : Option (IO.Ref (List (Name × String × Nat × Name))) := none) : TermElabM String := do
+    (used : Option (IO.Ref (List (Name × String × Nat × Name))) := none) (decls : List Name := []) : TermElabM String := do
   let env ← getEnv
   unless m.all (fun (_, l) => env.contains l) do return s!"SPEC-MUT {mt} NOMUTANT"
-  if let some why ← copyCheck m mt ns model thms own (mods.map (·.2.2.2)) then return s!"SPEC-MUT {mt} BADCOPY {why}"
+  if let some why ← copyCheck m mt ns model thms own (mods.map (·.2.2.2)) decls then return s!"SPEC-MUT {mt} BADCOPY {why}"
   if let some (modelMod, mutMod, tc, ienv) := mods then
     let used ← match used with
       | some r => pure r
       | none => IO.mkRef []
-    if let some why ← mutantCheck m mt modelMod mutMod tc ienv site used then
+    if let some why ← mutantCheck m mt modelMod mutMod tc ienv site used (model ++ decls) then
       -- a site count that does not match the text is no verdict on the mutant: the gate reads ERROR
-      return if why.startsWith "SITES " then s!"SPEC-MUT {mt} ERROR {why}" else s!"SPEC-MUT {mt} BADCOPY {why}"
+      return if why.startsWith "SITES " || why.startsWith "AUX " then s!"SPEC-MUT {mt} ERROR {why}" else s!"SPEC-MUT {mt} BADCOPY {why}"
   if equiv.contains mt then return ← checkEquiv m mt eqp required permitted
   let killN := mt.getPrefix ++ Name.mkSimple ("kill_" ++ mt.getString!)
   let some kci := env.find? killN | return s!"SPEC-MUT {mt} SURVIVES"
@@ -627,7 +788,7 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
   for t in thms do
     if hit.isNone then
       if let some tci := env.find? t then
-        let want := mkNot (substAll m tci.type)
+        let want := mkNot (substAll env m tci.type)
         if ← withReducible (isDefEq kci.type want) then hit := some t
   let some t := hit | return s!"SPEC-MUT {mt} WRONGTYPE"
   let axs ← collectAxioms killN
@@ -638,7 +799,8 @@ def checkOne (m : List (Name × Name)) (mt : Name) (ns : Name) (model : List Nam
 substitution map, from the generator's index). -/
 def main (ns : String) (model : List String) (fns : List String) (thms : List String) (equiv : List String) (permitted : List String)
     (eqProofs : List String := []) (required : Bool := false) (own : NameSet := {})
-    (mods : Option (Name × Name × Environment × Environment) := none) (sites : List String := []) : TermElabM Unit := do
+    (mods : Option (Name × Name × Environment × Environment) := none) (sites : List String := []) (decls : List String := []) :
+    TermElabM Unit := do
   -- "mutant@kind@k@n" (the gate's, from the generator's output)
   let siteOfMt (mt : String) : Option Site := sites.findSome? fun x => match x.splitOn "@" with
     | [a, kind, k, n] => if a == mt then (k.toNat?.bind fun k => n.toNat?.map fun n => { kind, k, n }) else none
@@ -662,11 +824,42 @@ def main (ns : String) (model : List String) (fns : List String) (thms : List St
         IO.println s!"SPEC-MUT {mt} NOMUTANT"
       else
         let line ← checkOne pairs mt.toName ns.toName (model.map String.toName) ts eq ps eqp required own mods (siteOfMt mt) (some used)
+          (decls.map String.toName)
         if (line.splitOn " ")[2]? == some "KILLED" then killed := killed + 1
         if (line.splitOn " ")[2]? == some "EQUIV" then eqv := eqv + 1
         IO.println line
     | _ => IO.println s!"SPEC-MUT {f} NOMUTANT"
   IO.println s!"SPEC-MUT-SCORE {killed} {eqv} {total}"
+
+/-- Every definition the generator reads, with each operator kind, has as many sites in Lean (`markSites` over it and
+its auxiliary definitions, as `mutantCheck` pairs them) as the text has (the generator's table, "<def>@<kind>@<n>", its
+unmutated sites and its zeros included): a comment or a string the text reading misread cannot hide a site. The
+literal kinds are not counted (`literalKinds`): their sites rest on the text reading. -/
+def tableCheck (table : List String) (skip : List Name) (ienv : Environment) : MetaM (Option String) := do
+  let env ← getEnv
+  for t in table do
+    match t.splitOn "@" with
+    | [f, pid, n] =>
+      if literalKinds.contains pid then continue
+      let o := f.toName
+      let some ci := env.find? o | return some s!"SITES {o} is in the generator's table but not in the environment"
+      let some ov := ci.value? |
+        if n == "0" then continue
+        else return some s!"SITES {o} has no value to count (a partial or opaque definition) but the text has {n} site(s) of what {pid} changes: write it as a total definition"
+      let oa ← auxDefs o skip (some ienv)
+      let mut st : Nat × Nat := (0, 0)
+      for e in #[ov] ++ oa.filterMap (fun a => (env.find? a).bind (·.value?)) do
+        let (_, st') ← withEnv ienv ((markSites pid e).run st)
+        st := st'
+      unless some st.2 == n.toNat? do
+        -- the likely causes, by direction (none of them is a site the generator can place)
+        let why := if st.2 > n.toNat?.getD 0 then
+            "more in Lean: an operator written without spaces (n+1: write n + 1), a structure field default or a default argument the elaborator put into the function, a dependent match motive"
+          else
+            "fewer in Lean: an operator in termination_by or decreasing_by, in a have type or a binder type, in an implication's antecedent or a bounded ∀ (∀ i < n), or in an optional argument's default"
+        return some s!"SITES {o} has {st.2} occurrence(s) of what {pid} changes, the text has {n} site(s) ({why})"
+    | _ => return some s!"SITES a malformed entry of the generator's table: {t}"
+  return none
 
 /-- The gate's inputs (one JSON file written with jq). -/
 structure Args where
@@ -682,6 +875,13 @@ structure Args where
   modelModule : String
   mutantsModule : String
   sites : List String
+  /-- every declaration of the model file by its full name (namespace blocks followed), from the gate: what lies under
+  one of them is not the auxiliary of a function named before it (`f.helper` in `namespace f`, `instance f.inst`) -/
+  decls : Option (List String) := none
+  /-- the definitions (def, abbrev) the generator reads in the model file, by full name (`spec_mutate.py --defs`) -/
+  defs : Option (List String) := none
+  /-- each read definition's text sites per kind, "<def>@<kind>@<n>" (`spec_mutate.py --table`) -/
+  table : Option (List String) := none
   deriving FromJson
 
 /-- The spec's own matchers, registered from the matcher extension's per-module entries of the imported environment
@@ -701,6 +901,23 @@ def ownMatchers (env : Environment) (own : NameSet) : Environment := Id.run do
         if isMatchName ent.name && (env.getModuleIdxFor? ent.name).map (·.toNat) == some i then
           e := Match.Extension.addMatcherInfo e ent.name ent.info
   return e
+
+/-- The spec's own instances, registered from the instance extension's per-module entries (as `ownMatchers`: the
+extension's state is not loaded after a run-time import, so `isInstanceCore` on the imported environment knows none),
+at every level an entry may be kept at; with the names registered. -/
+def ownInstances (env : Environment) (own : NameSet) : Environment × NameSet := Id.run do
+  let mut e := env
+  let mut names : NameSet := {}
+  for i in [0:env.header.moduleNames.size] do
+    if own.contains env.header.moduleNames[i]! then
+      for lvl in [OLeanLevel.exported, OLeanLevel.server, OLeanLevel.private] do
+        for ent in Meta.instanceExtension.ext.getModuleEntries env i (level := lvl) do
+          let ie := match ent with | .global x => x | .scoped _ x => x
+          if let some n := ie.globalName? then
+            unless names.contains n do
+              names := names.insert n
+              e := Meta.instanceExtension.addEntry e ie
+  return (e, names)
 
 /-- The spec's own modules that the module `start` imports, directly or through others (itself included): the
 modules whose syntax applies when `start` is elaborated. -/
@@ -818,6 +1035,97 @@ def run (path : String) : IO UInt32 := do
   -- The spec's matchers are registered in a copy used for inlining only (`ienv`); the kill and the equivalence are
   -- compared in the environment as imported.
   let ienv := ownMatchers env own
+  -- the spec's instances too (for `isInstanceCore ienv`); each must then read as one (fail closed otherwise)
+  let (ienv, insts) := ownInstances ienv own
+  if let some n := insts.toList.find? (fun n => !isInstanceCore ienv n) then
+    IO.println s!"SPEC-MUT-CONFIG the instances are not readable here: {n} is registered but does not read as an instance"
+    return 4
+  -- Lean's records that the checks read, read here as they will be (fail closed otherwise): a sparse casesOn that a
+  -- registered matcher of the spec uses must read as tagged; every model function must have declaration ranges
+  for (c, ci) in env.constants.toList do
+    unless isOwn env own c && Meta.isMatcherCore ienv c do continue
+    let some v := ci.value? | continue
+    for d in v.getUsedConstants do
+      let sparse := match d with | .str _ x => numbered "_sparseCasesOn_" x | _ => false
+      if sparse && isOwn env own d && !isSparseCasesOn env d then
+        IO.println s!"SPEC-MUT-CONFIG the sparse casesOn tag is not readable here: {d}, used by the matcher {c}, reads as untagged"
+        return 4
+  let ranges (c : Name) : Bool :=
+    (declRangeExt.find? (level := .exported) env c).isSome || (declRangeExt.find? (level := .server) env c).isSome
+  let model := a.model.map String.toName
+  for f in model do
+    if env.contains f && !ranges f then
+      IO.println s!"SPEC-MUT-CONFIG the declaration ranges are not readable here: the model function {f} has none"
+      return 4
+  -- the model's definitions as Lean has them, against the generator's (`spec_mutate.py --defs`): one the generator
+  -- does not read would have its sites neither mutated nor listed. A definition with a source range in the model's
+  -- module counts, less an instance, a projection, Lean's own forms, and what lies under a declaration of the file
+  -- (its auxiliary, judged with it), an instance, a theorem, or a type (what Lean makes for the type)
+  if let some defs := a.defs then
+    let mm := a.modelModule.toName
+    let known := model ++ defs.map String.toName ++ (a.decls.getD []).map String.toName
+    let mut unread : Array Name := #[]
+    let gen := ["noConfusionType", "noConfusion", "ctorIdx", "toCtorIdx", "ctorElim", "ctorElimType", "recOn",
+      "casesOn", "below", "brecOn", "binductionOn", "ibelow", "rec", "mk"]
+    for (c, ci) in env.constants.toList do
+      let .defnInfo _ := ci | continue
+      unless moduleOf env c == some mm do continue
+      let u := privateToUserName c
+      if known.contains u || u.hasMacroScopes then continue
+      if isInstanceCore ienv c || env.isProjectionFn c || isAuxRecursor env c || isNoConfusion env c then continue
+      if auxExcluded env ienv true c then continue   -- a registered matcher, a tagged sparse casesOn
+      -- what lies under another constant counts as Lean's or the generator's only by that constant's kind: under a
+      -- definition, a theorem or an instance of the file, its own (`ownOf`: by declaration ranges); under a type the
+      -- file declares, what Lean makes for the
+      -- type (`gen`, or a `_` part), never a definition of the file's own such as `Op.next`
+      let leanForm := auxExcluded env ienv false u ||
+        (match u with | .str _ x => ["_f", "_unary", "_binary", "_mutual", "_sunfold", "_unsafe_rec"].contains x | _ => false)
+      -- under a definition or a theorem of the file, Lean decides what is its own, never the text: a name with a
+      -- declaration range is its helper only when that range lies inside the declaration's (a where- or let-rec helper;
+      -- a separate `def d.extra` has a range of its own outside d's); one without is accepted only as Lean's form.
+      -- What these rules do not accept is judged whatever its ranges (`judged`)
+      -- by Lean's ranges, in the same module: under a definition, a helper lies inside it; under a theorem, only Lean's
+      -- forms (no range); under an instance, Lean's forms and what shares the instance's own range exactly (a derived
+      -- Repr/DecidableEq instance's repr/decEq, measured); under a type, what lies inside the type's declaration, or
+      -- has no range and is Lean's (`gen`, a `_` part). A where-helper of a theorem or an instance is judged. The
+      -- nearest enclosing declaration of one of these kinds decides
+      let rc := declRange? env c
+      let rangeOf (q : Name) : Option DeclarationRange :=
+        if moduleOf env q == moduleOf env c then declRange? env q else none
+      let noRangeLean : Bool := rc.isNone && leanForm
+      let genName : Bool := match u with | .str _ x => gen.contains x || x.startsWith "_" | _ => false
+      let ownDef (q : Name) : Bool := match rc, rangeOf q with
+        | some a, some b => rangeWithin a b
+        | _, _ => noRangeLean
+      let ownInst (q : Name) : Bool := match rc, rangeOf q with
+        | some a, some b => rangeWithin a b && rangeWithin b a
+        | _, _ => noRangeLean
+      let ownType (q : Name) : Bool := match rc, rangeOf q with
+        | some a, some b => rangeWithin a b
+        | none, _ => leanForm || genName
+        | _, none => false
+      let mut under := false
+      let mut judged := false
+      let mut p := u.getPrefix
+      for _ in [0:u.getNumParts] do
+        if p.isAnonymous then break
+        match env.find? p with
+        | some (.defnInfo _) =>
+          if isInstanceCore ienv p then
+            if ownInst p then under := true else judged := true
+          else if known.contains p then
+            if ownDef p then under := true else judged := true
+        | some (.thmInfo _) => if noRangeLean then under := true else judged := true
+        | some (.inductInfo _) => if ownType p then under := true else judged := true
+        | _ => pure ()
+        if under || judged then break   -- the nearest declaration that decides is the owner
+        p := p.getPrefix
+      if under || (!ranges c && !judged) then continue
+      unread := unread.push u
+    -- the first in name order (the constants' order is the hash map's)
+    if let some u := (unread.qsort (·.toString < ·.toString))[0]? then
+      IO.println s!"SPEC-MUT-CONFIG model definition {u} is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed"
+      return 4
   let libR ← IO.FS.realPath lib
   searchPathRef.set [libR]
   let tc ← importOnce closed tcMods true
@@ -830,8 +1138,15 @@ def run (path : String) : IO UInt32 := do
   unless shadows.isEmpty do
     IO.println s!"SPEC-MUT-CONFIG {shadows.size} module(s) with a toolchain module's name read from outside the toolchain's library directory: {shadows.toList.take 5}"
     return 4
+  -- every read definition's operator sites, counted in Lean, against the text's
+  if let some table := a.table then
+    let y : MetaM (Option String) := tableCheck table ((a.model ++ a.decls.getD []).map String.toName) ienv
+    let (r, _) ← (y.run' {} {}).toIO { fileName := "<FvMutCheck>", fileMap := default } { env }
+    if let some why := r then
+      IO.println s!"SPEC-MUT-CONFIG {why}"
+      return 4
   let x : TermElabM Unit := main a.ns a.model a.fns a.thms a.equiv a.permitted a.eqProofs a.required own
-    (some (a.modelModule.toName, a.mutantsModule.toName, tc, ienv)) a.sites
+    (some (a.modelModule.toName, a.mutantsModule.toName, tc, ienv)) a.sites (a.decls.getD [])
   discard <| (x.run' {} {} |>.run' {} {}).toIO { fileName := "<FvMutCheck>", fileMap := default } { env }
   return 0
 
