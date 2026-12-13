@@ -862,6 +862,17 @@ collect c165 "$OUT/c165.out" $rc165 c165_close_lang_records
 # checkout (tests/harness_fv_controls/c166_runner_modes.sh, tests/harness_fv_controls/runner_modes.py).
 "$ROOT/tests/harness_fv_controls/c166_runner_modes.sh" "$OUT/c166" > "$OUT/c166.out" 2>&1; rc166=$?
 collect c166 "$OUT/c166.out" $rc166 c166_runner_modes
+# Control 167: the mutant check reads a function with its auxiliary definitions (o._f, o._unary, where/let-rec helpers)
+# (tests/harness_fv_controls/c167_aux_sites.sh). Control 168: the generator does not mutate an && or || whose swap would
+# regroup its expression (tests/harness_fv_controls/c168_mutate_reparse.sh).
+"$ROOT/tests/harness_fv_controls/c167_aux_sites.sh" "$OUT/c167" > "$OUT/c167.out" 2>&1; rc167=$?
+collect c167 "$OUT/c167.out" $rc167 c167_aux_sites
+"$ROOT/tests/harness_fv_controls/c168_mutate_reparse.sh" "$OUT/c168" > "$OUT/c168.out" 2>&1; rc168=$?
+collect c168 "$OUT/c168.out" $rc168 c168_mutate_reparse
+# Control 169: no listed statement reaches a constant of the mutation module, and every definition of the model module
+# is one the generator reads (tests/harness_fv_controls/c169_stmt_model_defs.sh).
+"$ROOT/tests/harness_fv_controls/c169_stmt_model_defs.sh" "$OUT/c169" > "$OUT/c169.out" 2>&1; rc169=$?
+collect c169 "$OUT/c169.out" $rc169 c169_stmt_model_defs
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

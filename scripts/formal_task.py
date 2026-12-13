@@ -1115,7 +1115,9 @@ def cmd_close(a):
             "excluded": sd.get("excluded") or [],
         },
         "exports_sha256": verdict.get("exports_sha256"),
-        "gate": {"verdict": verdict.get("verdict"), "stages": verdict.get("stages"), "run": str(audit)},
+        "gate": {"verdict": verdict.get("verdict"), "stages": verdict.get("stages"), "run": str(audit),
+                 # the sites the mutation generator did not mutate (&& / || whose swap would regroup), from the verdict
+                 "unmutated_sites": (verdict.get("spec_mutation") or {}).get("unmutated_sites") or []},
         "comparator": {"native": grab("comparator_native", r"kernel accepts|okay|Illegal|mismatch"),
                        "from_export": grab("comparator_export", r"kernel accepts|okay|Illegal|mismatch")},
         "kernels": {"con_leche": grab("con_leche", r"^con-leche: (accepted|declined|rejected)"),
@@ -1170,6 +1172,7 @@ def cmd_close(a):
     md += [f"- {k}: `{v}`" for k, v in bundle["source_digests"]["impl"]["files"].items()]
     md += [f"- export {k}: `{v}`" for k, v in (verdict.get("exports_sha256") or {}).items()]
     md += ["", "## Gate stages"] + [f"- {k}: {v}" for k, v in sorted((verdict.get("stages") or {}).items())]
+    md += unmutated_md(bundle["gate"]["unmutated_sites"])
     md += ["", "## Kernel verdicts"] + [f"- {l}" for v in bundle["kernels"].values() for l in v]
     ts = st.get("tier2_stats") or {}
     md += ["", "## Tier 2", f"- escalation: {st.get('max_attempts')} attempt(s) x K={st.get('budget')}, same-failure wall "
@@ -1513,6 +1516,11 @@ def step_escape_hook(task: str):
         finally:
             os._exit(0)
     os.waitpid(pid, 0)
+
+
+def unmutated_md(sites) -> list:
+    """closure.md's lines for the gate's unmutated sites (an && or || the generator did not mutate)."""
+    return [f"- spec_mutation, unmutated site (would reparse): {u['function']} {u['kind']} at {u['at']}" for u in sites]
 
 
 def main():

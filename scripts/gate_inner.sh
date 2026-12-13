@@ -401,10 +401,17 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     cov=$(sed -n 's/^-- coverage: //p' "$SM/header.txt" | tr ' ' '\n'); decl=$(sed -n 's/^-- declared: //p' "$SM/header.txt" | tr ' ' '\n')
     zero=$(sed -n 's/^\(.*\):0$/\1/p' <<< "$cov" | paste -sd' ' -)
     echo "SPEC-MUT-ZERO ${zero:-none}"
+    # The sites the generator did not mutate (an && or || whose swap would regroup its expression): listed, and counted
+    # in the coverage and with the function's mutants of their kind (below).
+    unm=$(sed -n 's/^-- unmutated: \(.*\) (would reparse: .*)$/\1/p' "$SM/header.txt")
+    [ -z "$unm" ] || echo "SPEC-MUT-UNMUTATED $unm"   # printed only when there is one (a spec without keeps its lines)
     while IFS=: read -r f n; do
       [ -n "$f" ] || continue
       if grep -qxF "$f" <<< "$decl"; then
         [ "$n" -gt 0 ] || { echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; exit 4; }
+        # the header's index, not the module's text (which holds copies of the model's, comments included)
+        awk -v w="$mns.${f}_mut1" '$1 == "--" && $2 == "mutant:" && $3 == w { found = 1 } END { exit !found }' "$SM/header.txt" \
+          || { echo "SPEC-MUT-CONFIG declared function $f has no mutant (its $n site(s) are all unmutated: parenthesize them)"; exit 4; }
       else
         [ "$n" -eq 0 ] || { echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; exit 4; }
       fi
@@ -424,6 +431,11 @@ docs = re.findall(r"^/-- mutant (\d+) of `([^`\s]+)`: ([a-z0-9-]+) at ", text, r
 if len(names) != len(docs) or not names: sys.exit(0)
 total = {}
 for _, fn, kind in docs: total[fn, kind] = total.get((fn, kind), 0) + 1
+# the unmutated sites of a function count with its mutants of their kind (the elaborated function holds them all)
+um = re.search(r"^-- unmutated: (.*) \(would reparse: [^\n]*\)$", open(sys.argv[2], encoding="utf-8").read(), re.M)
+for e in (um.group(1).split() if um else []):
+    fn, kind = e.split("@", 1)[0].rsplit(":", 1)
+    if (fn, kind) in total: total[fn, kind] += 1
 seen = {}; out = []
 for name, (num, fn, kind) in zip(names, docs):
     if not name.endswith("." + fn + "_mut" + num): sys.exit(0)
@@ -436,7 +448,22 @@ print(" ".join(out))
     cp "$HERE/../prover/FvMutCheck.lean" "$SM/FvMutCheck.lean"
     # The checker's inputs as JSON (no name is pasted into Lean source); the checker is elaborated against the toolchain
     # alone and imports the Challenge at run time; the spec's own modules are those that are not the toolchain's.
-    jq --arg ns "$mns" --arg model "$(tr ' ' '\n' <<< "$cov" | cut -d: -f1 | grep -v '^$' | sed "s/^/$mns./" | paste -sd' ' -)" \
+    # every declaration of the model file by its full name (namespace blocks followed, up to #exit; spec_mutate.py
+    # --decls): what lies under one of them is
+    # not the auxiliary of a function named before it (`namespace f` / `def helper`, `instance f.inst`)
+    decls=$(python3 -I -B "$HERE/spec_mutate.py" --decls "$RUN/trusted") || { echo "SPEC-MUT-CONFIG the model's declarations could not be listed"; exit 4; }
+    # the definitions the generator reads, by full name: the checker requires every definition of the model module
+    # (as Lean has them) to be one of them
+    defs=$(python3 -I -B "$HERE/spec_mutate.py" --defs "$RUN/trusted") || { echo "SPEC-MUT-CONFIG the model's definitions could not be listed"; exit 4; }
+    # and each one's sites per kind in the text (unmutated ones included, 0 too): the checker counts them in Lean
+    table=$(python3 -I -B "$HERE/spec_mutate.py" --table "$RUN/trusted") || { echo "SPEC-MUT-CONFIG the model's site table could not be listed"; exit 4; }
+    # the model functions by their full names (namespace blocks followed), in the coverage's order: --defs reads the
+    # same declarations as the coverage, one for one
+    [ "$(sed '/^$/d' <<< "$defs" | wc -l)" = "$(tr ' ' '\n' <<< "$cov" | grep -vc '^$')" ] \
+      || { echo "SPEC-MUT-CONFIG the generator's definitions (--defs) and its coverage do not list the same functions"; exit 4; }
+    jq --arg ns "$mns" --arg model "$(sed '/^$/d' <<< "$defs" | paste -sd' ' -)" \
+       --arg decls "$(sed "/^$/d" <<< "$decls" | paste -sd' ' -)" --arg defs "$(sed "/^$/d" <<< "$defs" | paste -sd' ' -)" \
+       --arg table "$(sed "/^$/d" <<< "$table" | paste -sd' ' -)" \
        --arg fns "$(sed -n 's/^-- mutant: \([^ ]*\) \([^ ]*\)$/\1@\2/p' "$SM/header.txt" | paste -sd' ' -)" \
        --argjson required "$eqreq" --arg modelmod "$modelmod" --arg mmod "$mmod" --arg sites "$sites" '
       {challenge: .challenge_module, ns: $ns, model: ($model | split(" ") | map(select(. != ""))),
@@ -444,7 +471,9 @@ print(" ".join(out))
        equiv: [.mutation.equivalent // [] | .[] | $ns + "." + .mutant],
        eqProofs: [.mutation.equivalent // [] | .[] | select(has("proof")) | $ns + "." + .mutant + "@" + $ns + "." + .proof],
        required: $required, modelModule: $modelmod, mutantsModule: $mmod,
-       sites: ($sites | split(" ") | map(select(. != "")))}' "$cfg" > "$SM/args.json"
+       sites: ($sites | split(" ") | map(select(. != ""))), decls: ($decls | split(" ") | map(select(. != ""))),
+       defs: ($defs | split(" ") | map(select(. != ""))),
+       table: ($table | split(" ") | map(select(. != "")))}' "$cfg" > "$SM/args.json"
     # Exit 4 (a SPEC-MUT-CONFIG line) when the challenge does not import mutation.module.
     sbx --ro "$RUN/trusted" --ro "$SM" --chdir "$SM" --env FV_CHALLENGE_PATH "$lp" -- \
       "$LEAN_TC/bin/lean" --run FvMutCheck.lean "$SM/args.json"
@@ -467,10 +496,14 @@ print(" ".join(out))
   fi
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
+  ul=$(sed -n 's/^SPEC-MUT-UNMUTATED //p' "$RUN/stages/spec_mutation.log" | head -1)
+  # unmutated_sites: the sites the generator did not mutate (an && or || whose swap would regroup its expression), so
+  # a reader of the verdict sees which sites the spec's form exempted
   [ -z "$sc" ] || jq -nc --argjson k "$(echo "$sc" | awk '{print $2}')" --argjson e "$(echo "$sc" | awk '{print $3}')" \
-    --argjson t "$(echo "$sc" | awk '{print $4}')" --arg z "${zl:-}" \
+    --argjson t "$(echo "$sc" | awk '{print $4}')" --arg z "${zl:-}" --arg u "${ul:-}" \
     '{killed: $k, equivalent: $e, total: $t, substitution: "global",
-      zero_mutant_functions: ($z | split(" ") | map(select(. != "" and . != "none")))}' > "$RUN/spec_mutation.json"
+      zero_mutant_functions: ($z | split(" ") | map(select(. != "" and . != "none"))),
+      unmutated_sites: ($u | split(" ") | map(select(. != "")) | map(capture("^(?<function>.+):(?<kind>[a-z0-9-]+)@(?<at>.+)$")))}' > "$RUN/spec_mutation.json"
 else
   echo "SKIP: comparator.json has no spec_methods [\"mutation\"] with a mutation section (a lock before v0.4.0): statements not checked against model mutants" > "$RUN/stages/spec_mutation.log"
   stage_set spec_mutation SKIP
