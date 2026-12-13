@@ -70,3 +70,34 @@ c113_hook_hosts_env WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_
 c46_ssh_localhost      SKIP   no user systemd manager (systemd-run --user fails): the ssh path is covered only by the worker dry run
 c141_ssh_control_path  SKIP   no user systemd manager (systemd-run --user fails) (the control socket cases need the test sshd of c46)
 c58_remote_same_name   SKIP   no user systemd manager (systemd-run --user fails) (the same-name ssh case needs the test sshd of c46)
+
+# c167 (a function read with its auxiliary definitions) as of 3dc1717 run on 3b779be, the v0.4.2 head without it;
+# 2026-12-13, runs/v042-fixrun.MMMv. The main model's mutants module does not build there: 3b779be's generator has the
+# rename defect (fd.helper, Pt.step.go; `Invalid field helper`), so the main model's lines are empty. Case (g), lw
+# alone, shows the site loss in the auxiliary body: the checker read only lw's own value, whose structural-recursion
+# body is lw._f. sa (a fixed parameter, a decreasing argument after a varying one) takes the same _f path and has no
+# separate red on 3b779be. (h) is unjudged there: that tree has no auxDefs to patch.
+c167_aux_sites WRONG (main) lw_mut1: []; (main) lw_mut2: []; (main) sa_mut1: []; (main) sa_mut2: []; ... (g) lw_mut1: [SPEC-MUT SM.lw_mut1 ERROR SITES SM.lw has 0 occurrence(s) of what drop-plus1 changes, the text has 1 site(s): the site of SM.lw_mut1 cannot be placed]; (g) lw_mut2: [SPEC-MUT SM.lw_mut2 ERROR SITES SM.lw has 0 occurrence(s) of what plus-minus changes, the text has 1 site(s): the site of SM.lw_mut2 cannot be placed] [and (h) the checker patch was not applied (no auxDefs here); ]
+
+# c167 as of 3dc1717 run on v0.4.1 (c0780fb) and v0.4.0 (0e1a3e1); 2026-12-13, runs/v042-fixrun.MMMv. The two runs read
+# the same, case for case. (q): a caller's where-helper copied wrong (it kept calling fq), and both mutants read
+# KILLED. (c3), (c2): a declaration the copied caller used without being copied (an instance of a class from another
+# module of the spec; a root-level definition's where-helper) kept the copies on the original, and both mutants read
+# KILLED. (c1): the class in the model file was copied into the mutants, which did not build (fail closed). (l), (m):
+# the main model's mutants module did not build; the generator had written `def fd_mut1 (n : Nat) : Nat :=
+# fd_mut1.helper n` and `def Pt.step_mut1 (n : Nat) : Nat := Pt.step_mut1.go n`, with copies `fd.helper_fd_mut1` and
+# `Pt.step.go_step_mut1`.
+c167_aux_sites WRONG (main) lw_mut1: []; ... (m) Pt.step_mut1: []; (m) Pt.step_mut2: []; (q) fq_mut1: [SPEC-MUT SM.fq_mut1 KILLED SM.gq_eq]; (q) fq_mut2: [SPEC-MUT SM.fq_mut2 KILLED SM.gq_eq]; (c1) f1_mut1: [] gate exit 1; (c1) f1_mut2: [] gate exit 1; (c3) f3_mut1: [SPEC-MUT SM.f3_mut1 KILLED SM.g3_two] gate exit 0; (c3) f3_mut2: [SPEC-MUT SM.f3_mut2 KILLED SM.g3_two] gate exit 0; (c2) f2_mut1: [SPEC-MUT SM.f2_mut1 KILLED SM.g2_two] gate exit 0; (c2) f2_mut2: [SPEC-MUT SM.f2_mut2 KILLED SM.g2_two] gate exit 0; ...
+
+# c169 (what the listed statements reach, and what the generator reads) run on v0.4.1 (c0780fb, runs/v042-fixrun.zXsj)
+# and v0.4.0 (0e1a3e1, runs/v042-fixrun.imCe); 2026-12-13. The runs used c169 as in b96c6af but for one comment line
+# (its red note), so the cases are b96c6af's. The two runs read the same for the cases below. Neither release has the
+# spec lint (new in v0.4.2), so nothing stopped these models before the gate.
+c169_stmt_model_defs WRONG (a) fq_mut1: [SPEC-MUT SM.fq_mut1 KILLED SM.sa] gate exit 0; (a) fq_mut2: [SPEC-MUT SM.fq_mut2 KILLED SM.sa] gate exit 0; (b) fq_mut1: [SPEC-MUT SM.fq_mut1 KILLED SM.sb] gate exit 0; ...; (c) fq_mut2: [SPEC-MUT SM.fq_mut2 KILLED SM.sc] gate exit 0; (d) gate exit 0 [SPEC-MUT-ZERO none SPEC-MUT-SCORE 3 0 3 ]; (e) gate exit 0 [...]; (f) gate exit 0 [...]; ... (du) gate exit 0, no refusal [SPEC-MUT-ZERO none SPEC-MUT-SCORE 3 0 3 ]; (hd) [-- coverage: bump:3 step:2 ]; (tp) 'example : True' copied into the mutants (2x); (tp) 'opaque oq' copied into the mutants (2x); (tp) 'class Cq' copied into the mutants (2x); (tp) 'universe uq' copied into the mutants (2x); ... (y) through HM: gate exit 0 [SPEC-MUT-ZERO bg1 SPEC-MUT-SCORE 3 0 3 ]; (z) through HM: gate exit 0 [SPEC-MUT-ZERO dc1 SPEC-MUT-SCORE 3 0 3 ]; (z1) through HM: gate exit 0 [SPEC-MUT-ZERO dt1 SPEC-MUT-SCORE 3 0 3 ]; (z2) through HM: gate exit 0 [SPEC-MUT-ZERO ss1 SPEC-MUT-SCORE 3 0 3 ]; ...
+
+# c168 (an && or || whose swap would regroup its expression is not mutated) as of b96c6af run on 3b779be, the v0.4.2
+# head without it; 2026-12-13, runs/v042-fixrun.acTp. The generator mutated the chained operators and listed no site as
+# unmutated; through the gate, gm's and-or mutant regrouped its chain and was refused (BADCOPY MUTANT). The control's
+# other WRONG items name features of this fix line that 3b779be does not have (the rename rule, --decls/--defs, the
+# refusals, the closure's unmutated lines).
+c168_mutate_reparse WRONG unmutated [], want [ga:and-or@spec/challenge/SM/Model.lean:10 ga:and-or@spec/challenge/SM/Model.lean:10 gc:or-and@spec/challenge/SM/Model.lean:15 gc:and-or@spec/challenge/SM/Model.lean:15 ge:and-or@spec/challenge/SM/Model.lean:20 ge:or-and@spec/challenge/SM/Model.lean:21 ...]; the unmutated line has no reason; a mutant of ga, gc or ge was made: [def ga_mut1 def ga_mut2 def gc_mut1 def gc_mut2 def ge_mut1 def ge_mut2 ]; (i) gm has not exactly one mutant; ... (l) gate exit 1 (want 0, PASS) [SPEC-MUT SM.gm_mut2 BADCOPY MUTANT SM.gm_mut2 is not SM.gm with one and-or change SPEC-MUT SM.gm_mut3 SURVIVES ]; ...

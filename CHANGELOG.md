@@ -74,16 +74,20 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
     `elab_rules`, a parser or elaborator constant), read from the environment, not the text: `SPEC-MUT-CONFIG custom
     syntax in the model or the mutation imports`. Syntax in a module only the Challenge imports is not concerned.
     (2) The kind and the site of a mutant come from the generator's output through the gate, not from the elaborated
-    doc comment. For an operator kind the model function must hold exactly as many occurrences of the operator as
-    the text has sites, and the mutants of the kind take the occurrences one to one: each change at an occurrence,
-    no two mutants at the same one (the second is BADCOPY and names the first); a count that differs (`a+b` written
-    without the spaces the generator looks for) is `ERROR SITES`, stage ERROR. The rule binds the set of sites, not
-    which mutant number has which: Lean puts the fields of a structure instance in the declaration's order, so the
-    text's second site can be the term's first (examples/risk-limit has that shape; control c130 (z5)). For the six literal
-    kinds (`:= 1`, `:= 0`, `= true`, `= false`, `, true,`, `, false,`) the sites cannot be counted (the elaborated
-    function holds every literal 1, not only the text's `:= 1`): the change must be at a literal of the kind's value
-    and no two literal mutants of a kind at the same literal, and its binding to the text's site rests on the syntax guard.
-    (3) The mutant must have its original's type. Controls c130 (z0), (z1), (z3), (z4), (z5).
+    doc comment. A model function is read together with its auxiliary definitions, the ones that hold its body in the
+    kernel (the structural-recursion body `f._f`, the well-founded wrapper `f._unary`, where- and let-rec helpers),
+    each paired with the mutant's own, and the one change must lie in exactly one of them; an auxiliary definition
+    without a counterpart is `ERROR AUX` (control c167). For an operator kind the model function with its auxiliary
+    definitions must hold exactly as many occurrences of the operator as the text has sites, and the mutants of the
+    kind take the occurrences one to one: each change at an occurrence, no two mutants at the same one (the second is
+    BADCOPY and names the first); a count that differs (`a+b` written without the spaces the generator looks for) is
+    `ERROR SITES`, stage ERROR. The rule binds the set of sites, not which mutant number has which: Lean puts the
+    fields of a structure instance in the declaration's order, so the text's second site can be the term's first
+    (examples/risk-limit has that shape; control c130 (z5)). For the six literal kinds (`:= 1`, `:= 0`, `= true`,
+    `= false`, `, true,`, `, false,`) the sites cannot be counted (the elaborated function holds every literal 1, not
+    only the text's `:= 1`): the change must be at a literal of the kind's value and no two literal mutants of a kind
+    at the same literal, and its binding to the text's site rests on the syntax guard.
+    (3) The mutant must have its original's type. Controls c130 (z0), (z1), (z3), (z4), (z5), c167, c168.
   - Graded MEDIUM: data named like an auxiliary proof was not compared. Every constant with a name component
     starting `_proof` or `_auxLemma` was replaced by one placeholder, so `k._proofA` (x + 1) and `k._proofB` (0),
     two functions, compared equal, and a second change went unseen (also in v0.4.1's copy check). Now only a theorem
@@ -357,6 +361,11 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   `node_modules` or `package.json` in a directory above the implementation, the binding, the driver or the Jazzer.js
   tree is ERROR before any build.
 
+### Changed
+
+- The generator no longer mutates a Boolean `&&` or `||` that shares its expression with another `&&` or `||`. Swapped as text, it could regroup the chain (`a && b && c` with its first `&&` swapped reads `a || (b && c)`), so the mutant was not the function with one operator changed; this affects every earlier release that has the generator. Such sites are listed in a new header line of the generated module (`-- unmutated: …`) and in the gate's record (`spec_mutation.json` `unmutated_sites`, and the closure), and they count in the coverage; written with parentheses, each operator is a site again. A locked spec with such a chain must regenerate its mutants module and be locked and signed again. The shipped specs have none, and their mutants modules are unchanged. Control c168.
+- Definitions inside a `mutual` block are not mutated: the generator copies each definition alone. This is unchanged from earlier releases.
+
 ### Fixed
 
 - Control c40 could not observe an interrupt (INT or QUIT) sent to its decoy process, because the decoy was started with those signals ignored; a guard that interrupted the decoy would have passed. The decoy now starts with default signal handling, and a red control covers the interrupt path. This affects the controls shipped in v0.4.0 and v0.4.1; the guard itself is unchanged.
@@ -367,6 +376,19 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   (as with a read-only installed `hosts.env`): the copy's campaign then ran without the hook, so there was nothing to
   record. The control now makes its copy writable first, and a failed copy or edit is ERROR. This affects the control
   as shipped since v0.3.3; the recording of test hooks is unchanged.
+- The mutation generator renamed `f` (or `T.f`) inside the name of another declaration called `f.<name>` (`def f := f.helper n` became `f_mut1.helper n`, which does not exist; a theorem `f.lemma` likewise) and copied a model function `f.<name>` as a caller of `f`; the spec's mutants module did not build. A name `f.<name>` that the model file declares itself (a definition, a theorem or an instance, in a namespace block too) is now no reference to `f`. This affects v0.4.0 and v0.4.1; the shipped specs have no such name. Control c167 (l), (m).
+- The mutant check compared a copied caller by its own definition only, so a caller whose body lies in an auxiliary definition (a where-helper, a structural-recursion body) could keep calling the original function in its copy and still be taken as copied; a statement that the original model meets could then read KILLED. Each auxiliary definition of a copied caller is now compared with the copy's. This affects v0.4.0 and v0.4.1. Control c167 (q).
+- Spec mutation: a listed statement, or a Challenge definition it reaches, that named a mutant (or any other constant of the mutation module) let that mutant read KILLED whatever the model function did, because the substitution turned the statement into one about the mutant itself. Such a statement is now refused (`BADCOPY STATEMENT`). Affects v0.4.0 and v0.4.1. Control c169 (a)–(c).
+- Spec mutation: a model definition the generator did not read (one with a doc comment on its line, more than one attribute, indentation or `nonrec`) had its mutation sites neither mutated nor listed, and the gate passed; no hostile author is needed for this. The generator now reads these forms and refuses a `def` or `abbrev` it does not read, and the checker requires every definition of the model module to be one the generator reads (`SPEC-MUT-CONFIG model definition … is not read`). Affects v0.4.0 and v0.4.1. Control c169 (d)–(f).
+- Spec mutation: a declaration that a copied caller used without being copied itself, and that used a mutated model function, kept the copies calling the original through it, so a mutant read KILLED; an ordinary spec can be written so. This held for an instance of a class declared in another module of the spec (`instance : HasF3 := ⟨fun n => f3 n⟩`, used by a caller through `HasF3.val`) and for a definition outside the mutation namespace with a helper (`def a2 (n) := go n where go (k) := SM.f2 k`). Whatever the copied functions use through the spec's own modules must now be copied when it uses a mutated function (`BADCOPY CALLER`). Affects v0.4.0 and v0.4.1. Control c167 (c1)–(c3).
+- Spec mutation: in a definition written with equations (`def f : A → B` followed by `| ... => ...` arms), the generator took the header to run to the first `:=`, which can lie inside an arm (`{ s with t := ... }`), so the sites before it were neither mutated nor listed, and the gate passed. The header now ends at the first equation arm or at the first `:=` outside brackets. Affects v0.4.0 and v0.4.1. Control c169 (hd).
+- Spec mutation: text the generator misread could hide the rest of its line: a character literal holding a quote after `!` (`!'"'`), a doc comment opened as `/--/`, and a string holding a brace (an interpolated `s! "…"`, `dbg_trace "{…}"`). A function whose sites lay there was reported under `SPEC-MUT-ZERO`, as if it had none, and the gate passed. Such text is now refused, and every function's sites of each operator kind are counted in Lean and compared with the text's (`SPEC-MUT-CONFIG SITES`). Affects v0.4.0 and v0.4.1. Control c169 (y), (z), (z1), (z2).
+- Spec mutation: two model functions with one short name in different namespaces (`SM.bump`, `A.bump`) were read from one block, and the second was never mutated or listed. Such a model is now refused. Affects v0.4.0 and v0.4.1. Control c169 (du).
+- Spec mutation: an `example`, `opaque`, `class`, `axiom` or `universe` declaration after a model function was copied into every mutant, so the mutants did not build. These now end the function's block. Affects v0.4.0 and v0.4.1. Control c169 (tp).
+
+### Known limitation
+
+- Spec mutation: an unmutated `&&` or `||` site (one whose swap would regroup its expression, listed as unmutated) is counted, not located. A spec can make Lean's count of and/or occurrences in a function match the text's while a different and/or occurrence, for example one that unification fills in from a theorem's statement, is neither mutated nor listed. This needs a hostile spec. v0.4.3 ties each unmutated site to its own occurrence. Control c169 (p8) shows the case.
 
 ## Changes in v0.4.1
 
