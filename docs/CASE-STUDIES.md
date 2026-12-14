@@ -188,6 +188,7 @@ Mapping Dash Core's functions to the statements of a verified model of Dash payo
 unchecked signed sum over a governance trigger's payments: 4,393 maximum amounts overflow it. It was
 found by **reading the upstream code**, not by the fuzzer, because the fuzzer took the schedule as given
 and restated the acceptance check instead of calling it. The Dash Core developers confirmed it and
-opened a fix. The full case study, with the confirmation, the severity and what the harness takes from
+fixed it in [dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229), merged into their develop
+branch on 2026-12-05. The full case study, with the confirmation, the severity and what the harness takes from
 it (a coverage line in every review note, and a mapping step that reads upstream code), is in
 [CASE-STUDY-SUPERBLOCK-SUM.md](CASE-STUDY-SUPERBLOCK-SUM.md).

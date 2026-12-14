@@ -23,13 +23,14 @@ Reaching it needs a block at the superblock height whose coinbase has at least a
 trigger has payments, and a trigger funded by net yes votes of about 10% of the weighted masternode
 count (or `nGovernanceMinQuorum`, if larger).
 
-The Dash Core developers confirmed the issue and opened a fix,
-[dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229). It adds the payments one at a time
+The Dash Core developers confirmed the issue and fixed it in
+[dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229), merged into their develop branch on
+2026-12-05 (commit `59c7e9ae1761c213f23f3023bde02eb5d0c3498e`). It adds the payments one at a time
 and refuses the block as soon as one does not fit under the limit, so the running total cannot
 overflow. Its tests cover the boundary and schedules of `n` and `n + 1` maximum amounts.
 
-c2pool's own restatement of the same check had the same shape. Its fix is in
-[frstrtr/c2pool#2312](https://github.com/frstrtr/c2pool/pull/2312).
+c2pool's own restatement of the same check had the same shape. Its fix,
+[frstrtr/c2pool#2312](https://github.com/frstrtr/c2pool/pull/2312), was merged on 2026-11-23.
 
 The harness's fuzzer did **not** find this. Reading the upstream code during the mapping step did.
 
@@ -68,12 +69,13 @@ The fuzzer never ran this code on a schedule length it chose:
   budget cap.* To be proved over the bounded total and fuzzed against the C++, with the fuzzer choosing
   the schedule length.
 
-## Timeline (2026-11-23, UTC)
+## Timeline (UTC)
 
-- 04:25: reported privately to the Dash Core security contact. The maintainers asked for it to be
-  handled in public.
-- 06:11: the Dash Core fix opened, [dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229).
-- c2pool's fix: [frstrtr/c2pool#2312](https://github.com/frstrtr/c2pool/pull/2312).
+- 2026-11-23 04:25: reported privately to the Dash Core security contact. The maintainers asked for
+  it to be handled in public.
+- 2026-11-23 06:11: the Dash Core fix opened, [dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229).
+- 2026-11-23 13:02: c2pool's fix merged, [frstrtr/c2pool#2312](https://github.com/frstrtr/c2pool/pull/2312).
+- 2026-12-05 21:17: the Dash Core fix merged into develop, [dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229).
 
 ## Credits
 

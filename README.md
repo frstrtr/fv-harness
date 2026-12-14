@@ -45,10 +45,13 @@ The pipeline:
   risk" below: the gate and the provers share one OS user in the reference deployment.
 - **On first use.** While mapping an upstream project's functions to the statements of a
   specification, we found a signed overflow in Dash Core's superblock payment total, by reading the
-  code during that mapping, not with the fuzzer. The Dash Core developers confirmed it and opened a fix
-  (`docs/CASE-STUDY-SUPERBLOCK-SUM.md`). The other case studies are anonymised and come from the
-  harness's first runs: on its own fixture, on the tools it builds on, and on its first production
-  specification (`docs/CASE-STUDIES.md`).
+  code during that mapping, not with the fuzzer. The Dash Core developers confirmed it and fixed it in
+  [dashpay/dash#8229](https://github.com/dashpay/dash/pull/8229), merged into their develop branch on
+  2026-12-05. c2pool's restatement of the same check had the same overflow; its fix is
+  [frstrtr/c2pool#2312](https://github.com/frstrtr/c2pool/pull/2312). The full case study is in
+  [docs/CASE-STUDY-SUPERBLOCK-SUM.md](docs/CASE-STUDY-SUPERBLOCK-SUM.md). The other case studies are
+  anonymised and come from the harness's first runs: on its own fixture, on the tools it builds on, and on
+  its first production specification ([docs/CASE-STUDIES.md](docs/CASE-STUDIES.md)).
 - **In use.** The Dash coinbase value of [c2pool](https://github.com/frstrtr/c2pool) (block subsidy, platform share,
   treasury budget, masternode payment and payee outputs) is specified in Lean 4 with its proofs, and the production
   C++ is fuzzed differentially against an oracle built from the specification, through this harness's oracle bridge
