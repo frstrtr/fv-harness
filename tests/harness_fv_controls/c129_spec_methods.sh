@@ -30,7 +30,8 @@
 #        change (`a + b - 2`), takes the occurrence of mutant 2, which is BADCOPY and names mutant 1; (z3) two `:= 1` mutants that a macro makes the same
 #        change: the second is BADCOPY (the same literal); (z2) `k._proofA (min n 5)` whose min-max mutant a macro
 #        (or the notation form) makes call `k._proofB`: BADCOPY, two differences.
-#        (z4) on the gate itself: `a+b + 2` has two + and one site: stage ERROR, the mutant's line ERROR SITES.
+#        (z4) on the gate itself: `a+b + 2` has two + and one site: the checker's site table refuses the model
+#        (SPEC-MUT-CONFIG SITES, exit 1, stage FAIL).
 #        Review of 8d923b9 (N1, N2): spec code that runs while the spec is built. c129 (l) the spec lint: its own
 #        cases, and the gate ERROR with SPEC-LINT lines on every variant that holds a refused construct (LINTED);
 #        what the layers behind the lint make of those variants is read on HLN, the harness with the lint's one line
@@ -46,7 +47,8 @@
 #        k-th occurrence rule, gives two BADCOPY.
 #        Reds: without the guard and with an occurrence that two mutants may share, (z1) is PASS with both KILLED (the false
 #        KILLED of v0.4.1); with literal places not compared, (z3) is four KILLED; with proofs taken by name, (z2) is
-#        KILLED; with the occurrences not counted, (z4) is no ERROR.
+#        KILLED; with the site table off, (z4) is the mutant's ERROR SITES (the count holds alone); with the site table
+#        and the occurrence count both off, (z4) is a verdict line, no ERROR.
 #   c130 (a) PASS with spec_mutation PASS, score 3 0 3; (b) a kill removed: FAIL, SURVIVES; (c) a kill about the
 #        unmutated model: FAIL, WRONGTYPE; (d) a mutant (and its kill) dropped from Mutants.lean: FAIL (the file is not
 #        the generator's output); (e) a mutant declared equivalent without a reason: FAIL; with a reason and no kill:
@@ -797,8 +799,40 @@ theorem kill_lit2_mut3 : ¬ ∀ (p : Nat), lit2_mut3 p = p + 2 :=
   fun h => absurd (h 0) (by decide)
 theorem kill_lit2_mut4 : ¬ ∀ (p : Nat), lit2_mut4 p = p + 2 :=
   fun h => absurd (h 0) (by decide)'
+# (zb) recursive types: a recursive inductive, a recursive structure, a nested inductive and a mutual pair (Lean 4.36
+# makes T.brecOn.go and the like for each, with no declaration range): no definition the generator does not read, PASS.
+variant rty
+ins "$W/rty/project/$MODEL" 'inductive Tr where
+  | leaf
+  | node : Tr → Tr → Tr
+
+structure Cha where
+  v : Nat
+  next : Option Cha
+
+inductive Ns where
+  | mk : List Ns → Ns
+
+mutual
+inductive Ma where
+  | a0
+  | a1 : Mb → Ma
+inductive Mb where
+  | b0
+  | b1 : Ma → Mb
+end'
+regen rty
+# (zc) a definition of the model's own under such a name (Cha.brecOn.x), which the generator does not read (a copy with
+# v0.4.1's declaration head and the refusal of an unread def off): its range lies outside the type, so it is judged,
+# SPEC-MUT-CONFIG model definition SM.Cha.brecOn.x is not read.
+variant rbx
+ins "$W/rbx/project/$MODEL" 'structure Cha where
+  v : Nat
+  next : Option Cha
+
+/-- a definition of the spec under a name Lean uses -/ def Cha.brecOn.x (n : Nat) : Nat := n'
 # (z4) an operator the generator's text does not list: `a+b` without spaces is no site, so usp has two + and one
-# plus-minus site, and the site of its mutant cannot be placed: ERROR, no verdict.
+# plus-minus site: the checker's count of the read definition's sites refuses the model (SPEC-MUT-CONFIG SITES).
 variant usp
 ins "$W/usp/project/$MODEL" 'def usp (a b : Nat) : Nat := a+b + 2'
 jq '.mutation.functions += ["usp"]' "$W/usp/project/comparator.json" > "$W/usp/c.json" && mv "$W/usp/c.json" "$W/usp/project/comparator.json"
@@ -859,11 +893,11 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HPX="$W/h-probe-lax"; HPN="$W/h-probe-notimeout"; HPT="$W/h-probe-short"; HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
+HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HTA="$W/h-no-site-table"; HTB="$W/h-no-site-table-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
 HLN="$W/h-no-lint"; HLM="$W/h-no-import-check"; HLR="$W/h-no-replay"; HLI2="$W/h-no-init-check"; HDN="$W/h-replay-drops-a-name"; HLL="$W/h-lint-late"
 HNA="$W/h-replay-no-added-names"; HAX="$W/h-replay-adds-a-spec-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
@@ -882,7 +916,9 @@ a = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not 
 b = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; : c134 red'
 c = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; exit 4'
 d = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (no mutation site)"; : c134 red'
-if s.count(a) == 1 and s.count(c) == 1: open(p, "w").write(s.replace(a, b).replace(c, d))
+e = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (its $n site(s) are all unmutated: parenthesize them)"; exit 4'
+g = 'echo "SPEC-MUT-CONFIG declared function $f has no mutant (its $n site(s) are all unmutated: parenthesize them)"; : c134 red'
+if s.count(a) == 1 and s.count(c) == 1 and s.count(e) == 1: open(p, "w").write(s.replace(a, b).replace(c, d).replace(e, g))
 PY
 sed -i 's/^            if k == 0 and any(a <= m.start() < b for a, b in bound):$/            if False:   # c133 red: no scopes/' "$HU/scripts/spec_mutate.py"
 for h in "$HB1" "$HB1N"; do sed -i 's/^    return \[g for g in fns if g in out\]$/    return [g for g in fns if g in out and g != "scaled"]   # c133 red: a caller not copied/' "$h/scripts/spec_mutate.py"; done
@@ -956,6 +992,9 @@ echo "info c130 the gate copy without the syntax guard (HNG): prover/FvMutCheck.
 sed 's/^/info | /' <<< "$gdiff"
 sed -i 's/^        let shared := seen.find? (·.1 == occ)$/        let shared := (none : Option (Nat × Name))   -- c130 red: an occurrence may be shared/' "$HNS/prover/FvMutCheck.lean"
 sed -i 's/^      unless countOk do$/      unless true do   -- c130 red: the occurrences not counted/' "$HNC/prover/FvMutCheck.lean"
+# (red z4a) the checker's site table off; (red z4b) the site table and the occurrence count both off
+for h in "$HTA" "$HTB"; do sed -i 's/^  if let some table := a.table then$/  if let some table := (none : Option (List String)) then   -- c130 red: no site table/' "$h/prover/FvMutCheck.lean"; done
+sed -i 's/^      unless countOk do$/      unless true do   -- c130 red: the occurrences not counted/' "$HTB/prover/FvMutCheck.lean"
 sed -i 's/^          let sharedLit := seen.find? (·.1 == pos)$/          let sharedLit := (none : Option (Nat × Name))   -- c130 red: literal places not compared/' "$HNO/prover/FvMutCheck.lean"
 # the rule before this one: the mutant of the text's k-th site at the term's k-th occurrence
 sed -i 's/^        if occ == 0 then return some s!"MUTANT {mt} has its {pid} change at no occurrence the comparison reads"$/        if occ != site.k then return some s!"MUTANT {mt} has its {pid} change at occurrence {occ} of {count}, the generator'"'"'s site is number {site.k}"   -- c130 red: the k-th occurrence rule/' "$HKT/prover/FvMutCheck.lean"
@@ -975,6 +1014,7 @@ for h in "$HB1" "$HB1N"; do grep -q 'c133 red: a caller not copied' "$h/scripts/
 for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; done
 for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
 for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do grep -q 'c130: no syntax guard' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
+for h in "$HTA" "$HTB"; do grep -q 'c130 red: no site table' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c130 red: the occurrences not counted' "$HTB/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: literal places not compared' "$HNO/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: a proof by its name alone' "$HPN2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 red: any constant taken for the companion' "$HNT/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }
@@ -991,13 +1031,24 @@ grep -q 'c133 red: no added names' "$HNA/scripts/gate_inner.sh" || { redok=0; re
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl; do seal "$n"; done
+HUR="$W/h-unread-def"; mkdir -p "$HUR"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HUR" && tar -xf -)
+python3 -I -B - "$HUR/scripts/spec_mutate.py" <<'PY'
+import re, sys
+p = sys.argv[1]; s = open(p).read()
+new = 'HEAD = r"^(?:@\\[[^\\]]*\\]\\s*)?(?:(?:private|protected|noncomputable|partial)\\s+)*"   # c130 (zc): v0.4.1\'s head'
+s = re.sub(r'(?m)^HEAD = r".*$', lambda m: new, s, count=1)
+s = s.replace("\n    refuse_unread_defs(src)\n", "\n    pass   # c130 (zc): unread defs not refused\n")
+open(p, "w").write(s)
+PY
+regen rbx "$HUR"
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl rty rbx; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no effective probe timeout' "$HPN/config/pins.env" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 red: any probe output accepted' "$HPX/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
-for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 2 ] || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 3 ] || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+grep -q "c130 (zc): v0.4.1's head" "$HUR/scripts/spec_mutate.py" && grep -q 'c130 (zc): unread defs not refused' "$HUR/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
 # A red patch that did not apply is a setup failure of this control: ERROR for every control of this file, never WRONG.
 if [ $redok != 1 ]; then
   for c in c129_spec_sat c130_spec_mutation c133_spec_mutation_global c134_spec_mutation_coverage; do
@@ -1335,10 +1386,16 @@ x=$(gate rlo); n=$(wc -w <<< "$rlok"); l=$(lg rlo spec_mutation)
 x=$(gate mlt "$HNG" nsg); [ "$x" = 1 ] && bad mlt lit2_mut2 'has its one-zero change at the literal that SM\.lit2_mut1 changes too' nsg \
   && [ "$(lg mlt spec_mutation nsg | grep -cE '^SPEC-MUT SM\.lit2_mut[134] KILLED SM\.lit2_val$')" = 3 ] \
   || r+="(z3) two literal mutants with the same change: exit=$x [$(mline mlt 'lit2_mut[1234]' nsg)]; "
-# (z4) an operator that is no site of the text: the stage is ERROR (no verdict), the mutant's line says why.
-x=$(gate usp); [ "$(st usp spec_mutation)" = ERROR ] \
-  && grep -qx 'SPEC-MUT SM.usp_mut1 ERROR SITES SM.usp has 2 occurrence(s) of what plus-minus changes, the text has 1 site(s): the site of SM.usp_mut1 cannot be placed' <<< "$(lg usp spec_mutation)" \
+# (z4) an operator that is no site of the text: the checker counts each read definition's sites in Lean against the
+# text's before any mutant, and refuses the model (SPEC-MUT-CONFIG SITES, the likely cause named).
+x=$(gate usp); [ "$x" = 1 ] && [ "$(st usp spec_mutation)" = FAIL ] \
+  && grep -qE '^SPEC-MUT-CONFIG SITES SM\.usp has 2 occurrence\(s\) of what plus-minus changes, the text has 1 site\(s\) \(more in Lean: ' <<< "$(lg usp spec_mutation)" \
   || r+="(z4) an operator the text does not list: exit=$x spec_mutation=$(st usp spec_mutation) [$(mline usp 'usp_mut1')]; "
+# (zb) recursive, nested and mutual types: PASS, no CONFIG; (zc) an unread definition under Cha.brecOn: CONFIG
+x=$(gate rty); [ "$x" = 0 ] && ! grep -q 'SPEC-MUT-CONFIG' <<< "$(lg rty spec_mutation)" \
+  || r+="(zb) recursive types: exit=$x [$(lg rty spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate rbx "$HUR"); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Cha.brecOn.x is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed' <<< "$(lg rbx spec_mutation)" \
+  || r+="(zc) an unread definition under brecOn: exit=$x [$(lg rbx spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
 # (z2) behind the guard: data named like an auxiliary proof is compared: pk_mut1 calls k._proofB where pk calls
 # k._proofA, a second difference: BADCOPY (the macro form and the review's notation form).
 for n in mpx mpn; do
@@ -1434,8 +1491,13 @@ if [ $redok = 1 ]; then
     || r+="(red z5) the k-th occurrence rule on fields out of order: exit=$x [$(mline rlo 'fill_mut[0-9]+' kth)], expected FAIL, two BADCOPY; "
   x=$(gate mlt "$HNO" anyplace); [ "$x" = 0 ] && [ "$(lg mlt spec_mutation anyplace | grep -cE '^SPEC-MUT SM\.lit2_mut[1234] KILLED SM\.lit2_val$')" = 4 ] \
     || r+="(red z3) literal places not compared: exit=$x [$(mline mlt 'lit2_mut[1234]' anyplace)], expected PASS, four KILLED; "
-  x=$(gate usp "$HNC" anycount); [ "$(st usp spec_mutation anycount)" != ERROR ] && ! grep -q ' ERROR SITES ' <<< "$(lg usp spec_mutation anycount)" && grep -q '^SPEC-MUT SM.usp_mut1 ' <<< "$(lg usp spec_mutation anycount)" \
-    || r+="(red z4) occurrences not counted: exit=$x spec_mutation=$(st usp spec_mutation anycount) [$(mline usp 'usp_mut1' anycount)], expected a verdict line, no ERROR; "
+  # (red z4a) the site table off: the occurrence count still refuses the mutant alone (ERROR SITES, stage ERROR)
+  x=$(gate usp "$HTA" notable); [ "$(st usp spec_mutation notable)" = ERROR ] \
+    && grep -qx 'SPEC-MUT SM.usp_mut1 ERROR SITES SM.usp has 2 occurrence(s) of what plus-minus changes, the text has 1 site(s): the site of SM.usp_mut1 cannot be placed' <<< "$(lg usp spec_mutation notable)" \
+    || r+="(red z4a) the site table off: exit=$x spec_mutation=$(st usp spec_mutation notable) [$(mline usp 'usp_mut1' notable)], expected ERROR SITES; "
+  # (red z4b) the site table and the occurrence count both off: a verdict line, no ERROR
+  x=$(gate usp "$HTB" notableany); [ "$(st usp spec_mutation notableany)" != ERROR ] && ! grep -q ' ERROR SITES ' <<< "$(lg usp spec_mutation notableany)" && grep -q '^SPEC-MUT SM.usp_mut1 ' <<< "$(lg usp spec_mutation notableany)" \
+    || r+="(red z4b) the site table and the occurrences not counted: exit=$x spec_mutation=$(st usp spec_mutation notableany) [$(mline usp 'usp_mut1' notableany)], expected a verdict line, no ERROR; "
   for n in mpx mpn; do
     x=$(gate "$n" "$HPN2" byname); [ "$x" = 0 ] && grep -qx 'SPEC-MUT SM.pk_mut1 KILLED SM.pk_pos' <<< "$(lg "$n" spec_mutation byname)" \
       || r+="(red z2) a proof by its name alone ($n): exit=$x [$(mline "$n" 'pk_mut1' byname)], expected PASS, KILLED; "
@@ -1474,7 +1536,7 @@ if [ $redok = 1 ]; then
     || r+="(red z8) no lint, a built file rewritten: exit=$x [$(mline nev 'hk_mut[0-9]+')], expected PASS, the one-zero mutant KILLED; "
 fi
 [ $redok = 1 ] || r+="(red) a red patch did not apply: the reds of c130 were not run; "
-finish c130_spec_mutation c130 "$r" "(z6) behind the lint, a macro registered by an initializer: CONFIG for its import of the compiler, (za) and for the initializer alone (red: neither looked for: PASS, a false KILLED); (z7) an unchecked kill: KILLED by the checker, ERROR by the kernel replay (red: no replay: PASS); (z8) red only: a built file rewritten by #eval passes without the lint, which alone closes it; (z9) a replay list one name short: ERROR; (a) PASS, score 3 of 3 killed, the three kills replayed by both kernels; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing (behind the lint), links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved onto another mutant's site: the second of the two BADCOPY, stage FAIL, (z5) two min sites in one structure instance with the fields out of the declaration's order: every mutant KILLED, (z3) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z4) an operator that is no site of the text: stage ERROR, ERROR SITES; reds: (z0)+(z1) PASS two KILLED without the guard and with an occurrence shared, (z5) two BADCOPY under the k-th occurrence rule, (z3) four KILLED, (z4) no ERROR, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard (one changed line, its diff printed above), and what of them needs no macro through the gate itself: (q2) a BEq instance of higher priority: three BADCOPY, (s2) eta: three SURVIVES and BADCOPY for the recursive structure, (w2) Fin 5 and BitVec 64: four SURVIVES, the spec's own LT: BADCOPY"
+finish c130_spec_mutation c130 "$r" "(z6) behind the lint, a macro registered by an initializer: CONFIG for its import of the compiler, (za) and for the initializer alone (red: neither looked for: PASS, a false KILLED); (z7) an unchecked kill: KILLED by the checker, ERROR by the kernel replay (red: no replay: PASS); (z8) red only: a built file rewritten by #eval passes without the lint, which alone closes it; (z9) a replay list one name short: ERROR; (a) PASS, score 3 of 3 killed, the three kills replayed by both kernels; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing (behind the lint), links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved onto another mutant's site: the second of the two BADCOPY, stage FAIL, (z5) two min sites in one structure instance with the fields out of the declaration's order: every mutant KILLED, (z3) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z4) an operator that is no site of the text: SPEC-MUT-CONFIG SITES, stage FAIL; reds: (z0)+(z1) PASS two KILLED without the guard and with an occurrence shared, (z5) two BADCOPY under the k-th occurrence rule, (z3) four KILLED, (z4a) ERROR SITES with the site table off, (z4b) no ERROR with the count off too, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard (one changed line, its diff printed above), and what of them needs no macro through the gate itself: (q2) a BEq instance of higher priority: three BADCOPY, (s2) eta: three SURVIVES and BADCOPY for the recursive structure, (w2) Fin 5 and BitVec 64: four SURVIVES, the spec's own LT: BADCOPY; (zb) recursive, nested and mutual types: PASS; (zc) an unread definition under Cha.brecOn: CONFIG not read"
 
 # c133: global substitution
 r=""

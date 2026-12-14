@@ -1111,7 +1111,10 @@ def run (path : String) : IO UInt32 := do
         if p.isAnonymous then break
         match env.find? p with
         | some (.defnInfo _) =>
-          if isInstanceCore ienv p then
+          -- under a constant Lean tags as an auxiliary recursor (`T.brecOn`, whose `T.brecOn.go` Lean 4.36 makes for
+          -- a recursive type), a name without a range is Lean's; one with a range walks on and is judged by it
+          if rc.isNone && isAuxRecursor env p then under := true
+          else if isInstanceCore ienv p then
             if ownInst p then under := true else judged := true
           else if known.contains p then
             if ownDef p then under := true else judged := true
