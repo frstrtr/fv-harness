@@ -1394,8 +1394,8 @@ x=$(gate usp); [ "$x" = 1 ] && [ "$(st usp spec_mutation)" = FAIL ] \
 # (zb) recursive, nested and mutual types: PASS, no CONFIG; (zc) an unread definition under Cha.brecOn: CONFIG
 x=$(gate rty); [ "$x" = 0 ] && ! grep -q 'SPEC-MUT-CONFIG' <<< "$(lg rty spec_mutation)" \
   || r+="(zb) recursive types: exit=$x [$(lg rty spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
-x=$(gate rbx "$HUR"); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Cha.brecOn.x is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed' <<< "$(lg rbx spec_mutation)" \
-  || r+="(zc) an unread definition under brecOn: exit=$x [$(lg rbx spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate rbx "$HUR"); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Cha.brecOn.x is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed' <<< "$(lg rbx spec_mutation red)" \
+  || r+="(zc) an unread definition under brecOn: exit=$x [$(lg rbx spec_mutation red | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
 # (z2) behind the guard: data named like an auxiliary proof is compared: pk_mut1 calls k._proofB where pk calls
 # k._proofA, a second difference: BADCOPY (the macro form and the review's notation form).
 for n in mpx mpn; do
