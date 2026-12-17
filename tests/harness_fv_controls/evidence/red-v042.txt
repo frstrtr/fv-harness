@@ -57,7 +57,7 @@ diag-e5n-new: d308388 did not build without the binds (setup: the cargo binds ar
 # c166 (runner modes), the control as of a98fbc8 in a git checkout of 784ee84, whose run_js_controls.sh is 100644
 # (2026-12-12, runs/v042-fixrun.Nezw/gc-784ee84). The green: run-fixes.log and summary-js.txt.
 c166_runner_modes WRONG NOTEXEC tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;MODE 100644 tests/harness_fv_controls/run_js_controls.sh run_controls.sh:777;
-# The same tree in the full suite (summary.txt, 6352f9a): run_controls.sh could not start the JavaScript runner.
+# The same tree in the full suite (summary.txt of 0449ba0, 6352f9a): run_controls.sh could not start the JavaScript runner.
 js_runner              WRONG  exited 126 without a WRONG or ERROR line: tests/harness_fv_controls/run_controls.sh: line 777: FV_ROOT/runs/v042-fixrun.FB12/h-green/tests/harness_fv_controls/run_js_controls.sh: Permissi
 
 # c113 (a test hook in hosts.env), the control as of 784ee84 on a deployment of a98fbc8 whose config/hosts.env is
@@ -65,7 +65,7 @@ js_runner              WRONG  exited 126 without a WRONG or ERROR line: tests/ha
 # run-fixes.log, the control as of a98fbc8 on a deployment of the same kind.
 c113_hook_hosts_env WRONG exit=0 {"verdict":"PASS","detail":"no mismatch","test_hooks":[]}
 
-# c46, c141 and c58 in the full suite (summary.txt, 6352f9a), run without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS
+# c46, c141 and c58 in the full suite (summary.txt of 0449ba0, 6352f9a), run without XDG_RUNTIME_DIR and DBUS_SESSION_BUS_ADDRESS
 # in the environment (the runner's choice, not the harness's). The green: run-ssh.log, with both set.
 c46_ssh_localhost      SKIP   no user systemd manager (systemd-run --user fails): the ssh path is covered only by the worker dry run
 c141_ssh_control_path  SKIP   no user systemd manager (systemd-run --user fails) (the control socket cases need the test sshd of c46)
@@ -101,3 +101,11 @@ c169_stmt_model_defs WRONG (a) fq_mut1: [SPEC-MUT SM.fq_mut1 KILLED SM.sa] gate 
 # other WRONG items name features of this fix line that 3b779be does not have (the rename rule, --decls/--defs, the
 # refusals, the closure's unmutated lines).
 c168_mutate_reparse WRONG unmutated [], want [ga:and-or@spec/challenge/SM/Model.lean:10 ga:and-or@spec/challenge/SM/Model.lean:10 gc:or-and@spec/challenge/SM/Model.lean:15 gc:and-or@spec/challenge/SM/Model.lean:15 ge:and-or@spec/challenge/SM/Model.lean:20 ge:or-and@spec/challenge/SM/Model.lean:21 ...]; the unmutated line has no reason; a mutant of ga, gc or ge was made: [def ga_mut1 def ga_mut2 def gc_mut1 def gc_mut2 def ge_mut1 def ge_mut2 ]; (i) gm has not exactly one mutant; ... (l) gate exit 1 (want 0, PASS) [SPEC-MUT SM.gm_mut2 BADCOPY MUTANT SM.gm_mut2 is not SM.gm with one and-or change SPEC-MUT SM.gm_mut3 SURVIVES ]; ...
+
+# c130 (zb), (zc) as of 98f0e4c run on 33aec1c, the head before the checker's rule for a recursive type's Lean-made
+# definitions; 2026-12-17/18, runs/v042-fixrun.SafI. 33aec1c refused every model with a recursive type: (zb) (recursive,
+# nested and mutual types) and (zc) read "model definition SM.Cha.brecOn.go is not read", Lean's own definition, not the
+# spec's SM.Cha.brecOn.x; (s), (s2) and the four (red s) items use the recursive structure Chain and were refused the same
+# way (SM.Chain.brecOn.go), so they reached no verdict. On 98f0e4c c130 is OK (run-fixes-2.log): (zb) PASS, (zc) refused
+# for SM.Cha.brecOn.x. (z4a) and (z4b), the reds of (z4), run inside the control.
+c130_spec_mutation WRONG (s) structure eta: exit=1 []; (s2) structure eta through the gate: exit=1 []; (zb) recursive types: exit=1 [SPEC-MUT-CONFIG model definition SM.Cha.brecOn.go is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed ]; (zc) an unread definition under brecOn: exit=1 [SPEC-MUT-CONFIG model definition SM.Cha.brecOn.go is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed ]; (red s) a checker without structure eta: exit=1 [], expected BADCOPY MUTANT; (red s) a checker counting only the first difference: exit=1 [], expected SURVIVES; (red s) an eta that does not compare the fields: exit=1 [], expected SURVIVES; (red s) eta for a recursive structure: exit=1 [], expected SURVIVES; 

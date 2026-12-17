@@ -1,5 +1,5 @@
-== start 2026-12-12T13:23:08+04:00 6352f9aea0ed88d8a51fbd67016634f619fbf0a3
-== MUTCMP-DONE 2026-12-12T13:32:26+04:00
+== start 2026-12-14T14:34:28+04:00 3f98401ab666ba5aac74f0341d6020073fe5f2a4
+== MUTCMP-DONE 2026-12-14T14:52:25+04:00
 OK stopcheck-conservation: SPEC-MUT and SPEC-SAT lines as v0.4.1's, lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR; gate PASS; replay sat [SPEC-REPLAY none (nothing accepted that rests on a proof)] mut [SPEC-REPLAY OK 8 name(s): con-leche and con-ron accept each with what it rests on (the exp]
 OK stopcheck-risk-limit: SPEC-MUT and SPEC-SAT lines as v0.4.1's, lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR; gate PASS; replay sat [SPEC-REPLAY OK 5 name(s): con-leche and con-ron accept each with what it rests on (the exp] mut [SPEC-REPLAY OK 19 name(s): con-leche and con-ron accept each with what it rests on (the ex]
 OK stopcheck-token-faucet: SPEC-MUT and SPEC-SAT lines as v0.4.1's, lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR; gate PASS; replay sat [SPEC-REPLAY OK 4 name(s): con-leche and con-ron accept each with what it rests on (the exp] mut [SPEC-REPLAY OK 20 name(s): con-leche and con-ron accept each with what it rests on (the ex]

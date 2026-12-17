@@ -1,62 +1,72 @@
 # Evidence: the control runs on the release code
 
-The v0.4.2 evidence is several runs, each kept as it was printed: one full control suite run, re-runs of the controls
-the release fixed after that run, the rehearsals, and the specification check. Every run was on one gate host
-(Ubuntu), on a clean deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's
-`config/hosts.env` copied in after the manifest, so each run's harness record reads `"dirty": false` with
-`"extra": ["config/hosts.env"]`. The full suite ran on 2 reserved cores (14-15); the other runs on 14-15 or 8-9, as
-named below. In the files, the gate host's FV_ROOT is written as `FV_ROOT` and the home directory as `<home>`;
-nothing else is changed.
+The v0.4.2 evidence is several runs, each kept as it was printed: one full control suite run, the rehearsals and the
+specification check on the code of the spec-mutation fixes (3f98401), and re-runs on the release code (98f0e4c) of
+the one control changed after them and of one language control. Every run was on one gate host (Ubuntu), on a clean
+deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in
+after the manifest, so each run's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`. Runs
+were on 2 reserved cores, 14-15 or 8-9, as named below. In the files, the gate host's FV_ROOT is written as `FV_ROOT`
+and the home directory as `<home>`; nothing else is changed.
 
 | file | what | commit | run |
 |---|---|---|---|
-| `summary.txt` | `tests/harness_fv_controls/run_controls.sh`, the full suite | 6352f9a | 2026-12-12, 01:21:55 to 13:23:07 (12 h 1 min; the TON-TVM block 04:49:53 to 11:14:09), cores 14-15 |
-| `summary-js.txt` | `run_controls.sh` cut to its JavaScript block, c166 and c114 (lines 1-72, 738-751, 774-779, 861-864 and 905-920 of the commit's file, `ROOT` set to the deployment; nothing else changed), `FV_REQUIRE_LANGS=js` | a98fbc8 | 11:30:01 to 11:54:24, cores 8-9 |
-| `run-fixes.log` | c166 in a git checkout, c113 on a deployment whose `hosts.env` is read-only (`-r--r--r--`), each with its red, then the run of `summary-js.txt` | a98fbc8 | 11:29:23 to 11:54:24, cores 8-9 |
-| `run-ssh.log` | `run_fuzz_controls.sh` cut to its preamble, the c39 block and the multihost block (lines 183-204, 540-585 and 602-605, `ROOT` set to the deployment), with `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set | a98fbc8 | 13:43:57 to 14:01:49, cores 8-9 |
-| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | a98fbc8 | 13:44:02 to 13:46:00, cores 14-15 |
-| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 6352f9a | 01:21:55 to 02:37:41, cores 8-9 |
-| `run-c132-busy.log` | c132 (the pre-sign rehearsal) while the full suite ran on the other cores (at c143 when it started, at c146 when it ended) | a98fbc8 | 13:17:56 to 13:19:56, cores 8-9 |
-| `stopcheck.txt` | each of the 9 locked specs through the gate: SPEC-MUT and SPEC-SAT lines equal to v0.4.1's, the spec lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR | 6352f9a | 13:23:08 to 13:32:26, cores 14-15 |
-| `classes-check.txt`, `classes-check-js.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the runs of `summary.txt` and `summary-js.txt` | a98fbc8's script | 13:46, read only |
+| `summary.txt` | `tests/harness_fv_controls/run_controls.sh`, the full suite, with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set; two of its results replaced, see below | 3f98401 | 2026-12-14, 09:30:48 to 22:32:41 (13 h 2 min), cores 14-15 |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 3f98401 | 2026-12-14, 13:17:04 to 13:19:02, cores 8-9 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 3f98401 | 13:19:02 to 14:34:27, cores 8-9 |
+| `stopcheck.txt` | each of the 9 locked specs through the gate: SPEC-MUT and SPEC-SAT lines equal to v0.4.1's, the spec lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR | 3f98401 | 14:34:28 to 14:52:25, cores 8-9 |
+| `run-fixes-2.log` | `tests/harness_fv_controls/c129_spec_methods.sh` (c129 to c134), then its red on 33aec1c; then c15_rust_clean three times in sequence | 98f0e4c | 2026-12-17 20:33:11 to 2026-12-18 00:10:18, cores 8-9; c15: 2026-12-17 20:33:17 to 20:54:59, cores 14-15 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the run of `summary.txt`, with c129's and c15's outputs those of `run-fixes-2.log` | 98f0e4c's script | 2026-12-18 00:15, read only |
 
-**The commits.** a98fbc8 is a commit of this history; 6352f9a is a commit as it was before the release history was
-finalised (the list below: it is 5cf8017 here, whose tree differs from it only in `CHANGELOG.md` and `red-v042.txt`). From
-6352f9a to a98fbc8 the files the suite runs changed only in comments (`prover/FvMutCheck.lean` inside its first block
-comment, and the commit names in the comments of c129, c145, c147, c153, c154 and `run_fuzz_controls.sh`) and in
-four fixes: `run_js_controls.sh` committed executable (its content unchanged), c113's own setup in
-`run_fuzz_controls.sh` (one hunk, inside the c113 block), the new control c166 (`c166_runner_modes.sh`,
-`runner_modes.py`) and the four lines of `run_controls.sh` that run it; the rest is documentation, this directory and
-the hosted CI file. So each result of `summary.txt` stands for a98fbc8, except the JavaScript block, c113 and c166,
-which were run again on a98fbc8 (`summary-js.txt`, `run-fixes.log`). The release head differs from a98fbc8 only in
-this directory and `CHANGELOG.md`.
+**The commits.** From 3f98401 to 98f0e4c the files the runs read changed only in two lines of
+`tests/harness_fv_controls/c129_spec_methods.sh` (control c130 (zc) read the output of a run the gate had not written:
+it reads the gate's own output now); the rest is documentation (`README.md`, `docs/CASE-STUDIES.md`,
+`docs/CASE-STUDY-SUPERBLOCK-SUM.md`). So each result of `summary.txt`, `rehearsal.log`, `lang_rehearsal.log` and
+`stopcheck.txt` stands for 98f0e4c, except c129 to c134, which were run again on 98f0e4c (`run-fixes-2.log`). The
+release head differs from 98f0e4c only in this directory.
 
 **Final verdict of each control.**
 
 | control | final verdict | from |
 |---|---|---|
-| the other 159 ids of `summary.txt` | OK | `summary.txt` (6352f9a) |
-| c102_js_clean, c102b_js_tree_edit, c102c_js_run_edit, c102d_js_close, c102e_js_term, c102f_js_restore_link, c102g_js_lean_edit, c102h_js_unreadable, c103_js_drift, c104_js_number, c105_js_domain, c106_js_pins, c106h_js_hang, c106i_js_run_readonly, c107_js_coverage, c107b_js_uninstrumented, c152_js_node_env | OK | `summary-js.txt` (a98fbc8). In `summary.txt` each is WRONG "no verdict line from the js runner", with `js_runner` WRONG (exit 126, "Permission denied"): `run_js_controls.sh` was committed without its execute bit. The red of c166 below is that tree. |
-| c113_hook_hosts_env | OK | `run-fixes.log` (a98fbc8). In `summary.txt` it is WRONG: its copy of the read-only `hosts.env` could not take the hook line; its red, `red-v042.txt`. |
-| c166_runner_modes | OK | `summary-js.txt` (the deployment) and `run-fixes.log` (a git checkout); new in this release, its red `red-v042.txt` |
-| c46_ssh_localhost, c141_ssh_control_path, c58_remote_same_name | OK | `run-ssh.log` (a98fbc8). In `summary.txt` each is SKIP "no user systemd manager": the run's environment held neither `XDG_RUNTIME_DIR` nor `DBUS_SESSION_BUS_ADDRESS`, so `systemd-run --user` could not reach the user manager. `run-ssh.log` also holds c39, c43, c44, c45, c47, c60 and c61, OK as in `summary.txt`. |
+| the other 178 ids of `summary.txt` | OK | the run of `summary.txt` (3f98401) |
+| c129_spec_sat, c130_spec_mutation, c131_spec_methods_declared, c133_spec_mutation_global, c134_spec_mutation_coverage | OK | `run-fixes-2.log` (98f0e4c). In the run of `summary.txt`, and in a run of the same control on cores 8-9 at the same time, c130 was WRONG "(zc) an unread definition under brecOn: exit=1 []": the gate's output for (zc) held the expected refusal, but the control read another run's (empty) output, the defect 98f0e4c fixes. The other four were OK there. `summary.txt` carries the five lines of `run-fixes-2.log`. |
+| c15_rust_clean | OK | `run-fixes-2.log` (98f0e4c), three runs, each OK with no LeakSanitizer line. In the run of `summary.txt` it was WRONG "exit=0 leak_reports=1 {"verdict":"PASS","detail":"no mismatch"}": the count is of lines naming LeakSanitizer, and the campaign log held, at the end of the campaign, `==971013==WARNING: ptrace appears to be blocked (is seccomp enabled?). LeakSanitizer may hang.` and `==971013==Child exited with signal 42.` (2026-12-14 10:44): the leak check could not run, which the control counts as a report (fail closed). This was an event of the host, not of the code: it was not seen in the three earlier full runs of this release line kept on the host, and the three re-runs, with `kernel.yama.ptrace_scope` 1 at each start and end (as in that run) and the other cores busy with c129 (as then), each read 0 such lines. `summary.txt` carries the first re-run's line. |
 
-Result: 181 controls (180 in `summary.txt` and c166), each OK, none skipped; c114 found nothing new in the harness
-root or the caller's directory (`summary.txt` and `summary-js.txt`). `summary.txt` was run without `FV_REQUIRE_LANGS`
-(the runner's environment did not carry it); no language control was skipped there (its 3 SKIP lines are the ssh
-controls above), and `summary-js.txt` ran with `FV_REQUIRE_LANGS=js`. The state-machine rehearsal passed every step
-(20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the closure naming its language and
-implementation, and every language but the TON-TVM wallets (which have no drift task) took its drift implementation
-to CPP_BUGFIX (18 OK). `stopcheck.txt`: each of the 9 locked specs as in v0.4.1, the gate PASS.
+Result: 184 controls, each OK, none skipped; c114 found nothing new in the harness root or the caller's directory.
+The state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the
+closure naming its language and implementation, and every language but the TON-TVM wallets (which have no drift task)
+took its drift implementation to CPP_BUGFIX (18 OK). `stopcheck.txt`: each of the 9 locked specs as in v0.4.1, the
+gate PASS, the generator's output for each identical to v0.4.1's.
 
-`classes-check.txt` (134 OK, 227 NO): every PASS record has a complete classification except the controls whose
+`classes-check.txt` (164 OK, 254 NO): every PASS record has a complete classification except the controls whose
 subject is a classification or retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a),
 (b), c120 (a), c123 (b)-(d) and c124's first run, as in v0.4.1), c94 (a2) and c150 (a)-(e), whose subject is the Go
-toolchain pin or the caller's Go settings, run with `FV_NO_CLASSIFY=1` (Go's clean runs, c91 and c91b, are
-classified: 33 classes), and the fuzz records that c115 (f), c119, c121, c122, c125, c132, c146 and c165 write by hand
-(no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
-controls' own refusals and reds. `classes-check-js.txt` (25 OK, 26 NO): the 26 NO are ERROR records of the
-JavaScript controls' refusals.
+toolchain pin or the caller's Go settings, run with `FV_NO_CLASSIFY=1`, and the fuzz records that c115 (f), c119,
+c121, c122, c125, c132, c146 and c165 write by hand (no classes) to test CLOSE and the rehearsal. The other NO lines
+are ERROR, FAIL, BLOCKED or DRAFT records of the controls' own refusals and reds, the JavaScript controls' among them.
+
+**How the runs were made.** Each run was started by a queue on the gate host, a runner script outside this repository
+that deploys the commit and starts each control from `env -i` with an allow-list. The queue's processes had SIGQUIT
+ignored (its start lines read `SigIgn:0000000000000004`); the runner sets SIGHUP, SIGINT and SIGQUIT to their defaults
+for each control (`env --default-signal`), so no control inherited it. c15's re-runs used `run_lang_controls.sh` of
+98f0e4c cut to its preamble (through `only()`), the line that names the Rust example and the c15_rust_clean block,
+`ROOT` set to the deployment and nothing else changed (151 lines, sha256 `2da2158796b49bb1...`). Once during the c129
+re-run, the waiter that watched the queue's log from another host could not reach the gate host (`No route to host`);
+the run was not affected: the queue's log has no gap and the run ended on its own.
+
+The red of c130 (zb) and (zc) on 33aec1c, the head before the checker's rule for a recursive type's Lean-made
+definitions, is in `red-v042.txt` and `run-fixes-2.log`.
+
+## The release candidate's runs
+
+The v0.4.2 release candidate (a98fbc8, and 6352f9a before the release history was finalised, see below) was run in
+full before the spec-mutation fixes. Its `summary.txt`, `classes-check.txt`, `rehearsal.log`, `lang_rehearsal.log` and
+`stopcheck.txt` are those of commit 0449ba0 of this history; the files of its re-runs are kept here:
+`summary-js.txt` and `classes-check-js.txt` (the JavaScript block, c166 and c114), `run-fixes.log` (c166 and c113,
+with their reds), `run-ssh.log` (c39, c43 to c47, c58, c60, c61 and c141, with `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS` set) and `run-c132-busy.log` (c132 while the suite ran on the other cores), all on
+a98fbc8. The notes of `red-v042.txt` on c166, c113 and the ssh controls name these files and that `summary.txt`. Every
+control they cover is OK in the run of this release's `summary.txt`.
 
 ## Commit names in red-v042.txt
 
