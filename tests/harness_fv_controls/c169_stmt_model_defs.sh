@@ -69,7 +69,7 @@
 #   `def pick (a b c r : Bool) (_ : r = r) : Bool := r`, and p8 with `have _h : ∃ b, b = (x && y && z)` beside `if pick
 #   x y z _ (pickT x y z) then ...`: the two counts agree, PASS; the and/or Lean fills in is neither mutated nor listed
 #   (its lines printed as info; v0.4.3's probes locate each unmutated site).
-# Red: v0.4.1 (c0780fb) and an earlier commit of this fix line: (a)-(c) KILLED, (d)-(i), (k)-(z2), (s1), (ao), (du) PASS, (hd) 2 sites, (tp) copied, (pd) CONFIG. Prints one
+# Red: v0.4.1 (c0780fb) and v0.4.0 (0e1a3e1), red-v042.txt: (a)-(c) KILLED, (d)-(i), (k)-(z2), (s1), (ao), (du) PASS, (hd) 2 sites, (tp) copied, (pd) CONFIG. Prints one
 # line "c169_stmt_model_defs OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

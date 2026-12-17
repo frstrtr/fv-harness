@@ -61,8 +61,9 @@
 #   with the class declared in another module of the spec (SM.Cls, imported by the model), not in the model file.
 # Mutual blocks are not mutated (the generator copies each definition of a block on its own, outside `mutual`), so they
 # are no case here.
-# Red: the checker of v0.4.2 before this control (3b779be) reads only `f`'s own value: (a), (b), (d), (e), (f) ERROR
-# SITES "has 0 occurrence(s)", red-v042.txt. Prints one line "c167_aux_sites OK|WRONG|ERROR ...".
+# Red: on v0.4.2 before this control (3b779be) the main model's mutants module does not build (that generator's rename
+# defect), so the main model's cases read empty; (g), lw alone, gives ERROR SITES "has 0 occurrence(s)": the checker
+# reads only lw's own value, not its body lw._f (red-v042.txt). Prints one line "c167_aux_sites OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"   # LEAN_TC (case (p)'s matcher check)

@@ -22,7 +22,11 @@ and the home directory as `<home>`; nothing else is changed.
 it reads the gate's own output now); the rest is documentation (`README.md`, `docs/CASE-STUDIES.md`,
 `docs/CASE-STUDY-SUPERBLOCK-SUM.md`). So each result of `summary.txt`, `rehearsal.log`, `lang_rehearsal.log` and
 `stopcheck.txt` stands for 98f0e4c, except c129 to c134, which were run again on 98f0e4c (`run-fixes-2.log`). The
-release head differs from 98f0e4c only in this directory.
+release head differs from 98f0e4c in this directory and, after it, in comment lines of two controls (c167's and c169's
+notes on their reds; no command, case or expectation changed).
+
+`run-fixes-2.log` is the runner's log, which cuts each result line at 2500 characters: c130's green line there holds 2500
+of its 4694 characters. `summary.txt` has the full line.
 
 **Final verdict of each control.**
 
