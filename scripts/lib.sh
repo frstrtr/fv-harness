@@ -40,11 +40,34 @@ capped() {
   local w; w=$(cpuset_why); [ -z "$w" ] || { echo "CONFIG FAIL: $w" >&2; return 125; }
   taskset -c "$FV_CPUSET" nice -n "$FV_NICE" "$@"
 }
-# The same caps inside a fresh network namespace: builds, package managers, toolchain auto-downloads and
-# telemetry have no network interface but lo, whatever their environment says. The file system is shared
-# (--dev-bind / /), so host Unix sockets stay reachable. Not for a command that enters a namespace itself
-# (bwrap cannot nest on the gate host).
-capped_off() { capped bwrap --dev-bind / / --unshare-net -- "$@"; }
+# offjail_args: sets OFFJ, the bwrap arguments of the jail that every command of the fuzz lanes runs in (capped_off,
+# and run_fuzz.sh's own bwrap calls): no namespace shared (no network interface but lo, whatever the environment says,
+# so builds, package managers, toolchain auto-downloads and telemetry stay offline); the file system read-only, with
+# /home, /root, /run, /var and /tmp masked (no host Unix socket under /run or /var: a read-only bind does not stop
+# connect(), and a container daemon's socket is control of the host); a fresh /dev (its /dev/shm private) and /proc.
+# Bound back: the colon-separated paths of FV_JAIL_RO read-only, then those of FV_JAIL_RW writable (a writable path
+# inside a read-only one stays writable), each at its resolved path and, when it was reached through a link under a
+# masked tree, at that path too. A path that does not exist is an error (offjail_args returns 1 and names it on stderr;
+# capped_off then runs nothing, exit 125): run_fuzz.sh lists only paths that exist. HOME, when it lies under /home or /root, is an
+# empty directory of the jail. (v0.4.2; before: --dev-bind / / --unshare-net, the whole file system shared.)
+offjail_args() {
+  local p r IFS=:
+  OFFJ=(--unshare-all --unshare-net --die-with-parent --new-session --ro-bind / /
+        --tmpfs /home --tmpfs /root --tmpfs /run --tmpfs /var --tmpfs /tmp --dir /var/tmp --dev /dev --proc /proc)
+  case "${HOME:-}" in /home/?*|/root/?*) OFFJ+=(--dir "$HOME") ;; esac
+  for p in ${FV_JAIL_RO:-}; do offjail_bind --ro-bind "$p" || return 1; done
+  for p in ${FV_JAIL_RW:-}; do offjail_bind --bind "$p" || return 1; done
+}
+offjail_bind() { # offjail_bind --bind|--ro-bind PATH (an absolute path)
+  local r; case "$2" in /*) ;; *) echo "the fuzz jail: $2 is not an absolute path" >&2; return 1 ;; esac
+  r=$(realpath -e -- "$2" 2>/dev/null) || { echo "the fuzz jail: $2 does not exist" >&2; return 1; }
+  OFFJ+=("$1" "$r" "$r")
+  [ "$r" = "${2%/}" ] || case "$2" in /home/*|/root/*|/run/*|/var/*|/tmp/*) OFFJ+=("$1" "$r" "${2%/}") ;; esac
+}
+# offjail_q: OFFJ quoted for a /bin/sh script line (the driver wrappers run_fuzz.sh writes).
+offjail_q() { offjail_args || return 1; printf '%q ' "${OFFJ[@]}"; }
+# The same caps inside that jail. Not for a command that enters a namespace itself (bwrap cannot nest on the gate host).
+capped_off() { local OFFJ; offjail_args || return 125; capped bwrap "${OFFJ[@]}" -- "$@"; }
 # cargo_home_binds RUST_HOME RUN_CARGO_HOME: sets CARGO_BINDS, bwrap arguments under which CARGO_HOME keeps its pinned
 # path (RUST_HOME/cargo: the paths cargo hands rustc, and so the build, are unchanged) while cargo's own writable files
 # (the cache tracker .global-cache with its SQLite journal, the .package-cache locks) land in RUN_CARGO_HOME. The
@@ -66,11 +89,14 @@ cargo_home_binds() { local rh="$1" ch="$2" f c r b u g; CARGO_BINDS=()
 # sbx [--rw DIR] [--ro PATH] [--chdir DIR] [--env NAME VALUE] [--share-net] -- CMD ARGS...
 # Unprivileged bwrap jail: whole filesystem read-only, home/tmp masked, no network, no
 # namespaces shared, the Lean toolchain bound back read-only. Only --rw paths are writable.
+# /run and /var are masked as well (as Lake's own sandbox does): a read-only bind does not stop connect() on
+# a Unix socket, and the host's sockets there (a container daemon's among them) are no business of the jail.
+# With --share-net the resolver file /etc/resolv.conf points to, when it lies under /run, is bound back alone.
 # Always runs at the CPU and priority caps.
 sbx() {
   local a=(--unshare-all --die-with-parent --new-session
            --ro-bind / /
-           --tmpfs /home --tmpfs /root --tmpfs /tmp --tmpfs /run/user
+           --tmpfs /home --tmpfs /root --tmpfs /tmp --tmpfs /run --tmpfs /var
            --dev /dev --proc /proc
            --dir /tmp/home
            --ro-bind "$LEAN_TC" "$LEAN_TC"
@@ -84,7 +110,9 @@ sbx() {
       --ro) a+=(--ro-bind "$2" "$2"); shift 2 ;;
       --chdir) a+=(--chdir "$2"); shift 2 ;;
       --env) a+=(--setenv "$2" "$3"); shift 3 ;;
-      --share-net) a+=(--share-net); shift ;;   # synthesis only (Tier-2 endpoint); never the gate
+      --share-net) a+=(--share-net); shift   # synthesis only (Tier-2 endpoint); never the gate
+        local rv; rv=$(realpath -e /etc/resolv.conf 2>/dev/null) || rv=""
+        case "$rv" in /run/*|/var/*) [ -f "$rv" ] && a+=(--ro-bind "$rv" "$rv") ;; esac ;;
       *) die "sbx: unknown option $1" ;;
     esac
   done

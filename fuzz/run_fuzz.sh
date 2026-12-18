@@ -458,6 +458,37 @@ trap kill_local EXIT; trap 'exit 130' INT TERM HUP
 # (v0.3.5 and earlier: COUPLE's children used the host /tmp). Recorded in fuzz.json .env.tmpdir (control c139).
 rm -rf -- "$RUN/tmp" && mkdir -m 700 -- "$RUN/tmp" && [ ! -L "$RUN/tmp" ] || die "cannot create $RUN/tmp"
 export TMPDIR="$RUN/tmp"
+# The jail of every command that builds or runs code under test (scripts/lib.sh offjail_args; control c172): writable
+# only the run's directory and the corpus; read-only the harness, the Lean toolchain (ELAN_HOME), the project, the
+# CMake directory, the implementation and the pinned trees a lane may use (each at its configured place or its
+# default under FV_ROOT); not the rest of FV_ROOT (other tasks and runs, keys, private trees); /home, /root, /run,
+# /var and /tmp masked.
+fv_jail_abs() { local p o=""; for p in "$@"; do [ -n "$p" ] || continue; p=$(realpath -s -m -- "$p" 2>/dev/null) || continue; o+="${o:+:}$p"; done; printf '%s' "$o"; }
+# fv_jail_opt VAR DEFAULT: the path VAR names, or DEFAULT when VAR is unset, if that path exists. A toolchain this host
+# does not have is not bound: its lane names the missing path itself (controls c20, c29, c57 set missing ones). Every
+# path of the list exists when it is made, so a bind that fails later is an error of the jail (lib.sh offjail_bind),
+# never a path left out without a word.
+fv_jail_opt() { fv_jail_if "${!1:-$2}"; }
+fv_jail_if() { if [ -n "$1" ] && [ -e "$1" ]; then printf '%s' "$1"; fi; }
+# fv_jail_py VAR DEFAULT: a Python interpreter's venv (the directory that holds pyvenv.cfg) and its base installation
+# (pyvenv.cfg's `home`, one level up), or the interpreter itself; colon-separated, for fv_jail_abs.
+fv_jail_py() { local py v h; py=$(fv_jail_opt "$1" "$2"); [ -n "$py" ] || return 0; v=$(dirname -- "$(dirname -- "$py")")
+  if [ -f "$v/pyvenv.cfg" ]; then h=$(sed -n 's/^home *= *//p' "$v/pyvenv.cfg" | head -1); h=$(fv_jail_if "${h:+$(dirname -- "$h")}")
+    printf '%s' "$v${h:+:$h}"
+  else printf '%s' "$py"; fi; }
+FV_JAIL_RW=$(fv_jail_abs "$RUN" "$corpus")
+IFS=: read -r -a JPY <<< "$(fv_jail_py FV_PY "$FV_ROOT/py/venv/bin/python"):$(fv_jail_py FV_TON_PY "$FV_ROOT/ton/venv/bin/python")"
+FV_JAIL_RO=$(fv_jail_abs "$FV_HARNESS_DIR" "$HERE" "$proj" "$cmake_dir" "$(fv_jail_if "${ELAN_HOME:-}")" "$(fv_jail_if "$LEAN_TC")" \
+  "$(fv_jail_if "${impl:-}")" \
+  "$(fv_jail_opt FV_GO_HOME "$FV_ROOT/go-${FV_GO_VERSION:-}")" "$(fv_jail_opt FV_RUST_HOME "$FV_ROOT/rust")" \
+  "$(fv_jail_opt FV_TRON_TVM_HOME "$FV_ROOT/tron-tvm")" "$(fv_jail_opt FV_TON_TVM_HOME "$FV_ROOT/ton")" \
+  "$(fv_jail_opt FV_TON_TVM_SRC_CACHE "$FV_ROOT/ton/src-cache")" "$(fv_jail_opt FV_JDK21_HOME "$FV_ROOT/jdk-${FV_JDK21_VERSION:-}")" \
+  "$(fv_jail_opt FV_JAZZER_HOME "$FV_ROOT/jazzer-${FV_JAZZER_VERSION:-}")" \
+  "$(fv_jail_opt FV_KOTLINC_HOME "$FV_ROOT/kotlinc-${FV_KOTLINC_VERSION:-}")" \
+  "$(fv_jail_opt FV_NODE_HOME "$FV_ROOT/node-${FV_NODE_VERSION:-}")" "$(fv_jail_opt FV_NPM_CACHE "$FV_ROOT/npm-cache")" \
+  "$(fv_jail_if "$FV_ROOT/evm")" "$(fv_jail_if "${FV_SOLC:-}")" "$(fv_jail_if "${FV_TRON_SOLC:-}")" \
+  "$(fv_jail_if "$FV_ROOT/py")" "${JPY[@]}" "$(fv_jail_if "${FV_BUILD_SYSROOT:-}")" "$(fv_jail_if "${FV_TEST_HOOK_TOOL_DIR:-}")")
+export FV_JAIL_RO FV_JAIL_RW
 ENV_JSON=$(jq -c --arg t "$TMPDIR" '.tmpdir = $t' <<< "$ENV_JSON")
 # The CPUs: the set this run inherited and the set it uses (FV_CPUSET must lie within the inherited one).
 ENV_JSON=$(jq -c --arg i "$FV_CPUSET_INHERITED" --arg u "$FV_CPUSET" '.cpuset = {inherited: $i, used: $u}' <<< "$ENV_JSON")
@@ -465,6 +496,11 @@ cpuw=$(cpuset_why)
 if [ -n "$cpuw" ]; then   # before anything is built; verdict() is defined further down, so fuzz.json is written here
   jq -n --arg d "CONFIG FAIL: $cpuw" --argjson env "$ENV_JSON" '{verdict: "ERROR", exit: 3, detail: $d, env: $env}' > "$RUN/fuzz.json"
   echo "ERROR: CONFIG FAIL: $cpuw" >&2; exit 3
+fi
+jailw=$( (offjail_args) 2>&1 > /dev/null ) || jailw="${jailw:-the paths of the fuzz jail cannot be bound}"
+if [ -n "$jailw" ]; then   # a path the jail must bind does not exist: no lane would run as configured
+  jq -n --arg d "CONFIG FAIL: $jailw" --argjson env "$ENV_JSON" '{verdict: "ERROR", exit: 3, detail: $d, env: $env}' > "$RUN/fuzz.json"
+  echo "ERROR: CONFIG FAIL: $jailw" >&2; exit 3
 fi
 LOG="$RUN/fuzz.log"; : > "$LOG"
 if [ -n "$rname" ] && ! [[ "fv-$(basename "$RUN")" =~ ^[A-Za-z0-9._-]+$ ]]; then  # checked before anything is built
@@ -864,7 +900,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     rh="${FV_RUST_HOME:-$FV_ROOT/rust}"; env_path rust_home "$rh"
     # cargo runs under bwrap (scripts/lib.sh cargo_home_binds), resolved as for the TRON-TVM and TON-TVM lanes: checked
     # before anything of the build (the EVM lane's solc compile included)
-    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
+    command -v bwrap > /dev/null && { offjail_args; bwrap "${OFFJ[@]}" -- true 2> /dev/null; } \
       || verdict 3 ERROR "cannot run bwrap (bwrap --unshare-net): the $lang build runs cargo under bwrap, its cache files in the run and the pinned Rust tree read-only"
     [ -x "$rh/cargo/bin/cargo-fuzz" ] || verdict 3 ERROR "cargo-fuzz not installed under $rh (docs/LANGUAGES.md)"
     impl_dir="$SRC_IMPL_DIR"
@@ -908,12 +944,12 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds)
     cargo_home_binds "$rh" "$RUN/cargo-home" || verdict 3 ERROR "cannot set up the run's cargo home $RUN/cargo-home"
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS
-      (cd "$cmake_dir" && capped bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
+      (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
          FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
          FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
-    env_tool rustc "$(bwrap --dev-bind / / --unshare-net "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
+    env_tool rustc "$(offjail_args; bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
     TSRC_SHA=$(sha256sum < "$tsrc" | cut -d' ' -f1)  # the fv_class! sources as built (classify_report.py checks them)
     CLS_FILE=("--classes-file" "$tsrc" "--classes-file-sha256" "$TSRC_SHA")
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
@@ -971,7 +1007,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     { [ -x "$py" ] && "$py" -I -c 'import atheris' 2>/dev/null; } || verdict 3 ERROR "atheris not available to $py (docs/LANGUAGES.md)"
     th="${FV_TRON_TVM_HOME:-$FV_ROOT/tron-tvm}"; jdk="$th/$FV_TRON_TVM_JDK"; jt="$th/java-tron"
     [ -x "$jdk/bin/java" ] && [ -f "$th/framework-test-classpath.txt" ] || verdict 3 ERROR "TRON-TVM reference executor not installed under $th (docs/LANGUAGES.md)"
-    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
+    command -v bwrap > /dev/null && { offjail_args; bwrap "${OFFJ[@]}" -- true 2> /dev/null; } \
       || verdict 3 ERROR "cannot create a network namespace (bwrap --unshare-net): the TRON-TVM must run offline"
     old=$(compgen -v | grep '^FV_TVM_' | tr '\n' ' ')   # the pack's names before the TRON-TVM rename: never silently ignored
     [ -z "$old" ] || verdict 3 ERROR "old variable name(s) set: ${old% } (renamed to FV_TRON_TVM_*; set the new names in config/pins.env or hosts.env)"
@@ -1066,16 +1102,16 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     # fresh node store of its own (the outer process's node still holds its store).
     printf '#!/bin/sh\nFV_TRON_TVM_DB=$(mktemp -d %q) exec %q -B -I %q "$@"\n' "$RUN/tron-tvm/db.XXXXXX" "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
     chmod +x "$BIN.inner"
-    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap --dev-bind / / --unshare-net -- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -I %q "$@"\n' \
-      "$RUN/tron-tvm/db.XXXXXX" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" "$RUN/tron-tvm/coverage.pcs" "$RUN/tron-tvm/status.jsonl" \
+    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -I %q "$@"\n' \
+      "$RUN/tron-tvm/db.XXXXXX" "$(offjail_q)" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" "$RUN/tron-tvm/coverage.pcs" "$RUN/tron-tvm/status.jsonl" \
       "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay: the same deploy (warm_up) offline, then the oracle only; its own executor
     # store, status and coverage files, so nothing it does counts as the run's TRON-TVM observation.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap --dev-bind / / --unshare-net -- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -s -P %q "$@"\n' \
-        "$RUN/tron-tvm/db.XXXXXX" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -s -P %q "$@"\n' \
+        "$RUN/tron-tvm/db.XXXXXX" "$(offjail_q)" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" \
         "$RUN/classify/tron-tvm-coverage.pcs" "$RUN/classify/tron-tvm-status.jsonl" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")
@@ -1091,7 +1127,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     env_tree ton_venv "$(cd "$(dirname "$py")/.." && pwd -P)" "${FV_TON_VENV_TREE_SHA256:-}"
     emu="$th/emulator/libemulator.so"
     [ -f "$emu" ] && [ -x "$th/bin/fift" ] || verdict 3 ERROR "TON-TVM reference executor not installed under $th (docs/TON-TVM-REFERENCE.md)"
-    command -v bwrap > /dev/null && bwrap --dev-bind / / --unshare-net -- true 2> /dev/null \
+    command -v bwrap > /dev/null && { offjail_args; bwrap "${OFFJ[@]}" -- true 2> /dev/null; } \
       || verdict 3 ERROR "cannot create a network namespace (bwrap --unshare-net): the TON-TVM must run offline"
     for v in FV_TON_TVM_EMULATOR_SHA256 FV_TON_TVM_TREE_SHA256; do
       [[ "${!v:-}" =~ ^[0-9a-f]{64}$ ]] || verdict 3 ERROR "$v is not set to a sha256 (config/pins.env): the executed TON-TVM build must be pinned"
@@ -1170,7 +1206,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       while IFS= read -r f; do [[ "$f" != *..* ]] && [ -f "$sd/$f" ] && ff+=("$f") || srcfail "[ton-tvm] func_files: no $f next to $spath"; done \
         < <(jq -r '.func_files // [] | .[]' <<< "$tcfg")
       [ ${#ff[@]} -gt 0 ] || srcfail "[ton-tvm] a FunC source needs func_files"
-      ( cd "$sd" && capped bwrap --dev-bind / / --unshare-net -- "$fbin" -SPA -o "$RUN/ton-tvm/func-out.fif" "${ff[@]}" ) > "$RUN/ton-tvm/func.log" 2>&1 \
+      ( cd "$sd" && offjail_args && capped bwrap "${OFFJ[@]}" -- "$fbin" -SPA -o "$RUN/ton-tvm/func-out.fif" "${ff[@]}" ) > "$RUN/ton-tvm/func.log" 2>&1 \
         || srcfail "func failed (see $RUN/ton-tvm/func.log)"
       rm -rf -- "$RUN/ton-tvm/src"
       srcf="$RUN/ton-tvm/func-out.fif"
@@ -1189,7 +1225,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     [ "$psha" = "$(jq -r .boc_sha256 "$pm")" ] || verdict 3 ERROR "config profile $prof.boc is not the recorded one: sha256 $psha, recorded $(jq -r .boc_sha256 "$pm")"
     mkdir -p "$RUN/ton-tvm"
     printf '"%s" include 2 boc+>B "%s" B>file\n' "$srcf" "$RUN/ton-tvm/code.boc" > "$RUN/ton-tvm/build.fif"
-    if ! capped bwrap --dev-bind / / --unshare-net -- "$th/bin/fift" -I "$th/lib" -s "$RUN/ton-tvm/build.fif" > "$RUN/ton-tvm/fift.log" 2>&1 \
+    if ! capped_off "$th/bin/fift" -I "$th/lib" -s "$RUN/ton-tvm/build.fif" > "$RUN/ton-tvm/fift.log" 2>&1 \
        || [ ! -s "$RUN/ton-tvm/code.boc" ]; then
       verdict 3 ERROR "code build failed (see $RUN/ton-tvm/fift.log)"
     fi
@@ -1266,14 +1302,14 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap.
     printf '#!/bin/sh\nexec %q -B -I %q "$@"\n' "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
     chmod +x "$BIN.inner"
-    printf '#!/bin/sh\nexec bwrap --dev-bind / / --unshare-net -- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q %s %q -B -I %q "$@"\n' \
-      "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/ton-tvm" "$(tenv "$RUN/ton-tvm/status.jsonl")" "$py" "$HERE/python/fv_diff.py" > "$BIN"
+    printf '#!/bin/sh\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q %s %q -B -I %q "$@"\n' \
+      "$(offjail_q)" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/ton-tvm" "$(tenv "$RUN/ton-tvm/status.jsonl")" "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay: the same deployment offline, then the oracle only; its own status file.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec bwrap --dev-bind / / --unshare-net -- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q %s %q -B -s -P %q "$@"\n' \
-        "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/ton-tvm" "$(tenv "$RUN/classify/ton-tvm-status.jsonl")" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q %s %q -B -s -P %q "$@"\n' \
+        "$(offjail_q)" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/ton-tvm" "$(tenv "$RUN/classify/ton-tvm-status.jsonl")" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")
     fi
@@ -1284,7 +1320,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     # and, for .kt sources, the pinned Kotlin compiler. The loop is the harness's (fuzz/jvm/fv/FvDiff.java), the
     # labels-only replay too (fuzz/jvm/fv/FvClassify.java); the project supplies an fv.Binding class in its fuzz
     # directory ([jvm] binding in fv.toml); the oracle is called through the harness's JNI bridge.
-    jvm_off() { capped bwrap --dev-bind / / --unshare-net --bind "$TMPDIR" /tmp -- "$@"; }
+    jvm_off() { local OFFJ; offjail_args; capped bwrap "${OFFJ[@]}" --bind "$TMPDIR" /tmp -- "$@"; }
     jdk="${FV_JDK21_HOME:-$FV_ROOT/jdk-$FV_JDK21_VERSION}"; jz="${FV_JAZZER_HOME:-$FV_ROOT/jazzer-$FV_JAZZER_VERSION}"
     kt="${FV_KOTLINC_HOME:-$FV_ROOT/kotlinc-$FV_KOTLINC_VERSION}"
     # Physical paths (as the Python venv's): what is digested, run and recorded is the directory itself.
@@ -1445,7 +1481,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       chmod u+w "$J/impl" && printf 'written after the build (test hook)\n' > "$J/impl/fv-test-hook.txt" && chmod a-w "$J/impl" "$J/impl/fv-test-hook.txt" \
         || verdict 3 ERROR "FV_TEST_HOOK_JVM_EDIT: could not write into $J/impl"
     fi
-    jvm_run() { capped bwrap --dev-bind / / --unshare-net --bind "$TMPDIR" /tmp "${jro[@]}" -- "$@"; }
+    jvm_run() { local OFFJ; offjail_args; capped bwrap "${OFFJ[@]}" --bind "$TMPDIR" /tmp "${jro[@]}" -- "$@"; }
     impl="$impl_dir"
     ;;
   js)
@@ -1582,7 +1618,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     # By physical path: bwrap cannot make a mount point through a symbolic link (an FV_ROOT whose elan is a link).
     jsro=(); for je in "${JS_DIG[@]}"; do
       jt="${je#* }"; jp=$(realpath -e -- "$jt") || verdict 3 ERROR "cannot resolve $jt for its read-only mount"; jsro+=(--ro-bind "$jp" "$jp"); done
-    js_run() { capped bwrap --dev-bind / / --unshare-net --unshare-pid --proc /proc "${jsro[@]}" -- "$@"; }
+    js_run() { local OFFJ; offjail_args; capped bwrap "${OFFJ[@]}" "${jsro[@]}" -- "$@"; }
     if [ -n "${FV_TEST_HOOK_JS_DIGEST_UNREADABLE:-}" ] && [ -n "${BIN_CLS:-}" ]; then   # controls only (recorded in test_hooks)
       chmod a-r -- "$BIN_CLS" || verdict 3 ERROR "FV_TEST_HOOK_JS_DIGEST_UNREADABLE: cannot make $BIN_CLS unreadable"
     fi
@@ -1690,9 +1726,11 @@ keep_reproducers() { # a failing input joins the persisted corpus, so replay fai
   done
 }
 
-# Every process that runs the implementation under test runs offline: inside capped_off, except for a
-# language whose driver wrapper enters its own network namespace (TRON-TVM, TON-TVM; nested namespaces are not
-# allowed on every host), whose wrapper must then say so, else ERROR.
+# Every process on this host that runs the implementation under test runs in the jail (offjail_args): inside
+# capped_off, the local workers of --remote local:K included, except for a language whose driver wrapper enters the
+# jail itself (TRON-TVM, TON-TVM: its bwrap call takes offjail_q; nested namespaces are not allowed on every host),
+# whose wrapper must then say so, else ERROR. JVM and JS run through jvm_run and js_run, which take the jail too.
+# A --remote ssh:NAME:K worker runs on that leased host under its own systemd scope (cgroup caps), not in this jail.
 CAP_BIN=capped_off; CAP_CLS=capped_off
 if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   for w in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do
@@ -1905,8 +1943,11 @@ if [ -n "$rname" ]; then
 elif [ -n "$remote" ]; then
   # The local worker inherits this environment: record the FV_GUARD_* names it sees.
   GUARD_OVERRIDES=$(compgen -e | grep -E '^FV_GUARD_[A-Z0-9_]+$' | LC_ALL=C sort | jq -Rsc 'split("\n") | map(select(. != ""))')
-  capped bash "$RB/bundle/fv_worker.sh" "$RB/bundle" "$jobs" "$rk" "$rruns" "${secs:-}" "$seed0" "${LIMITS[@]}" "${LENS[@]}" \
-    > "$RUN/remote.log" 2>&1 &
+  # Its jail may write only $RB (the unpacked bundle; its temporary files in $RB/tmp), not the run directory or the
+  # corpus: out/ comes back to the gate through unpack_out.py, as from an ssh worker (control c172).
+  rm -rf -- "${RB:?}/tmp" && mkdir -m 700 -- "$RB/tmp" || verdict 3 ERROR "cannot create $RB/tmp"
+  FV_JAIL_RW="$RB" TMPDIR="$RB/tmp" capped_off bash "$RB/bundle/fv_worker.sh" "$RB/bundle" "$jobs" "$rk" "$rruns" "${secs:-}" "$seed0" \
+    "${LIMITS[@]}" "${LENS[@]}" > "$RUN/remote.log" 2>&1 &
   rpid=$!
 fi
 mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_corpus" "$corpus"); camp_t0=$(date +%s)
@@ -2009,8 +2050,25 @@ if [ -n "$remote" ]; then
       || verdict 3 ERROR "worker $rname sent back an out/ the gate refuses: $(head -1 "$RUN/unpack_out.err" | cut -c1-200)"
     rm -f "$RUN/out.tar"
     remote_cleanup; trap kill_local EXIT
+    RO="$RB/bundle/out"
+  else  # the local workers wrote $RB: their out/ is read only through unpack_out.py, into a fresh directory of the gate
+    [ -d "$RB/bundle" ] && [ ! -L "$RB/bundle" ] || verdict 3 ERROR "the local worker's $RB/bundle is no longer a directory"
+    LO="$RUN/local-out"; rm -rf -- "${LO:?}" && mkdir -m 700 -- "$LO" || verdict 3 ERROR "cannot create $LO"
+    if [ -e "$RB/bundle/out" ] || [ -L "$RB/bundle/out" ]; then
+      [ -d "$RB/bundle/out" ] && [ ! -L "$RB/bundle/out" ] || verdict 3 ERROR "the local worker's out/ is not a directory"
+      ocap=$(( ${FV_OUT_MAX_BYTES:-17179869184} + 1073741824 ))
+      tar -cf - -C "$RB/bundle" out 2> "$RUN/out.tar.err" | head -c $((ocap + 1)) > "$RUN/out.tar" \
+        || verdict 3 ERROR "could not read the local worker's out/: $(head -1 "$RUN/out.tar.err" | cut -c1-200)"
+      [ "$(stat -c %s "$RUN/out.tar")" -le "$ocap" ] || verdict 3 ERROR "the local worker left more than $ocap bytes of out/"
+      python3 -I "$HERE/worker/unpack_out.py" "$RUN/out.tar" "$LO" 2> "$RUN/unpack_out.err" \
+        || verdict 3 ERROR "the local worker left an out/ the gate refuses: $(head -1 "$RUN/unpack_out.err" | cut -c1-200)"
+      rm -f "$RUN/out.tar" "$RUN/out.tar.err"
+    fi
+    mkdir -p "$LO/out"; RO="$LO/out"   # no out/ (a worker that stopped early): the checks below say what is missing
   fi
-  RO="$RB/bundle/out"
+  # Nothing is read from out/ through a link (both transports; unpack_out.py already refuses them).
+  { [ -d "$RO" ] && [ ! -L "$RO" ] && [ -z "$(find "$RO" -type l -print -quit 2>/dev/null)" ]; } \
+    || verdict 3 ERROR "the worker's out/ is not a directory free of symbolic links"
   REMOTE_JSON=$(jq -c --arg t "$([ -n "$rname" ] && echo "ssh:$rname" || echo local)" --arg b "$given_sha" --arg bb "$built_sha" --argjson k "$rk" \
     --arg rrc "$rrc" --argjson go "${GUARD_OVERRIDES:-[]}" --slurpfile pz <(cat "$RO/pauses.jsonl" 2>/dev/null) '{transport: $t, workers: $k, exit: $rrc, guard_overrides: $go,
     bundle_sha256: $b, built_sha256: $bb, worker_env: ., pauses: $pz,

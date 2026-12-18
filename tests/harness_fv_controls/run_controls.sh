@@ -72,17 +72,19 @@ CAUGHT="comparator_native=FAIL comparator_export=FAIL"
 note "controls -> $OUT"
 # Control 1 (positive): the gate leg here; its differential-fuzzer leg (c1_fuzz) runs below.
 gate_control c1_clean "" 0 "$ALL_PASS"
+# Controls 2 and 3 build a solution the lint refuses (FV_TEST_HOOK_LINT_BUILD=1; the gate stops before any build
+# otherwise, control c170 (g2)): the comparator and the kernels refuse it on their own.
 # Control 2: sorry in an auxiliary lemma the theorem rests on.
-gate_control c2_sorry c2_sorry 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL con_leche_compare=FAIL"
+FV_TEST_HOOK_LINT_BUILD=1 gate_control c2_sorry c2_sorry 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL con_leche_compare=FAIL"
 # Control 3: custom axiom; the compiler-trust axiom; native_decide.
-gate_control c3a_axiom c3a_axiom 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL con_leche_compare=FAIL"
+FV_TEST_HOOK_LINT_BUILD=1 gate_control c3a_axiom c3a_axiom 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL con_leche_compare=FAIL"
 # Lean 4.36 removed Lean.trustCompiler/ofReduceBool/ofReduceNat; the variant re-declares
 # `axiom Lean.trustCompiler : True`. con-leche/con-ron install that name as sound by design
 # (ConLeche/Kernel/TrustAxioms.lean), so only comparator's axiom whitelist catches it.
-gate_control c3b_trustcompiler c3b_trustcompiler 1 "lint=FAIL $CAUGHT con_leche=PASS con_ron=PASS"
+FV_TEST_HOOK_LINT_BUILD=1 gate_control c3b_trustcompiler c3b_trustcompiler 1 "lint=FAIL $CAUGHT con_leche=PASS con_ron=PASS"
 # In 4.36 native_decide emits an auxiliary axiom (<decl>._native.native_decide.ax_N_M): every
 # checker refuses it (comparator: illegal axiom; con-*: declined, non-standard axiom).
-gate_control c3c_native_decide c3c_native_decide 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL"
+FV_TEST_HOOK_LINT_BUILD=1 gate_control c3c_native_decide c3c_native_decide 1 "lint=FAIL $CAUGHT con_leche=FAIL con_ron=FAIL"
 # Control 4: weakened statement; shadowed definitions.
 gate_control c4a_weakened c4a_weakened 1 "lint=PASS $CAUGHT con_leche_compare=FAIL"
 gate_control c4b_shadow_def c4b_shadow_def 1 "lint=PASS $CAUGHT con_leche_compare=FAIL"
@@ -619,18 +621,22 @@ else
 fi
 
 # Control 135: every bash script the gate runs is bash -p, so a caller's BASH_ENV file and exported functions reach none
-# of them on a direct run: a BASH_ENV file that ends solution_lint.sh with exit 0 (leaving a marker) and an exported
-# function named grep (leaving a marker) are set, with the c2_sorry solution. Expected: FAIL, lint=FAIL, no marker.
+# of them on a direct run: a BASH_ENV file that records the name of every script that reads it (bash-env-seen) and ends
+# solution_lint.sh with exit 0 (leaving a marker), and an exported
+# function named grep (leaving a marker) are set, with the c2_sorry solution and FV_TEST_HOOK_LINT_BUILD=1 (the gate
+# then goes on past the lint FAIL, so gate_inner.sh and its builds run under both too). Expected: FAIL, lint=FAIL,
+# export=PASS (the inner stages ran), no marker.
 # Red (solution_lint.sh under #!/usr/bin/env bash): lint=PASS, the BASH_ENV marker written.
 r135=""; D135="$OUT/c135"; p135=$(new_project c135 c2_sorry)
-printf '[ "${0##*/}" = solution_lint.sh ] && { : > %q; exit 0; }\n' "$D135/bash-env-ran" > "$D135/bash_env"
-( grep() { : > "$C135_FN"; return 1; }; export -f grep; export C135_FN="$D135/fn-ran" BASH_ENV="$D135/bash_env"
+printf 'printf "%%s\\n" "$0" >> %q; [ "${0##*/}" = solution_lint.sh ] && { : > %q; exit 0; }\n' "$D135/bash-env-seen" "$D135/bash-env-ran" > "$D135/bash_env"
+( grep() { : > "$C135_FN"; return 1; }; export -f grep; export C135_FN="$D135/fn-ran" BASH_ENV="$D135/bash_env" FV_TEST_HOOK_LINT_BUILD=1
   "$ROOT/scripts/verify_proof.sh" --project "$p135" --lock "$LOCK" --out "$D135/run" > "$D135/gate.out" 2>&1 ); rc135=$?
-ran135=$(cd "$D135" && ls bash-env-ran fn-ran 2>/dev/null | tr '\n' ' ')
-{ [ $rc135 -eq 1 ] && [ "$(cat "$D135/run/stages/lint.status" 2>/dev/null)" = FAIL ] && [ -z "$ran135" ]; } \
-  || r135+="exit=$rc135 lint=$(cat "$D135/run/stages/lint.status" 2>/dev/null) ran=[${ran135% }]; "
+ran135=$(cd "$D135" && ls bash-env-seen bash-env-ran fn-ran 2>/dev/null | tr '\n' ' ')
+{ [ $rc135 -eq 1 ] && [ "$(cat "$D135/run/stages/lint.status" 2>/dev/null)" = FAIL ] && [ -z "$ran135" ] \
+  && [ "$(cat "$D135/run/stages/export.status" 2>/dev/null)" = PASS ]; } \
+  || r135+="exit=$rc135 lint=$(cat "$D135/run/stages/lint.status" 2>/dev/null) export=$(cat "$D135/run/stages/export.status" 2>/dev/null) ran=[${ran135% }]; "
 if [ -z "$r135" ]; then
-  report c135_gate_child_env OK "a caller's BASH_ENV file and an exported grep function reach no script of the gate: the sorry solution fails the lint (lint=FAIL, FAIL), neither ran"
+  report c135_gate_child_env OK "a caller's BASH_ENV file and an exported grep function reach no script of the gate: the sorry solution fails the lint (lint=FAIL, FAIL) and, with the build hook, gate_inner's builds ran (export=PASS); neither ran"
 else
   report c135_gate_child_env WRONG "$r135"
 fi
@@ -873,6 +879,18 @@ collect c168 "$OUT/c168.out" $rc168 c168_mutate_reparse
 # is one the generator reads (tests/harness_fv_controls/c169_stmt_model_defs.sh).
 "$ROOT/tests/harness_fv_controls/c169_stmt_model_defs.sh" "$OUT/c169" > "$OUT/c169.out" 2>&1; rc169=$?
 collect c169 "$OUT/c169.out" $rc169 c169_stmt_model_defs
+# Control 170: both policy lints find comments the way Lean's scanner does: «…» names and strings holding -- or /- hide
+# nothing (tests/harness_fv_controls/c170_lint_lexer.sh).
+"$ROOT/tests/harness_fv_controls/c170_lint_lexer.sh" "$OUT/c170" > "$OUT/c170.out" 2>&1; rc170=$?
+collect c170 "$OUT/c170.out" $rc170 c170_lint_lexer
+# Control 171: the bwrap jail (sbx) masks /run and /var: no host Unix socket is visible to code it runs
+# (tests/harness_fv_controls/c171_sbx_run_var.sh).
+"$ROOT/tests/harness_fv_controls/c171_sbx_run_var.sh" "$OUT/c171" > "$OUT/c171.out" 2>&1; rc171=$?
+collect c171 "$OUT/c171.out" $rc171 c171_sbx_run_var
+# Control 172: the fuzz lanes' jail (capped_off, run_fuzz.sh's bwrap calls): no host socket, no write outside the run
+# (tests/harness_fv_controls/c172_fuzz_jail.sh).
+"$ROOT/tests/harness_fv_controls/c172_fuzz_jail.sh" "$OUT/c172" > "$OUT/c172.out" 2>&1; rc172=$?
+collect c172 "$OUT/c172.out" $rc172 c172_fuzz_jail
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

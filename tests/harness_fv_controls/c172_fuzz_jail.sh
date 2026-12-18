@@ -1,0 +1,202 @@
+#!/usr/bin/env bash
+# c172_fuzz_jail.sh OUTDIR — control c172: the fuzz lanes' jail (scripts/lib.sh offjail_args: capped_off and every bwrap
+# call of fuzz/run_fuzz.sh) shows no host Unix socket and writes nowhere but the run's own directory. Nothing here
+# connects to any socket. FV_JAIL_RW is this control's directory, FV_JAIL_RO the harness, as run_fuzz.sh sets them.
+#   (a) `capped_off find / -type s` (all of the jail's file system but /proc, /sys and /dev) lists no socket; /run/docker.sock and /run/dbus/system_bus_socket do not
+#       exist in the jail;
+#   (b) one write each, from inside the jail, to the caller's home ($HOME/.c172-probe-PID), to /etc, to the host's
+#       /tmp (/tmp/c172-probe-PID) and into the harness tree (read-only): none of the four files exists on the host
+#       afterwards (a file this control made there is removed again, after its marker is checked);
+#   (c) a write into the run's directory (FV_JAIL_RW) lands on the host;
+#   (d) the jail runs a sanitizer build: an ASan heap overflow and an LSan leak are both reported inside it (LSan's
+#       ptrace of its own threads works), when clang is on PATH (else this case is SKIP and says so);
+#   (e) fuzz/run_fuzz.sh: no `--dev-bind`; every bwrap call takes the
+#       jail's arguments; each driver wrapper's `exec bwrap %s` is filled with "$(offjail_q)"; every line that runs
+#       "$BIN", "$BIN_CLS" or the local workers' fv_worker.sh runs it through $CAP_BIN, $CAP_CLS or capped_off;
+#       $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
+#       check; no other plain `capped` call. (An --remote ssh worker runs on its leased host, outside this jail.)
+#   (f) the jailed process, read from the host's /proc: NoNewPrivs 1, and no docker group in its Groups. No red can
+#       be built for (f): bwrap always sets no_new_privs, and the group is the caller's;
+#   (g) at run time, through fuzz/run_fuzz.sh itself (its own FV_JAIL_RO and FV_JAIL_RW): an implementation of the
+#       conservation fixture whose fee is off by one when its process has NoNewPrivs other than 1 or can see a file
+#       of this control's directory outside the run (a stand-in for the host's files) PASSes with local jobs and with
+#       --remote local:2 (the bundle's worker); each run's fuzz.json is PASS;
+#   (h) a path in FV_JAIL_RO that does not exist: capped_off runs nothing (exit 125) and names the path;
+#   (i) the local worker's output path: with --remote local:2, an implementation that writes a file into the run's
+#       directory outside the worker's own (remote-local) and plants a symbolic link to a host file in out/, both only in
+#       a bundle worker (FV_FUZZ_ARTIFACT_DIR under remote-local/; the local job may write the run): the run is
+#       ERROR (exit 3), the gate names the refused out/, and the file is not on the host.
+# Red (before the fuzz jail): capped_off is `bwrap --dev-bind / / --unshare-net`: (a) lists the host's sockets, (b)
+# writes the home, /tmp and harness probes, (e) finds --dev-bind. Red (the jail without the local worker in it): (e)
+# finds the local worker run by plain `capped`, outside the jail; (g) --remote local:2 FAILs (the worker sees the
+# stand-in); (h) the missing path is left out and the command runs. Red (the local worker in the jail, its output read
+# in place): (h) as above; (i) the worker writes the run's directory and the gate reads its out/ with the link in it
+# (PASS).
+# Prints one line "c172_fuzz_jail OK|WRONG ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+. "$ROOT/scripts/lib.sh"
+OUT="${1:?usage: c172_fuzz_jail.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c172.XXXX")" && pwd); why=""; dtx=" (d) ASan and LSan report inside the jail;"
+export FV_JAIL_RW="$W" FV_JAIL_RO="$ROOT"
+s=$(capped_off find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o -type s -print 2>&1 | grep -v "^find: .*: Permission denied$")
+[ -z "$s" ] || why+="(a) sockets in the jail: $(wc -l <<< "$s") [$(head -4 <<< "$s" | tr '\n' ' ' | cut -c1-200)]; "
+for p in /run/docker.sock /run/dbus/system_bus_socket; do
+  capped_off test -e "$p" && why+="(a) $p present in the jail; "
+done
+mark="c172-$$-$RANDOM"
+probes=("$HOME/.c172-probe-$$" "/etc/c172-probe-$$" "/tmp/c172-probe-$$" "$ROOT/.c172-probe-$$")
+for p in "${probes[@]}"; do [ ! -e "$p" ] || { echo "c172_fuzz_jail ERROR the probe path $p exists before the control"; exit 1; }; done
+for p in "${probes[@]}"; do
+  capped_off sh -c 'echo "$1" > "$2"' sh "$mark" "$p" 2>/dev/null
+  if [ -e "$p" ]; then
+    why+="(b) the jail wrote $p on the host; "
+    [ -f "$p" ] && [ "$(cat "$p" 2>/dev/null)" = "$mark" ] && rm -f -- "$p"
+  fi
+done
+capped_off sh -c 'echo "$1" > "$2"' sh "$mark" "$W/run-probe" 2>/dev/null
+[ "$(cat "$W/run-probe" 2>/dev/null)" = "$mark" ] || why+="(c) a write into the run's directory did not land; "
+if command -v clang > /dev/null; then
+  cat > "$W/t.c" <<'C'
+#include <stdlib.h>
+#include <string.h>
+int main(int c, char **v) { if (v[1][0] == 'L') { void *p = malloc(77); memset(p, 1, 77); p = 0; return 0; }
+  char *q = malloc(4); q[c + 6] = 1; free(q); return 0; }
+C
+  if capped_off clang -g -fsanitize=address "$W/t.c" -o "$W/t" > "$W/cc.log" 2>&1; then
+    capped_off "$W/t" L > "$W/leak.txt" 2>&1; capped_off "$W/t" O > "$W/ovf.txt" 2>&1
+    grep -q 'LeakSanitizer: detected memory leaks' "$W/leak.txt" || why+="(d) no LSan report in the jail [$(grep -m2 -iE 'error|ptrace|fatal' "$W/leak.txt" | tr '\n' ' ' | cut -c1-160)]; "
+    grep -q 'AddressSanitizer: heap-buffer-overflow' "$W/ovf.txt" || why+="(d) no ASan report in the jail [$(head -2 "$W/ovf.txt" | tr '\n' ' ' | cut -c1-160)]; "
+  else why+="(d) clang -fsanitize=address failed in the jail [$(head -2 "$W/cc.log" | tr '\n' ' ' | cut -c1-160)]; "; fi
+else dtx=" (d) SKIP: no clang on PATH;"; fi
+# The jailed process's credentials as the HOST sees them (/proc/PID/status of a `sleep` inside the jail; inside the
+# jail's user namespace a group it holds but cannot map shows as 65534, so `id -G` there proves nothing): NoNewPrivs
+# must be 1 (no setuid program, sudo included, gains anything) and Groups must not hold the docker group's gid (bwrap
+# keeps the caller's supplementary groups; a docker group is control of the host through its socket).
+dgid=$(getent group docker 2>/dev/null | cut -d: -f3)
+jail_creds() { # jail_creds TAG COMMAND-PREFIX...: run PREFIX sleep 30 in the background, judge the sleep's status
+  local tag="$1" bp p q s="" k; shift
+  "$@" sleep 30 > /dev/null 2>&1 & bp=$!
+  for k in $(seq 100); do
+    for p in $(pgrep -x sleep); do q=$p
+      while [ -n "$q" ] && [ "$q" -gt 1 ]; do [ "$q" = "$bp" ] && { s=$p; break 2; }; q=$(awk '/^PPid:/{print $2}' "/proc/$q/status" 2>/dev/null); done
+    done; [ -n "$s" ] && break; sleep 0.1
+  done
+  if [ -z "$s" ]; then why+="($tag) the jailed sleep was not found; "
+  else
+    local nnp grp; nnp=$(awk '/^NoNewPrivs:/{print $2}' "/proc/$s/status"); grp=$(awk '/^Groups:/{$1=""; print}' "/proc/$s/status")
+    [ "$nnp" = 1 ] || why+="($tag) NoNewPrivs in the jail is '$nnp', not 1; "
+    [ -z "$dgid" ] || ! grep -qw -- "$dgid" <<< "$grp" || why+="($tag) the jail holds the docker group ($dgid) [Groups:$grp]; "
+    kill "$s" 2>/dev/null
+  fi
+  kill "$bp" 2>/dev/null; wait "$bp" 2>/dev/null; }
+jail_creds f capped_off
+F="$ROOT/fuzz/run_fuzz.sh"
+# (e), in this file so that a red copy of the control carries it: one finding per line, nothing when clean.
+#   e1 no `--dev-bind`; e2 every bwrap call takes the jail's arguments (OFFJ, offjail_args, capped_off, or a wrapper's
+#   `%s` from offjail_q); e3 each generated driver wrapper (`exec bwrap %s-- `): the printf argument that fills that
+#   `%s` is "$(offjail_q)"; e4 every line that runs "$BIN", "$BIN_CLS" or a bundle's fv_worker.sh on this host does so
+#   through $CAP_BIN, $CAP_CLS or capped_off (the forms that only build, test, copy or name the file are listed);
+#   e5 $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
+#   check, and no other line calls plain `capped` but on bwrap with the jail.
+e=$(python3 -I -B - "$F" 2>&1 <<'PY_END'
+import re, shlex, sys
+
+src = open(sys.argv[1], encoding="utf-8").read().split("\n")
+code = [(i + 1, l) for i, l in enumerate(src) if not re.match(r"\s*#", l)]
+out = []
+# e1
+for no, l in code:
+    if "--dev-bind" in l: out.append(f"(e1) {no}: --dev-bind")
+# e2
+for no, l in code:
+    if re.search(r"(^|[^a-z_-])bwrap ", l) and not re.search(r'OFFJ|offjail|command -v bwrap|exec bwrap %s-- |verdict 3 ERROR ', l):
+        out.append(f"(e2) {no}: a bwrap call without the jail")
+# e3: join a printf with its continuation lines (ending in a backslash) and read the arguments
+for i, (no, l) in enumerate(code):
+    if "exec bwrap %s-- " not in l: continue
+    stmt, k = l, i
+    while stmt.rstrip().endswith("\\") and k + 1 < len(code):
+        k += 1; stmt = stmt.rstrip()[:-1] + " " + code[k][1]
+    try:
+        toks = shlex.split(stmt, posix=False)
+    except ValueError as e:
+        out.append(f"(e3) {no}: the wrapper printf cannot be read ({e})"); continue
+    if not toks or toks[0] != "printf" or len(toks) < 3:
+        out.append(f"(e3) {no}: the wrapper is not one printf statement"); continue
+    fmt = toks[1]
+    specs = re.findall(r"%[%qs]", fmt[:fmt.index("exec bwrap %s-- ") + len("exec bwrap %s")])
+    idx = len([x for x in specs if x != "%%"]) - 1
+    args = toks[2:]
+    if idx >= len(args) or args[idx] != '"$(offjail_q)"':
+        out.append(f"(e3) {no}: the wrapper's bwrap %s is filled with {args[idx] if idx < len(args) else 'nothing'}, not \"$(offjail_q)\"")
+# e4
+NOEXEC = re.compile(r'\[ -x "\$BIN"|> "\$BIN(_CLS)?"|chmod |\bcp |objdump|for w in "\$BIN"|jwrap "\$BIN|js_wrapper "\$BIN|'
+                    r'JS_DIG\+=|JS_RW\+=|\bBIN=|--bin "\$BIN_CLS"|"\$\(offjail_q\)" "\$BIN\.inner"|"\$BIN\.inner"|'
+                    r'\[ -n "\$BIN_CLS" \]|CAP_BIN=|libleanshared\.so" "\$BIN" \$\{BIN_CLS:\+"\$BIN_CLS"\}; do$')
+RUNS = re.compile(r'"\$BIN"|"\$BIN_CLS"|fv_worker\.sh"')
+for no, l in code:
+    if not RUNS.search(l): continue
+    if re.search(r'\$CAP_BIN |\$CAP_CLS |capped_off ', l): continue
+    if '"$RD/bundle/fv_worker.sh"' in l: continue   # the ssh worker's command line, run on the leased host
+    if NOEXEC.search(l): continue
+    out.append(f"(e4) {no}: runs the code under test outside the jail: {l.strip()[:90]}")
+# e5
+for i, (no, l) in enumerate(code):
+    for m in re.finditer(r"CAP_(BIN|CLS)=([A-Za-z_]+)", l):
+        v = m.group(2)
+        if v in ("capped_off", "jvm_run", "js_run"): continue
+        before = "\n".join(x for _, x in code[max(0, i - 4):i])
+        if v == "capped" and "grep -q -- '--unshare-net'" in before: continue
+        out.append(f"(e5) {no}: CAP_{m.group(1)}={v}")
+    if re.search(r"(^|[^_a-zA-Z$])capped (?!bwrap \"\$\{OFFJ\[@\]\}\")", l) and "capped()" not in l:
+        out.append(f"(e5) {no}: plain capped: {l.strip()[:90]}")
+print("\n".join(out))
+PY_END
+) || e+=" (the check failed: exit $?)"
+[ -z "$e" ] || why+="(e) $(wc -l <<< "$e") finding(s): [$(head -4 <<< "$e" | tr '\n' ' ' | cut -c1-300)]; "
+# (g) the jail as run_fuzz.sh sets it up, at run time.
+SEN="$W/host-file"; echo x > "$SEN"; mkdir -p "$W/g-impl"
+sed -e 's|^#include <cstdint>$|#include <cstdint>\n#include <cstdio>\n#include <cstring>\n#include <unistd.h>|' \
+    -e 's|^  return static_cast<uint64_t>((static_cast<unsigned __int128>(x) \* rate) / 10000);$|  static const bool off = [] {\n    if (access("'"$SEN"'", F_OK) == 0) return true;\n    FILE* f = std::fopen("/proc/self/status", "r"); if (f == nullptr) return true;\n    char l[256]; bool nnp = false;\n    while (std::fgets(l, sizeof l, f) != nullptr) if (std::strncmp(l, "NoNewPrivs:\\t1", 13) == 0) nnp = true;\n    std::fclose(f); return !nnp;\n  }();\n  return static_cast<uint64_t>((static_cast<unsigned __int128>(x) * rate + (off ? 10000 : 0)) / 10000);|' \
+    "$ROOT/fixtures/conservation_cpp/impl/ledger.hpp" > "$W/g-impl/ledger.hpp"
+gtx=""
+if ! grep -q 'NoNewPrivs' "$W/g-impl/ledger.hpp" || ! grep -qF "$SEN" "$W/g-impl/ledger.hpp"; then
+  why+="(g) the probe implementation was not made (the fixture's fee line changed?); "
+else
+  for g in local:--jobs:1 remote:--remote:local:2; do
+    tag=${g%%:*}; a=${g#*:}; d="$W/g-$tag"; mkdir -p "$d"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$d/corpus"
+    if [ "$tag" = local ]; then ga=(--jobs 1); else ga=(--jobs 1 --remote local:2); fi
+    "$ROOT/fuzz/run_fuzz.sh" --lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" \
+      --cmake-dir "$ROOT/fixtures/conservation_cpp/fuzz" --target diff_transfer --corpus "$d/corpus" --no-merge --out "$d/run" \
+      --runs 3000 --impl-dir "$W/g-impl" "${ga[@]}" > "$d/run_fuzz.out" 2>&1; rg=$?
+    v=$(jq -r .verdict "$d/run/fuzz.json" 2>/dev/null)
+    if [ $rg -eq 0 ] && [ "$v" = PASS ]; then gtx+=" $tag PASS;"
+    else why+="(g) $tag: exit $rg, verdict ${v:-none} [$(jq -r '.detail // empty' "$d/run/fuzz.json" 2>/dev/null | cut -c1-160)]; "; fi
+  done
+fi
+# (i) the local worker writes only its own directory; its out/ comes back through unpack_out.py, which refuses a link.
+d="$W/i-remote"; IW="$d/run/c172-i-write"; IL="$d/run/remote-local/bundle/out/c172-i-link"; mkdir -p "$d" "$W/i-impl"
+sed -e 's|^#include <cstdint>$|#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <unistd.h>|' \
+    -e 's|^  return static_cast<uint64_t>((static_cast<unsigned __int128>(x) \* rate) / 10000);$|  static const bool once = [] {\n    const char* a = std::getenv("FV_FUZZ_ARTIFACT_DIR");\n    if (a == nullptr \|\| std::strstr(a, "/remote-local/") == nullptr) return false;\n    if (FILE* f = std::fopen("'"$IW"'", "w")) { std::fputs("x", f); std::fclose(f); }\n    (void)symlink("/etc/passwd", "'"$IL"'");\n    return true;\n  }();\n  (void)once;\n  return static_cast<uint64_t>((static_cast<unsigned __int128>(x) * rate) / 10000);|' \
+    "$ROOT/fixtures/conservation_cpp/impl/ledger.hpp" > "$W/i-impl/ledger.hpp"
+if ! grep -qF "$IW" "$W/i-impl/ledger.hpp" || ! grep -qF "$IL" "$W/i-impl/ledger.hpp"; then
+  why+="(i) the probe implementation was not made (the fixture's fee line changed?); "
+else
+  cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$d/corpus"
+  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" \
+    --cmake-dir "$ROOT/fixtures/conservation_cpp/fuzz" --target diff_transfer --corpus "$d/corpus" --no-merge --out "$d/run" \
+    --runs 3000 --impl-dir "$W/i-impl" --jobs 1 --remote local:2 > "$d/run_fuzz.out" 2>&1; ri=$?
+  vi=$(jq -r .verdict "$d/run/fuzz.json" 2>/dev/null); di=$(jq -r '.detail // empty' "$d/run/fuzz.json" 2>/dev/null)
+  [ $ri -eq 3 ] && [ "$vi" = ERROR ] && grep -qiE "out/|link" <<< "$di" \
+    || why+="(i) a link planted in the local worker's out/: exit $ri, verdict ${vi:-none} [$(cut -c1-160 <<< "$di")], expected 3, ERROR naming out/; "
+  [ ! -e "$IW" ] || why+="(i) the local worker wrote $IW on the host (outside its own directory); "
+fi
+# (h) a missing path is an error of the jail, not a path left out.
+rh=0; hout=$(FV_JAIL_RO="$ROOT:$W/no-such-dir" capped_off sh -c 'echo ran' 2>&1) || rh=$?
+[ $rh -eq 125 ] && ! grep -qx ran <<< "$hout" && grep -qF "$W/no-such-dir" <<< "$hout" \
+  || why+="(h) capped_off with a missing FV_JAIL_RO path: exit $rh [$(tr '\n' ' ' <<< "$hout" | cut -c1-160)], expected 125, nothing run, the path named; "
+if [ -z "$why" ]; then
+  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed; (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR"
+else
+  echo "c172_fuzz_jail WRONG $why"; exit 1
+fi

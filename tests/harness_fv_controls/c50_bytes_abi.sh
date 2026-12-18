@@ -22,6 +22,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 X="${1:?}"; rm -rf "${X:?}"; mkdir -p "$X"
 cp -r "$ROOT/tests/harness_fv_controls/bytes_abi" "$X/src"; rm -rf "$X/src/lean/.lake"
 B="$X/build"
+# capped_off is the fuzz lanes' jail (lib.sh offjail_args): the control's own directory writable, the harness and the
+# Lean toolchain read-only.
+export FV_JAIL_RW="$(realpath -s -- "$X")" FV_JAIL_RO="$ROOT:$LEAN_TC"
 capped_off cmake -S "$X/src" -B "$B" -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DFV_HARNESS_DIR="$ROOT" \
   -DLEAN_PROJECT="$X/src/lean" -DLEAN_BIN_DIR="$LEAN_TC/bin" > "$X/cmake.log" 2>&1 \
   && capped_off cmake --build "$B" -j "$FV_JOBS" >> "$X/cmake.log" 2>&1 \

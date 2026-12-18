@@ -84,7 +84,7 @@ class Jail:
             elif o in FLAGS: i += 1
             else: self.broken = f'bwrap option {o} not understood (or --args / an overlay)'; return
 
-    def effective(self, p, exclude=None):
+    def resolved(self, p, exclude=None):
         live = [(k, m) for k, m in enumerate(self.mounts) if not (exclude and under(m[1], exclude))]
         best = None
         for k, (kind, dest, src) in live:
@@ -101,7 +101,7 @@ class Jail:
             if under(p, dest) and p != dest:
                 t = target if target.startswith('/') else os.path.join(os.path.dirname(dest), target)
                 return self.to_host(norm(t + p[len(dest):]), depth + 1)
-        m = self.effective(p, exclude)
+        m = self.resolved(p, exclude)
         if m is None: return ('unknown', 'no jail mount covers it')
         kind, dest, src = m
         if kind == 'priv': return ('jail', None)
