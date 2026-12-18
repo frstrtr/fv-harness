@@ -550,8 +550,9 @@ FV_TEST_HOOK_FREE_KB=1 "$ROOT/scripts/verify_proof.sh" --project "$p126" --lock 
   || r126+="(c) exit=$rc126 disk=$(cat "$D126/gate/stages/disk.status" 2>/dev/null) $(jq -c '{verdict, test_hooks}' "$D126/gate/verdict.json" 2>/dev/null); "
 # (e) In the gate: free space falls below the floor right after a step that FAILs (c2's sorry variant; the probe file
 # gives enough for the first three checks, then 1 KiB): ERROR, not FAIL; the step stays FAIL and the disk log names it.
+# The lint refuses that solution too, so it is built only with FV_TEST_HOOK_LINT_BUILD=1 (as in c2).
 p126e=$(new_project c126e c2_sorry); printf '%s\n' 99999999999 99999999999 99999999999 1 > "$D126/free-e"
-FV_TEST_HOOK_FREE_KB_FILE="$D126/free-e" "$ROOT/scripts/verify_proof.sh" --project "$p126e" --lock "$LOCK" --out "$D126/gate-e" \
+FV_TEST_HOOK_LINT_BUILD=1 FV_TEST_HOOK_FREE_KB_FILE="$D126/free-e" "$ROOT/scripts/verify_proof.sh" --project "$p126e" --lock "$LOCK" --out "$D126/gate-e" \
   > "$D126/gate-e.out" 2>&1; re126=$?
 { [ $re126 -eq 3 ] && [ "$(cat "$D126/gate-e/stages/disk.status" 2>/dev/null)" = ERROR ] \
   && [ "$(cat "$D126/gate-e/stages/comparator_native.status" 2>/dev/null)" = FAIL ] \
