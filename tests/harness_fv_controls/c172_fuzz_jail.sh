@@ -27,11 +27,15 @@
 #       a bundle worker (FV_FUZZ_ARTIFACT_DIR under remote-local/; the local job may write the run): the run is
 #       ERROR (exit 3), the gate names the refused out/, and the file is not on the host;
 #   (j) projects copied outside the harness tree, run without --impl-dir: a C++ one with its implementation in ../impl,
-#       and a header from each of two directories a CMake definition gives through links, PASSes; an EVM one with its contract in ../contract
-#       PASSes (SKIP without solc or Rust, unless FV_REQUIRE_LANGS names evm); without ../impl the run is ERROR and
-#       names the missing directory; --impl-dir HOME (a home that holds no FV_ROOT) and --impl-dir FV_ROOT are refused (CONFIG FAIL),
-#       and so are CMake definitions naming / and a path with ":". Red: without the default directory in the jail's list,
-#       the C++ and EVM projects end ERROR (ledger.hpp, RiskLimit.sol not found).
+#       and a header from each of two directories a CMake definition gives through links, PASSes; an EVM one with its
+#       contract in ../contract PASSes (SKIP without solc or Rust, unless FV_REQUIRE_LANGS names evm); without ../impl
+#       the run is ERROR and names the missing directory; --impl-dir HOME (a home that holds no FV_ROOT) and --impl-dir
+#       FV_ROOT are refused (CONFIG FAIL), and so are CMake definitions naming / and a path with ":". The cases that
+#       name / and FV_ROOT are started only if this tree's own fv_jail_given, called on that path alone, refuses it;
+#       else WRONG without being started. Reds: without the default directory in the jail's list, the C++ and EVM
+#       projects end ERROR (ledger.hpp, RiskLimit.sol not found); with a linked path bound at its target only, the C++
+#       project ends ERROR; without the HOME entry or the ":" check, those two runs are not refused as expected; a tree
+#       without the corrected prefix test does not refuse /.
 # Red (before the fuzz jail): capped_off is `bwrap --dev-bind / / --unshare-net`: (a) lists the host's sockets, (b)
 # writes the home, /tmp and harness probes, (e) finds --dev-bind. Red (the jail without the local worker in it): (e)
 # finds the local worker run by plain `capped`, outside the jail; (g) --remote local:2 FAILs (the worker sees the
@@ -42,7 +46,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
-OUT="${1:?usage: c172_fuzz_jail.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c172.XXXX")" && pwd); why=""; dtx=" (d) ASan and LSan report inside the jail;"
+OUT="${1:?usage: c172_fuzz_jail.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c172.XXXX")" && pwd -P); why=""; dtx=" (d) ASan and LSan report inside the jail;"
 export FV_JAIL_RW="$W" FV_JAIL_RO="$ROOT"
 s=$(capped_off find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o -type s -print 2>&1 | grep -v "^find: .*: Permission denied$")
 [ -z "$s" ] || why+="(a) sockets in the jail: $(wc -l <<< "$s") [$(head -4 <<< "$s" | tr '\n' ' ' | cut -c1-200)]; "
@@ -208,6 +212,13 @@ jrun() { # jrun TAG LANG LEAN LOCK TARGET RUNS [ARG...]: one campaign of the cop
   cp -r "$lean" "$d/lean" && rm -rf "${d:?}/lean/.lake"
   "$ROOT/fuzz/run_fuzz.sh" --lang "$l" --lean-project "$d/lean" --lock "$lk" --cmake-dir "$d/p/fuzz" --target "$t" \
     --no-merge --out "$d/run" --runs "$n" --jobs 1 "$@" > "$d/run_fuzz.out" 2>&1; }
+# jrefuses WHAT PATH: "refused" if this tree's own fv_jail_given, called on PATH alone, refuses it. The cases that name /
+# and FV_ROOT start only then: a tree that accepts / would hash every file of the host and build in an open jail, and one
+# that accepts FV_ROOT would hash all of it. There the case is WRONG without being started.
+jrefuses() { env -i PATH="$PATH" HOME="$HOME" FV_ROOT="$FV_ROOT" bash -c 'set -u; FV_HARNESS_DIR=$2 proj=$3 cmake_dir=$3 JAIL_GIVEN=() jailbad=""
+    eval "$(sed -n -e "/^fv_jail_real() /p" -e "/^fv_jail_given() /,/}\$/p" "$1")"; declare -F fv_jail_given > /dev/null || { echo "has no fv_jail_given"; exit 0; }
+    fv_jail_given "$4" "$5"; if [ -n "$jailbad" ] && [ ${#JAIL_GIVEN[@]} -eq 0 ]; then echo refused; else echo "accepts $5"; fi' \
+    sh "$F" "$ROOT" "$W/j-slash/p/fuzz" "$1" "$2" 2>&1; }
 jv() { jq -r "\"\(.verdict) \(.detail // \"\")\"" "$W/j-$1/run/fuzz.json" 2>/dev/null | cut -c1-600; }
 C="$ROOT/fixtures/conservation_cpp"; mkdir -p "$W/j-cpp/p" "$W/j-none/p" "$W/j-home/p" "$W/j-holds/p" "$W/j-slash/p" "$W/j-colon/p" "$W/j-deps"
 cp -r "$C/fuzz" "$C/impl" "$W/j-cpp/p/"; cp -r "$C/fuzz" "$W/j-none/p/"; cp -r "$C/fuzz" "$W/j-home/p/"; cp -r "$C/fuzz" "$W/j-holds/p/"; cp -r "$C/fuzz" "$W/j-slash/p/"; cp -r "$C/fuzz" "$W/j-colon/p/"
@@ -221,7 +232,7 @@ else
   mkdir -p "$W/j-deps2"; printf '// c172 (j)\n' > "$W/j-deps2/fv_c172_dep2.hpp"
   ln -s "$W/j-deps" "$W/j-deps-link"; ln -s "$W/j-deps2" "$W/j-deps/inner"
   sed -i 's|^#include "fv_c172_dep.hpp"$|&\n#include "fv_c172_dep2.hpp"|' "$W/j-cpp/p/fuzz/binding.hpp"
-  jrun cpp cpp "${cl[@]}" 3000 --cmake-arg "-DC172_DEPS=$W/j-deps-link;$W/j-deps;$W/j-deps/inner"; rj=$?
+  jrun cpp cpp "${cl[@]}" 3000 --cmake-arg "-DC172_DEPS=$W/j-deps-link;$W/j-deps/inner"; rj=$?
   [ $rj -eq 0 ] && [[ "$(jv cpp)" == PASS* ]] && jtx+=" ../impl (and a CMake definition's two directories, given through links) PASS;" || why+="(j) ../impl: exit $rj [$(jv cpp)]; "
   jrun none cpp "${cl[@]}" 1000; rj=$?
   [ $rj -eq 3 ] && [[ "$(jv none)" == "ERROR the implementation directory "*"/j-none/p/fuzz/../impl does not exist"* ]] && jtx+=" no ../impl: ERROR, named;" \
@@ -231,12 +242,20 @@ else
   HOME="$W/j-h" FV_ROOT="$FV_ROOT" jrun home cpp "${cl[@]}" 1000 --impl-dir "$W/j-h"; rj=$?
   [ $rj -eq 3 ] && [[ "$(jv home)" == "ERROR CONFIG FAIL: the implementation directory $W/j-h is $W/j-h, which is not given to the code under test"* ]] && jtx+=" --impl-dir HOME: refused;" \
     || why+="(j) --impl-dir HOME: exit $rj [$(jv home)], expected 3, CONFIG FAIL naming it; "
-  jrun holds cpp "${cl[@]}" 1000 --impl-dir "$FV_ROOT"; rj=$?
-  [ $rj -eq 3 ] && [[ "$(jv holds)" == "ERROR CONFIG FAIL: the implementation directory "*"which is not given to the code under test"* ]] && jtx+=" --impl-dir FV_ROOT: refused;" \
-    || why+="(j) --impl-dir FV_ROOT: exit $rj [$(jv holds)], expected 3, CONFIG FAIL; "
-  jrun slash cpp "${cl[@]}" 1000 --impl-dir "$C/impl" --cmake-arg -DX=/; rj=$?
-  [ $rj -eq 3 ] && [[ "$(jv slash)" == "ERROR CONFIG FAIL: the path in the CMake definition -DX / holds /home, which is not given to the code under test"* ]] && jtx+=" a definition naming /: refused;" \
-    || why+="(j) -DX=/: exit $rj [$(jv slash)], expected 3, CONFIG FAIL; "
+  sl=$(jrefuses "the implementation directory" "$FV_ROOT")
+  if [ "$sl" != refused ]; then why+="(j) --impl-dir FV_ROOT: not started, this run_fuzz.sh ${sl:-gave no answer}; "
+  else
+    jrun holds cpp "${cl[@]}" 1000 --impl-dir "$FV_ROOT"; rj=$?
+    [ $rj -eq 3 ] && [[ "$(jv holds)" == "ERROR CONFIG FAIL: the implementation directory "*"which is not given to the code under test"* ]] && jtx+=" --impl-dir FV_ROOT: refused;" \
+      || why+="(j) --impl-dir FV_ROOT: exit $rj [$(jv holds)], expected 3, CONFIG FAIL; "
+  fi
+  sl=$(jrefuses "the path in the CMake definition -DX" /)
+  if [ "$sl" != refused ]; then why+="(j) -DX=/: not started, this run_fuzz.sh ${sl:-gave no answer}; "
+  else
+    jrun slash cpp "${cl[@]}" 1000 --impl-dir "$C/impl" --cmake-arg -DX=/; rj=$?
+    [ $rj -eq 3 ] && [[ "$(jv slash)" == "ERROR CONFIG FAIL: the path in the CMake definition -DX / holds /home, which is not given to the code under test"* ]] && jtx+=" a definition naming /: refused;" \
+      || why+="(j) -DX=/: exit $rj [$(jv slash)], expected 3, CONFIG FAIL; "
+  fi
   mkdir -p "$W/j-c:d"; jrun colon cpp "${cl[@]}" 1000 --impl-dir "$C/impl" --cmake-arg "-DX=$W/j-c:d"; rj=$?
   [ $rj -eq 3 ] && [[ "$(jv colon)" == "ERROR CONFIG FAIL: the path in the CMake definition -DX $W/j-c:d has a ':' in its path"* ]] && jtx+=" a path with a colon: refused;" \
     || why+="(j) a colon: exit $rj [$(jv colon)], expected 3, CONFIG FAIL; "

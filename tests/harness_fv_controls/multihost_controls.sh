@@ -17,7 +17,7 @@
 #                      25 s) ends the batch and resumes with a new one: PASS, never HANG, a batch ended
 #                      "paused" (exit 72), and the post-replay total still reaches --runs. Also: guards whose
 #                      readings are not given, in a local worker: BLOCKED before any build, the jail named; guards
-#                      set in config/hosts.env without `export`, with a reading that refuses the start: BLOCKED by
+#                      set in config/hosts.env without `export`, with readings that refuse the start: BLOCKED by
 #                      the worker's guard (an unguarded worker would PASS).
 #   c46_ssh_localhost  the ssh transport end to end against a test-only sshd on 127.0.0.1 (a random high
 #                      port, keys and config under $FV_ROOT/ssh-test, stopped by this script's trap):
@@ -147,10 +147,13 @@ stop_fake() { touch "$1/stop"; wait "$TICKER" 2>/dev/null; unset FV_GUARDS $(com
 FV_GUARDS=1 campaign c45_no_readings --jobs 1 --remote local:1 --runs 1000; nrc=$?; NJ="$OUT/c45_no_readings/run/fuzz.json"; nd=ok
 [ $nrc -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | startswith("FV_GUARDS=1 with --remote local:1") and contains("fuzz jail, which has no network"))' "$NJ" > /dev/null \
   && [ ! -e "$OUT/c45_no_readings/run/build" ] || nd="exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
-# Second: the guards set in a site file without export (a copy of the harness): they must reach the worker, whose NTP
-# reading then refuses the start.
-H45="$OUT/c45-h"; rm -rf "${H45:?}"; mkdir -p "$H45" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H45" && tar -xf -)
-printf '%s\n' '' 'FV_GUARDS=1' 'FV_GUARD_TRON_CMD="echo {}"' 'FV_GUARD_NTP_CMD="echo no"' 'FV_GUARD_INFER_CMD=true' 'FV_GUARD_INTERVAL=1' 'FV_GUARD_START_WAIT=3' >> "$H45/config/hosts.env"
+# Second: the guards set in a site file without export (a copy of the harness): they must reach the worker, whose guard
+# then refuses the start (the chain reading has no timestamp).
+se45=""; H45="$OUT/c45-h"; rm -rf "${H45:?}"; mkdir -p "$H45" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H45" && tar -xf -) || se45="the copy of the harness failed"
+# a deployment's hosts.env may be read-only
+[ ! -e "$H45/config/hosts.env" ] || chmod u+w "$H45/config/hosts.env" || se45="the copy's hosts.env cannot be made writable"
+printf '%s\n' '' 'FV_GUARDS=1' 'FV_GUARD_TRON_CMD="echo {}"' 'FV_GUARD_NTP_CMD="echo no"' 'FV_GUARD_INFER_CMD=true' 'FV_GUARD_INTERVAL=1' 'FV_GUARD_START_WAIT=3' >> "$H45/config/hosts.env" \
+  && grep -qx 'FV_GUARDS=1' "$H45/config/hosts.env" || se45="the guards were not written to the copy's hosts.env"
 RF="$H45/fuzz/run_fuzz.sh" campaign c45_site_file --jobs 1 --remote local:1 --runs 1000; nrc=$?; NJ="$OUT/c45_site_file/run/fuzz.json"
 [ $nrc -eq 2 ] && jq -e '.verdict == "BLOCKED"' "$NJ" > /dev/null && grep -q '^BLOCKED: start condition not met' "$OUT/c45_site_file/run/remote.log" \
   || nd="${nd#ok} site file without export: exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
@@ -164,7 +167,9 @@ sleep 2; echo no > "$F45/ntp"                                   # chain bad -> P
 for i in $(seq 1 30); do grep -q '"PAUSE"' "$RO/pauses.jsonl" 2>/dev/null && break; sleep 1; done
 sleep 25; echo yes > "$F45/ntp"                                 # held 25 s > timeout 10 s, then RESUME
 wait "$cpid"; prc=$?; stop_fake "$F45"; J="$OUT/c45_pause/run/fuzz.json"
-if [ "$nd" = ok ] && [ $prc -eq 0 ] && jq -e '.verdict == "PASS" and .total_executions >= 400000
+if [ -n "$se45" ]; then
+  echo "c45_pause_no_hang ERROR setup: $se45"; fails=1
+elif [ "$nd" = ok ] && [ $prc -eq 0 ] && jq -e '.verdict == "PASS" and .total_executions >= 400000
      and ([.workers[] | select(.remote) | .batches[] | select(.ended == "paused" and .exit == 72)] | length) >= 1
      and ([.workers[] | select(.remote) | .batches | length] | max) >= 2
      and ([.remote.pauses[] | .event] | index("PAUSE") != null and index("RESUME") != null)' "$J" > /dev/null \

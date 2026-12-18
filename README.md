@@ -396,7 +396,7 @@ Known limit: build-time code in a SPEC that the spec lint misses runs in the jai
 Examples are an `#eval`, a macro, or a tactic run at elaboration. Such code cannot write outside its own run directory,
 and cannot reach the network. It cannot reach the lock store either while the lock store sits under /home, its default
 place. It can read the files outside /home, /root, /tmp, /run and /var that the gate's user can read, through its own
-uid or its supplementary groups. So keep FV_ROOT under one of those five, usually the home (its default): neither the
+uid or its supplementary groups. So keep FV_ROOT under one of those five, usually a home under /home: neither the
 gate's jail nor the fuzz lanes' jail masks FV_ROOT by its own path, and elsewhere its other contents (other projects'
 tasks, runs and solutions) can be read in both jails. The gate's builds have no time or memory cap yet, so such code
 can still use up the host's CPU or memory. It can change what the build produces for the spec itself: its statements

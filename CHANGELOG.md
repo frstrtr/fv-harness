@@ -100,7 +100,7 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   all set. Those set in a site file without `export` now reach the local worker. Guarded workers belong on `--remote
   ssh:NAME:K`. Control c45.
 
-  Keep FV_ROOT under one of the masked trees, usually the home (its default). Neither this jail nor the gate's masks
+  Keep FV_ROOT under one of the masked trees, usually a home under /home. Neither this jail nor the gate's masks
   FV_ROOT by its own path: placed elsewhere, such as `/srv/fv`, its other contents can be read in both jails.
 
 - **The class-guided retained set can vary between runs.** The notes said that the same binary, corpus, seed and budget
