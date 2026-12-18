@@ -52,8 +52,8 @@ an example whose drift variant (a one-unit error) must FAIL.
   `docs/TON-TVM-REFERENCE.md`.
 - **Java and Kotlin (v0.4.2, `--lang jvm`):** Jazzer runs a harness-owned loop (`fuzz/jvm/fv/FvDiff.java`) on a
   pinned JDK 21; the binding (an `fv.Binding` class) calls the oracle through the harness's JNI bridge, and `.kt`
-  sources are compiled by a pinned kotlinc. Every JVM process starts in a clean environment, offline, with the
-  run's own `/tmp`. Example: `examples/risk-limit-jvm` (Java and Kotlin implementations).
+  sources are compiled by a pinned kotlinc. Every JVM process starts in a clean environment, offline, with a
+  `/tmp` that is never the host's. Example: `examples/risk-limit-jvm` (Java and Kotlin implementations).
 
 - **JavaScript (v0.4.2):** Jazzer.js drives a harness-owned loop (`fuzz/js/fv_diff.js`) on a pinned Node.js; the
   binding calls the oracle through the harness's Node-API bridge, and every uint64 is a BigInt end to end. Jazzer.js
@@ -432,9 +432,12 @@ attacher it starts) runs under `env -i` with only `PATH=/usr/bin:/bin`, `HOME` (
 `LC_ALL`, `TMPDIR` and the harness's own settings (and the pinned `JAVA_HOME` for kotlinc and Jazzer), so a name a
 site file exports that is on no list (c151 (d)) never reaches a JVM either. Each gets an explicit class path and
 starts from `RUN/jvm/cwd`, so a class or jar in the caller's
-directory or next to the implementation is never on it. It runs offline, with `RUN/tmp` mounted as its `/tmp`: the
-JVM puts its perf data and attach socket in `/tmp` whatever `java.io.tmpdir` says, and Jazzer attaches its agent
-through them. The heap is half of `rss_limit_mb` (`-Xmx`; Jazzer's launcher carries a default `-Xmx1800m`, and the
+directory or next to the implementation is never on it. It runs offline. Its `/tmp` is never the host's: `RUN/tmp`
+for javac and kotlinc. Each jail of the fuzz processes (a worker, a replay, the merge) has an empty `/tmp` and an
+empty working directory of its own: the JVM puts its perf data and attach socket in `/tmp`, whatever `java.io.tmpdir`
+says, and the attach has a trigger file in the working directory. All are named by the JVM's process number, which is
+the same in every jail, and Jazzer attaches its agent through them, so two workers (`--jobs 2`) must share neither.
+The heap is half of `rss_limit_mb` (`-Xmx`; Jazzer's launcher carries a default `-Xmx1800m`, and the
 gate's is the one in effect: c100 (l1) reads the JVM's maximum heap), so an unbounded allocation in the heap ends as
 a `java.lang.OutOfMemoryError`, and a footprint past `rss_limit_mb` below the heap limit ends as libFuzzer's RSS limit,
 a FAIL either way, with a crash artifact and a `Crash_*.java` reproducer for the first. Jazzer 0.30.0 reports an

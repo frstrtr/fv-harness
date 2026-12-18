@@ -6,7 +6,8 @@
 #                     (fv/FvClassify.java, the binding's describe());
 #   c97_jvm_kotlin    the correct Kotlin implementation (ULong arithmetic) with --jobs 2 and the corpus merge (no
 #                     --no-merge, on a copied corpus): PASS, two workers, the merge successful in one attempt, kotlinc
-#                     2.4.21 and its tree recorded;
+#                     2.4.21 and its tree recorded. Red (RUN/tmp mounted as the /tmp of every worker's jail): a worker
+#                     ends at its start, its JVM cannot attach Jazzer's agent, and the run is ERROR;
 #   c98_jvm_drift     a reduction that removes one unit less: FAIL (oracle/implementation mismatch);
 #   c99_jvm_wrap      the check adds before comparing: Java longs wrap silently, a mismatch, FAIL;
 #   c100_jvm_pins     pins, refusals, error attribution, limits and integrity:

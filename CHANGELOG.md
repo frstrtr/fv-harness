@@ -390,7 +390,9 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   sources are compiled by a pinned Kotlin compiler 2.4.21. The JDK, Jazzer and kotlinc trees are pinned by their
   digests in `config/pins.env` (`FV_JDK21_TREE_SHA256`, `FV_JAZZER_TREE_SHA256`, `FV_KOTLINC_TREE_SHA256`, with the
   archives' URLs and sha256); another tree, or a run without the pins, is ERROR before anything is built. Every JVM
-  process (javac, kotlinc, Jazzer) runs offline, under `env -i`, from the run's own directory, with the run's `/tmp`;
+  process (javac, kotlinc, Jazzer) runs offline, under `env -i`, from the run's own directory, never with the host's
+  `/tmp` (each jail of the fuzz processes has a `/tmp` and a working directory of its own, so two workers never share
+  the JVM's files there);
   the oracle and the JNI bridge are built by cmake and clang in the gate's cleaned environment, offline. The compiled
   classes, the bridge, the oracle and the pinned trees are read-only during the campaign and digested again before
   the verdict (a change is ERROR); classes compiled into the harness's package, a package of the Jazzer jar, or a package

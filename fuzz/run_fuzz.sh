@@ -100,7 +100,8 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    kotlinc). The JDK, Jazzer and kotlinc trees must equal FV_JDK21_TREE_SHA256 / FV_JAZZER_TREE_SHA256 /
 #    FV_KOTLINC_TREE_SHA256 (config/pins.env, scripts/tree_digest.sh), else ERROR before anything is compiled.
 #    Every JVM process (javac, kotlinc, Jazzer) starts under env -i with only PATH, HOME (RUN/jvm/home),
-#    LC_ALL, TMPDIR (RUN/tmp, also mounted as its /tmp) and the harness's own settings, from RUN/jvm/cwd, offline,
+#    LC_ALL, TMPDIR (RUN/tmp) and the harness's own settings, from RUN/jvm/cwd, offline; javac and kotlinc with
+#    RUN/tmp as their /tmp, each jail of the fuzz processes with an empty /tmp and an empty RUN/jvm/cwd of its own,
 #    with an explicit class path:
 #    CLASSPATH, JAVA_HOME, JAVA_TOOL_OPTIONS, _JAVA_OPTIONS, JAVA_OPTS, JAVACMD, JAVA_FUZZER_CLASSPATH, the KOTLIN_*
 #    launcher names and every JAZZER_*, JDK_* and LD_* name never reach one (the clean re-exec drops the caller's; one
@@ -1409,10 +1410,15 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
     J="$RUN/jvm"; [ ! -e "$J" ] || { chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; }
     mkdir -p "$J/impl" "$J/driver" "$J/binding" "$J/home" "$J/cwd" "$J/reproducers"
+    # Resolved, as the read-only mounts below: the jail's own working directory is mounted there and entered there.
+    jcwd=$(realpath -e -- "$J/cwd") || verdict 3 ERROR "cannot resolve $J/cwd"
     [[ "$TMPDIR$J$jdk$jz$kt" != *:* ]] || verdict 3 ERROR "the run directory or a JVM toolchain path holds a ':' (the JVM's path lists cannot carry it)"
     # Every JVM process: a clean environment, its own HOME and TMPDIR, started from RUN/jvm/cwd, an explicit class
     # path, offline, and with RUN/tmp as its /tmp (jvm_off): the JVM puts its perf data and attach socket in /tmp
-    # whatever java.io.tmpdir says, and Jazzer attaches its agent through them. The heap is half of rss_limit_mb.
+    # whatever java.io.tmpdir says, and the attach has a trigger file in the working directory; Jazzer attaches its
+    # agent through them. Their names hold the JVM's process number, which is the same small number in every jail, so
+    # each jail of the fuzz processes, which may run at the same time (--jobs), has a /tmp and a working directory of
+    # its own (jvm_run). The heap is half of rss_limit_mb.
     heap=$(( RSS_MB / 2 ))
     jclean=(env -i PATH=/usr/bin:/bin HOME="$J/home" LC_ALL=C.UTF-8 TMPDIR="$TMPDIR")
     jflags=("-Xmx${heap}m" "-Djava.io.tmpdir=$TMPDIR" "-Duser.home=$J/home")
@@ -1477,7 +1483,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     jwrap() { # jwrap FILE TARGET_CLASS CLASS_PATH EXTRA_ENV
       # A reused --out holds the previous run's wrapper (read-only): removed first, and the write checked.
       rm -f -- "$1" && printf '#!/bin/sh\ncd %q || exit 3\nexec env -i PATH=/usr/bin:/bin HOME=%q LC_ALL=C.UTF-8 TMPDIR=%q JAVA_HOME=%q FV_BINDING_CLASS=%q FV_ORACLE_SO=%q FV_ORACLE_JNI=%q FV_FUZZ_ARTIFACT_DIR=%q ${FV_FUZZ_WORKER:+FV_FUZZ_WORKER="$FV_FUZZ_WORKER"} %s %q --cp=%q --target_class=%q %s "$@"\n' \
-        "$J/cwd" "$J/home" "$TMPDIR" "$jdk" "$bcls" "$so" "$J/libfv_oracle_jni.so" "$RUN/artifacts" "$4" "$jz/jazzer" "$3" "$2" "$(printf '%q ' "${jzargs[@]}")" > "$1" \
+        "$jcwd" "$J/home" "$TMPDIR" "$jdk" "$bcls" "$so" "$J/libfv_oracle_jni.so" "$RUN/artifacts" "$4" "$jz/jazzer" "$3" "$2" "$(printf '%q ' "${jzargs[@]}")" > "$1" \
         && chmod +x "$1" || verdict 3 ERROR "cannot write the JVM wrapper $1"
     }
     # Wrappers a previous run left in a reused --out (the classify one too, when this run has none) never survive.
@@ -1489,8 +1495,9 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       jwrap "$BIN_CLS" fv.FvClassify "$J/driver:$J/binding" \
         '${FV_CLASSIFY+FV_CLASSIFY="$FV_CLASSIFY"} ${FV_CLASSIFY_RENDER+FV_CLASSIFY_RENDER="$FV_CLASSIFY_RENDER"} ${FV_CLASSIFY_RETAIN+FV_CLASSIFY_RETAIN="$FV_CLASSIFY_RETAIN"} ${FV_CLASSIFY_RETAIN_CURRENT+FV_CLASSIFY_RETAIN_CURRENT="$FV_CLASSIFY_RETAIN_CURRENT"}'
     fi
-    # The fuzz processes (replay, campaign, retention, merge, classification): as jvm_off, and with the pinned trees,
-    # the compiled classes, the bridge and the oracle mounted read-only.
+    # The fuzz processes (replay, campaign, retention, merge, classification): offline as in jvm_off, but each jail with
+    # an empty /tmp and working directory of its own, and with the pinned trees, the compiled classes, the bridge and
+    # the oracle mounted read-only.
     chmod a-w -- "$BIN" ${BIN_CLS:+"$BIN_CLS"}
     jro=(); for t in "$jdk" "$jz" $([ ${#kts[@]} -eq 0 ] || printf '%s' "$kt") "$J/impl" "$J/driver" "$J/binding" "$J/libfv_oracle_jni.so" "$so" \
                      "$LEAN_TC/lib/lean/libleanshared.so" "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do
@@ -1519,7 +1526,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       chmod u+w "$J/impl" && printf 'written after the build (test hook)\n' > "$J/impl/fv-test-hook.txt" && chmod a-w "$J/impl" "$J/impl/fv-test-hook.txt" \
         || verdict 3 ERROR "FV_TEST_HOOK_JVM_EDIT: could not write into $J/impl"
     fi
-    jvm_run() { local OFFJ; offjail_args; capped bwrap "${OFFJ[@]}" --bind "$TMPDIR" /tmp "${jro[@]}" -- "$@"; }
+    jvm_run() { local OFFJ; offjail_args; capped bwrap "${OFFJ[@]}" --tmpfs "$jcwd" "${jro[@]}" -- "$@"; }
     impl="$impl_dir"
     ;;
   js)
@@ -1776,7 +1783,7 @@ if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   done
   CAP_BIN=capped; [ -n "$BIN_CLS" ] && CAP_CLS=capped
 fi
-# --lang jvm: offline too, with the run's own /tmp and the JVM's inputs read-only (jvm_run, above).
+# --lang jvm: offline too, each jail with its own /tmp and working directory, the JVM's inputs read-only (jvm_run, above).
 [ "$lang" != jvm ] || { CAP_BIN=jvm_run; CAP_CLS=jvm_run; }
 # --lang js: offline too, with the run's bridge, oracle, wrappers and the Lean runtime read-only (js_run, above).
 [ "$lang" != js ] || { CAP_BIN=js_run; CAP_CLS=js_run; }
