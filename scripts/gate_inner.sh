@@ -134,6 +134,44 @@ if ! spec_lint > "$RUN/stages/spec_lint.log" 2>&1; then
   exit 0
 fi
 
+# ---- the Lake configuration: the gate's own rule, not a lint --------------------------------------------------
+# lake comparator's workspace step (`lake env`, Lake/CLI/Check.lean safeResolveWorkspace, v4.36.0 :263-302, called at
+# :740 when the challenge and the solution do not both come from an export) runs in Lake's own bwrap WITH the network
+# (`--share-net`, :195) and loads the project's configuration: a lakefile.lean is Lean code that Lake elaborates there,
+# and a `require` or a manifest package is fetched. So the trusted tree must hold a lakefile.toml and no lakefile.lean
+# anywhere, the lakefile no `require`, and the manifest (when there is one) an empty packages list. Checked here,
+# after the spec lint (whose stricter key rule reads the same files first) and before the first lake invocation, also
+# when the lint is gone: stage config ERROR, both spec stages ERROR with these lines, every other stage SKIP.
+if ! python3 -I -B - "$RUN/trusted" > "$RUN/stages/config.log" 2>&1 <<'PY_END'
+import json, os, sys, tomllib
+root, bad = sys.argv[1], []
+for d, dirs, files in os.walk(root):
+    for f in files:
+        if f == "lakefile.lean": bad.append(f"{os.path.relpath(os.path.join(d, f), root)}: a lakefile.lean (Lake elaborates it)")
+try:
+    with open(os.path.join(root, "lakefile.toml"), "rb") as fh: cfg = tomllib.load(fh)
+    if "require" in cfg: bad.append("lakefile.toml: a `require` (Lake fetches it with the network)")
+except (OSError, ValueError) as e:
+    bad.append(f"lakefile.toml: missing or not TOML ({type(e).__name__})")
+mp = os.path.join(root, "lake-manifest.json")
+if os.path.exists(mp):
+    try:
+        pk = json.load(open(mp)).get("packages")
+        if pk != []: bad.append(f"lake-manifest.json: packages is {json.dumps(pk)[:80]}, not []")
+    except (OSError, ValueError, AttributeError) as e:
+        bad.append(f"lake-manifest.json: not a JSON object ({type(e).__name__})")
+for b in bad: print(f"LAKE-CONFIG {b}")
+if bad: sys.exit(1)
+print("LAKE-CONFIG the locked tree: lakefile.toml, no lakefile.lean, no require, no manifest packages")
+PY_END
+then
+  stage_set config ERROR
+  for s in spec_sat spec_mutation; do cp "$RUN/stages/config.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+  for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
+    echo "not run: the Lake configuration refused (config.log)" > "$RUN/stages/$s.log"; stage_set "$s" SKIP; done
+  exit 0
+fi
+
 chal_mod=$(jq -r .challenge_module "$cfg")
 sol_mod=$(jq -r .solution_module "$cfg")
 # Export targets, mirroring Lake's own comparator (Lake/CLI/Check.lean @ v4.36.0: builtinTargets,

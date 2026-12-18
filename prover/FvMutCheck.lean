@@ -1065,8 +1065,6 @@ def run (path : String) : IO UInt32 := do
     let mm := a.modelModule.toName
     let known := model ++ defs.map String.toName ++ (a.decls.getD []).map String.toName
     let mut unread : Array Name := #[]
-    let gen := ["noConfusionType", "noConfusion", "ctorIdx", "toCtorIdx", "ctorElim", "ctorElimType", "recOn",
-      "casesOn", "below", "brecOn", "binductionOn", "ibelow", "rec", "mk"]
     for (c, ci) in env.constants.toList do
       let .defnInfo _ := ci | continue
       unless moduleOf env c == some mm do continue
@@ -1077,7 +1075,7 @@ def run (path : String) : IO UInt32 := do
       -- what lies under another constant counts as Lean's or the generator's only by that constant's kind: under a
       -- definition, a theorem or an instance of the file, its own (`ownOf`: by declaration ranges); under a type the
       -- file declares, what Lean makes for the
-      -- type (`gen`, or a `_` part), never a definition of the file's own such as `Op.next`
+      -- type (one without a range), never a definition of the file's own such as `Op.next`
       let leanForm := auxExcluded env ienv false u ||
         (match u with | .str _ x => ["_f", "_unary", "_binary", "_mutual", "_sunfold", "_unsafe_rec"].contains x | _ => false)
       -- under a definition or a theorem of the file, Lean decides what is its own, never the text: a name with a
@@ -1085,24 +1083,32 @@ def run (path : String) : IO UInt32 := do
       -- a separate `def d.extra` has a range of its own outside d's); one without is accepted only as Lean's form.
       -- What these rules do not accept is judged whatever its ranges (`judged`)
       -- by Lean's ranges, in the same module: under a definition, a helper lies inside it; under a theorem, only Lean's
-      -- forms (no range); under an instance, Lean's forms and what shares the instance's own range exactly (a derived
-      -- Repr/DecidableEq instance's repr/decEq, measured); under a type, what lies inside the type's declaration, or
-      -- has no range and is Lean's (`gen`, a `_` part). A where-helper of a theorem or an instance is judged. The
-      -- nearest enclosing declaration of one of these kinds decides
+      -- forms (no range); under an instance, what has no range and what shares the instance's own range exactly (a
+      -- derived Repr/DecidableEq instance's repr/decEq, measured); under a type, what lies inside the type's
+      -- declaration, or has no range. Under a type or an instance of the model's module, a name without a range is
+      -- accepted. This admits nothing new with the author's logic: what it adds to the rules before it are, measured
+      -- on 4.36 (an enum, a structure, a recursive and a parameterized inductive with every deriving handler a spec can
+      -- use without imports, and written instances), only Lean's derived forms, an enum's ofNat (DecidableEq) and a
+      -- derived Inhabited instance's default. A name without a range that does hold the author's expression, a
+      -- structure field's _default, was accepted before as a `_` part; an instance's body is outside the generator
+      -- altogether (the instance-body limit above and in CHANGELOG.md). A computed field (`@[computed_field]`) holds
+      -- the author's logic under a type with no `def` the generator reads: spec_lint refuses it. A where-helper of a
+      -- theorem or an instance is judged. The nearest enclosing declaration of one of these kinds decides
       let rc := declRange? env c
       let rangeOf (q : Name) : Option DeclarationRange :=
         if moduleOf env q == moduleOf env c then declRange? env q else none
       let noRangeLean : Bool := rc.isNone && leanForm
-      let genName : Bool := match u with | .str _ x => gen.contains x || x.startsWith "_" | _ => false
       let ownDef (q : Name) : Bool := match rc, rangeOf q with
         | some a, some b => rangeWithin a b
         | _, _ => noRangeLean
+      let sameModule (q : Name) : Bool := moduleOf env q == moduleOf env c
       let ownInst (q : Name) : Bool := match rc, rangeOf q with
         | some a, some b => rangeWithin a b && rangeWithin b a
-        | _, _ => noRangeLean
+        | none, _ => sameModule q
+        | _, none => false
       let ownType (q : Name) : Bool := match rc, rangeOf q with
         | some a, some b => rangeWithin a b
-        | none, _ => leanForm || genName
+        | none, _ => sameModule q
         | _, none => false
       let mut under := false
       let mut judged := false
