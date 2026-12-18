@@ -51,7 +51,7 @@ capped() {
 # capped_off then runs nothing, exit 125): run_fuzz.sh lists only paths that exist. HOME, when it lies under /home or /root, is an
 # empty directory of the jail. (v0.4.2; before: --dev-bind / / --unshare-net, the whole file system shared.)
 offjail_args() {
-  local p r IFS=:
+  local - p IFS=:; set -f   # the lists are split at ":" only: no glob in a path is expanded
   OFFJ=(--unshare-all --unshare-net --die-with-parent --new-session --ro-bind / /
         --tmpfs /home --tmpfs /root --tmpfs /run --tmpfs /var --tmpfs /tmp --dir /var/tmp --dev /dev --proc /proc)
   case "${HOME:-}" in /home/?*|/root/?*) OFFJ+=(--dir "$HOME") ;; esac

@@ -86,22 +86,27 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   fee that is wrong when the probe runs outside the jail; (i) a bundle worker that writes the run's directory and
   plants a link in its out/, which must end ERROR with nothing written on the host.
 
-  What a run is given is bound too, each at its physical path and read-only: the implementation directory (`--impl-dir`,
-  or the default beside the CMake directory, `../impl` or `../contract`), every absolute path in a CMake definition, and
-  the Solidity compiler's file when its configured path is a link. A missing implementation directory is an ERROR that
-  names it. One that contains FV_ROOT or a masked directory (`/home`, `/tmp`, ...) is refused (CONFIG FAIL), since
-  binding it would show the code under test what the jail hides. Control c172 (j) runs projects outside the harness
-  tree without `--impl-dir`.
+  What a run is given is bound too, read-only: the implementation directory (`--impl-dir`, or the default beside the
+  CMake directory, `../impl` or `../contract`), every element of a CMake definition's `;` list that is an absolute path
+  to an existing file or directory (a path inside a longer value, such as `-I/opt/x`, is not bound), and the Solidity
+  compiler's file when its configured path is a link. A missing implementation directory is an ERROR that names it. A
+  path given by `--impl-dir` or a CMake definition that is, or contains, `/home`, `/root`, `/run`, `/var`, `/tmp`, the
+  caller's home or FV_ROOT is refused (CONFIG FAIL), and so is one with a `:` in it. Control c172 (j) runs projects
+  outside the harness tree without `--impl-dir`.
 
   The host guards (`FV_GUARDS=1`) read the chain node over the network, the NTP state and the host's processes, and the
   jail shows none of them to a local worker. `--remote local:K` with `FV_GUARDS=1` is therefore BLOCKED before any
   build, and the message names that cause, unless `FV_GUARD_TRON_CMD`, `FV_GUARD_NTP_CMD` and `FV_GUARD_INFER_CMD` are
-  all set. Guarded workers belong on `--remote ssh:NAME:K`. Control c45.
+  all set. Those set in a site file without `export` now reach the local worker. Guarded workers belong on `--remote
+  ssh:NAME:K`. Control c45.
+
+  Keep FV_ROOT under one of the masked trees, usually the home (its default). Neither this jail nor the gate's masks
+  FV_ROOT by its own path: placed elsewhere, such as `/srv/fv`, its other contents can be read in both jails.
 
 - **The class-guided retained set can vary between runs.** The notes said that the same binary, corpus, seed and budget
-  give the same set. They need not: two such runs of one Go target kept 23 and 25 inputs. `fuzz.json` lists each run's
-  set by hash, as before, and every input of the set is replayed by the verdict binary. A finding on a retained input is
-  still FAIL, so a defect that only retention reaches can be found by one run and missed by another.
+  give the same set. They need not: four such runs of one Go target kept 22, 23, 25 and 25 inputs. `fuzz.json` lists
+  each run's set by hash, as before, and every input of the set is replayed by the verdict binary. A finding on a
+  retained input is still FAIL, so a defect that only retention reaches can be found by one run and missed by another.
 
 - **The Lake configuration is the gate's own check, not only the spec lint's.** `lake comparator` resolves the
   workspace (`lake env`) in Lake's sandbox with the network, and that step loads the project's configuration: a

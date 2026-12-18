@@ -15,7 +15,10 @@
 #                      runner itself.
 #   c45_pause_no_hang  a guard pause longer than the per-input timeout (fv.toml timeout = 10 s; pause held
 #                      25 s) ends the batch and resumes with a new one: PASS, never HANG, a batch ended
-#                      "paused" (exit 72), and the post-replay total still reaches --runs.
+#                      "paused" (exit 72), and the post-replay total still reaches --runs. Also: guards whose
+#                      readings are not given, in a local worker: BLOCKED before any build, the jail named; guards
+#                      set in config/hosts.env without `export`, with a reading that refuses the start: BLOCKED by
+#                      the worker's guard (an unguarded worker would PASS).
 #   c46_ssh_localhost  the ssh transport end to end against a test-only sshd on 127.0.0.1 (a random high
 #                      port, keys and config under $FV_ROOT/ssh-test, stopped by this script's trap):
 #                      PASS over ssh with one ControlMaster, the worker in its own systemd scope with
@@ -144,6 +147,14 @@ stop_fake() { touch "$1/stop"; wait "$TICKER" 2>/dev/null; unset FV_GUARDS $(com
 FV_GUARDS=1 campaign c45_no_readings --jobs 1 --remote local:1 --runs 1000; nrc=$?; NJ="$OUT/c45_no_readings/run/fuzz.json"; nd=ok
 [ $nrc -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | startswith("FV_GUARDS=1 with --remote local:1") and contains("fuzz jail, which has no network"))' "$NJ" > /dev/null \
   && [ ! -e "$OUT/c45_no_readings/run/build" ] || nd="exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
+# Second: the guards set in a site file without export (a copy of the harness): they must reach the worker, whose NTP
+# reading then refuses the start.
+H45="$OUT/c45-h"; rm -rf "${H45:?}"; mkdir -p "$H45" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H45" && tar -xf -)
+printf '%s\n' '' 'FV_GUARDS=1' 'FV_GUARD_TRON_CMD="echo {}"' 'FV_GUARD_NTP_CMD="echo no"' 'FV_GUARD_INFER_CMD=true' 'FV_GUARD_INTERVAL=1' 'FV_GUARD_START_WAIT=3' >> "$H45/config/hosts.env"
+RF="$H45/fuzz/run_fuzz.sh" campaign c45_site_file --jobs 1 --remote local:1 --runs 1000; nrc=$?; NJ="$OUT/c45_site_file/run/fuzz.json"
+[ $nrc -eq 2 ] && jq -e '.verdict == "BLOCKED"' "$NJ" > /dev/null && grep -q '^BLOCKED: start condition not met' "$OUT/c45_site_file/run/remote.log" \
+  || nd="${nd#ok} site file without export: exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
+rm -rf "${H45:?}"
 F45="$OUT/c45-fake"; fake_guards "$F45"
 # The worker and its guard run in the jail: the tool-directory hook binds the fake readings into it, read-only.
 FV_TEST_HOOK_TOOL_DIR="$F45" campaign c45_pause --jobs 1 --remote local:1 --runs 400000 & cpid=$!
@@ -158,7 +169,7 @@ if [ "$nd" = ok ] && [ $prc -eq 0 ] && jq -e '.verdict == "PASS" and .total_exec
      and ([.workers[] | select(.remote) | .batches | length] | max) >= 2
      and ([.remote.pauses[] | .event] | index("PAUSE") != null and index("RESUME") != null)' "$J" > /dev/null \
    && ! grep -q 'libFuzzer: timeout' "$OUT/c45_pause/run/campaign.log"; then
-  echo "c45_pause_no_hang OK paused 25 s (timeout 10 s): PASS, no HANG; remote batches $(jq -r '[.workers[] | select(.remote) | .batches[] | "\(.ended)/\(.exit)"] | join(",")' "$J"); $(jq -r .total_executions "$J") post-replay executions >= 400000; guards without readings in a local worker: BLOCKED before any build, the jail named"
+  echo "c45_pause_no_hang OK paused 25 s (timeout 10 s): PASS, no HANG; remote batches $(jq -r '[.workers[] | select(.remote) | .batches[] | "\(.ended)/\(.exit)"] | join(",")' "$J"); $(jq -r .total_executions "$J") post-replay executions >= 400000; guards without readings in a local worker: BLOCKED before any build, the jail named; guards from a site file without export: the worker is BLOCKED by them"
 else
   echo "c45_pause_no_hang WRONG no-readings=[$nd] exit=$prc $(jq -c '{verdict, detail, total_executions, b: [.workers[]? | select(.remote) | .batches[]? | {ended, exit}], ev: [.remote.pauses[]?.event]}' "$J" 2>/dev/null)"; fails=1
 fi

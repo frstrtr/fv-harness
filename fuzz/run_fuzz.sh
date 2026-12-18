@@ -478,19 +478,25 @@ fv_jail_py() { local py v h; py=$(fv_jail_opt "$1" "$2"); [ -n "$py" ] || return
   else printf '%s' "$py"; fi; }
 fv_jail_real() { [ -z "$1" ] || realpath -e -- "$1" 2>/dev/null || :; }   # the file a path names, links resolved, or nothing
 # fv_jail_given WHAT PATH: a file or directory this run was given (the implementation, an absolute path in a CMake
-# definition): bound at its physical path. One that holds a masked tree or FV_ROOT would open it to the code under
-# test: refused by name below.
+# definition): bound at its physical path. One that is or holds a masked tree, the caller's home or FV_ROOT would open
+# it to the code under test: refused by name below, as is a path with ":" (it separates the paths of the jail's lists).
+# A path written through a link is bound under that name too, since the build gets it as written; not inside a
+# directory that is bound anyway (the link is seen there, and bwrap cannot mount on a link).
 JAIL_GIVEN=(); jailbad=""
-fv_jail_given() { local r t; r=$(fv_jail_real "$2"); { [ -f "$r" ] || [ -d "$r" ]; } || return 0
-  for t in /home /root /run /var /tmp "$(realpath -m -- "$FV_ROOT")"; do
-    case "$t/" in "${r%/}"/*) jailbad+="${jailbad:+; }$1 $2 holds $t, which the fuzz jail hides: give the directory itself"; return 0 ;; esac
+fv_jail_given() { local r t w; r=$(fv_jail_real "$2"); { [ -f "$r" ] || [ -d "$r" ]; } || return 0
+  case "$r$2" in *:*) jailbad+="${jailbad:+; }$1 $2 has a ':' in its path, which the fuzz jail cannot bind"; return 0 ;; esac
+  for t in /home /root /run /var /tmp "$(realpath -m -- "${HOME:-/home}")" "$(realpath -m -- "$FV_ROOT")"; do
+    # the slash inside the quotes: for r = / an empty quoted expansion followed by /* matches nothing (bash 5.2)
+    case "$t/" in "${r%/}/"*) jailbad+="${jailbad:+; }$1 $2 $([ "$t" = "$r" ] && echo is || echo holds) $t, which is not given to the code under test: name the directory the build needs, not one above it"; return 0 ;; esac
   done
-  JAIL_GIVEN+=("$r"); }
+  JAIL_GIVEN+=("$r"); w=$(realpath -s -m -- "$2"); [ "$w" != "$r" ] || return 0
+  for t in "$(realpath -m -- "$FV_HARNESS_DIR")" "$proj" "$cmake_dir" "${JAIL_GIVEN[@]}"; do case "$w" in "${t%/}/"*) return 0 ;; esac; done
+  JAIL_GIVEN+=("$w"); }
 # The implementation: --impl-dir, or the default beside the CMake directory (a missing one is an ERROR below, by name).
 case "$lang" in evm|tron-tvm|ton-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
-# Resolved once, here, to its physical path: the jail, every build below, the classify build, the worker bundle and the
-# record all use this value.
-[ ! -d "$SRC_IMPL_DIR" ] || SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" && pwd -P)"
+# Resolved once, here, to its physical path: the jail, every build below and the source record use this value (a verdict
+# given before the sources are read records the path as given, or "default").
+if jd=$(CDPATH="" cd -- "$SRC_IMPL_DIR" 2> /dev/null && pwd -P); then SRC_IMPL_DIR="$jd"; fi
 fv_jail_given "the implementation directory" "$SRC_IMPL_DIR"
 read -r -a jargs <<< "${FV_CMAKE_ARGS:-}"   # the CMake definitions, as the build reads them (site, then command line)
 for ja in "${jargs[@]}" "${cli_cmake_args[@]}"; do
@@ -648,8 +654,10 @@ verdict() { # verdict EXIT VERDICT DETAIL
 
 # The host guards (FV_GUARDS=1) in a local worker: it runs in the fuzz jail, where the default readings see no chain
 # node (no network), no NTP state (no D-Bus) and no inference process (its own PID namespace, which would read as calm).
-# Refused here by its cause, unless the caller gives all three readings as commands that work in the jail.
+# Refused here by its cause, unless the caller gives all three readings as commands that work in the jail. The worker
+# reads its environment, so what a site file set without `export` is exported first (control c45).
 if [ "${FV_GUARDS:-0}" = 1 ] && [[ "$remote" == local:* ]]; then
+  export FV_GUARDS; for v in $(compgen -v | grep -E '^FV_GUARD_[A-Z0-9_]+$'); do export "${v?}"; done
   gmiss=""; for v in FV_GUARD_TRON_CMD FV_GUARD_NTP_CMD FV_GUARD_INFER_CMD; do [ -n "${!v:-}" ] || gmiss+="$v "; done
   [ -z "$gmiss" ] || verdict 2 BLOCKED "FV_GUARDS=1 with --remote $remote: the guards read the host (the chain node over the network, NTP, the host's processes), and a local worker runs in the fuzz jail, which has no network and shows none of them. Use --remote ssh:NAME:K for a guarded worker, or leave FV_GUARDS unset (not set: ${gmiss% })"
 fi
@@ -2208,7 +2216,7 @@ ton_tvm_observed
 # runs as a fuzzer from the corpus with a FIXED seed and an execution budget ([fuzz] retain_runs, default
 # 200000; retain_seed, default 1), with value profiling (it steers toward the equalities the classes
 # test), and keeps the first input per class (FV_CLASSIFY_RETAIN). The same seed, budget, binary and corpus need not
-# give the same retained set (measured: 23 and 25 inputs in two runs of one binary); fuzz.json records the
+# give the same retained set (measured: 22, 23, 25 and 25 inputs in four runs of one binary); fuzz.json records the
 # set's hashes. Then the VERDICT binary replays those inputs, under the rules of the
 # corpus replay: a finding is FAIL with the reproducer kept, an executor failure is ERROR. Retention only
 # adds compared inputs; it never removes one. On the gate only, after the campaign's verdict. A classify

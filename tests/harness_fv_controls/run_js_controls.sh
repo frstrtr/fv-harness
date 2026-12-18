@@ -40,8 +40,9 @@
 #                     tarball: npm ci refuses, ERROR before any build (this exercises npm's own integrity check, not
 #                     harness code: it shows the install is npm ci of the lock); the trees are checked again before the
 #                     verdict: an implementation that changes (f) a file of the run's Jazzer.js tree (after making it
-#                     writable) or (g) a file of the Node.js tree (a writable copy given as FV_NODE_HOME) while it runs:
-#                     ERROR
+#                     writable) while it runs: ERROR; (g) an implementation that tries to make writable and append to a file
+#                     of the Node.js tree (a writable copy given as FV_NODE_HOME): the jail refuses both (EROFS), the
+#                     tree is unchanged, PASS; (g2) that file changed from outside the jail during the run: ERROR
 #   c106h_js_hang     an input that runs 4.5 s (once per process) with [fuzz] timeout = 2: FAIL "HANG: input exceeded 2 s"
 #                     (the wrapper passes the timeout to Jazzer.js, which otherwise appends -timeout=5 after it, and 4.5 s
 #                     would pass; libFuzzer's alarm ticks every 2 s, so any 4.5 s stall is caught, a 3.5 s one was not
@@ -69,7 +70,8 @@
 #                     directory holding a canary module), NODE_EXTRA_CA_CERTS, npm_config_* (loglevel silly), JAZZER_* and a HOME
 #                     whose .node_modules holds the canary module never reach the run: PASS, no canary ran, every
 #                     fuzz process (a probe in the implementation) saw none of those names, no execArgv but the
-#                     wrapper's --no-require-module --require fuzz/js/fv_esm_guard.js, its own HOME
+#                     wrapper's --no-require-module --require fuzz/js/fv_esm_guard.js, MODULE_NOT_FOUND for each planted
+#                     module (a canary file can be written only outside the jail), its own HOME
 #                     and no module search path outside the run, and npm logged nothing at silly level (the HOME also
 #                     holds .node_libraries with a second canary module and an .npmrc setting loglevel=silly); (b) a
 #                     node_modules (holding the canary module) and (c) a package.json (whose "imports" maps
@@ -372,7 +374,8 @@ json.dump(d, open(p, "w"), indent=2)' "$H/fuzz/js/npm/package-lock.json" && ! cm
 jsrun c106e_lock "$X/impl" "$H" "" -- --runs 100; rc=$?; j="$OUT/c106e_lock/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | startswith("npm ci --offline")' "$j" > /dev/null && [ ! -e "$OUT/c106e_lock/run/build" ]; } \
   || r+="(e) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)]; "
-# (f) the run's Jazzer.js tree and (g) the Node.js tree changed while the implementation runs: ERROR before the verdict
+# (f) the run's Jazzer.js tree changed while the implementation runs: ERROR before the verdict; (g) the Node.js tree:
+# the implementation's writes are refused by the jail; (g2) changed from outside: ERROR
 tamper() { # tamper DIR WHAT: a copy of the correct implementation that, once per process, appends to a file of WHAT
   rmrf "$1"; cp -r "$X/impl" "$1"
   { printf '"use strict";\n{ const fs = require("fs"), path = require("path");\n'
@@ -380,7 +383,7 @@ tamper() { # tamper DIR WHAT: a copy of the correct implementation that, once pe
       jz) printf '  const f = path.resolve(path.dirname(process.argv[1]), "../../../.package-lock.json");  // RUN/js/jz/node_modules\n' ;;
       node) printf '  const f = path.resolve(path.dirname(process.execPath), "../CHANGELOG.md");\n' ;;
     esac
-    printf '  try { fs.chmodSync(f, 0o644); fs.appendFileSync(f, "\\n"); } catch (e) { fs.writeSync(2, "c106 tamper: " + e.message + "\\n"); } }\n'
+    printf '  for (const w of [() => fs.chmodSync(f, 0o644), () => fs.appendFileSync(f, "\\n")]) try { w(); } catch (e) { fs.writeSync(2, "c106 tamper: " + e.message + "\\n"); } }\n'
     grep -v '^"use strict";' "$X/impl/risk.js"; } > "$1/risk.js"
 }
 tamper "$OUT/c106f-impl" jz
@@ -393,11 +396,11 @@ tf=$(grep -h 'c106 tamper' "$OUT/c106f_jz_changed/run/"*.log 2>/dev/null | head 
 NC="$OUT/c106g-node"; rmrf "$NC"; { cp -a "$ND/." "$NC/" && chmod -R u+w "$NC"; } || se+="(g) setup: the Node.js tree could not be copied; "; tamper "$OUT/c106g-impl" node
 g0=$(sha "$NC/CHANGELOG.md")
 FV_NODE_HOME="$NC" jsrun c106g_node_changed "$OUT/c106g-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c106g_node_changed/run/fuzz.json"
-tg=$(grep -h 'c106 tamper' "$OUT/c106g_node_changed/run/"*.log 2>/dev/null | head -1)
-{ [ $rc -eq 0 ] && [[ "$tg" == *EROFS* ]] && [ -n "$g0" ] && [ "$(sha "$NC/CHANGELOG.md")" = "$g0" ]; } \
+tg=$(grep -h 'c106 tamper' "$OUT/c106g_node_changed/run/"*.log 2>/dev/null | sort -u | head -3 | tr '\n' ';')
+{ [ $rc -eq 0 ] && [[ "$tg" == *"EROFS"*"chmod"* ]] && [[ "$tg" == *"EROFS"*"open"* ]] && [ -n "$g0" ] && [ "$(sha "$NC/CHANGELOG.md")" = "$g0" ]; } \
   || r+="(g) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)] write=[$tg] tree file $([ "$(sha "$NC/CHANGELOG.md")" = "$g0" ] && echo unchanged || echo changed); "
 # (g2) the same file changed from outside the jail, once the run has passed its first checks and replays the corpus
-rm -rf "${OUT:?}/c106g2_node_changed_host"
+rmrf "${OUT:?}/c106g2_node_changed_host"
 ( for k in $(seq 3000); do [ -s "$OUT/c106g2_node_changed_host/run/replay.log" ] && { echo >> "$NC/CHANGELOG.md"; break; }; sleep 0.2; done ) & gp=$!
 FV_NODE_HOME="$NC" jsrun c106g2_node_changed_host "$X/impl" "" "" -- --runs 300000; rc=$?; j="$OUT/c106g2_node_changed_host/run/fuzz.json"
 kill "$gp" 2>/dev/null; wait "$gp" 2>/dev/null
@@ -409,7 +412,7 @@ rmrf "$NC"
 if [ -n "$se" ]; then
   echo "c106_js_pins ERROR $se"; fails=1
 elif [ -z "$r" ]; then
-  echo "c106_js_pins OK (a) Node tree, (b) Jazzer.js node_modules other than the pin: ERROR before any build; (c) own fuzz target: ERROR; (d) a throwing implementation: FAIL [$(jq -r '.detail | .[0:80]' "$OUT/c106d_throws/run/fuzz.json")]; (e) a lock integrity the cache does not hold: ERROR before any build (npm's check); changed while running: (f) the Jazzer.js tree, (g2) the Node.js tree, from outside the jail: ERROR [$(jq -r '.detail | .[0:70]' "$OUT/c106g2_node_changed_host/run/fuzz.json")]; (g) the implementation's own write into the Node.js tree: refused by the jail (EROFS), the tree unchanged"
+  echo "c106_js_pins OK (a) Node tree, (b) Jazzer.js node_modules other than the pin: ERROR before any build; (c) own fuzz target: ERROR; (d) a throwing implementation: FAIL [$(jq -r '.detail | .[0:80]' "$OUT/c106d_throws/run/fuzz.json")]; (e) a lock integrity the cache does not hold: ERROR before any build (npm's check); changed while running: (f) the Jazzer.js tree, (g2) the Node.js tree, from outside the jail: ERROR [$(jq -r '.detail | .[0:70]' "$OUT/c106g2_node_changed_host/run/fuzz.json")]; (g) the implementation's own chmod of and append to a file of the Node.js tree: refused by the jail (EROFS), the tree unchanged"
 else
   echo "c106_js_pins WRONG $r"; fails=1
 fi
@@ -656,7 +659,7 @@ j="$OUT/c152a_env/run/fuzz.json"; R="$OUT/c152a_env/run"
 np=$(ls "$Q" 2>/dev/null | wc -l); ran=$(ls "$P" | grep -c '^ran-')
 bad=$(cat "$Q"/*.json 2>/dev/null | jq -r --arg p "$P" 'select((.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | length) > 0
         or (.execArgv | length) != 3 or .execArgv[0:2] != ["--no-require-module", "--require"] or (.execArgv[2] | endswith("/fuzz/js/fv_esm_guard.js") | not) or (.home | startswith($p)) or ((.paths // []) | map(select(startswith($p))) | length) > 0
-        or (.planted | test("loaded"))) | "pid-probe env=\(.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | join(",")) execArgv=\(.execArgv | join(" ")) home=\(.home) planted=\(.planted)"' | head -2 | tr '\n' ' ')
+        or .planted != "MODULE_NOT_FOUND #MODULE_NOT_FOUND lib-MODULE_NOT_FOUND") | "pid-probe env=\(.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | join(",")) execArgv=\(.execArgv | join(" ")) home=\(.home) planted=\(.planted)"' | head -2 | tr '\n' ' ')
 silly=$(grep -c 'silly' "$R/js/npm-ci.log" 2>/dev/null); certs=$(cat "$R"/*.log "$R"/workers/*.log "$R"/classify/*.log "$R"/js/*.log 2>/dev/null | grep -c 'extra certs')
 { [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$np" -ge 1 ] && [ "$ran" -eq 0 ] && [ -z "$bad" ] \
   && [ "${silly:-1}" -eq 0 ] && [ "$certs" -eq 0 ]; } \
@@ -687,7 +690,7 @@ JS_PRE='mkdir -p "$OUT/$id/node_modules/fv-planted"; canary "$OUT/$id/node_modul
 if [ -n "$se" ]; then
   echo "c152_js_node_env ERROR $se"; fails=1
 elif [ -z "$r" ]; then
-  echo "c152_js_node_env OK (a) NODE_OPTIONS, NODE_PATH, NODE_EXTRA_CA_CERTS, npm_config_*, JAZZER_*, a planted HOME/.node_modules: PASS, no canary ran, $pa, npm silent; HOME's .node_libraries and .npmrc too; (b) node_modules, (c) package.json above the implementation and binding, a node_modules (d) above the driver, (e) above the Jazzer.js tree: ERROR before any build [$(jq -r '.detail | .[0:90]' "$OUT/c152b_ancestor/run/fuzz.json")]"
+  echo "c152_js_node_env OK (a) NODE_OPTIONS, NODE_PATH, NODE_EXTRA_CA_CERTS, npm_config_*, JAZZER_*, a planted HOME/.node_modules: PASS, no canary ran (they can write only in the processes outside the jail: the version queries), $pa; in the jailed fuzz processes each planted module was not found, npm silent; HOME's .node_libraries and .npmrc too; (b) node_modules, (c) package.json above the implementation and binding, a node_modules (d) above the driver, (e) above the Jazzer.js tree: ERROR before any build [$(jq -r '.detail | .[0:90]' "$OUT/c152b_ancestor/run/fuzz.json")]"
 else
   echo "c152_js_node_env WRONG $r"; fails=1
 fi

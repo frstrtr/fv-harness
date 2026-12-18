@@ -393,14 +393,16 @@ after a symbol. Lean's parser recovers from errors in ways that only Lean's own 
 finding may still hide code. The gate does not build a solution that the solution lint refuses.
 
 Known limit: build-time code in a SPEC that the spec lint misses runs in the jail when the gate builds the spec.
-Examples are an `#eval`, a macro, or a tactic run at elaboration. Such code cannot write outside its own run
-directory, and cannot reach the network. It cannot reach the lock store either while the lock store sits under /home,
-its default place. It can read the files outside /home, /root, /tmp, /run and /var that the gate's user can read,
-through its own uid or its supplementary groups. The gate's builds have no time or memory cap yet, so such code can
-still use up the host's CPU or memory. It can change what the build produces for the spec itself: its statements and
-the checks run on them. Build-time code in a solution that the lint misses also runs in the jail. The comparator and
-the kernels judge what it produced. The signer must read the whole spec text before signing; the lints help with that
-reading but do not replace it. A gatekeeper on Lean's own parser is planned as the first item of v0.4.3: it would
+Examples are an `#eval`, a macro, or a tactic run at elaboration. Such code cannot write outside its own run directory,
+and cannot reach the network. It cannot reach the lock store either while the lock store sits under /home, its default
+place. It can read the files outside /home, /root, /tmp, /run and /var that the gate's user can read, through its own
+uid or its supplementary groups. So keep FV_ROOT under one of those five, usually the home (its default): neither the
+gate's jail nor the fuzz lanes' jail masks FV_ROOT by its own path, and elsewhere its other contents (other projects'
+tasks, runs and solutions) can be read in both jails. The gate's builds have no time or memory cap yet, so such code
+can still use up the host's CPU or memory. It can change what the build produces for the spec itself: its statements
+and the checks run on them. Build-time code in a solution that the lint misses also runs in the jail. The comparator
+and the kernels judge what it produced. The signer must read the whole spec text before signing; the lints help with
+that reading but do not replace it. A gatekeeper on Lean's own parser is planned as the first item of v0.4.3: it would
 allow only listed syntax kinds, and a parse error would be a refusal.
 
 ## Oracle bridge and differential fuzzer (Module 5)

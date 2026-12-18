@@ -185,7 +185,7 @@ that gap:
   refused), an **execution budget** (`retain_runs`, default 200000), value profiling and
   `-reload=0`, and keeps the first input that hits each class. Python runs with fixed string
   hashing. The retained set can still differ between two runs with the same binary, corpus, seed and
-  budget: in one measurement of a Go target, two such runs kept 23 and 25 inputs. The seed fixes
+  budget: in one measurement of a Go target, four such runs kept 22, 23, 25 and 25 inputs. The seed fixes
   libFuzzer's random choices, not every signal that steers it. `fuzz.json` lists the hashes of each run's set.
 - The **verdict binary** then replays the retained inputs, and any input on which the generation
   itself stopped (libFuzzer's crash, timeout, OOM or leak artifact: such an input was never
@@ -203,7 +203,7 @@ generation, the time guard, a classify build without retention support such as a
 complete. `FV_NO_CLASSIFY=1` is recorded in `fuzz.json` (`classes.skipped`, `classes.retention.skipped`):
 neither classification nor retention ran. Controls:
 - c73: a class hit only by a retained input is not NOT EXERCISED;
-- c74: a finding that only the retention pass reaches FAILs, with the same reproducer in three runs;
+- c74: a finding that only the retention pass reaches FAILs in each of three runs, with a reproducer that fails again;
 - c89: an input on which the generation stops is replayed by the verdict binary, and FAILs;
 - c90: a time-guard stop is in `classes.error`, and `FV_NO_CLASSIFY=1` is recorded.
 

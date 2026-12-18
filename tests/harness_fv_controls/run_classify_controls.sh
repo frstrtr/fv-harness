@@ -39,8 +39,9 @@
 #   c74_retention_replay_fails  a Python implementation wrong exactly on "reduce more than the position", seeded
 #                      only with the empty input and a 1-execution campaign (which never reaches that class):
 #                      the retention pass keeps an input of the class and the verdict binary's replay FAILs
-#                      ("retention replay ... oracle/implementation mismatch"), reproducer kept. Run three times:
-#                      the same retained set and the same reproducer each time (this target; a set can vary, docs/DESIGN-NOTES.md)
+#                      ("retention replay ... oracle/implementation mismatch"), reproducer kept. Run three times,
+#                      and each time: the reproducer hits that class, and a run that replays it as its corpus FAILs
+#                      too. The three sets may differ (docs/DESIGN-NOTES.md); the OK line says whether they did.
 #
 # Prints one "ID RESULT DETAIL" line per control; SKIP when a toolchain is missing (WRONG when the language
 # is in FV_REQUIRE_LANGS). Exit 0 iff none is WRONG.
@@ -276,11 +277,11 @@ if [ "$have_py" = 1 ]; then
   fi
 else absent python "$PY" c73_py_retention_keeps; fi
 
-# --- c74: a finding only the retention pass reaches; three runs, the same result ---
+# --- c74: a finding only the retention pass reaches; three runs, each FAIL with a reproducer that fails again ---
 if [ "$have_py" = 1 ]; then
   X="$OUT/ex74"; copy_example "$P" "$X"; rm -rf "$X/fuzz/corpus"; mkdir -p "$X/fuzz/corpus" "$X/impl-c74"; : > "$X/fuzz/corpus/empty"
   cp "$ROOT/tests/harness_fv_controls/variants/c74_reduce_over/risk.py" "$X/impl-c74/risk.py"
-  bad=""; sig=()
+  bad=""; sig=(); rm -rf "${OUT:?}"/ex74r-*
   for k in 1 2 3; do
     campaign "c74_$k" python "$X" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?; j="$OUT/c74_$k/run/fuzz.json"
     a=$(ls "$OUT/c74_$k/run/artifacts/" 2>/dev/null | grep '^mismatch-' | head -1)
@@ -290,10 +291,20 @@ if [ "$have_py" = 1 ]; then
        || [ -z "$a" ] || grep -q '^retain-candidate-' <<< "$(ls "$OUT/c74_$k/run/artifacts/" 2>/dev/null)"; then
       bad+="run $k: exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-120)] artifact=[$a]; "
     fi
+    jq -e --arg a "$a" '(.classes.retention.retained | length) >= 1 and (.classes.finding_classes[$a] // [] | index("domain: reduce more than the position") != null)' "$j" > /dev/null 2>&1 \
+      || bad+="run $k: the reproducer is not of the retained class [$(jq -c '.classes.finding_classes' "$j" 2>/dev/null | cut -c1-120)]; "
+    if [ -n "$a" ] && [ ! -e "$OUT/ex74r-$a" ]; then   # each distinct reproducer, replayed once as a corpus
+      copy_example "$X" "$OUT/ex74r-$a"; rm -rf "${OUT:?}/ex74r-$a/fuzz/corpus"; mkdir -p "$OUT/ex74r-$a/fuzz/corpus"
+      cp "$OUT/c74_$k/run/artifacts/$a" "$OUT/ex74r-$a/fuzz/corpus/"
+      FV_NO_CLASSIFY=1 campaign "c74r_$k" python "$OUT/ex74r-$a" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?
+      [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch") and (contains("retention") | not)' "$OUT/c74r_$k/run/fuzz.json" > /dev/null \
+        || bad+="run $k: the reproducer replayed: exit=$rc [$(jq -r .detail "$OUT/c74r_$k/run/fuzz.json" 2>/dev/null | cut -c1-120)]; "
+    fi
     sig+=("$a $(jq -r '.classes.retention | "\(.seed) \(.executions) \(.retained | join(","))"' "$j" 2>/dev/null | sha256sum | cut -c1-16)")
   done
-  if [ -z "$bad" ] && [ "${sig[0]}" = "${sig[1]}" ] && [ "${sig[1]}" = "${sig[2]}" ]; then
-    echo "c74_retention_replay_fails OK 3/3 FAIL: $(jq -r '.detail | .[0:150]' "$OUT/c74_1/run/fuzz.json"); reproducer ${sig[0]%% *} each time; retained set identical (digest ${sig[0]##* }, $(jq -r '.classes.retention.retained | length' "$OUT/c74_1/run/fuzz.json") inputs); campaign: 1 execution"
+  if [ -z "$bad" ]; then
+    [ "$(printf '%s\n' "${sig[@]##* }" | sort -u | wc -l)" -eq 1 ] && same="identical" || same="different (allowed)"
+    echo "c74_retention_replay_fails OK 3/3 FAIL: $(jq -r '.detail | .[0:150]' "$OUT/c74_1/run/fuzz.json"); reproducers $(printf '%s\n' "${sig[@]%% *}" | sort -u | tr '\n' ' ')each FAIL again when replayed; retained sets $same ($(for k in 1 2 3; do jq -r '.classes.retention.retained | length' "$OUT/c74_$k/run/fuzz.json"; done | tr '\n' ' ')inputs); campaign: 1 execution"
   else
     echo "c74_retention_replay_fails WRONG $bad signatures: ${sig[*]}"; fails=1
   fi
