@@ -593,7 +593,7 @@ H=$(hx unset); sed -i '/^FV_TRON_TVM_CLASSPATH_SHA256=/d' "$H/config/pins.env"; 
 H=$(hx cp); sed -i "s/^FV_TRON_TVM_CLASSPATH_SHA256=.*/FV_TRON_TVM_CLASSPATH_SHA256=\"$Z\"/" "$H/config/pins.env"; rf "$H" b --cmake-dir "$F/fuzz" --no-merge --time 10; rb=$?
 H=$(hx jdk); sed -i "s/^FV_TRON_TVM_JDK_TREE_SHA256=.*/FV_TRON_TVM_JDK_TREE_SHA256=\"$Z\"/" "$H/config/pins.env"; rf "$H" c --cmake-dir "$F/fuzz" --no-merge --time 10; rc_=$?
 H=$(hx node); sed -i "s/^FV_TRON_TVM_NODE_CONFIG_SHA256=.*/FV_TRON_TVM_NODE_CONFIG_SHA256=\"$Z\"/" "$H/config/pins.env"; rf "$H" d --cmake-dir "$F/fuzz" --no-merge --time 10; rd=$?
-TH57="$R/th"; mkdir -p "$TH57"; for e in "$TH"/*; do [ "$(basename "$e")" = framework-test-classpath.txt ] || ln -s "$e" "$TH57/"; done
+TH57="$R/th"; mkdir -p "$TH57"; for e in "$TH"/*; do [ "$(basename "$e")" = framework-test-classpath.txt ] || ln -s "$(realpath -e -- "$e")" "$TH57/$(basename "$e")"; done   # no link on the way: the jail binds the last target only
 cp "$TH/framework-test-classpath.txt" "$TH57/"
 FV_TRON_TVM_HOME="$TH57" rf "$ROOT" e --cmake-dir "$F/fuzz" --no-merge --time 10; re_=$?
 FV_TVM_HOME=/nonexistent rf "$ROOT" f --cmake-dir "$F/fuzz" --no-merge --time 10; rf_=$?
