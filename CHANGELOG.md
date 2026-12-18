@@ -108,6 +108,13 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   each run's set by hash, as before, and every input of the set is replayed by the verdict binary. A finding on a
   retained input is still FAIL, so a defect that only retention reaches can be found by one run and missed by another.
 
+- **An OK of control c143 could claim more than it had checked.** Its trace parser (`writes_outside.py`) could lose a
+  process in a jail with its own PID namespace, or one whose lines come before its parent's call returns. It then read
+  that process's writes as unjailed, or against the wrong directory, so a write outside could pass. An OK of c143 in an
+  earlier release was therefore weaker than its text. The trace now has the process numbers outside the jail
+  (`--decode-pids=pidns`), and a child is linked where its parent's call starts. A process the parser cannot link is
+  UNKNOWN, and the control is then WRONG. Control c143, synthetic traces g to k.
+
 - **The Lake configuration is the gate's own check, not only the spec lint's.** `lake comparator` resolves the
   workspace (`lake env`) in Lake's sandbox with the network, and that step loads the project's configuration: a
   `lakefile.lean` is Lean code Lake elaborates there, and a `require` or a manifest package is fetched. Right after

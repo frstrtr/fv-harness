@@ -24,6 +24,10 @@
 # as outside, f as a jail).
 # Red (v0.4.0 at a34246a): spec_lock.sh's mktemp files in /tmp (spec-lock, decompose, close), CLOSE's and tree's
 # temporary directories (the lock copies for the signature check, the git index) in the caller's TMPDIR, the decoy.
+# In a jail with its own PID namespace, a child is linked by its number outside (g a jail write, exit 0; h, a process
+# linked to no parent, UNKNOWN). A child's lines before its parent's call returns are read in its own jail and working
+# directory (i, j, k: a write to /etc, exit 1). Red for these five: writes_outside.py before this change (g UNKNOWN; h,
+# i, j and k pass).
 # Prints one line "c143_task_tmp OK|WRONG|SKIP ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,7 +35,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c143.XXXX")" && pwd); why=""
 command -v strace > /dev/null || { echo "c143_task_tmp SKIP strace not installed"; exit 0; }
 FT=(python3 -I "$ROOT/scripts/formal_task.py")
-ST=(strace -f -qq -y -s 4096 -e trace=execve,execveat,open,openat,openat2,creat,mknod,mknodat,bind,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,truncate,rmdir,chdir,fchdir,clone,clone3,fork,vfork)
+ST=(strace -f -qq -y --decode-pids=pidns -s 4096 -e trace=execve,execveat,open,openat,openat2,creat,mknod,mknodat,bind,mkdir,mkdirat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,truncate,rmdir,chdir,fchdir,clone,clone3,fork,vfork)
 DECOY="$W/decoy"; mkdir -m 700 "$DECOY"; mkdir -p "$W/strace"
 mkdir -p "$W/parser"   # writes_outside.py and execveat, on two synthetic traces (no strace needed)
 cat > "$W/parser/a.txt" <<'TR'
@@ -46,11 +50,54 @@ sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("/tmp/oth
 { echo '100 chdir("/usr/bin") = 0'; sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("bwrap", \1) = 0|' "$W/parser/a.txt"; } > "$W/parser/e.txt"   # execve of a relative name, cwd /usr/bin
 sed 's|execveat(AT_FDCWD</w>, "/usr/bin/bwrap", \(.*\), 0) = 0$|execve("bwrap", \1) = 0|' "$W/parser/a.txt" > "$W/parser/f.txt"   # the same name from /w: /w/bwrap, not the pinned one
 grep -q '^100 execve("bwrap", \[' "$W/parser/e.txt" && grep -q '^100 execve("bwrap", \[' "$W/parser/f.txt" || why+="the synthetic execve traces were not made; "
-for v in a b c d e f; do
+# A jail with its own PID namespace. g: a jailed process's clone returns 3, which strace translates to 102; 102 renames by
+# relative names in the private tmpfs: a jail write (exit 0). h: without the translation, 102 is linked to no parent, and
+# its write to /w/x, a bind of /etc, must not read as a write to the allowed /w (exit 1, UNKNOWN).
+sed 's|^101 openat.*|101 chdir("/scratch") = 0\n101 clone3({flags=CLONE_VFORK}, 88) = 3 /* 102 in strace'"'"'s PID NS */\n102 rename("x", "out.txt") = 0|' "$W/parser/d.txt" \
+  | sed 's|"/tmp/other/bwrap"|"/usr/bin/bwrap"|' > "$W/parser/g.txt"
+sed 's|"--tmpfs", "/scratch"|"--bind", "/etc", "/w"|; s|^101 chdir.*|101 chdir("/") = 0|; s| /\* 102 in .*||; s|^102 rename.*|102 openat(AT_FDCWD</>, "/w/x", O_WRONLY\|O_CREAT, 0644) = 3</w/x>|' "$W/parser/g.txt" > "$W/parser/h.txt"
+grep -q "= 3 /\* 102 in strace's PID NS \*/\$" "$W/parser/g.txt" && grep -q '"--bind", "/etc", "/w"' "$W/parser/h.txt" && grep -q '^102 openat' "$W/parser/h.txt" && grep -q '= 3$' "$W/parser/h.txt" \
+  || why+="the synthetic PID namespace traces were not made; "
+# A child whose lines come before its parent's call returns. i: a jailed vfork child writes to /w/x, a bind of /etc; j: a
+# vfork child executes bwrap (the same bind) before the return; k: a vfork child's chdir to /etc before the return, then a
+# relative rename. Each is a write to /etc, outside (exit 1).
+{ sed -n 1,3p "$W/parser/h.txt"; cat <<'TR'; } > "$W/parser/i.txt"
+101 clone3({flags=CLONE_VM|CLONE_VFORK}, 88 <unfinished ...>
+102 openat(AT_FDCWD</>, "/w/x", O_WRONLY|O_CREAT, 0644) = 3</w/x>
+101 <... clone3 resumed>) = 3 /* 102 in strace's PID NS */
+TR
+cat > "$W/parser/j.txt" <<'TR'
+100 execve("/bin/sh", ["sh"], 0x7ffd /* 3 vars */) = 0
+100 vfork( <unfinished ...>
+101 execve("/usr/bin/bwrap", ["bwrap", "--bind", "/etc", "/w", "--", "/bin/true"], 0x7ffd /* 3 vars */) = 0
+100 <... vfork resumed>) = 101
+101 clone(child_stack=NULL, flags=CLONE_NEWNS|SIGCHLD) = 102
+102 execve("/bin/true", ["true"], 0x7ffd /* 3 vars */) = 0
+102 openat(AT_FDCWD</>, "/w/x", O_WRONLY|O_CREAT, 0644) = 3</w/x>
+TR
+cat > "$W/parser/k.txt" <<'TR'
+100 execve("/bin/sh", ["sh"], 0x7ffd /* 3 vars */) = 0
+100 vfork( <unfinished ...>
+101 chdir("/etc") = 0
+101 execve("/bin/touch", ["touch"], 0x7ffd /* 3 vars */) = 0
+100 <... vfork resumed>) = 101
+101 rename("a", "b") = 0
+TR
+for v in a b c d e f g h i j k; do
   WO_BWRAP=/usr/bin/bwrap python3 -I "$ROOT/tests/harness_fv_controls/writes_outside.py" "$W/parser/$v.txt" /w /w > "$W/parser/$v.out" 2>&1; rp=$?
   if [ "$v" = d ] || [ "$v" = f ]; then   # another program named bwrap is no jail: its write counts as outside (exit 1)
     { [ "$rp" = 1 ] && grep -q '^1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
       || why+="writes_outside.py on a program named bwrap that is not the pinned one: exit $rp (want 1, the write outside), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+  elif [ "$v" = g ]; then
+    { [ "$rp" = 0 ] && grep -q '^JAIL pid 100: 1 /scratch/out.txt rename' "$W/parser/$v.out"; } \
+      || why+="writes_outside.py on a jail with its own PID namespace: exit $rp (want 0, a jail write), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+  elif [ "$v" = i ] || [ "$v" = j ] || [ "$v" = k ]; then
+    case "$v" in k) want='^1 /etc/b rename$' ;; *) want='^1 /etc/x openat$' ;; esac
+    { [ "$rp" = 1 ] && grep -q "$want" "$W/parser/$v.out"; } \
+      || why+="writes_outside.py on a child seen before its parent's call returns ($v): exit $rp (want 1, the write to /etc), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
+  elif [ "$v" = h ]; then
+    { [ "$rp" = 1 ] && grep -q '^UNKNOWN pid 102: ' "$W/parser/$v.out"; } \
+      || why+="writes_outside.py on a process linked to no parent: exit $rp (want 1, UNKNOWN), $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
   else
     { [ "$rp" = 0 ] && grep -q '^JAIL pid 100: 1 /scratch/out.txt openat' "$W/parser/$v.out"; } \
       || why+="writes_outside.py on bwrap started by execveat ($v): exit $rp, $(grep -v '^#' "$W/parser/$v.out" | head -2 | tr '\n' ';'); "
@@ -96,7 +143,7 @@ dec=$(grep -hE "\"$DECOY/" "$W"/strace/*.txt 2>/dev/null | grep -vcE '= -1 ')
 [ -z "$(find "$DECOY" -mindepth 1 | head -1)" ] || why+="the decoy TMPDIR is not empty; "
 rm -rf "${FV_ROOT:?}/tasks/a$ID" "${FV_ROOT:?}/tasks/b$ID"   # this control's two tasks (b ends CLOSED), not kept in FV_ROOT
 if [ -z "$why" ]; then
-  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; its $(wc -w <<< "$mine") scratch directories under FV_ROOT/tmp gone; writes_outside.py reads bwrap started by execveat, or by execve of a relative name from /usr/bin, as a jail, and no other program named bwrap"
+  echo "c143_task_tmp OK (i) init, spec-lock, decompose, discharge, couple, (ii) close and tree traced ($traces traces): 0 writes outside FV_ROOT, 0 UNKNOWN, $jail bwrap jail line(s); the caller's TMPDIR (a decoy) never used; no step left TASK/tmp; its $(wc -w <<< "$mine") scratch directories under FV_ROOT/tmp gone; writes_outside.py reads bwrap started by execveat, or by execve of a relative name from /usr/bin, as a jail, and no other program named bwrap; it links a child in a jail with its own PID namespace, and one whose lines come before its parent's call returns; a process linked to no parent is UNKNOWN"
 else
   echo "c143_task_tmp WRONG ${why% } (see $W)"; exit 1
 fi

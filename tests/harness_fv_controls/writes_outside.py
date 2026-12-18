@@ -7,8 +7,8 @@ storage) and the device paths /dev/{null,zero,full,random,urandom,tty,ptmx,stdin
 anything else under /dev (/dev/shm and /dev/mqueue are host-shared storage, like /tmp) counts as outside.
 
 Paths: an absolute path as given; a relative one against the dirfd strace decoded (-y) or, for AT_FDCWD, the
-process's tracked working directory (chdir/fchdir, inherited through clone/fork/vfork; bwrap's --chdir is a chdir the
-log shows). In a jail the tracked cwd is preferred to the -y decoration for AT_FDCWD.
+process's tracked working directory (chdir/fchdir; a child takes its parent's where the clone/fork/vfork starts;
+bwrap's --chdir is a chdir the log shows). In a jail the tracked cwd is preferred to the -y decoration for AT_FDCWD.
 
 Jails: a process that executes the pinned bwrap (its real path is /usr/bin/bwrap's, or one of WO_BWRAP's), by execve
 or by execveat (a path, a name relative to a directory descriptor, or a descriptor of bwrap with an empty path), and
@@ -30,6 +30,11 @@ Fail closed: a bwrap argv strace truncated (-s), an option this parser does not 
 write that maps nowhere: UNKNOWN. Exit 0 iff no write outside, no UNKNOWN and no relative path with an unknown cwd.
 The bwrap monitor (the pid that executed bwrap) stays in the host's namespaces but is treated as jailed: a write of
 its own maps through the jail's table and is UNKNOWN when no mount covers it (it fails closed).
+A jail with its own PID namespace: clone returns the child's number there, not the one its lines carry. The log must
+be made with --decode-pids=pidns, which adds "/* N in strace's PID NS */"; N is the child.
+A child's lines can come before its parent's call returns (with vfork that is the normal order). So a first pass finds
+each call's child, and the child takes its parent's jail and working directory where the call starts. A process (besides
+the first) with a line before any such link is UNKNOWN: its jail and its working directory are not known.
 Output: "N path syscall" (outside), "JAIL pid J: N path syscall [setup]", "UNKNOWN pid P: path syscall (why)"."""
 import os, re, sys
 log, cwd0 = sys.argv[1], sys.argv[2]
@@ -109,6 +114,23 @@ class Jail:
         return self.parent.to_host(h, depth + 1) if self.parent else ('host', h)
 
 cwd, pending, jail_of, jails = {}, {}, {}, {}
+seen, children = {}, set()
+
+def births(path):
+    """{line number where a clone, fork or vfork starts: its child}. A child's lines can come before its parent's call
+    returns (the normal order with vfork), so the child is linked where the call starts: the parent does nothing in between."""
+    start, b = {}, {}
+    for n, raw in enumerate(open(path, errors='replace')):
+        m = line_re.match(raw.rstrip('\n'))
+        if not m: continue
+        pid, rest = int(m.group(1)), m.group(2)
+        u = re.match(r'^(clone3?|v?fork)\(', rest); r = re.match(r'^<\.\.\. (clone3?|v?fork) resumed>', rest)
+        if u and rest.endswith('<unfinished ...>'): start[pid] = n; continue
+        if not u and not r: continue
+        at = n if u else start.pop(pid, None)
+        x = re.search(r"\) += (\d+)(?: /\* (\d+) in strace's PID NS \*/)?$", rest)
+        if x and at is not None and int(x.group(1)) > 0: b[at] = int(x.group(2) or x.group(1))
+    return b
 out, jail_out, unknown_lines, rel_unknown = {}, {}, [], 0
 first = None
 
@@ -148,11 +170,17 @@ def record(pid, name, a):
         if not ok(h):
             k = (re.sub(r'\d{3,}', 'N', h), name); out[k] = out.get(k, 0) + 1
 
-for raw in open(log, errors='replace'):
+born = births(log)
+for n, raw in enumerate(open(log, errors='replace')):
     m = line_re.match(raw.rstrip('\n'))
     if not m: continue
     pid, rest = int(m.group(1)), m.group(2)
     if first is None: first = pid; cwd[pid] = cwd0
+    if pid != first and pid not in children and pid not in seen:
+        unknown_lines.append(f"UNKNOWN pid {pid}: no clone, fork or vfork in the log returned it before its first line")
+    seen.setdefault(pid)
+    if n in born:
+        child = born[n]; cwd[child] = cwd.get(pid); jail_of[child] = jail_of.get(pid); children.add(child)
     if rest.endswith('<unfinished ...>'):
         pending[pid] = rest[:-len('<unfinished ...>')]; continue
     r = re.match(r'^<\.\.\. [a-z0-9_]+ resumed>(.*)$', rest)
@@ -160,8 +188,7 @@ for raw in open(log, errors='replace'):
     c = call_re.match(rest)
     if not c: continue
     name, args, ret = c.group(1), c.group(2), c.group(3)
-    if name in ('clone', 'clone3', 'fork', 'vfork') and ret.isdigit() and int(ret) > 0:
-        cwd[int(ret)] = cwd.get(pid); jail_of[int(ret)] = jail_of.get(pid); continue
+    if name in ('clone', 'clone3', 'fork', 'vfork'): continue   # linked where the call started (births)
     if name in ('execve', 'execveat') and ret == '0':
         # The program executed, as the path the process itself sees (a host path outside a jail; inside a jail it is
         # the jail's view, so a nested bwrap is recognised by its path in the jail, not by the host file bound there;
