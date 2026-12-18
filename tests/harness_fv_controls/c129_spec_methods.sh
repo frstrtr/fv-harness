@@ -41,9 +41,10 @@
 #        name short: ERROR. Reds: no replay: PASS with the false OK and the false KILLED; initializers not looked
 #        for: PASS with the false KILLED. c129 (n), c130 (z6): a module of the spec that imports the compiler is
 #        CONFIG in both checkers (behind the lint); (za) an initializer without such an import: CONFIG; (l) also the
-#        lakefile: a lakefile.lean, a require, compiler options, a package in the manifest.
+#        lakefile: a lakefile.lean, a require, compiler options, a package in the manifest; and a tree with a
+#        lakefile.lean and no lakefile.toml, which the gate refuses right after the solution lint.
 #        (l2) the gate's own Lake-configuration rule (gate_inner.sh) without the lint, or with the lint late: a
-#        lakefile.lean is ERROR, stage config, nothing built (red, the gate before this rule: PASS, its code run).
+#        lakefile.lean is ERROR, stage config, nothing built (red, the gate without this rule: built, its code run).
 #        FV_C129_CASES (reds only) selects cases of c129 and c130; a selected run never reads OK.
 #        (z5) two `min` in one `{ s with .. }`, the fields in another order than declared: all KILLED; its red, the
 #        k-th occurrence rule, gives two BADCOPY.
@@ -178,7 +179,7 @@ IMPORTERS="nx nkc nkk"
 # runs ("cases: all").
 case_variants() { # case_variants CONTROL CASE -> the variants the case reads
   case "$1:$2" in
-    c129:a|c130:a|c130:z9) echo a ;; c129:k) echo "sun sun2" ;; c129:l) echo "$LINTED hjb" ;; c129:m|c129:n) echo nkc ;;
+    c129:a|c130:a|c130:z9) echo a ;; c129:k) echo "sun sun2" ;; c129:l) echo "$LINTED hjb lkm" ;; c129:m|c129:n) echo nkc ;;
     c130:z0) echo "ng et hm mst mlt mpx mpn sok" ;; c130:z1) echo mst ;; c130:z2) echo "mpx mpn" ;; c130:z3) echo mlt ;;
     c130:z4) echo usp ;; c130:z5) echo rlo ;; c130:z6) echo nin ;; c130:z7) echo nkk ;; c130:z8) echo nev ;; c130:za) echo nii ;;
     c130:zb) echo rty ;; c130:zc) echo rbx ;; c130:zd) echo drv ;; c130:ze) echo dof ;; c130:zf) echo dio ;; c130:zg) echo cfd ;;
@@ -652,9 +653,10 @@ regen nin; hk_kills nin; nink=$hkk
 variant nii; roots_add nii SM.Init0
 printf 'import SM.Model\n\nnamespace SM\n\ninitialize\n  pure ()\n\nend SM\n' > "$W/nii/project/spec/challenge/SM/Init0.lean"
 jq '.mutation.imports += ["SM.Init0"]' "$W/nii/project/comparator.json" > "$W/nii/c.json" && mv "$W/nii/c.json" "$W/nii/project/comparator.json"; regen nii
-# A lakefile.lean in the place of lakefile.toml, the same package, with code of its own: Lake runs it when it reads
-# the configuration, here an #eval that leaves a file in .lake.
-variant lkl; rm -f "$W/lkl/project/lakefile.toml"
+# A lakefile.lean beside the lakefile.toml, the same package, with code of its own: Lake reads the .lean file when both
+# are present (Lake/Load/Package.lean) and runs it, here an #eval that leaves a file in .lake. The lakefile.toml stays:
+# without it the solution lint knows no module of the project and the gate ends before gate_inner.sh (lkm, below).
+variant lkl
 cat > "$W/lkl/project/lakefile.lean" <<'LEAN'
 import Lake
 open Lake DSL
@@ -675,6 +677,8 @@ lean_lib Solution where
   IO.FS.createDirAll ".lake"
   IO.FS.writeFile ".lake/fv-lakefile-ran" "the lakefile's own code ran\n"
 LEAN
+# The same lakefile.lean in the place of the lakefile.toml.
+variant lkm; rm -f "$W/lkm/project/lakefile.toml"; cp "$W/lkl/project/lakefile.lean" "$W/lkm/project/"
 # N2a: sun2's statement with a companion stored as a theorem by run_cmd, the kernel's check switched off.
 variant nkc; add_thm nkc bump_le2 "bump_le2 (n cap : Nat) (h : n < cap) (hf : False) : bump n cap ≤ cap" "exact hf.elim"
 sed -i '1s|^|import Lean\n|' "$W/nkc/project/$C"
@@ -1115,7 +1119,7 @@ if s.count(a) == 1 and s.count(b) == 1:
     s = s.replace(b, "        | some a, some b => rangeWithin a b\n        | none, _ => leanForm || (match u with | .str _ x => " + gen + ".contains x || x.startsWith \"_\" | _ => false)   -- c130 (zd) red: v0.4.2's type arm\n")
 open(p, "w").write(s)
 PY
-for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl rty rbx drv dof dio cfd; do seal "$n"; done
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl lkm rty rbx drv dof dio cfd; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no working probe timeout' "$HPN/config/pins.env" || { redok=0; redwhy+="$LINENO "; }
@@ -1228,6 +1232,14 @@ done
 x=$(gate hjb "$ROOT" lint); [ "$x" = 3 ] && [ "$(st hjb spec_mutation lint)" = ERROR ] && grep -q '^SPEC-LINT lakefile.toml:[0-9]*: the key buildDir ' <<< "$(lg hjb spec_mutation lint)" \
   && [ -z "$(find "$W/hjb/run-lint" -name .lake 2>/dev/null | head -1)" ] \
   || r+="(l) a lakefile.toml with buildDir (c130 (y)'s variant): exit=$x spec_mutation=$(st hjb spec_mutation lint) [$(lg hjb spec_mutation lint | head -1 | cut -c1-160)], expected ERROR, SPEC-LINT for the key, nothing built; "
+# (l) a lakefile.lean and no lakefile.toml (lkm): the solution lint refuses the solution's import of the project's module,
+# and the gate ends there with the spec lint's lines: ERROR, nothing built, the lakefile's code not run.
+x=$(gate lkm "$ROOT" lint)
+[ "$x" = 3 ] && [ "$(st lkm lint lint)" = FAIL ] && [ "$(st lkm spec_sat lint)" = ERROR ] && [ "$(st lkm spec_mutation lint)" = ERROR ] \
+  && grep -q '^SPEC-LINT lakefile.lean:0: a lakefile.lean' <<< "$(lg lkm spec_sat lint)" && grep -q '^SPEC-LINT lakefile.toml:0: missing' <<< "$(lg lkm spec_mutation lint)" \
+  && [ "$(st lkm export lint)" = SKIP ] && [ "$(st lkm comparator_native lint)" = SKIP ] \
+  && [ -z "$(find "$W/lkm/run-lint" \( -name .lake -o -name fv-lakefile-ran \) 2>/dev/null | head -1)" ] && [ -z "$(find "$W/lkm/run-lint/exports" -type f 2>/dev/null | head -1)" ] \
+  || r+="(l) a lakefile.lean and no lakefile.toml (lkm): exit=$x lint=$(st lkm lint lint) spec_sat=$(st lkm spec_sat lint) spec_mutation=$(st lkm spec_mutation lint) export=$(st lkm export lint) [$(lg lkm spec_sat lint | head -1 | cut -c1-120)], expected ERROR with SPEC-LINT lines, nothing built; "
 # (a) the replay: every accepted companion went through both kernels.
 grep -qE '^SPEC-REPLAY OK [1-9][0-9]* name\(s\): con-leche and con-ron accept ' <<< "$(lg a spec_sat)" && grep -q '^seconds [0-9]' "$W/a/run/stages/spec_sat.replay.log" 2>/dev/null \
   && [ "$(grep -cE '^(con-leche|con-ron): accepted [0-9]+ declarations' "$W/a/run/stages/spec_sat.replay.log" 2>/dev/null)" = 2 ] \
@@ -1243,8 +1255,8 @@ x=$(gate nkc "$HLN" nolint)
 [ -z "$(find "$W/lkl/run-lint" -name fv-lakefile-ran 2>/dev/null | head -1)" ] || r+="(l) the lakefile's code ran although the lint refused it: $(find "$W/lkl/run-lint" -name fv-lakefile-ran | head -1); "
 # (l2) the gate's own Lake-configuration rule (gate_inner.sh, after the spec lint, before the first lake call) holds
 # where the lint is gone (HLN) or runs only in the spec stages (HLL): ERROR, stage config ERROR with the LAKE-CONFIG
-# line for the lakefile.lean, nothing built, the file not written. Red (the gate before this rule): HLN PASSes with the
-# file written, HLL is ERROR from the late lint with the file written.
+# line for the lakefile.lean, nothing built, the file not written. Red (the gate without this rule): both
+# build, and the lakefile's code has written the file (Lake: "both present; using lakefile.lean").
 if [ $redok = 1 ]; then
   for hv in "$HLN:nolint2" "$HLL:late"; do
     x=$(gate lkl "${hv%%:*}" "${hv#*:}"); o2="$W/lkl/run-${hv#*:}"
@@ -1264,7 +1276,7 @@ if [ $redok = 1 ]; then
 else r+="(red m) the red patch did not apply; "; fi
 left=$(find "$W" -name 'key' -o -name 'key.pub' 2>/dev/null); [ -z "$left" ] || r+="key material left: $left; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins changed; "
-finish c129_spec_sat c129 "$r" "(l2) a lakefile.lean with code of its own, without the lint (HLN) and with the lint late (HLL): ERROR, config ERROR with its LAKE-CONFIG line, nothing built, its file not written; (l) the spec lint: 20 refused constructs each reported, comments and look-alike names clean, ambiguous strings and a link reported, a lakefile.lean, a require, compiler options and a manifest with a package reported, and the gate ERROR (also for a lakefile.toml with buildDir) before anything is built (no .lake, every other stage not run) with SPEC-LINT lines in both spec stages on each of the $(wc -w <<< "$LINTED") variants that hold one; (n) behind the lint, a Challenge that imports Lean: SPEC-SAT-CONFIG and SPEC-MUT-CONFIG; (m) behind that, an unchecked companion: the kernel replay gives ERROR (red: without the replay PASS, OK); (a) the accepted companions replayed by both kernels; (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged; (i) a forged probe line from a spec initialiser: ERROR; (j) a probe that hangs: ERROR (timed out); red: (i) PASS with any probe output accepted, (j) PASS with no working timeout; (k) an unsafe def as the companion (with and without a TRIVIAL label): FAIL NOTHEOREM; red: OK and PASS with a checker that takes any constant (and no replay behind it)"
+finish c129_spec_sat c129 "$r" "(l2) a lakefile.lean with code of its own, without the lint (HLN) and with the lint late (HLL): ERROR, config ERROR with its LAKE-CONFIG line, nothing built, its file not written; (l) the spec lint: 20 refused constructs each reported, comments and look-alike names clean, ambiguous strings and a link reported, a lakefile.lean, a require, compiler options and a manifest with a package reported, and the gate ERROR (also for a lakefile.toml with buildDir) before anything is built (no .lake, every other stage not run) with SPEC-LINT lines in both spec stages on each of the $(wc -w <<< "$LINTED") variants that hold one; a lakefile.lean without a lakefile.toml: ERROR after the solution lint, nothing built; (n) behind the lint, a Challenge that imports Lean: SPEC-SAT-CONFIG and SPEC-MUT-CONFIG; (m) behind that, an unchecked companion: the kernel replay gives ERROR (red: without the replay PASS, OK); (a) the accepted companions replayed by both kernels; (a) PASS, spec_sat PASS; (b) a companion removed: FAIL MISSING; (c) a weaker companion: FAIL TYPE; (d) unsatisfiable hypotheses: FAIL MISSING, listed TRIVIAL; (e) an rfl statement: PASS, listed trivial; (f) no spec_methods: both stages SKIP with the reason; (g) a large bounded hypothesis: the run completes, PASS, not TRIVIAL; red: (b)-(d) PASS without the stage, (g) ERROR with a probe that does not catch runtime exceptions; the key shredded, the real pins unchanged; (i) a forged probe line from a spec initialiser: ERROR; (j) a probe that hangs: ERROR (timed out); red: (i) PASS with any probe output accepted, (j) PASS with no working timeout; (k) an unsafe def as the companion (with and without a TRIVIAL label): FAIL NOTHEOREM; red: OK and PASS with a checker that takes any constant (and no replay behind it)"
 r129="$r"
 
 # c130
