@@ -95,6 +95,7 @@ finish() { # finish EXITCODE VERDICT
 #                                      put in place between the gate's test and its copy)
 #   FV_TEST_HOOK_LOCK_COPY_EDIT=1      after the lock check, append a line to the gate's copy of the lock (a writer in
 #                                      the run directory)
+#   FV_TEST_HOOK_LINT_BUILD=1          build a solution the lint FAILed (the gate stops before any build otherwise)
 #   FV_TEST_HOOK_LINT_SWAP=FILE[:project]  after the lint, put FILE over spec/solution/Solution.lean in the project and
 #                                      in the gate's copy (with :project, in the project only): a solution swapped after
 #                                      the lint
@@ -240,7 +241,12 @@ verify_solution() { # the staged solution still holds exactly the files and hash
 }
 
 # ---- stage: lint ----------------------------------------------------------------------------
-if "$HERE/solution_lint.sh" "$SOL" > "$RUN/stages/lint.log" 2>&1; then stage_set lint PASS
+# The imports a solution may name: Init, Std and the project's own modules, from the locked lakefile (a copy whose digest
+# is the lock's; anything else, Init and Std only).
+LAKEC=-; lk=$(awk '$2 == "lakefile.toml" { print $1 }' "$LOCKC")
+if [ -n "$lk" ] && [ -f "$proj/lakefile.toml" ] && [ ! -L "$proj/lakefile.toml" ] && cp -- "$proj/lakefile.toml" "$RUN/lint-lakefile.toml" \
+   && [ "$(sha256sum < "$RUN/lint-lakefile.toml" | cut -d' ' -f1)" = "$lk" ]; then LAKEC="$RUN/lint-lakefile.toml"; fi
+if "$HERE/solution_lint.sh" "$SOL" "$LAKEC" > "$RUN/stages/lint.log" 2>&1; then stage_set lint PASS
 else stage_set lint FAIL; fi
 if [ -n "${FV_TEST_HOOK_LINT_SWAP:-}" ]; then   # a solution swapped after the lint
   swap="${FV_TEST_HOOK_LINT_SWAP%:project}"
@@ -249,7 +255,6 @@ if [ -n "${FV_TEST_HOOK_LINT_SWAP:-}" ]; then   # a solution swapped after the l
     chmod u+w "$SOL/$FV_SOLUTION_REL/Solution.lean"; cp -- "$swap" "$SOL/$FV_SOLUTION_REL/Solution.lean"
   fi
 fi
-
 # ---- the held-out copy -----------------------------------------------------------------------
 # The locked files are copied once, after the check and the lint, into a content-addressed store named by the
 # manifest's digest, made read-only, and verified against the manifest; the gate stages only from there,
@@ -276,6 +281,23 @@ STORE="$STORE_DIR/$(sha256sum < "$LOCKC" | cut -d' ' -f1)"
   if [ -d "$STORE" ] && verify_tree "$STORE"; then echo "held-out copy $STORE: $(wc -l < "$LOCKC") files match the lock"
   else echo "BLOCKED: no held-out copy matches the lock"; false; fi
 } > "$RUN/stages/held_out.log" 2>&1 && stage_set held_out PASS || { stage_set held_out BLOCKED; cat "$RUN/stages/held_out.log"; finish 2 BLOCKED; }
+
+# A solution the lint refuses is not built (v0.4.2): its build-time code (an #eval, an initializer, a macro) would run in
+# the gate's builds whatever the verdict says. FAIL at once, after the held-out copy and before every build; the solution's
+# audit stages are SKIP. FV_TEST_HOOK_LINT_BUILD=1 (controls only: recorded in test_hooks, refused by CLOSE) builds it
+# all the same, so that the comparator's and the kernels' own refusals stay tested (controls c2, c3a-c3c). A spec the
+# spec lint refuses still ends ERROR, exit 3, as when the gate goes on (a broken spec is never masked by a FAIL): the
+# spec lint (it only reads) runs here on the held-out copy of the locked files (what gate_inner.sh would read), and a finding ends the run as gate_inner.sh's would.
+if [ "$(stage_get lint)" = FAIL ] && [ "${FV_TEST_HOOK_LINT_BUILD:-}" != 1 ]; then
+  for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
+  echo "the solution lint FAILed: nothing of the solution is built (lint.log)" > "$RUN/stages/build.log"
+  if ! python3 -I -B "$HERE/spec_lint.py" "$STORE" > "$RUN/stages/spec_lint.log" 2>&1; then
+    for s in spec_sat spec_mutation; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+    : > "$RUN/stages/spec_lint.refused"; cat "$RUN/stages/spec_lint.log"; finish 3 ERROR
+  fi
+  cat "$RUN/stages/lint.log"; finish 1 FAIL
+fi
+
 
 # ---- staging: clean copies ------------------------------------------------------------------
 stage_tree() { # stage_tree DEST WITH_SOLUTION
@@ -344,7 +366,8 @@ AUDIT=(lint comparator_native export comparator_export con_leche con_ron con_lec
 # failed). It wins over FAIL; only BLOCKED (a changed tree) comes first.
 if [ "$(stage_get disk)" = ERROR ]; then cat "$RUN/stages/disk.log" 2>/dev/null; finish 3 ERROR; fi
 if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
-# The spec lint refused the spec before anything was built: no verdict, whatever the solution's lint said.
+# The spec lint refused the spec before anything was built: no verdict, whatever the solution's lint said (a solution
+# lint FAIL without the build hook ends the run earlier, after the same spec lint: ERROR there too).
 if [ -e "$RUN/stages/spec_lint.refused" ]; then cat "$RUN/stages/spec_lint.log" 2>/dev/null; finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
 if any FAIL spec_sat spec_mutation; then finish 1 FAIL; fi

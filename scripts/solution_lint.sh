@@ -10,6 +10,9 @@ set -euo pipefail
 . "$(dirname "$0")/lib.sh"
 
 proj="$1"; sol="$proj/$FV_SOLUTION_REL"
+# The project's lakefile names its own modules, the only imports allowed besides Init and Std (verify_proof.sh passes
+# the locked project's; without one, only Init and Std).
+lakefile="${2:-$proj/lakefile.toml}"; [ "$lakefile" = - ] || { [ -f "$lakefile" ] && [ ! -L "$lakefile" ]; } || lakefile=-
 bad=0
 flag() { echo "LINT: $*"; bad=1; }
 
@@ -24,10 +27,18 @@ while IFS= read -r -d '' f; do
   esac
   n=$(wc -l < "$f")
   [ "$n" -le 1000 ] || flag "$rel: $n lines (limit 1000, split the file)"
-  # Strip block comments and line comments, then look for forbidden constructs.
-  # (Nested block comments go innermost-first; newlines are kept so line numbers stay right.)
-  hits=$(perl -0777 -pe '1 while s{/-(?:(?!/-|-/).)*-/}{my $s=$&; "\n" x ($s =~ tr/\n//)}gse; s{--[^\n]*}{}g' "$f" |
-    grep -nE '\b(sorry|admit|axiom|native_decide|implemented_by|extern|unsafe|trustCompiler|ofReduceBool|ofReduceNat|reduceBool|reduceNat|skipKernelTC|debug\.skip|elab|elab_rules|macro|macro_rules|syntax|initialize|builtin_initialize|run_cmd|run_elab|run_meta|import\s+Lean)\b|#eval|#exit|@\[\s*(extern|implemented_by|export|csimp|init)' || true)
+  # Blank the comments (scripts/lean_lex.py, shared with spec_lint.py: a subset of Lean 4.36's lexical forms, line
+  # numbers kept), then look for forbidden constructs in what is left. Every form the reviews found Lean to read otherwise is a finding of
+  # the lexer: `--` or `/-` right after a symbol, a string, «name» or comment that does not end, an escape Lean does not
+  # read, a `{` in a string, a control character (a NUL included: the masked text holds a space in its place, so the
+  # shell drops nothing), and more (lean_lex.py's header).
+  rc=0; lx=$(python3 -I -B "$(dirname "$0")/lean_lex.py" --findings --roots "$lakefile" "$f" 2>&1) || rc=$?
+  [ $rc -eq 0 ] || { flag "$rel: the lexer (scripts/lean_lex.py) failed, exit $rc: $(head -1 <<< "$lx" | cut -c1-160)"; continue; }
+  [ -z "$lx" ] || while IFS= read -r h; do flag "$rel:$h"; done <<< "$lx"
+  rc=0; masked=$(python3 -I -B "$(dirname "$0")/lean_lex.py" "$f" 2> /dev/null) || rc=$?
+  [ $rc -eq 0 ] || { flag "$rel: the lexer (scripts/lean_lex.py) failed, exit $rc"; continue; }
+  hits=$(printf '%s\n' "$masked" | sed 's/[«»]//g' |
+    grep -nE '\b(sorry|admit|axiom|native_decide|implemented_by|extern|unsafe|trustCompiler|ofReduceBool|ofReduceNat|reduceBool|reduceNat|skipKernelTC|debug\.skip|elab|elab_rules|macro|macro_rules|syntax|notation|infix|infixl|infixr|prefix|postfix|declare_syntax_cat|initialize|builtin_initialize|run_cmd|run_elab|run_meta|run_tac|by_elab|docs_to_verso|doc\.verso[A-Za-z_.]*|import\s+(all\s+)?(Lean|Lake))\b|#eval|#exit|(@\[|attribute *\[)[^]]*\b(extern|implemented_by|export|csimp|init|builtin_init|command_elab|term_elab|tactic|delab|builtin_[a-z_]+)\b' || true)
   [ -z "$hits" ] || while IFS= read -r h; do flag "$rel:$h"; done <<< "$hits"
 done < <(find "$sol" -mindepth 1 ! -type d -print0)
 

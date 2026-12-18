@@ -12,6 +12,8 @@ comments:
   initialize builtin_initialize
   set_option debug.*  skipKernelTC
   implemented_by extern unsafe
+  computed_field                   a field computed by the author's function under a type, with no `def` the
+                                   mutation generator reads: its logic would be neither mutated nor listed
   syntax macro macro_rules elab elab_rules notation infix infixl infixr prefix postfix declare_syntax_cat
 
 The build's own configuration is the spec author's as well, and runs or steers the build:
@@ -23,47 +25,47 @@ The build's own configuration is the spec author's as well, and runs or steers t
   lake-manifest.json               must list no package
 
 One line per finding, "SPEC-LINT <file>:<line>: <what>", and exit 1; "SPEC-LINT clean <n> file(s)" and exit 0. It
-fails closed: a file that is no regular file or no UTF-8, and a line whose comments cannot be told from its strings
-without Lean's own lexer (a comment marker after a string quote, a string that does not end on its line), are
-findings. Only comments are removed; string contents are read as code. The lint reads text: it is the first layer,
-the checkers' structural rules and the kernel replay are the others."""
+fails closed: a file that is no regular file or no UTF-8 is a finding. Comments are found by scripts/lean_lex.py
+(shared with solution_lint.sh), which reads a subset of Lean 4.36's lexical forms with no token table: `--`
+and `/-` inside a string, a character literal or a «name» start no comment, so `def «x/-»` ... `def «-/»` hides
+nothing, and a comment, string, character or name part may start only where no token of Lean can end (after a line
+start, whitespace, a comment, `(`, `[`, `{` or `,`); that and the other forms the reviews found Lean to read otherwise
+(an escape Lean does not read, a `{` in a string, a form that does not end on its line, a control character, ...)
+are findings. Imports are an allow list: Init, Std and the modules of the tree's own lakefile.toml (lean_lex.py
+import_findings). Only comments are removed; string contents are read as code. The lint reads text: it helps the
+signer, it is not the security boundary (README, "Security model"); the checkers' structural rules and the kernel
+replay are the other layers."""
 import os, re, sys
 
 WORDS = ["run_cmd", "run_elab", "run_meta", "initialize", "builtin_initialize", "skipKernelTC", "implemented_by",
-         "extern", "unsafe", "syntax", "macro", "macro_rules", "elab", "elab_rules", "notation", "infix", "infixl",
-         "infixr", "prefix", "postfix", "declare_syntax_cat"]
+         "extern", "unsafe", "computed_field", "syntax", "macro", "macro_rules", "elab", "elab_rules", "notation", "infix", "infixl",
+         "infixr", "prefix", "postfix", "declare_syntax_cat", "run_tac", "by_elab", "docs_to_verso"]
 RULES = [(re.compile(r"(?<![\w.'])import\s+(?:all\s+)?(?:Lean|Lake)"), "import of the compiler's own modules (Lean*, Lake*)"),
          (re.compile(r"#eval|#exit"), "#eval or #exit"),
          (re.compile(r"set_option\s+debug\."), "set_option debug.*"),
+         (re.compile(r"(?<![\w'])doc\.verso"), "the option doc.verso* (Lean elaborates the code blocks of doc comments)"),
+         (re.compile(r"(?:@\[|attribute\s*\[)[^\]]*?(?<![\w.'])(init|builtin_init|command_elab|term_elab|tactic|delab|builtin_\w+)(?![\w'])"),
+          "an attribute that registers code Lean runs while it elaborates or loads (init, *_elab, tactic, delab, builtin_*)"),
          (re.compile(r"(?<![\w'])(" + "|".join(WORDS) + r")(?![\w'])"), None)]
 
 
+_LEX = []
+
+
+def _lean_lex():
+    """scripts/lean_lex.py, by its path (python3 -I puts no script directory on the module path); loaded once."""
+    if _LEX: return _LEX[0]
+    import importlib.util
+    sp = importlib.util.spec_from_file_location("lean_lex", os.path.join(os.path.dirname(os.path.abspath(__file__)), "lean_lex.py"))
+    m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m)
+    _LEX.append(m)
+    return m
+
+
 def strip_comments(text):
-    """The lines of text without comments, and the findings (line, what) where that cannot be done safely."""
-    out, bad, depth = [], [], 0
-    for no, line in enumerate(text.split("\n"), 1):
-        keep, i, quoted = [], 0, False
-        while i < len(line):
-            two = line[i:i + 2]
-            if depth:
-                if two == "/-": depth += 1; i += 2
-                elif two == "-/": depth -= 1; i += 2
-                else: i += 1
-                continue
-            if two == "/-" or two == "--":
-                if quoted:
-                    bad.append((no, "a comment marker after a string quote on one line (put the comment on its own line)"))
-                    keep.append(line[i:]); i = len(line); break
-                if two == "--": break
-                depth = 1; i += 2; keep.append(" "); continue
-            if line[i] == '"': quoted = True
-            keep.append(line[i]); i += 1
-        code = "".join(keep)
-        if len(re.findall(r'(?<!\\)"', code)) % 2:
-            bad.append((no, "a string that does not end on its line"))
-        out.append(code)
-    if depth: bad.append((len(out), "a block comment that does not end"))
-    return out, bad
+    """The lines of text without comments, and the findings (line, what) where Lean's reading is not certain: Lean's
+    lexical forms (scripts/lean_lex.py), so that `--` and `/-` in a string, a character or a «name» start nothing."""
+    return _lean_lex().mask(text)
 
 
 def lint(path, rel):
@@ -72,11 +74,16 @@ def lint(path, rel):
     except (OSError, UnicodeDecodeError) as e:
         return [(0, f"cannot be read as UTF-8 text ({type(e).__name__})")]
     lines, found = strip_comments(text)
+    found += _lean_lex().import_findings(text, ROOTS)
     for no, code in enumerate(lines, 1):
+        code = code.replace("«", "").replace("»", "")   # `«doc».verso` is the name doc.verso
         for rx, what in RULES:
             m = rx.search(code)
             if m: found.append((no, what or m.group(1)))
     return sorted(found)
+
+
+ROOTS = set()
 
 
 TOP_KEYS = {"name", "version", "defaultTargets"}
@@ -109,6 +116,16 @@ def lint_lakefile(root):
                 out.append(("lakefile.toml", no, "a line that is no plain key = value, table header or comment")); continue
             if m.group(1) not in (TOP_KEYS if table is None else LIB_KEYS):
                 out.append(("lakefile.toml", no, f"the key {m.group(1)} (allowed: {' '.join(sorted(TOP_KEYS if table is None else LIB_KEYS))})"))
+        if lines is not None:   # a library named or rooted in Init, Std, Lean or Lake would widen the import allow list
+            try:
+                import tomllib
+                libs = tomllib.loads("\n".join(lines)).get("lean_lib", [])
+                for lib in libs if isinstance(libs, list) else []:
+                    if not isinstance(lib, dict): continue
+                    r = sorted((_lean_lex().lib_roots(lib) | {str(lib.get("name", "")).split(".")[0]}) & {"Init", "Std", "Lean", "Lake"})
+                    if r: out.append(("lakefile.toml", 0, f"the library {str(lib.get('name'))[:40]} is named or rooted in {', '.join(r)}"))
+            except ValueError as e:
+                out.append(("lakefile.toml", 0, f"cannot be read as TOML ({type(e).__name__})"))
     p = os.path.join(root, "lake-manifest.json")
     if os.path.lexists(p):
         try:
@@ -124,6 +141,7 @@ def main():
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
         print("SPEC-LINT usage: spec_lint.py TREE (a directory)"); return 2
     root, hits, n = sys.argv[1], 0, 0
+    ROOTS.update(_lean_lex().lake_roots(os.path.join(root, "lakefile.toml")))
     for rel, no, what in lint_lakefile(root):
         print(f"SPEC-LINT {rel}:{no}: {what}"); hits += 1
     for d, dirs, files in os.walk(root):
