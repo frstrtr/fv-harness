@@ -118,7 +118,8 @@ your project".
   declared equivalent (`spec_mutation`, each mutant in place everywhere in the model). Eight of the nine shipped specs
   gained statements (the earlier ones did not rule out several bug classes); the conservation fixture gained its
   mutants and kills. No implementation was found wrong; no model changed. The methods help an honest spec author find
-  gaps; they do not protect against a hostile one (`CHANGELOG.md`, "Stated limits").
+  gaps; they do not protect against a hostile one (`CHANGELOG.md`, "Stated limits"). Model logic the generator does
+  not read is refused, not passed over: a computed field (`@[computed_field]`) is refused by the spec lint.
 - Toolchain trees (Lean, the Python venvs) are recorded by digest and pinned per host.
 - The owner signs only what has already run green: a pre-sign rehearsal with a one-time key, never countable.
 - Upgrading from v0.3.5: `CHANGELOG.md`.
@@ -367,6 +368,40 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
 
   The compiler, cmake and system libraries come from the system PATH and /usr; their versions are recorded, their
   ownership is not checked.
+
+## Security model
+
+The security boundary of the gate is these four parts:
+
+- **The jail.** Every build and run of a spec's or a solution's code is offline, in a sandbox with its own network
+  namespace. The trusted files are read-only there. Lake's own workspace step (`lake env`, run by `lake comparator`)
+  runs in Lake's sandbox with the network, over the locked `lakefile.toml`. That step also sees /run and /var. The
+  gate requires, as its own check before any build, that the locked tree hold no `lakefile.lean`, that the lakefile
+  have no `require`, and that the manifest list no packages. So no Lean code of the spec or the solution runs in that
+  step, and nothing is fetched.
+- **C before S.** The gate takes the trusted files from the held-out copy of the signed lock and checks them. Only
+  then does it stage the solution beside them.
+- **The comparator.** The solution's theorems must be the Challenge's statements, and they may use no axiom outside
+  the permitted list.
+- **The kernels.** Lean's kernel and the independent checkers con-leche and con-ron check every proof again.
+
+The two policy lints (`scripts/solution_lint.sh`, `scripts/spec_lint.py`) help the signer and the solution's author.
+They are not part of that boundary. They refuse the forms of build-time code they know: `#eval`, `run_cmd`, `run_tac`,
+macros and notation, initializers, imports outside Init, Std and the project, and the doc-comment code blocks of
+`doc.verso`. They also refuse text whose reading they cannot be sure of, such as a comment marker or a quote right
+after a symbol. Lean's parser recovers from errors in ways that only Lean's own reading reproduces, so a text with no
+finding may still hide code. The gate does not build a solution that the solution lint refuses.
+
+Known limit: build-time code in a SPEC that the spec lint misses runs in the jail when the gate builds the spec.
+Examples are an `#eval`, a macro, or a tactic run at elaboration. Such code cannot write outside its own run
+directory, and cannot reach the network. It cannot reach the lock store either while the lock store sits under /home,
+its default place. It can read the files outside /home, /root, /tmp, /run and /var that the gate's user can read,
+through its own uid or its supplementary groups. The gate's builds have no time or memory cap yet, so such code can
+still use up the host's CPU or memory. It can change what the build produces for the spec itself: its statements and
+the checks run on them. Build-time code in a solution that the lint misses also runs in the jail. The comparator and
+the kernels judge what it produced. The signer must read the whole spec text before signing; the lints help with that
+reading but do not replace it. A gatekeeper on Lean's own parser is planned as the first item of v0.4.3: it would
+allow only listed syntax kinds, and a parse error would be a refusal.
 
 ## Oracle bridge and differential fuzzer (Module 5)
 

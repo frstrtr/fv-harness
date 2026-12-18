@@ -28,6 +28,71 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
 
 (The language packs have their own entries below.)
 
+- **The policy lints read Lean text more closely, and a solution the lint refuses is not built. The lints help the
+  signer; they are not the security boundary (README, "Security model").** The solution lint (`solution_lint.sh`,
+  since the first release) removed `/- … -/` and `-- …` by their markers alone, and the spec lint knew strings but
+  not `«…»` names: `--` or `/-` inside a name or a string was read as a comment, and the lint did not see the code
+  after it. `def «a/-»` … `def «-/»`, or `"/-"` … `"-/"`, hid an `#eval`, a `run_cmd`, a computed field or a `sorry`;
+  `def «y--» … #eval …` hid the rest of its line. Both lints now share `scripts/lean_lex.py`. It has no token table
+  and reads a subset of Lean 4.36's lexical forms. Every form that the reviews found Lean to read differently is a
+  finding:
+  - A comment, string, raw string, character literal or `«…»` name part may start only after a line start,
+    whitespace, a comment, `(`, `[`, `{` or `,`. No token of Lean can end there. After a name, a number, a symbol,
+    `»`, `]`, `)` or `}`, Lean may read a token such as `\/`, `//`, `<-`, `×'`, `⊕'`, `Σ'`, `]'` or the scoped `#'`,
+    and then it reads no comment or string. So `]'` is refused (`xs[i]'h`: write `xs.get ⟨i, h⟩`, or a `have` and
+    `xs[i]`). `x.«a»` is one name and is read as one.
+  - A hash token (`#check`, `#print`, `#guard_expr`) must be followed by whitespace, a line end or `[`.
+  - After a declaration keyword (`def`, `theorem`, `abbrev`, `opaque`, `axiom`, `inductive`, `coinductive`,
+    `structure`, `class`), the next token must start a name, and the name (with its universe list `.{…}`, which may
+    hold only names and `,`) must end at whitespace, the end of the text or one of `( ) : { } |`. When Lean cannot
+    read a name there (a `"`, a `[`, or a keyword such as `fun`, `Type` or `_`), its error recovery skips the raw
+    text up to whitespace or one of those characters, so a `"` or `/-` in that text opened nothing.
+  - Imports are an allow list: Init, Std and the project's own modules (the roots of each `[[lean_lib]]` of
+    `lakefile.toml`, or its name when it has no roots; never Init, Std, Lean or Lake, and the spec lint refuses a
+    library named or rooted there). The list is checked over the whole header with `«»` removed. Before this,
+    `import «Lean»` and an import split by a line end passed.
+  - Also refused: `/-/`, an escape Lean does not read, `''`, a `{` in any string (interpolation), a control
+    character, a Unicode separator or format character, and every form that does not end on its line.
+
+  Both lints also refuse `run_tac` and `by_elab`, the `doc.verso*` options and `docs_to_verso` (with these, Lean
+  elaborates the code blocks of doc comments), and the attributes that register code Lean runs while it elaborates
+  or loads (`init`, `builtin_init`, `command_elab`, `term_elab`, `tactic`, `delab`, `builtin_*`). The solution lint
+  also refuses `notation`, `infix`, `infixl`, `infixr`, `prefix`, `postfix` and `declare_syntax_cat`, as the spec
+  lint does. None of this proves that no such form is left. Lean's parser recovers from errors in ways a lexer does
+  not reproduce. A check on Lean's own parser is the first item of v0.4.3.
+
+  When the solution lint FAILs, the gate stops after the held-out copy and before any build: the verdict is FAIL and
+  the solution's audit stages are SKIP. The spec lint then reads the held-out copy of the locked files, and a spec it
+  refuses still ends ERROR. Control c170.
+
+- **The fuzz lanes run in a jail.** `capped_off` (scripts/lib.sh) and every bwrap call of `fuzz/run_fuzz.sh` (cargo, the
+  TON-TVM func and fift builds, the TRON-TVM and TON-TVM driver wrappers, the JVM and JS runs) used
+  `bwrap --dev-bind / / --unshare-net`: offline, but the whole file system writable and the host's Unix sockets
+  reachable, and the local workers of `--remote local:K` (cpp) ran with no jail at all. They now share one jail
+  (`offjail_args`), the local workers included: no namespace shared, the file system read-only, `/home`, `/root`,
+  `/run`, `/var` and `/tmp` masked, a fresh `/dev` and `/proc`; bound back read-only the harness, the Lean toolchain,
+  the project, the CMake directory, the implementation and the pinned trees a lane may use (not the rest of FV_ROOT:
+  other tasks and runs, keys, private trees), and writable only the run's directory and the corpus. libFuzzer (also
+  `-fork`), ASan, LSan and UBSan work unchanged in it (LSan's ptrace of its own threads included). An `--remote
+  ssh:NAME:K` worker runs on its leased host under its own systemd scope, not in this jail. A local worker of
+  `--remote local:K` may write only its own bundle directory. Its `out/` comes back the way an ssh worker's does,
+  through `unpack_out.py` (regular files only, no links, size caps), into a new directory of the gate. The gate
+  refuses an `out/` that holds a symbolic link before it reads anything from it, for both transports. Every path the
+  jail binds exists when the list is made: a pinned tree this host does not have is not listed, and its lane names
+  it. A bind that fails later is an error (`capped_off` runs nothing). A Python venv is bound with its base
+  installation, and the TON-TVM Python and source cache are bound at their own defaults. Control c172 checks the lines
+  of run_fuzz.sh that run the code under test by their patterns (a static check, which a line in another form can
+  pass). It also runs probe implementations through run_fuzz.sh: (g) with local jobs and with `--remote local:2`, a
+  fee that is wrong when the probe runs outside the jail; (i) a bundle worker that writes the run's directory and
+  plants a link in its out/, which must end ERROR with nothing written on the host.
+
+- **The Lake configuration is the gate's own check, not only the spec lint's.** `lake comparator` resolves the
+  workspace (`lake env`) in Lake's sandbox with the network, and that step loads the project's configuration: a
+  `lakefile.lean` is Lean code Lake elaborates there, and a `require` or a manifest package is fetched. Right after
+  the spec lint and before the first lake invocation, the gate now refuses (ERROR, exit 3, stage `config`) a trusted
+  tree with a `lakefile.lean` anywhere, a `lakefile.toml` that is missing or has a `require`, or a
+  `lake-manifest.json` whose packages list is not empty, also when the spec lint is gone. Control c129 (l2).
+
 - **Spec checkers against a hostile spec.** `prover/FvSpecCheck.lean` and `prover/FvMutCheck.lean` are elaborated
   against the toolchain alone and import the Challenge at run time; their inputs are JSON values, never Lean source,
   and every name they are given must be a plain dotted identifier (no `«»`, space, quote or line end; the patterns end
@@ -107,11 +172,13 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
     invocation (spec or solution: Lake runs what a spec holds, a `lakefile.lean` or an `#eval`, at the first build),
     and again first in both spec stages, over every `.lean` file of the trusted tree (outside `.lake`), comments removed: it refuses `import Lean*` and `import Lake*`, `#eval`, `#exit`, `run_cmd`,
     `run_elab`, `run_meta`, `initialize`, `builtin_initialize`, `set_option debug.*`, `skipKernelTC`,
-    `implemented_by`, `extern`, `unsafe`, and every syntax declaration (`syntax`, `macro`, `macro_rules`, `elab`,
+    `implemented_by`, `extern`, `unsafe`, `computed_field` (its function is the author's logic under a type, with no `def` the
+    mutation generator reads), and every syntax declaration (`syntax`, `macro`, `macro_rules`, `elab`,
     `elab_rules`, `notation`, `infix`, `infixl`, `infixr`, `prefix`, `postfix`, `declare_syntax_cat`). A finding is
     `SPEC-LINT <file>:<line>: <what>`: nothing is built, both spec stages are ERROR with these lines as their log,
-    every other audit stage reads `not run: spec lint refused` (SKIP), and the gate is ERROR, exit 3. It fails closed: a line whose comments cannot be told
-    from its strings (a comment marker after a string quote, a string left open) is a finding. The lakefile is the
+    every other audit stage reads `not run: spec lint refused` (SKIP), and the gate is ERROR, exit 3. Comments are found by
+    `scripts/lean_lex.py`, which reads a subset of Lean 4.36's lexical forms; every form the reviews found Lean
+    to read otherwise is a finding. The lakefile is the
     spec author's too and steers the build: a `lakefile.lean` is refused (Lake runs it), a `lakefile.toml` may hold
     only `name`, `version`, `defaultTargets` and `[[lean_lib]]` tables with `name`, `srcDir`, `roots`, `globs` (no
     `require`, no compiler options, arguments or plugins), and `lake-manifest.json` must list no package. An honest spec
