@@ -1177,7 +1177,7 @@ else r+="(red k) the red patch did not apply; "; fi
 # open, a link: findings.
 r+="$lwhy"
 LT="$W/lint"; mkdir -p "$LT/bad/SM" "$LT/ok" "$LT/amb"
-for d in bad ok amb; do printf 'name = "x"\n\n# a comment: require\n[[lean_lib]]\nname = "X"\nsrcDir = "."\n' > "$LT/$d/lakefile.toml"; done
+for d in bad ok amb; do printf 'name = "x"\n\n# a comment: require\n[[lean_lib]]\nname = "X"\nsrcDir = "."\nroots = ["A", "SM"]\n' > "$LT/$d/lakefile.toml"; done
 lint1() { printf '%b' "$2" > "$LT/bad/SM/$1.lean"; }
 lint1 A 'import Lean.Elab\n'; lint1 B 'import SM.Model\n#eval 1\n'; lint1 C 'run_cmd pure ()\n'; lint1 D 'run_elab pure ()\n'; lint1 E 'run_meta pure ()\n'
 lint1 F 'initialize pure ()\n'; lint1 G 'builtin_initialize pure ()\n'; lint1 H 'set_option debug.skipKernelTC true in\ntheorem t : True := trivial\n'

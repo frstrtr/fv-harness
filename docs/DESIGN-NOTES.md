@@ -184,7 +184,9 @@ that gap:
 - It runs with a **fixed seed** (`[fuzz] retain_seed`, default 1; 0, which would be random, is
   refused), an **execution budget** (`retain_runs`, default 200000), value profiling and
   `-reload=0`, and keeps the first input that hits each class. Python runs with fixed string
-  hashing. The same binary, corpus, seed and budget give the same retained set.
+  hashing. The retained set can still differ between two runs with the same binary, corpus, seed and
+  budget: in one measurement of a Go target, two such runs kept 23 and 25 inputs. The seed fixes
+  libFuzzer's random choices, not every signal that steers it. `fuzz.json` lists the hashes of each run's set.
 - The **verdict binary** then replays the retained inputs, and any input on which the generation
   itself stopped (libFuzzer's crash, timeout, OOM or leak artifact: such an input was never
   compared), under the rules of the corpus replay: a finding is FAIL with the reproducer kept, and

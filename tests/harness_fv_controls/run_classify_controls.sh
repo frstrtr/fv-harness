@@ -40,7 +40,7 @@
 #                      only with the empty input and a 1-execution campaign (which never reaches that class):
 #                      the retention pass keeps an input of the class and the verdict binary's replay FAILs
 #                      ("retention replay ... oracle/implementation mismatch"), reproducer kept. Run three times:
-#                      the same retained set and the same reproducer each time (the pass is deterministic)
+#                      the same retained set and the same reproducer each time (this target; a set can vary, docs/DESIGN-NOTES.md)
 #
 # Prints one "ID RESULT DETAIL" line per control; SKIP when a toolchain is missing (WRONG when the language
 # is in FV_REQUIRE_LANGS). Exit 0 iff none is WRONG.
@@ -179,10 +179,10 @@ if [ "$have_py" = 1 ]; then
   campaign c75b_raise_drift python "$X" impl-drift diff_risk "$LOCK" "$LEAN" --runs 130000 --time 1200; rcb2=$?; jb2="$OUT/c75b_raise_drift/run/fuzz.json"
   W="$OUT/c75b_raise/run/fuzz-diff_risk"
   leak=$(grep -lE 'fv_classify|fv_sink|FV_CLASSIFY|classes\.py' "$W" "$ROOT/fuzz/python/fv_diff.py" 2>/dev/null | tr '\n' ' ')
-  X="$OUT/ex75d"; copy_example "$P" "$X"; M="$OUT/c75d-imports.log"; : > "$M"
+  X="$OUT/ex75d"; copy_example "$P" "$X"; M="$OUT/c75d_imports/run/tmp/imports.log"   # in the run: the jail shows nothing else writable
   { printf 'import sys as _s\nopen(%s, "a").write(_s.argv[0] + "\\n")\n' "'$M'"; cat "$P/impl/risk.py"; } > "$X/impl/risk.py"
   campaign c75d_imports python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000; rcd=$?; jd="$OUT/c75d_imports/run/fuzz.json"
-  n_v=$(grep -c 'fv_diff.py\|fuzz-diff_risk' "$M"); n_c=$(grep -c 'fv_classify' "$M")
+  n_v=$(grep -c 'fv_diff.py\|fuzz-diff_risk' "$M" 2>/dev/null); n_c=$(grep -c 'fv_classify' "$M" 2>/dev/null); n_v=${n_v:-0}
   X="$OUT/ex75f"; copy_example "$P" "$X"
   cat >> "$X/fuzz/classes.py" <<'PYEOF'
 

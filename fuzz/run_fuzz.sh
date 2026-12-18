@@ -476,10 +476,31 @@ fv_jail_py() { local py v h; py=$(fv_jail_opt "$1" "$2"); [ -n "$py" ] || return
   if [ -f "$v/pyvenv.cfg" ]; then h=$(sed -n 's/^home *= *//p' "$v/pyvenv.cfg" | head -1); h=$(fv_jail_if "${h:+$(dirname -- "$h")}")
     printf '%s' "$v${h:+:$h}"
   else printf '%s' "$py"; fi; }
+fv_jail_real() { [ -z "$1" ] || realpath -e -- "$1" 2>/dev/null || :; }   # the file a path names, links resolved, or nothing
+# fv_jail_given WHAT PATH: a file or directory this run was given (the implementation, an absolute path in a CMake
+# definition): bound at its physical path. One that holds a masked tree or FV_ROOT would open it to the code under
+# test: refused by name below.
+JAIL_GIVEN=(); jailbad=""
+fv_jail_given() { local r t; r=$(fv_jail_real "$2"); { [ -f "$r" ] || [ -d "$r" ]; } || return 0
+  for t in /home /root /run /var /tmp "$(realpath -m -- "$FV_ROOT")"; do
+    case "$t/" in "${r%/}"/*) jailbad+="${jailbad:+; }$1 $2 holds $t, which the fuzz jail hides: give the directory itself"; return 0 ;; esac
+  done
+  JAIL_GIVEN+=("$r"); }
+# The implementation: --impl-dir, or the default beside the CMake directory (a missing one is an ERROR below, by name).
+case "$lang" in evm|tron-tvm|ton-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
+# Resolved once, here, to its physical path: the jail, every build below, the classify build, the worker bundle and the
+# record all use this value.
+[ ! -d "$SRC_IMPL_DIR" ] || SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" && pwd -P)"
+fv_jail_given "the implementation directory" "$SRC_IMPL_DIR"
+read -r -a jargs <<< "${FV_CMAKE_ARGS:-}"   # the CMake definitions, as the build reads them (site, then command line)
+for ja in "${jargs[@]}" "${cli_cmake_args[@]}"; do
+  IFS=';' read -r -a jparts <<< "${ja#*=}"
+  for jp in "${jparts[@]}"; do case "$jp" in /*) fv_jail_given "the path in the CMake definition ${ja%%=*}" "$jp" ;; esac; done
+done
 FV_JAIL_RW=$(fv_jail_abs "$RUN" "$corpus")
 IFS=: read -r -a JPY <<< "$(fv_jail_py FV_PY "$FV_ROOT/py/venv/bin/python"):$(fv_jail_py FV_TON_PY "$FV_ROOT/ton/venv/bin/python")"
 FV_JAIL_RO=$(fv_jail_abs "$FV_HARNESS_DIR" "$HERE" "$proj" "$cmake_dir" "$(fv_jail_if "${ELAN_HOME:-}")" "$(fv_jail_if "$LEAN_TC")" \
-  "$(fv_jail_if "${impl:-}")" \
+  "${JAIL_GIVEN[@]}" \
   "$(fv_jail_opt FV_GO_HOME "$FV_ROOT/go-${FV_GO_VERSION:-}")" "$(fv_jail_opt FV_RUST_HOME "$FV_ROOT/rust")" \
   "$(fv_jail_opt FV_TRON_TVM_HOME "$FV_ROOT/tron-tvm")" "$(fv_jail_opt FV_TON_TVM_HOME "$FV_ROOT/ton")" \
   "$(fv_jail_opt FV_TON_TVM_SRC_CACHE "$FV_ROOT/ton/src-cache")" "$(fv_jail_opt FV_JDK21_HOME "$FV_ROOT/jdk-${FV_JDK21_VERSION:-}")" \
@@ -487,6 +508,8 @@ FV_JAIL_RO=$(fv_jail_abs "$FV_HARNESS_DIR" "$HERE" "$proj" "$cmake_dir" "$(fv_ja
   "$(fv_jail_opt FV_KOTLINC_HOME "$FV_ROOT/kotlinc-${FV_KOTLINC_VERSION:-}")" \
   "$(fv_jail_opt FV_NODE_HOME "$FV_ROOT/node-${FV_NODE_VERSION:-}")" "$(fv_jail_opt FV_NPM_CACHE "$FV_ROOT/npm-cache")" \
   "$(fv_jail_if "$FV_ROOT/evm")" "$(fv_jail_if "${FV_SOLC:-}")" "$(fv_jail_if "${FV_TRON_SOLC:-}")" \
+  "$(fv_jail_real "${FV_SOLC:-$FV_ROOT/evm/solc-${FV_SOLC_VERSION:-}}")" \
+  "$(fv_jail_real "${FV_TRON_SOLC:-${FV_TRON_TVM_HOME:-$FV_ROOT/tron-tvm}/tron-solc-${FV_TRON_SOLC_VERSION:-}}")" \
   "$(fv_jail_if "$FV_ROOT/py")" "${JPY[@]}" "$(fv_jail_if "${FV_BUILD_SYSROOT:-}")" "$(fv_jail_if "${FV_TEST_HOOK_TOOL_DIR:-}")")
 export FV_JAIL_RO FV_JAIL_RW
 ENV_JSON=$(jq -c --arg t "$TMPDIR" '.tmpdir = $t' <<< "$ENV_JSON")
@@ -498,6 +521,7 @@ if [ -n "$cpuw" ]; then   # before anything is built; verdict() is defined furth
   echo "ERROR: CONFIG FAIL: $cpuw" >&2; exit 3
 fi
 jailw=$( (offjail_args) 2>&1 > /dev/null ) || jailw="${jailw:-the paths of the fuzz jail cannot be bound}"
+[ -z "$jailbad" ] || jailw="$jailbad"
 if [ -n "$jailw" ]; then   # a path the jail must bind does not exist: no lane would run as configured
   jq -n --arg d "CONFIG FAIL: $jailw" --argjson env "$ENV_JSON" '{verdict: "ERROR", exit: 3, detail: $d, env: $env}' > "$RUN/fuzz.json"
   echo "ERROR: CONFIG FAIL: $jailw" >&2; exit 3
@@ -622,6 +646,14 @@ verdict() { # verdict EXIT VERDICT DETAIL
 [ -z "$BAD_LIMIT" ] || verdict 3 ERROR "fv.toml: limits must be positive whole numbers (0 disables a limit; len_control may be 0): ${BAD_LIMIT% }"
 [ -z "$BAD_RETAIN" ] || verdict 3 ERROR "fv.toml: retain_runs must be a whole number below 2^31 (0 skips retention) and retain_seed one from 1 to 2^32-1 (0 would be random): ${BAD_RETAIN% }"
 
+# The host guards (FV_GUARDS=1) in a local worker: it runs in the fuzz jail, where the default readings see no chain
+# node (no network), no NTP state (no D-Bus) and no inference process (its own PID namespace, which would read as calm).
+# Refused here by its cause, unless the caller gives all three readings as commands that work in the jail.
+if [ "${FV_GUARDS:-0}" = 1 ] && [[ "$remote" == local:* ]]; then
+  gmiss=""; for v in FV_GUARD_TRON_CMD FV_GUARD_NTP_CMD FV_GUARD_INFER_CMD; do [ -n "${!v:-}" ] || gmiss+="$v "; done
+  [ -z "$gmiss" ] || verdict 2 BLOCKED "FV_GUARDS=1 with --remote $remote: the guards read the host (the chain node over the network, NTP, the host's processes), and a local worker runs in the fuzz jail, which has no network and shows none of them. Use --remote ssh:NAME:K for a guarded worker, or leave FV_GUARDS unset (not set: ${gmiss% })"
+fi
+
 # 0b. The Lean toolchain the oracle is built with, by tree digest (FV_LEAN_TC_TREE_SHA256 in config/hosts.env).
 env_tree lean "$LEAN_TC" "${FV_LEAN_TC_TREE_SHA256:-}"
 
@@ -705,10 +737,8 @@ fi
 # recorded whatever its name; only the campaign's persisted corpus (which the campaign writes) is left out, by exact
 # path. A link or any other non-regular entry in either directory is ERROR, and so is a missing implementation
 # directory. The builds write to $RUN only; Python runs with -B, so it writes no bytecode next to the sources.
-case "$lang" in evm|tron-tvm|ton-tvm) SRC_IMPL_DIR="${impl:-$cmake_dir/../contract}" ;; *) SRC_IMPL_DIR="${impl:-$cmake_dir/../impl}" ;; esac
 [ -d "$SRC_IMPL_DIR" ] || verdict 3 ERROR "the implementation directory $SRC_IMPL_DIR does not exist (--impl-dir)"
-SRC_IMPL_DIR="$(cd "$SRC_IMPL_DIR" && pwd -P)"   # the one physical directory every build below uses and the record names
-impl="$SRC_IMPL_DIR"
+impl="$SRC_IMPL_DIR"   # the physical directory resolved with the jail's paths, above
 src_json() { # src_json: {impl_dir, impl: {rel: sha256}, binding_dir, binding: {rel: sha256}, excluded, refused}
   python3 -I "$HERE/../scripts/source_digests.py" --impl-dir "$SRC_IMPL_DIR" --binding-dir "$cmake_dir" --exclude "$corpus"
 }
@@ -993,7 +1023,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     # The labels-only replay (fuzz/python/fv_classify.py): its own wrapper, never the implementation.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"
-      # Fixed string hashing (PYTHONHASHSEED=0), so the retention pass is reproducible; every other PYTHON*
+      # Fixed string hashing (PYTHONHASHSEED=0), so that the retained set does not also vary with it; every other PYTHON*
       # variable of the caller is removed (-s -P instead of -I, which would also ignore PYTHONHASHSEED).
       printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_HARNESS_PY= FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -s -P %q "$@"\n' \
         "$bnd" "$so" "$cmake_dir/classes.py" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
@@ -2177,8 +2207,9 @@ ton_tvm_observed
 # campaign generated can be missing from it. The classify build (oracle only, never the implementation)
 # runs as a fuzzer from the corpus with a FIXED seed and an execution budget ([fuzz] retain_runs, default
 # 200000; retain_seed, default 1), with value profiling (it steers toward the equalities the classes
-# test), and keeps the first input per class (FV_CLASSIFY_RETAIN). The same seed, budget, binary and
-# corpus give the same retained set. Then the VERDICT binary replays those inputs, under the rules of the
+# test), and keeps the first input per class (FV_CLASSIFY_RETAIN). The same seed, budget, binary and corpus need not
+# give the same retained set (measured: 23 and 25 inputs in two runs of one binary); fuzz.json records the
+# set's hashes. Then the VERDICT binary replays those inputs, under the rules of the
 # corpus replay: a finding is FAIL with the reproducer kept, an executor failure is ERROR. Retention only
 # adds compared inputs; it never removes one. On the gate only, after the campaign's verdict. A classify
 # build without retention support (an older vendored fv_classify.hpp), or a generation that did not

@@ -25,7 +25,11 @@
 #   (i) the local worker's output path: with --remote local:2, an implementation that writes a file into the run's
 #       directory outside the worker's own (remote-local) and plants a symbolic link to a host file in out/, both only in
 #       a bundle worker (FV_FUZZ_ARTIFACT_DIR under remote-local/; the local job may write the run): the run is
-#       ERROR (exit 3), the gate names the refused out/, and the file is not on the host.
+#       ERROR (exit 3), the gate names the refused out/, and the file is not on the host;
+#   (j) projects copied outside the harness tree, run without --impl-dir: a C++ one with its implementation in ../impl,
+#       and a header from a directory given by a CMake definition, PASSes; an EVM one with its contract in ../contract
+#       PASSes (SKIP without solc or Rust, unless FV_REQUIRE_LANGS names evm); without ../impl the run is ERROR and
+#       names the missing directory; --impl-dir FV_ROOT, which holds what the jail hides, is refused (CONFIG FAIL).
 # Red (before the fuzz jail): capped_off is `bwrap --dev-bind / / --unshare-net`: (a) lists the host's sockets, (b)
 # writes the home, /tmp and harness probes, (e) finds --dev-bind. Red (the jail without the local worker in it): (e)
 # finds the local worker run by plain `capped`, outside the jail; (g) --remote local:2 FAILs (the worker sees the
@@ -195,8 +199,40 @@ fi
 rh=0; hout=$(FV_JAIL_RO="$ROOT:$W/no-such-dir" capped_off sh -c 'echo ran' 2>&1) || rh=$?
 [ $rh -eq 125 ] && ! grep -qx ran <<< "$hout" && grep -qF "$W/no-such-dir" <<< "$hout" \
   || why+="(h) capped_off with a missing FV_JAIL_RO path: exit $rh [$(tr '\n' ' ' <<< "$hout" | cut -c1-160)], expected 125, nothing run, the path named; "
+# (j) projects outside the harness tree, without --impl-dir.
+jtx=""
+jrun() { # jrun TAG LANG LEAN LOCK TARGET RUNS [ARG...]: one campaign of the copied project $W/j-TAG/p, no --impl-dir
+  local d="$W/j-$1" l="$2" lean="$3" lk="$4" t="$5" n="$6"; shift 6
+  cp -r "$lean" "$d/lean" && rm -rf "${d:?}/lean/.lake"
+  "$ROOT/fuzz/run_fuzz.sh" --lang "$l" --lean-project "$d/lean" --lock "$lk" --cmake-dir "$d/p/fuzz" --target "$t" \
+    --no-merge --out "$d/run" --runs "$n" --jobs 1 "$@" > "$d/run_fuzz.out" 2>&1; }
+jv() { jq -r "\"\(.verdict) \(.detail // \"\")\"" "$W/j-$1/run/fuzz.json" 2>/dev/null | cut -c1-200; }
+C="$ROOT/fixtures/conservation_cpp"; mkdir -p "$W/j-cpp/p" "$W/j-none/p" "$W/j-holds/p" "$W/j-deps"
+cp -r "$C/fuzz" "$C/impl" "$W/j-cpp/p/"; cp -r "$C/fuzz" "$W/j-none/p/"; cp -r "$C/fuzz" "$W/j-holds/p/"
+printf '// c172 (j)\n' > "$W/j-deps/fv_c172_dep.hpp"
+sed -i 's|^#pragma once$|#pragma once\n#include "fv_c172_dep.hpp"|' "$W/j-cpp/p/fuzz/binding.hpp"
+sed -i 's|^  INCLUDE_DIRS "${IMPL_DIR}")$|  INCLUDE_DIRS "${IMPL_DIR}" "${C172_DEPS}")|' "$W/j-cpp/p/fuzz/CMakeLists.txt"
+if ! grep -q fv_c172_dep "$W/j-cpp/p/fuzz/binding.hpp" || ! grep -q C172_DEPS "$W/j-cpp/p/fuzz/CMakeLists.txt"; then
+  why+="(j) the project outside the harness was not made (the fixture changed?); "
+else
+  cl=("$ROOT/fixtures/conservation" "$ROOT/locks/conservation.sha256" diff_transfer)
+  jrun cpp cpp "${cl[@]}" 3000 --cmake-arg "-DC172_DEPS=$W/j-deps"; rj=$?
+  [ $rj -eq 0 ] && [[ "$(jv cpp)" == PASS* ]] && jtx+=" ../impl (and a CMake definition's directory) PASS;" || why+="(j) ../impl: exit $rj [$(jv cpp)]; "
+  jrun none cpp "${cl[@]}" 1000; rj=$?
+  [ $rj -eq 3 ] && [[ "$(jv none)" == "ERROR the implementation directory "*"/j-none/p/fuzz/../impl does not exist"* ]] && jtx+=" no ../impl: ERROR, named;" \
+    || why+="(j) no ../impl: exit $rj [$(jv none)], expected 3, ERROR naming it; "
+  jrun holds cpp "${cl[@]}" 1000 --impl-dir "$FV_ROOT"; rj=$?
+  [ $rj -eq 3 ] && [[ "$(jv holds)" == "ERROR CONFIG FAIL: the implementation directory "*"which the fuzz jail hides"* ]] && jtx+=" --impl-dir FV_ROOT: refused;" \
+    || why+="(j) --impl-dir FV_ROOT: exit $rj [$(jv holds)], expected 3, CONFIG FAIL; "
+fi
+if [ -x "${FV_SOLC:-$FV_ROOT/evm/solc-${FV_SOLC_VERSION:-}}" ] && [ -d "${FV_RUST_HOME:-$FV_ROOT/rust}" ]; then
+  E="$ROOT/examples/risk-limit-evm"; mkdir -p "$W/j-evm/p"; cp -r "$E/fuzz" "$E/contract" "$W/j-evm/p/"
+  jrun evm evm "$ROOT/examples/risk-limit/lean" "$ROOT/locks/risk-limit.sha256" diff_risk 2000; rj=$?
+  [ $rj -eq 0 ] && [[ "$(jv evm)" == PASS* ]] && jtx+=" ../contract (evm) PASS;" || why+="(j) ../contract (evm): exit $rj [$(jv evm)]; "
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" evm "* ]]; then why+="(j) evm is required and its toolchain is missing; "
+else jtx+=" ../contract SKIP (no solc or Rust);"; fi
 if [ -z "$why" ]; then
-  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed; (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR"
+  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed; (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR; (j) projects outside the harness, no --impl-dir:$jtx"
 else
   echo "c172_fuzz_jail WRONG $why"; exit 1
 fi

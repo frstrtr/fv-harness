@@ -139,22 +139,28 @@ fake_guards() { # fake_guards DIR : start the ticker, export FV_GUARD_* pointing
 stop_fake() { touch "$1/stop"; wait "$TICKER" 2>/dev/null; unset FV_GUARDS $(compgen -e | grep '^FV_GUARD_'); }
 
 # --- c45: a pause longer than the per-input timeout
+# First: the guards with none of their readings given. The jail has no network, so the run is refused before any build,
+# and the detail names that cause.
+FV_GUARDS=1 campaign c45_no_readings --jobs 1 --remote local:1 --runs 1000; nrc=$?; NJ="$OUT/c45_no_readings/run/fuzz.json"; nd=ok
+[ $nrc -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | startswith("FV_GUARDS=1 with --remote local:1") and contains("fuzz jail, which has no network"))' "$NJ" > /dev/null \
+  && [ ! -e "$OUT/c45_no_readings/run/build" ] || nd="exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
 F45="$OUT/c45-fake"; fake_guards "$F45"
-campaign c45_pause --jobs 1 --remote local:1 --runs 400000 & cpid=$!
+# The worker and its guard run in the jail: the tool-directory hook binds the fake readings into it, read-only.
+FV_TEST_HOOK_TOOL_DIR="$F45" campaign c45_pause --jobs 1 --remote local:1 --runs 400000 & cpid=$!
 RO="$OUT/c45_pause/run/remote-local/bundle/out"
 for i in $(seq 1 300); do [ -s "$RO/pids" ] && break; sleep 1; done
 sleep 2; echo no > "$F45/ntp"                                   # chain bad -> PAUSE
 for i in $(seq 1 30); do grep -q '"PAUSE"' "$RO/pauses.jsonl" 2>/dev/null && break; sleep 1; done
 sleep 25; echo yes > "$F45/ntp"                                 # held 25 s > timeout 10 s, then RESUME
 wait "$cpid"; prc=$?; stop_fake "$F45"; J="$OUT/c45_pause/run/fuzz.json"
-if [ $prc -eq 0 ] && jq -e '.verdict == "PASS" and .total_executions >= 400000
+if [ "$nd" = ok ] && [ $prc -eq 0 ] && jq -e '.verdict == "PASS" and .total_executions >= 400000
      and ([.workers[] | select(.remote) | .batches[] | select(.ended == "paused" and .exit == 72)] | length) >= 1
      and ([.workers[] | select(.remote) | .batches | length] | max) >= 2
      and ([.remote.pauses[] | .event] | index("PAUSE") != null and index("RESUME") != null)' "$J" > /dev/null \
    && ! grep -q 'libFuzzer: timeout' "$OUT/c45_pause/run/campaign.log"; then
-  echo "c45_pause_no_hang OK paused 25 s (timeout 10 s): PASS, no HANG; remote batches $(jq -r '[.workers[] | select(.remote) | .batches[] | "\(.ended)/\(.exit)"] | join(",")' "$J"); $(jq -r .total_executions "$J") post-replay executions >= 400000"
+  echo "c45_pause_no_hang OK paused 25 s (timeout 10 s): PASS, no HANG; remote batches $(jq -r '[.workers[] | select(.remote) | .batches[] | "\(.ended)/\(.exit)"] | join(",")' "$J"); $(jq -r .total_executions "$J") post-replay executions >= 400000; guards without readings in a local worker: BLOCKED before any build, the jail named"
 else
-  echo "c45_pause_no_hang WRONG exit=$prc $(jq -c '{verdict, detail, total_executions, b: [.workers[]? | select(.remote) | .batches[]? | {ended, exit}], ev: [.remote.pauses[]?.event]}' "$J" 2>/dev/null)"; fails=1
+  echo "c45_pause_no_hang WRONG no-readings=[$nd] exit=$prc $(jq -c '{verdict, detail, total_executions, b: [.workers[]? | select(.remote) | .batches[]? | {ended, exit}], ev: [.remote.pauses[]?.event]}' "$J" 2>/dev/null)"; fails=1
 fi
 
 # --- c46: ssh transport against a test-only sshd on 127.0.0.1

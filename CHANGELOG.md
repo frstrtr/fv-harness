@@ -86,6 +86,23 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   fee that is wrong when the probe runs outside the jail; (i) a bundle worker that writes the run's directory and
   plants a link in its out/, which must end ERROR with nothing written on the host.
 
+  What a run is given is bound too, each at its physical path and read-only: the implementation directory (`--impl-dir`,
+  or the default beside the CMake directory, `../impl` or `../contract`), every absolute path in a CMake definition, and
+  the Solidity compiler's file when its configured path is a link. A missing implementation directory is an ERROR that
+  names it. One that contains FV_ROOT or a masked directory (`/home`, `/tmp`, ...) is refused (CONFIG FAIL), since
+  binding it would show the code under test what the jail hides. Control c172 (j) runs projects outside the harness
+  tree without `--impl-dir`.
+
+  The host guards (`FV_GUARDS=1`) read the chain node over the network, the NTP state and the host's processes, and the
+  jail shows none of them to a local worker. `--remote local:K` with `FV_GUARDS=1` is therefore BLOCKED before any
+  build, and the message names that cause, unless `FV_GUARD_TRON_CMD`, `FV_GUARD_NTP_CMD` and `FV_GUARD_INFER_CMD` are
+  all set. Guarded workers belong on `--remote ssh:NAME:K`. Control c45.
+
+- **The class-guided retained set can vary between runs.** The notes said that the same binary, corpus, seed and budget
+  give the same set. They need not: two such runs of one Go target kept 23 and 25 inputs. `fuzz.json` lists each run's
+  set by hash, as before, and every input of the set is replayed by the verdict binary. A finding on a retained input is
+  still FAIL, so a defect that only retention reaches can be found by one run and missed by another.
+
 - **The Lake configuration is the gate's own check, not only the spec lint's.** `lake comparator` resolves the
   workspace (`lake env`) in Lake's sandbox with the network, and that step loads the project's configuration: a
   `lakefile.lean` is Lean code Lake elaborates there, and a `require` or a manifest package is fetched. Right after

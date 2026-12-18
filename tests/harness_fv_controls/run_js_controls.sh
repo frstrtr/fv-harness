@@ -391,17 +391,25 @@ tf=$(grep -h 'c106 tamper' "$OUT/c106f_jz_changed/run/"*.log 2>/dev/null | head 
 [ -n "$tf" ] || { [ $rc -eq 3 ] && jq -e '.detail | contains("Jazzer.js tree") and contains("changed during the campaign")' "$j" > /dev/null; } \
   || r+="(f) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)] [$(grep -h 'c106 tamper' "$OUT/c106f_jz_changed/run/"*.log 2>/dev/null | head -1)]; "
 NC="$OUT/c106g-node"; rmrf "$NC"; { cp -a "$ND/." "$NC/" && chmod -R u+w "$NC"; } || se+="(g) setup: the Node.js tree could not be copied; "; tamper "$OUT/c106g-impl" node
+g0=$(sha "$NC/CHANGELOG.md")
 FV_NODE_HOME="$NC" jsrun c106g_node_changed "$OUT/c106g-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c106g_node_changed/run/fuzz.json"
 tg=$(grep -h 'c106 tamper' "$OUT/c106g_node_changed/run/"*.log 2>/dev/null | head -1)
-[ -z "$tg" ] || se+="(g) setup: the implementation's write failed [$tg]; "
-[ -n "$tg" ] || { [ $rc -eq 3 ] && jq -e '.detail | contains("Node.js tree") and contains("changed during the campaign")' "$j" > /dev/null \
+{ [ $rc -eq 0 ] && [[ "$tg" == *EROFS* ]] && [ -n "$g0" ] && [ "$(sha "$NC/CHANGELOG.md")" = "$g0" ]; } \
+  || r+="(g) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)] write=[$tg] tree file $([ "$(sha "$NC/CHANGELOG.md")" = "$g0" ] && echo unchanged || echo changed); "
+# (g2) the same file changed from outside the jail, once the run has passed its first checks and replays the corpus
+rm -rf "${OUT:?}/c106g2_node_changed_host"
+( for k in $(seq 3000); do [ -s "$OUT/c106g2_node_changed_host/run/replay.log" ] && { echo >> "$NC/CHANGELOG.md"; break; }; sleep 0.2; done ) & gp=$!
+FV_NODE_HOME="$NC" jsrun c106g2_node_changed_host "$X/impl" "" "" -- --runs 300000; rc=$?; j="$OUT/c106g2_node_changed_host/run/fuzz.json"
+kill "$gp" 2>/dev/null; wait "$gp" 2>/dev/null
+[ "$(sha "$NC/CHANGELOG.md")" != "$g0" ] || se+="(g2) setup: the Node.js tree was not changed; "
+{ [ $rc -eq 3 ] && jq -e '.detail | contains("Node.js tree") and contains("changed during the campaign")' "$j" > /dev/null \
   && jq -e '.env.trees.node.match == "yes"' "$j" > /dev/null; } \
-  || r+="(g) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)] [$(grep -h 'c106 tamper' "$OUT/c106g_node_changed/run/"*.log 2>/dev/null | head -1)]; "
+  || r+="(g2) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)]; "
 rmrf "$NC"
 if [ -n "$se" ]; then
   echo "c106_js_pins ERROR $se"; fails=1
 elif [ -z "$r" ]; then
-  echo "c106_js_pins OK (a) Node tree, (b) Jazzer.js node_modules other than the pin: ERROR before any build; (c) own fuzz target: ERROR; (d) a throwing implementation: FAIL [$(jq -r '.detail | .[0:80]' "$OUT/c106d_throws/run/fuzz.json")]; (e) a lock integrity the cache does not hold: ERROR before any build (npm's check); changed while running: (f) the Jazzer.js tree, (g) the Node.js tree: ERROR [$(jq -r '.detail | .[0:70]' "$OUT/c106g_node_changed/run/fuzz.json")]"
+  echo "c106_js_pins OK (a) Node tree, (b) Jazzer.js node_modules other than the pin: ERROR before any build; (c) own fuzz target: ERROR; (d) a throwing implementation: FAIL [$(jq -r '.detail | .[0:80]' "$OUT/c106d_throws/run/fuzz.json")]; (e) a lock integrity the cache does not hold: ERROR before any build (npm's check); changed while running: (f) the Jazzer.js tree, (g2) the Node.js tree, from outside the jail: ERROR [$(jq -r '.detail | .[0:70]' "$OUT/c106g2_node_changed_host/run/fuzz.json")]; (g) the implementation's own write into the Node.js tree: refused by the jail (EROFS), the tree unchanged"
 else
   echo "c106_js_pins WRONG $r"; fails=1
 fi
@@ -481,7 +489,7 @@ if want c107 || want c107b; then
 # Code Jazzer.js would not instrument. Each implementation carries a probe: at load it records whether its own function
 # fvProbe was compiled with Jazzer.js's coverage counter calls (the CommonJS hook's Fuzzer.coverageTracker.incrementCounter,
 # the ES module loader's __jazzer_cov), in PROBE/<case>-<pid>.
-P="$OUT/c107b-probe"; rmrf "$P"; mkdir -p "$P"; r=""; se=""
+P="$OUT/c107b_a_js/run/tmp"; r=""; se=""   # the probe writes into (a)'s own run: the jail shows it nothing else writable
 pcjs() { printf '{ const fvFs = require("fs"); function fvProbe(x) { if (x > 1) { return 2; } return 1; }\n  fvFs.writeFileSync(%s + "/%s-" + process.pid, /Fuzzer\\.coverageTracker\\.incrementCounter|__jazzer_cov/.test(fvProbe.toString()) ? "instrumented" : "not-instrumented"); }\n' "'$P'" "$1"; }
 body() { grep -v '^"use strict";' "$X/impl/risk.js"; }
 esm() { body | sed 's|^module.exports = { step };$|export { step };|'; }
@@ -619,7 +627,8 @@ fi
 
 # --- c152 ---
 if want c152; then
-P="$OUT/c152-plant"; rmrf "$P"; mkdir -p "$P/probe" "$P/np/fv-planted" "$P/home/.node_modules/fv-planted" "$P/home/.node_libraries/fv-planted-lib"
+# The probe writes into (a)'s own run ($Q): the jail shows it nothing else writable, and none of the planted files.
+P="$OUT/c152-plant"; Q="$OUT/c152a_env/run/tmp/c152-probe"; rmrf "$P"; mkdir -p "$P/np/fv-planted" "$P/home/.node_modules/fv-planted" "$P/home/.node_libraries/fv-planted-lib"
 # The canary: any code of it that runs leaves a file in $P.
 printf 'require("fs").writeFileSync(%s + "/ran-node-options-" + process.pid, "x");\n' "'$P'" > "$P/node-options.js"
 canary() { printf 'require("fs").writeFileSync(%s + "/ran-%s-" + process.pid, "x"); module.exports = 1;\n' "'$P'" "$2" > "$1"; }
@@ -632,7 +641,8 @@ V="$OUT/c152-impl"; rmrf "$V"; cp -r "$X/impl" "$V"
   printf '  try { require("fv-planted"); planted = "loaded"; } catch (e) { planted = e.code || String(e); }\n'
   printf '  try { require("#fv-planted"); planted += " #loaded"; } catch (e) { planted += " #" + (e.code || String(e)); }\n'
   printf '  try { require("fv-planted-lib"); planted += " lib-loaded"; } catch (e) { planted += " lib-" + (e.code || String(e)); }\n'
-  printf '  fs.writeFileSync(%s + "/probe/" + process.pid + ".json", JSON.stringify({ env: Object.keys(process.env).sort(), execArgv: process.execArgv,\n' "'$P'"
+  printf '  fs.mkdirSync(%s, { recursive: true });\n' "'$Q'"
+  printf '  fs.writeFileSync(%s + "/" + process.pid + ".json", JSON.stringify({ env: Object.keys(process.env).sort(), execArgv: process.execArgv,\n' "'$Q'"
   printf '    home: os.homedir(), paths: require.resolve.paths("fv-planted"), planted })); }\n'
   grep -v '^"use strict";' "$X/impl/risk.js"; } > "$V/risk.js"
 r=""; se=""
@@ -643,15 +653,15 @@ env NODE_OPTIONS="--require=$P/node-options.js" NODE_PATH="$P/np" NODE_EXTRA_CA_
     npm_config_loglevel=silly npm_config_registry=http://127.0.0.1:9/ JAZZER_FV_PROBE=1 HOME="$P/home" FV_ROOT="$FV_ROOT" \
   bash -c "$(declare -f jsrun rmrf); ROOT='$ROOT' OUT='$OUT' LEAN='$LEAN' LOCK='$LOCK' X='$X'; jsrun c152a_env '$V' '' '' -- --runs 20000"; rc=$?
 j="$OUT/c152a_env/run/fuzz.json"; R="$OUT/c152a_env/run"
-np=$(ls "$P/probe" | wc -l); ran=$(ls "$P" | grep -c '^ran-')
-bad=$(cat "$P"/probe/*.json 2>/dev/null | jq -r --arg p "$P" 'select((.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | length) > 0
+np=$(ls "$Q" 2>/dev/null | wc -l); ran=$(ls "$P" | grep -c '^ran-')
+bad=$(cat "$Q"/*.json 2>/dev/null | jq -r --arg p "$P" 'select((.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | length) > 0
         or (.execArgv | length) != 3 or .execArgv[0:2] != ["--no-require-module", "--require"] or (.execArgv[2] | endswith("/fuzz/js/fv_esm_guard.js") | not) or (.home | startswith($p)) or ((.paths // []) | map(select(startswith($p))) | length) > 0
         or (.planted | test("loaded"))) | "pid-probe env=\(.env | map(select(test("^(NODE_|npm_config_|JAZZER_)"))) | join(",")) execArgv=\(.execArgv | join(" ")) home=\(.home) planted=\(.planted)"' | head -2 | tr '\n' ' ')
 silly=$(grep -c 'silly' "$R/js/npm-ci.log" 2>/dev/null); certs=$(cat "$R"/*.log "$R"/workers/*.log "$R"/classify/*.log "$R"/js/*.log 2>/dev/null | grep -c 'extra certs')
 { [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$np" -ge 1 ] && [ "$ran" -eq 0 ] && [ -z "$bad" ] \
   && [ "${silly:-1}" -eq 0 ] && [ "$certs" -eq 0 ]; } \
   || r+="(a) exit=$rc probes=$np canaries_ran=$ran [$bad] npm_silly_lines=${silly:-?} extra_certs_warnings=$certs [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
-pa="probes=$np: none saw NODE_*/npm_config_*/JAZZER_*, execArgv only the wrapper's --no-require-module --require fv_esm_guard.js, home $(cat "$P"/probe/*.json 2>/dev/null | jq -r .home | sort -u | head -1 | sed "s|^$OUT/||")"
+pa="probes=$np: none saw NODE_*/npm_config_*/JAZZER_*, execArgv only the wrapper's --no-require-module --require fv_esm_guard.js, home $(cat "$Q"/*.json 2>/dev/null | jq -r .home | sort -u | head -1 | sed "s|^$OUT/||")"
 for k in "b node_modules" "c package.json"; do
   set -- $k
   E="$OUT/c152$1-proj"; rmrf "$E"; mkdir -p "$E/p"; cp -r "$X/fuzz" "$E/p/fuzz"; cp -r "$V" "$E/p/impl"
