@@ -1,5 +1,5 @@
-# v0.4.2 reds: each new or changed control run against the code without its feature, on the gate host, cores 14-15,
-# 2026-12-09 onwards. WRONG is the expected result here, except in an entry marked "Control fault", which records a
+# v0.4.2 reds: new or changed controls run against the code without their feature, on the gate host, cores 14-15 or
+# 8-9, 2026-12-09 onwards. WRONG is the expected result here, except in an entry marked "Control fault", which records a
 # control that was itself wrong. Run directories are under FV_ROOT/runs. Lines are trimmed; "..." marks a cut.
 
 # Control fault, 2026-12-09 (c147 red, group-only variant; runs/v042-a1.mQ7X): the red variant "end only the step's
@@ -114,14 +114,17 @@ c130_spec_mutation WRONG (s) structure eta: exit=1 []; (s2) structure eta throug
 # and the controls that go with them. "Before the change" is a working state of this fix line that is not in the release
 # history; each entry says what it lacks.
 
-# c170 (both lints read comments and strings as Lean does) run before the lints' last rework, which refuses a comment or
-# string that starts right after another token.
+# c170 (both lints read comments and strings as Lean does) run before the lints' last rework, which requires a
+# declaration's name to end at whitespace or one of ( ) : { } |.
 c170_lint_lexer WRONG (X1) spec lint [SPEC-LINT clean 1 file(s)], expected its own finding /after `[a-z]+`: /; (X1) solution lint [lint clean], expected its own finding /after `[a-z]+`: /; (X2) spec lint [SPEC-LINT clean 1 file(s)], expected its own finding /after `[a-z]+`: /; ...
 
 # c171 (the sbx jail masks /run and /var) run before the mask. The names of the host's sockets are left out.
 c171_sbx_run_var WRONG (a) sockets in the jail: 37 [...]; (a) /run/docker.sock present in the jail; ... (a) /run/dbus/system_bus_socket present in the jail; (b) sockets in the jail: 37 [...]; ...
 
 # c172 (the fuzz lanes' jail) run before the local workers of --remote local:K were put into it.
+# (g) FAILs in both cases for another reason: that jail bound all of FV_ROOT read-only, so the stand-in for a host file,
+# which lies under FV_ROOT, was visible in it. Both runs stopped at the replay of the corpus, before any worker started;
+# the finding on the local worker is (e).
 c172_fuzz_jail WRONG (e) 2 finding(s): [(e4) 1918: runs the code under test outside the jail: capped bash "$RB/bundle/fv_worker.sh" ... (e5) 1918: plain capped: ...]; (g) local: exit 1, verdict FAIL [regression replay failed on the persisted corpus: oracle/implementation mismatch]; (g) remote: exit 1, verdict FAIL [...]; (i) a link planted in the local worker's out/: exit 0, verdict PASS [no mismatch], expected 3, ERROR naming out/; ...
 
 # c172 run before a worker's out/ came back through unpack_out.py and before a missing bind path was an error.

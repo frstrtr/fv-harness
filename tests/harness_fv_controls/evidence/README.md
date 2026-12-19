@@ -4,8 +4,9 @@ The v0.4.2 evidence is several runs, each kept as it was printed: one full contr
 parts at the same time, a re-run of one control group on 847c38b, and the rehearsals, the specification check and the
 two-worker campaigns named below. Every run was on one gate host (Ubuntu), on a clean deployment (`git archive` and its
 `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each run's
-harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`. Runs were on 2 reserved cores, 14-15 or
-8-9, as named below. In the files, the gate host's FV_ROOT is written as `FV_ROOT` and the home directory as `<home>`;
+harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`. The two-worker campaigns ran on such a
+deployment with three test scripts added (`two-workers.txt`). Runs were on 2 reserved cores, 14-15 or 8-9, as named
+below. In the files, the gate host's FV_ROOT is written as `FV_ROOT` and the home directory as `<home>`;
 nothing else is changed.
 
 | file | what | commit | run |
@@ -19,7 +20,7 @@ nothing else is changed.
 | `lang_rehearsal.log` | `tests/lang_rehearsal.sh`: first for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets, then again for jvm | e6bc8d7, then 4a861d3 | 2026-12-18, 18:25:00 to 19:44:56; 2026-12-19, 07:14:12 to 07:17:55; cores 8-9 |
 | `stopcheck.txt` | each of the 9 locked specs through the gate: SPEC-MUT and SPEC-SAT lines equal to v0.4.1's, the spec lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR | 847c38b | 2026-12-19, 08:48:22 to 08:59:46, cores 14-15 |
 | `two-workers.txt` | one short campaign with two workers for each language that has no such control | 4a861d3 (see the file) | 2026-12-19, 06:18:10 to 07:14:12, cores 8-9 |
-| `retained-set.txt` | four runs of the class-guided retention with one binary, corpus, seed and budget | see the file | 2026-12-18 |
+| `retained-set.txt` | four runs of the class-guided retention with one binary, corpus, seed and budget | 3fb12c5 (see the file) | 2026-12-18 |
 
 **Result: 187 controls, each OK, none skipped**; c114 found nothing new in the harness root or the caller's directory.
 The controls ran with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and
@@ -44,7 +45,7 @@ TRON-TVM group was run again on it: (3). The other 11 controls of the group were
 **The commits.** From e6bc8d7 to 4a861d3 the gate changed only in the Java/Kotlin lane of `fuzz/run_fuzz.sh` (each jail
 has its own `/tmp` and working directory), which is why the jvm rehearsal was run again; the rest of that range is
 controls and their parser, `CHANGELOG.md` and `docs/LANGUAGES.md`. The release head differs from 847c38b only in this
-directory.
+directory and in `CHANGELOG.md`.
 
 **The default implementation directory.** 1b43591, the commit that put the fuzz lanes into one jail, did not bind the
 directory of the implementation when a run does not name it with `--impl-dir`; 3fb12c5 has the same code, and 6d453f5
@@ -66,11 +67,11 @@ for each control (`env --default-signal`), so no control inherited it.
 
 ## The runs before the lints' and the jail's changes
 
-The suite was also run in full on 3f98401, with re-runs of c129 to c134 and c15 on 98f0e4c, before the changes to the
-lints, the jails and the Lake configuration rule. Its `summary.txt`, `classes-check.txt`, `rehearsal.log`,
+The suite was also run in full on 3f98401, with re-runs of c129, c130, c131, c133, c134 and c15 on 98f0e4c, before the
+changes to the lints, the jails and the Lake configuration rule. Its `summary.txt`, `classes-check.txt`, `rehearsal.log`,
 `lang_rehearsal.log`, `stopcheck.txt` and their description are those of commit cf225fa of this history.
-`run-fixes-2.log`, the runner's log of those re-runs, is kept here: it holds the green of c129 to c134 on 98f0e4c and
-their red on 33aec1c, which `red-v042.txt` names. The runner cut each result line at 2500 characters.
+`run-fixes-2.log`, the runner's log of those re-runs, is kept here: it holds the green of c129, c130, c131, c133 and
+c134 on 98f0e4c, and the red of c130 (zb) and (zc) on 33aec1c, which `red-v042.txt` names. The runner cut each result line at 2500 characters.
 
 ## The release candidate's runs
 

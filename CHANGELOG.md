@@ -65,6 +65,11 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   the solution's audit stages are SKIP. The spec lint then reads the held-out copy of the locked files, and a spec it
   refuses still ends ERROR. Control c170.
 
+- **The gate's jail shows no host socket.** `sbx` (scripts/lib.sh) masked `/home`, `/root`, `/tmp` and `/run/user`
+  only, so code of a spec or a solution could see the host's other Unix sockets under `/run` and `/var`, and a
+  read-only bind does not stop a connection to one. It now masks `/run` and `/var`. Earlier releases are affected.
+  Control c171.
+
 - **The fuzz lanes run in a jail.** `capped_off` (scripts/lib.sh) and every bwrap call of `fuzz/run_fuzz.sh` (cargo, the
   TON-TVM func and fift builds, the TRON-TVM and TON-TVM driver wrappers, the JVM and JS runs) used
   `bwrap --dev-bind / / --unshare-net`: offline, but the whole file system writable and the host's Unix sockets
@@ -344,8 +349,10 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
 - CLOSE stops at each language's fuzz-record refusal (control c165)
 - Every script the control runners start by its path in the harness (`"$ROOT/…"`) is executable, and 100755 in git in
   a checkout; hosted CI checks the same with `tests/harness_fv_controls/runner_modes.py` (control c166).
-- `tests/harness_fv_controls/evidence/red-v042.txt` lists, for each control added or changed in this release, the
-  red run on the code before the fix.
+- `tests/harness_fv_controls/evidence/red-v042.txt` holds red runs of controls added in this release or changed for a
+  fix in the gate: the control on the code before the fix, or with the fix taken out. Not every new or changed control
+  has an entry there (most controls of the Go, Java/Kotlin and JavaScript packs have none), and no red can be built for
+  c171 (d) and c172 (f).
 
 ### Go language pack
 
