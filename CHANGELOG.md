@@ -69,6 +69,10 @@ The dependency audit announced in the v0.4.1 notes is not in this release. It mo
   only, so code of a spec or a solution could see the host's other Unix sockets under `/run` and `/var`, and a
   read-only bind does not stop a connection to one. It now masks `/run` and `/var`. Earlier releases are affected.
   Control c171.
+- **The gate account must not be in the `docker` group** (`docs/USAGE.md` A1). That group controls the host, and bwrap
+  keeps the caller's groups in the jail. No jail shows the Docker socket; controls c171 (d) and c172 (f) report an
+  account in the group as WRONG. The hosted CI workflow takes the runner's user out of it and runs the suite through
+  `.github/without-docker-group.sh`.
 
 - **The fuzz lanes run in a jail.** `capped_off` (scripts/lib.sh) and every bwrap call of `fuzz/run_fuzz.sh` (cargo, the
   TON-TVM func and fift builds, the TRON-TVM and TON-TVM driver wrappers, the JVM and JS runs) used

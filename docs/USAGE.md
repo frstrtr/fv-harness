@@ -27,6 +27,7 @@ Machine sizes, minimum and recommended, and the optional GPU prover models: `doc
 | elan 4.4.0 → Lean 4.36.0 | pinned | toolchain, kernel, comparator, the bundled checkers |
 | con-leche at 5ea446d5c79d23ef1f954215d094db2162f1ab6f | built from source | `--compare` stage |
 | passwordless `sudo` for the gate account | — | a fresh network namespace for the audit |
+| the gate account is not in the `docker` group | — | that group controls the host, and a jail keeps the caller's groups; `id -nG` lists them; otherwise controls c171 and c172 are WRONG |
 | a GPU and llama.cpp | optional | the Tier-2 prover; proofs can also come from people or any other tool |
 
 ```sh
@@ -276,7 +277,9 @@ jobs:
       - run: fuzz/run_fuzz.sh --lean-project formal/my-check/lean --lock locks/my-check.sha256 --cmake-dir formal/my-check/cpp/fuzz --target diff_my_check --time 60
 ```
 
-Hosted runners have passwordless sudo, which the audit's network namespace needs. Run the A1 `bwrap`
+Hosted runners have passwordless sudo, which the audit's network namespace needs. Their user is in the `docker`
+group: this repository's workflow takes it out and runs the suite through `.github/without-docker-group.sh`, which
+drops that group for one command. Run the A1 `bwrap`
 check as a step: if the runner restricts user namespaces, add the AppArmor profile there as well.
 Why the fingerprint literal matters, and what it does not close: `docs/DESIGN-NOTES.md` §2.
 

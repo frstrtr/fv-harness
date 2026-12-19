@@ -17,10 +17,8 @@ jobs:
     # The hosted job runs for a public repository only.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240   # measured 2026-12-04: the hosted v0.3.5 job took 87 min, and the c129 block of
-                           # v0.4.0 alone takes about 23 min here; with v0.4.0's other new controls the job
-                           # is estimated (not yet measured on a hosted runner) to pass 120 min; a hosted
-                           # job may run 360 min
+    timeout-minutes: 240   # measured 2026-12-19: the hosted job on e661179 (v0.4.2) took 3 h 07 min, the suite
+                           # 2 h 56 min of it; a hosted job may run 360 min
     defaults:
       run:
         shell: bash
@@ -107,17 +105,43 @@ jobs:
           # the Lean tree installed in A1 from the pinned release tarball: the gate's toolchain stage compares with it
           . config/pins.env; echo "FV_LEAN_TC_TREE_SHA256=$LEAN_TC_RELEASE_TREE_SHA256" >> config/hosts.env
 
+      - name: "A1: the gate account is not in the docker group"
+        # The hosted runner's user is in the docker group, which controls the host; controls c171 and c172 refuse such
+        # a gate account. On this ephemeral VM the user leaves the group (the audit reads the group file again), and
+        # what follows runs through .github/without-docker-group.sh, because a running process keeps its groups.
+        # Checked here, before the suite: the ids and the groups, sudo, the variables passed on, and c171 alone.
+        run: |
+          W=.github/without-docker-group.sh; u=$(id -un); d=$(getent group docker | cut -d: -f3 || true)
+          echo "before: $(id)"
+          case " $(id -nG "$u") " in *" docker "*) sudo gpasswd -d "$u" docker ;; esac
+          case " $(id -nG "$u") " in *" docker "*) echo "$u is still in the docker group"; exit 1 ;; esac
+          echo "inside: $("$W" id)"
+          same() { [ "$2" = "$3" ] && echo "ok $1" || { echo "$1 is [$3], expected [$2]"; exit 1; }; }
+          same uid "$(id -u)" "$("$W" id -u)"
+          same gid "$(id -g)" "$("$W" id -g)"
+          same groups "$(id -G | tr ' ' '\n' | awk -v d="$d" '$1 != d' | sort -n)" "$("$W" id -G | tr ' ' '\n' | sort -n)"
+          same directory "$(pwd)" "$("$W" pwd)"
+          same umask "$(umask)" "$("$W" bash -c umask)"
+          for n in FV_ROOT PATH HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS; do
+            same "$n" "${!n-(unset)}" "$("$W" bash -c 'printf %s "${!1-(unset)}"' _ "$n")"
+          done
+          same "SUDO_* names" "" "$("$W" bash -c 'compgen -e SUDO_ || true')"
+          "$W" sudo -n true
+          echo "ok sudo"
+          out=$("$W" tests/harness_fv_controls/c171_sbx_run_var.sh "$FV_ROOT/runs/c171-first" || true); echo "$out"
+          case "$out" in "c171_sbx_run_var OK "*) ;; *) exit 1 ;; esac
+
       - name: Disk space (before A2)
         run: df -h / /mnt "$RUNNER_TEMP" || true
 
       - name: "A2: acceptance control suite"
         run: |
           mkdir -p "$FV_ROOT/runs"
-          tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls" 2>&1 | tee "$FV_ROOT/runs/controls.out"
+          .github/without-docker-group.sh tests/harness_fv_controls/run_controls.sh "$FV_ROOT/runs/controls" 2>&1 | tee "$FV_ROOT/runs/controls.out"
 
       - name: "A2: end-to-end example (risk-limit)"
         if: success() || failure()
-        run: examples/risk-limit/run.sh "$FV_ROOT/runs/risk-limit"
+        run: .github/without-docker-group.sh examples/risk-limit/run.sh "$FV_ROOT/runs/risk-limit"
 
       - name: Disk space (after A2)
         if: always()
