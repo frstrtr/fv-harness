@@ -73,14 +73,15 @@ The pipeline:
 | Java and Kotlin | Jazzer v0.30.0 on a pinned JDK 21, kotlinc 2.4.21 for `.kt` | `examples/risk-limit-jvm` | shipped (v0.4.2) |
 | JavaScript (TypeScript through its compiled JavaScript) | Jazzer.js on a pinned Node.js 24, installed per run offline from a committed lock; uint64 as BigInt | `examples/risk-limit-js` | shipped (v0.4.2) |
 
-Go, Java/Kotlin and JavaScript (CommonJS) are shipped in v0.4.2 (`examples/risk-limit-go`, `examples/risk-limit-jvm`, `examples/risk-limit-js`). Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
+JavaScript is CommonJS only. Toolchains, pins and how each language binds to the oracle: `docs/LANGUAGES.md`.
 
 ## Quick start
 
 On one x86-64 Linux gate machine: clone the harness first (the first line below), then install the prerequisites
 in `docs/USAGE.md` from that checkout (section A1: clang with libFuzzer, bubblewrap, elan 4.4.0 and Lean 4.36.0 from
 their pinned release tarballs, con-leche, and passwordless `sudo`, used only for `unshare --net`; without it the
-`netns` stage is ERROR).
+`netns` stage is ERROR). The account that runs the gate must not be in the `docker` group, which controls the host:
+`id -nG` lists its groups, and controls c171 and c172 are WRONG otherwise.
 
 **The checkout must not be `FV_ROOT` itself.** `FV_ROOT` (default `~/fv-harness`) holds the toolchains, runs,
 tasks and lock store. The reference layout puts the checkout in `$FV_ROOT/harness`, the path the agent-side
@@ -107,12 +108,12 @@ your project".
   no network (controls c171, c172).
 - The gate refuses a Lake configuration that runs code or fetches packages (control c129), and builds no solution that
   the policy lint refuses (control c170).
+- New requirement: the gate account is not in the `docker` group (controls c171, c172; `docs/USAGE.md` A1).
 - The statement checks are stricter. In v0.4.0 and v0.4.1 a mutant could read KILLED, or its site be passed over, when
   it should not; some of these cases need no hostile spec. A locked spec with a chain of `&&` or `||` must regenerate
   its mutants module and be locked and signed again (`CHANGELOG.md`, "Changed" and "Fixed").
 
 ### v0.4.1 (not tagged)
-
 
 - `formal_task.py` refuses a task directory or `FV_ROOT/tasks` that is a symbolic link, takes the step lock relative
   to the opened directory (checking the path once, when the lock is taken), and replaces `state.json` atomically
@@ -175,8 +176,9 @@ All release notes, newest first: `CHANGELOG.md`.
 - `docs/LANGUAGES.md`: languages beyond C++. Rust, Python, Solidity/EVM and TRON-TVM contracts are
   shipped (`examples/risk-limit-rust`, `examples/risk-limit-py`, `examples/risk-limit-evm`,
   `examples/token-faucet-tron-tvm`), and so are TON-TVM contracts (the six standard wallets, `examples/*-ton-tvm`)
-  and, new in v0.4.2, Go, Java/Kotlin and JavaScript (`examples/risk-limit-go`, `examples/risk-limit-jvm`, `examples/risk-limit-js`; CommonJS,
-  TypeScript through its compiled JavaScript). It also covers how each binds to the oracle.
+  and, new in v0.4.2, Go, Java/Kotlin and JavaScript (`examples/risk-limit-go`, `examples/risk-limit-jvm`,
+  `examples/risk-limit-js`; CommonJS, TypeScript through its compiled JavaScript). It also covers how each binds to
+  the oracle.
 
 Licence: Apache-2.0 (`LICENSE`, `NOTICE`). Third-party tools and models are referenced, not
 vendored (`THIRD-PARTY.md`). Commit ids cited in reports refer to the development history from
@@ -196,6 +198,9 @@ before this repository's single root commit.
 | `locks/` | Lock manifests. They live here, outside every agent-writable tree |
 | `fixtures/conservation/` | Minimal arithmetic conservation fixture: ledger transfer with a rounded-down fee |
 | `fixtures/conservation_cpp/` | Its production C++ (`impl/`) and differential fuzzer (`fuzz/`: binding, CMake, corpus) |
+| `examples/risk-limit-go/` | The same signed spec coupled to a Go implementation (a c-archive under libFuzzer), with drift and uint64-wrap controls |
+| `examples/risk-limit-jvm/` | The same signed spec coupled to Java and Kotlin implementations (Jazzer), with drift and wrap controls |
+| `examples/risk-limit-js/` | The same signed spec coupled to a JavaScript implementation (Jazzer.js, uint64 as BigInt), with drift and Number-precision controls |
 | `examples/risk-limit-evm/` | The same signed spec coupled to a Solidity contract (pinned solc, in-process EVM), with drift, checked-overflow and unchecked-wrap controls |
 | `examples/risk-limit-py/` | The same signed spec coupled to a Python implementation (Atheris), with drift and 2^64-domain controls |
 | `examples/risk-limit-rust/` | The same signed spec coupled to a Rust implementation (cargo-fuzz), with drift and overflow controls |
@@ -203,6 +208,7 @@ before this repository's single root commit.
 | `fuzz/diff_oracle_template.cpp` | Reusable differential fuzzer (Module 5) |
 | `fuzz/LeanOracle.cmake` | `lean_oracle_library()` and `add_diff_fuzzer()` CMake functions |
 | `fuzz/run_fuzz.sh` | COUPLE stage: lock check, oracle build, corpus replay, campaign, corpus merge |
+| `fuzz/go/`, `fuzz/jvm/`, `fuzz/js/`, `fuzz/rust/`, `fuzz/python/`, `fuzz/evm/` | The harness-owned part of each language's fuzz lane |
 | `fuzz/worker/` | Multi-worker campaigns: the worker runner, shared-host guards, batch merge rules, the copy-back check |
 | `fuzz/tron-tvm/` | The TRON-TVM reference executor: java-tron driver, Python client, contract coverage, chain-parameter profiles |
 | `examples/token-faucet-tron-tvm/` | A capped TRC-10 faucet contract on the TRON-TVM reference, with drift control |
@@ -337,7 +343,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.0
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.2
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 
@@ -601,5 +607,5 @@ its file's sha256 on every start.
 | uv | 0.13.9 (tarball sha256 a7fbaff2b9a271d85c1bdb540941090fd1ce011797b4abeb48e4dcd39c2471d5) | standalone in `$FV_ROOT/bin` |
 | lean-lsp-mcp | 0.33.0 (leanclient 0.13.2, mcp 2.2.0, Python 3.14.4) | `uv tool install` under `$FV_ROOT/uv` |
 | llama.cpp | b12387 = a956a852c9c8bc1fb07206364838ddef299178c0, CUDA sm_86 | `$FV_ROOT/src/llama.cpp`, built with the web UI off |
-| Other | jq, python3, bc; passwordless `sudo` (only for `unshare --net`) | preinstalled |
+| Other | jq, python3, bc; passwordless `sudo` (only for `unshare --net`); the gate account not in the `docker` group | preinstalled |
 | Language toolchains (installed later) | Go 1.27.4; Rust nightly-2026-11-10 with cargo-fuzz 0.13.2; Atheris 3.1.0 on Python 3.14.4; Temurin JDK 21.0.13.1+2 with Jazzer 0.30.0 and kotlinc 2.4.21; Node.js 24.22.3 with Jazzer.js 4.0.0; solc 0.8.39; java-tron GreatVoyage-v4.8.2.4 with Temurin jdk8u514-b01 and the TRON solc fork 0.5.18; TON release v2026.10 (libemulator, fift, func), FunC 0.2.0 and tycho-vm 0.3.7 | user-local under `$FV_ROOT`; pins in `config/pins.env`, steps in `docs/LANGUAGES.md` and `docs/TRON-TVM-REFERENCE.md`; the TON-TVM install is host-bound (pins and scope in `docs/TON-TVM-REFERENCE.md`) |
