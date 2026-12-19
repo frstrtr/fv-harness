@@ -1,0 +1,13 @@
+# One short campaign with two workers (--jobs 2, 8,000 executions, the corpus merge on) per implementation language,
+# on copies of the examples' correct implementations; 2026-12-19, 06:18:10 to 07:14:12, cores 8-9. The script that
+# starts them is not a control of the suite; it ran on 4a861d3 with three test scripts added and nothing else changed.
+# Kotlin with two workers is control c97, C++ with four is c38 and c138 (summary.txt).
+c97_two_go OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_rust OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_python OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_evm OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_tron_tvm OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_ton_v5r1 OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_ton_hl3 OK PASS, 2 workers, total_executions=8000; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_jvm OK PASS, 2 workers, total_executions=8022; MERGE-OUTER: successful in 1 attempt(s)
+c97_two_js OK PASS, 2 workers, total_executions=8008; MERGE-OUTER: successful in 1 attempt(s)

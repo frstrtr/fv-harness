@@ -109,3 +109,52 @@ c168_mutate_reparse WRONG unmutated [], want [ga:and-or@spec/challenge/SM/Model.
 # way (SM.Chain.brecOn.go), so they reached no verdict. On 98f0e4c c130 is OK (run-fixes-2.log): (zb) PASS, (zc) refused
 # for SM.Cha.brecOn.x. (z4a) and (z4b), the reds of (z4), run inside the control.
 c130_spec_mutation WRONG (s) structure eta: exit=1 []; (s2) structure eta through the gate: exit=1 []; (zb) recursive types: exit=1 [SPEC-MUT-CONFIG model definition SM.Cha.brecOn.go is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed ]; (zc) an unread definition under brecOn: exit=1 [SPEC-MUT-CONFIG model definition SM.Cha.brecOn.go is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed ]; (red s) a checker without structure eta: exit=1 [], expected BADCOPY MUTANT; (red s) a checker counting only the first difference: exit=1 [], expected SURVIVES; (red s) an eta that does not compare the fields: exit=1 [], expected SURVIVES; (red s) eta for a recursive structure: exit=1 [], expected SURVIVES; 
+
+# The reds below are of 2026-12-18 and 2026-12-19, for the changes to the lints, the jails, the Lake configuration rule
+# and the controls that go with them. "Before the change" is a working state of this fix line that is not in the release
+# history; each entry says what it lacks.
+
+# c170 (both lints read comments and strings as Lean does) run before the lints' last rework, which refuses a comment or
+# string that starts right after another token.
+c170_lint_lexer WRONG (X1) spec lint [SPEC-LINT clean 1 file(s)], expected its own finding /after `[a-z]+`: /; (X1) solution lint [lint clean], expected its own finding /after `[a-z]+`: /; (X2) spec lint [SPEC-LINT clean 1 file(s)], expected its own finding /after `[a-z]+`: /; ...
+
+# c171 (the sbx jail masks /run and /var) run before the mask. The names of the host's sockets are left out.
+c171_sbx_run_var WRONG (a) sockets in the jail: 37 [...]; (a) /run/docker.sock present in the jail; ... (a) /run/dbus/system_bus_socket present in the jail; (b) sockets in the jail: 37 [...]; ...
+
+# c172 (the fuzz lanes' jail) run before the local workers of --remote local:K were put into it.
+c172_fuzz_jail WRONG (e) 2 finding(s): [(e4) 1918: runs the code under test outside the jail: capped bash "$RB/bundle/fv_worker.sh" ... (e5) 1918: plain capped: ...]; (g) local: exit 1, verdict FAIL [regression replay failed on the persisted corpus: oracle/implementation mismatch]; (g) remote: exit 1, verdict FAIL [...]; (i) a link planted in the local worker's out/: exit 0, verdict PASS [no mismatch], expected 3, ERROR naming out/; ...
+
+# c172 run before a worker's out/ came back through unpack_out.py and before a missing bind path was an error.
+c172_fuzz_jail WRONG (i) a link planted in the local worker's out/: exit 0, verdict PASS [no mismatch], expected 3, ERROR naming out/; (i) the local worker wrote .../i-remote/run/c172-i-write on the host (outside its own directory); (h) capped_off with a missing FV_JAIL_RO path: exit 0 [ran ], expected 125, nothing run, the path named;
+
+# c172 on e6bc8d7 with three parts of the rule for given paths taken out: a path given through a link is bound at its
+# target only, and neither the caller's home nor a ":" is refused.
+c172_fuzz_jail WRONG (j) ../impl: exit 3 [ERROR fuzzer build failed ...]; (j) --impl-dir HOME: exit 0 [PASS no mismatch], expected 3, CONFIG FAIL naming it; (j) a colon: exit 3 [ERROR CONFIG FAIL: the fuzz jail: ... does not exist], expected 3, CONFIG FAIL;
+
+# c129 (l2) (a lakefile.lean with code of its own) as of 847c38b run before the Lake configuration rule: the code ran.
+c129_spec_sat WRONG (l2) a lakefile.lean with code of its own, nolint2 (...): exit=3 config=PASS [], the file written; expected ERROR, config ERROR with LAKE-CONFIG, nothing built; (l2) a lakefile.lean with code of its own, late (...): exit=3 config=PASS [], the file written; expected ERROR, config ERROR with LAKE-CONFIG, nothing built;
+
+# c45 (guards and local workers) on two versions of the gate, each with one part taken out: the refusal of guarded local
+# workers no longer names its cause; the guard commands set in a site file without export do not reach the worker.
+c45_pause_no_hang WRONG no-readings=[exit=2 [remote worker refused: chain node unreachable for 602 s at start (start: chain node unreachable (no answer))]] exit=0 {"verdict":"PASS", ...}
+c45_pause_no_hang WRONG no-readings=[ site file without export: exit=0 [no mismatch]] exit=0 {"verdict":"PASS", ...}
+
+# c106 on e6bc8d7, twice: with the run's copy of the Node.js tree bound writable in the jail, and without the digest of
+# that tree at the end.
+c106_js_pins WRONG (g) exit=3 [the Node.js tree .../c106g-node changed during ] write=[] tree file changed; (g2) exit=3 [the node toolchain tree .../c106g-node has dige];
+c106_js_pins WRONG (g2) exit=0 [no mismatch];
+
+# c75 on e6bc8d7 with the labels-only Python replay importing the implementation's module.
+c75_py_classify_isolation WRONG a: exit=1 [oracle/implementation mismatch] a-cls=[none] b: exit=0 [{"verdict":"PASS","err":"classes.py: RuntimeError: c75: classes.py raises at import; ...
+
+# c143 as of c6fc394 with its trace parser as it was before: it lost the processes of a jail with its own process
+# numbers, and read past a child seen before its parent's call returned.
+c143_task_tmp WRONG writes_outside.py on a jail with its own PID namespace: exit 1 (want 0, a jail write), UNKNOWN pid 102: ?/x rename (unknown cwd);UNKNOWN pid 102: ?/out.txt rename (unknown cwd);; writes_outside.py on a process linked to no parent: exit 0 (want 1, UNKNOWN), ; writes_outside.py on a child seen before its parent's call returns (i): exit 0 (want 1, the write to /etc), ; ... writes outside FV_ROOT or UNKNOWN: a-couple: UNKNOWN pid ...
+
+# c97 (Kotlin, two workers) on 4a861d3 with jvm_run as in 6fb836d (every worker's jail with the run's tmp directory as
+# its /tmp), three times: each WRONG. Without that change, three times: each OK.
+c97_jvm_kotlin WRONG exit=3 merge_ok=0 {"verdict":"ERROR","detail":"fuzzer exited 1","jobs":2,"workers":2,"kotlinc":"kotlinc-jvm 2.4.21 (JRE 21.0.13.1+2-LTS)"} classes: no record
+
+# Control fault, 2026-12-19 (c57 (e), in the full run on 4a861d3): the control's links led through a second link, which
+# the fuzz jail does not hold; README.md, "The re-run". The control as of 847c38b is OK (summary.txt).
+c57_tron_tvm_build_pins WRONG (e) exit=3 [contract compilation failed: FileNotFoundError: [Errno 2] No such file or directory: 'FV_ROOT/runs/v042-fixrun.bX42/out-rcnoton/lang/c57/th/tron-solc-0.5.18']

@@ -1,48 +1,58 @@
 # Evidence: the control runs on the release code
 
-The v0.4.2 evidence is several runs, each kept as it was printed: one full control suite run, the rehearsals and the
-specification check on the code of the spec-mutation fixes (3f98401), and re-runs on the release code (98f0e4c) of
-the one control changed after them and of one language control. Every run was on one gate host (Ubuntu), on a clean
-deployment (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in
-after the manifest, so each run's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`. Runs
-were on 2 reserved cores, 14-15 or 8-9, as named below. In the files, the gate host's FV_ROOT is written as `FV_ROOT`
-and the home directory as `<home>`; nothing else is changed.
+The v0.4.2 evidence is several runs, each kept as it was printed: one full control suite run on 4a861d3, made in two
+parts at the same time, a re-run of one control group on 847c38b, and the rehearsals, the specification check and the
+two-worker campaigns named below. Every run was on one gate host (Ubuntu), on a clean deployment (`git archive` and its
+`DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each run's
+harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`. Runs were on 2 reserved cores, 14-15 or
+8-9, as named below. In the files, the gate host's FV_ROOT is written as `FV_ROOT` and the home directory as `<home>`;
+nothing else is changed.
 
 | file | what | commit | run |
 |---|---|---|---|
-| `summary.txt` | `tests/harness_fv_controls/run_controls.sh`, the full suite, with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set; two of its results replaced, see below | 3f98401 | 2026-12-14, 09:30:48 to 22:32:41 (13 h 2 min), cores 14-15 |
-| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 3f98401 | 2026-12-14, 13:17:04 to 13:19:02, cores 8-9 |
-| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 3f98401 | 13:19:02 to 14:34:27, cores 8-9 |
-| `stopcheck.txt` | each of the 9 locked specs through the gate: SPEC-MUT and SPEC-SAT lines equal to v0.4.1's, the spec lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR | 3f98401 | 14:34:28 to 14:52:25, cores 8-9 |
-| `run-fixes-2.log` | `tests/harness_fv_controls/c129_spec_methods.sh` (c129 to c134), then its red on 33aec1c; then c15_rust_clean three times in sequence | 98f0e4c | 2026-12-17 20:33:11 to 2026-12-18 00:10:18, cores 8-9; c15: 2026-12-17 20:33:17 to 20:54:59, cores 14-15 |
-| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the run of `summary.txt`, with c129's and c15's outputs those of `run-fixes-2.log` | 98f0e4c's script | 2026-12-18 00:15, read only |
+| `summary.txt` | the full suite, merged from three runs: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its call of the TON-TVM controls: 172 controls | 4a861d3 | 2026-12-18 23:40:09 to 2026-12-19 06:44:00, cores 14-15 |
+| | (2) `tests/harness_fv_controls/run_ton_controls.sh`: the 15 TON-TVM controls | 4a861d3 | 2026-12-18 23:39:39 to 2026-12-19 06:18:09, cores 8-9 |
+| | (3) `tests/harness_fv_controls/run_lang_controls.sh` with `FV_LANG_CONTROLS=tron-tvm`: the 12 TRON-TVM controls, whose lines replace those of (1) | 847c38b | 2026-12-19, 07:17:55 to 07:50:56, cores 8-9 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three runs, merged the same way | 847c38b's script | 2026-12-19, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 847c38b | 2026-12-19, 08:48:32 to 08:50:42, cores 8-9 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh`: first for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets, then again for jvm | e6bc8d7, then 4a861d3 | 2026-12-18, 18:25:00 to 19:44:56; 2026-12-19, 07:14:12 to 07:17:55; cores 8-9 |
+| `stopcheck.txt` | each of the 9 locked specs through the gate: SPEC-MUT and SPEC-SAT lines equal to v0.4.1's, the spec lint clean, no CONFIG, NOTHEOREM or SPEC-REPLAY ERROR | 847c38b | 2026-12-19, 08:48:22 to 08:59:46, cores 14-15 |
+| `two-workers.txt` | one short campaign with two workers for each language that has no such control | 4a861d3 (see the file) | 2026-12-19, 06:18:10 to 07:14:12, cores 8-9 |
+| `retained-set.txt` | four runs of the class-guided retention with one binary, corpus, seed and budget | see the file | 2026-12-18 |
 
-**The commits.** From 3f98401 to 98f0e4c the files the runs read changed only in two lines of
-`tests/harness_fv_controls/c129_spec_methods.sh` (control c130 (zc) read the output of a run the gate had not written:
-it reads the gate's own output now); the rest is documentation (`README.md`, `docs/CASE-STUDIES.md`,
-`docs/CASE-STUDY-SUPERBLOCK-SUM.md`). So each result of `summary.txt`, `rehearsal.log`, `lang_rehearsal.log` and
-`stopcheck.txt` stands for 98f0e4c, except c129 to c134, which were run again on 98f0e4c (`run-fixes-2.log`). The
-release head differs from 98f0e4c in this directory and, after it, in comment lines of two controls (c167's and c169's
-notes on their reds; no command, case or expectation changed).
-
-`run-fixes-2.log` is the runner's log, which cuts each result line at 2500 characters: c130's green line there holds 2500
-of its 4694 characters. `summary.txt` has the full line.
-
-**Final verdict of each control.**
-
-| control | final verdict | from |
-|---|---|---|
-| the other 178 ids of `summary.txt` | OK | the run of `summary.txt` (3f98401) |
-| c129_spec_sat, c130_spec_mutation, c131_spec_methods_declared, c133_spec_mutation_global, c134_spec_mutation_coverage | OK | `run-fixes-2.log` (98f0e4c). In the run of `summary.txt`, and in a run of the same control on cores 8-9 at the same time, c130 was WRONG "(zc) an unread definition under brecOn: exit=1 []": the gate's output for (zc) held the expected refusal, but the control read another run's (empty) output, the defect 98f0e4c fixes. The other four were OK there. `summary.txt` carries the five lines of `run-fixes-2.log`. |
-| c15_rust_clean | OK | `run-fixes-2.log` (98f0e4c), three runs, each OK with no LeakSanitizer line. In the run of `summary.txt` it was WRONG "exit=0 leak_reports=1 {"verdict":"PASS","detail":"no mismatch"}": the count is of lines naming LeakSanitizer, and the campaign log held, at the end of the campaign, `==971013==WARNING: ptrace appears to be blocked (is seccomp enabled?). LeakSanitizer may hang.` and `==971013==Child exited with signal 42.` (2026-12-14 10:44): the leak check could not run, which the control counts as a report (fail closed). This was an event of the host, not of the code: it was not seen in the three earlier full runs of this release line kept on the host, and the three re-runs, with `kernel.yama.ptrace_scope` 1 at each start and end (as in that run) and the other cores busy with c129 (as then), each read 0 such lines. `summary.txt` carries the first re-run's line. |
-
-Result: 184 controls, each OK, none skipped; c114 found nothing new in the harness root or the caller's directory.
+**Result: 187 controls, each OK, none skipped**; c114 found nothing new in the harness root or the caller's directory.
+The controls ran with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS` set (the TRON-TVM group: `FV_REQUIRE_LANGS="tron-tvm"`), so no language control could SKIP.
 The state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the
 closure naming its language and implementation, and every language but the TON-TVM wallets (which have no drift task)
-took its drift implementation to CPP_BUGFIX (18 OK). `stopcheck.txt`: each of the 9 locked specs as in v0.4.1, the
-gate PASS, the generator's output for each identical to v0.4.1's.
+took its drift implementation to CPP_BUGFIX (18 OK, then 2 OK). `stopcheck.txt`: each of the 9 locked specs as in
+v0.4.1, the gate PASS, the generator's output for each identical to v0.4.1's. Each of the 9 two-worker campaigns PASSed.
 
-`classes-check.txt` (164 OK, 254 NO): every PASS record has a complete classification except the controls whose
+**The two parts.** The suite's script ran in (1) with two changes, made by the runner outside the deployment: the block
+that calls the TON-TVM controls left out (10 lines, with its comment and its `collect` line), and `ROOT` set to the
+deployment. No other control reads that block's output. (2) is that call on its own. The merged file holds each id that
+`run_controls.sh` of the release expects, once.
+
+**The re-run.** In (1), c57_tron_tvm_build_pins was WRONG in case (e): `contract compilation failed: ... No such file
+or directory: .../c57/th/tron-solc-0.5.18`. The cause was in the control. Case (e) runs with a TRON-TVM home made of
+links, and on the gate host those links led through a second link, which the fuzz jail does not hold, so the run ended
+(ERROR) before the check that the case is about. 847c38b makes the links name the resolved files. It changes that line
+of `run_lang_controls.sh` and nothing else, so the other results of (1) and those of (2) stand for it. The whole
+TRON-TVM group was run again on it: (3). The other 11 controls of the group were OK in both runs.
+
+**The commits.** From e6bc8d7 to 4a861d3 the gate changed only in the Java/Kotlin lane of `fuzz/run_fuzz.sh` (each jail
+has its own `/tmp` and working directory), which is why the jvm rehearsal was run again; the rest of that range is
+controls and their parser, `CHANGELOG.md` and `docs/LANGUAGES.md`. The release head differs from 847c38b only in this
+directory.
+
+**The default implementation directory.** 1b43591, the commit that put the fuzz lanes into one jail, did not bind the
+directory of the implementation when a run does not name it with `--impl-dir`; 3fb12c5 has the same code, and 6d453f5
+fixed it. On 3fb12c5 the language rehearsal (go, rust, python, evm, tron-tvm, jvm and js, the correct implementation)
+and an unfinished run of the suite used that default. Those campaigns ended in ERROR, never in a PASS, and none of
+those runs counts here. Every result named above is from a commit with the fix.
+
+`classes-check.txt` (169 OK, 263 NO): every PASS record has a complete classification except the controls whose
 subject is a classification or retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a),
 (b), c120 (a), c123 (b)-(d) and c124's first run, as in v0.4.1), c94 (a2) and c150 (a)-(e), whose subject is the Go
 toolchain pin or the caller's Go settings, run with `FV_NO_CLASSIFY=1`, and the fuzz records that c115 (f), c119,
@@ -52,14 +62,15 @@ are ERROR, FAIL, BLOCKED or DRAFT records of the controls' own refusals and reds
 **How the runs were made.** Each run was started by a queue on the gate host, a runner script outside this repository
 that deploys the commit and starts each control from `env -i` with an allow-list. The queue's processes had SIGQUIT
 ignored (its start lines read `SigIgn:0000000000000004`); the runner sets SIGHUP, SIGINT and SIGQUIT to their defaults
-for each control (`env --default-signal`), so no control inherited it. c15's re-runs used `run_lang_controls.sh` of
-98f0e4c cut to its preamble (through `only()`), the line that names the Rust example and the c15_rust_clean block,
-`ROOT` set to the deployment and nothing else changed (151 lines, sha256 `2da2158796b49bb1...`). Once during the c129
-re-run, the waiter that watched the queue's log from another host could not reach the gate host (`No route to host`);
-the run was not affected: the queue's log has no gap and the run ended on its own.
+for each control (`env --default-signal`), so no control inherited it.
 
-The red of c130 (zb) and (zc) on 33aec1c, the head before the checker's rule for a recursive type's Lean-made
-definitions, is in `red-v042.txt` and `run-fixes-2.log`.
+## The runs before the lints' and the jail's changes
+
+The suite was also run in full on 3f98401, with re-runs of c129 to c134 and c15 on 98f0e4c, before the changes to the
+lints, the jails and the Lake configuration rule. Its `summary.txt`, `classes-check.txt`, `rehearsal.log`,
+`lang_rehearsal.log`, `stopcheck.txt` and their description are those of commit cf225fa of this history.
+`run-fixes-2.log`, the runner's log of those re-runs, is kept here: it holds the green of c129 to c134 on 98f0e4c and
+their red on 33aec1c, which `red-v042.txt` names. The runner cut each result line at 2500 characters.
 
 ## The release candidate's runs
 
@@ -70,7 +81,7 @@ full before the spec-mutation fixes. Its `summary.txt`, `classes-check.txt`, `re
 with their reds), `run-ssh.log` (c39, c43 to c47, c58, c60, c61 and c141, with `XDG_RUNTIME_DIR` and
 `DBUS_SESSION_BUS_ADDRESS` set) and `run-c132-busy.log` (c132 while the suite ran on the other cores), all on
 a98fbc8. The notes of `red-v042.txt` on c166, c113 and the ssh controls name these files and that `summary.txt`. Every
-control they cover is OK in the run of this release's `summary.txt`.
+control they cover is OK in this release's `summary.txt`.
 
 ## Commit names in red-v042.txt
 
@@ -342,8 +353,8 @@ during it; c75's isolation checks concern a path that did not exist before, so t
   - c72: predicate sources that differ from what ran are reported, and a FAIL run's reproducers are
     classified against the same sources with no error;
   - c73: retention keeps a class the coverage corpus lacked (C++ and Python);
-  - c74: a finding that only the retention pass reaches FAILs, with the same reproducer and the same
-    retained set in three runs;
+  - c74: a finding that only the retention pass reaches FAILs in each of three runs, with a reproducer that FAILs
+    again when it is replayed (the retained set itself can differ between runs: `retained-set.txt`);
   - c75: the Python and TRON-TVM replay cannot weaken or reach the verdict, and a replay that stops is
     an error.
 

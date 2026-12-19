@@ -1,0 +1,10 @@
+# The class-guided retained set is not the same in every run: one binary, corpus, seed and budget, four runs, 2026-12-18.
+# The binary is the one that control c92c built for the Go target diff_risk; each run alone in a bwrap jail
+# (--unshare-net --dev /dev), FV_CLASSIFY=/dev/null, FV_CLASSIFY_RETAIN a new directory per run:
+#   diff_risk_classify -seed=1 -runs=200000 -use_value_profile=1 -reload=0
+# set: the sha256 of the sorted list of the retained files' names (each name is a hash of the input's content);
+# log: the sha256 of the run's output, kept on the gate host.
+run 1: 23 inputs, set 5886074abe22899d..., log aa8feeb7ccbcbe07a48e85ae5adae7f94fc37eba7171d029a797a551485650e1
+run 2: 25 inputs, set 8d61f754c14f646c..., log 281e4699e51f2763f62bf91175ba48f9f03e43266f9a998d54b35dacbf01045b
+run 3: 22 inputs, set 52e21dd12f4d9c92..., log 58dbf3a21adc423d64bd041546deca2aacdbcfff3f300cb3bc568ef375a2127e
+run 4: 25 inputs, set c420f037793f7820..., log 579dc841848036fac67c3c8ab6f082662b6a4da9058e50f31cea37355611de7e
