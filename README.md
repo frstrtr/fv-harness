@@ -98,7 +98,21 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.1
+## Latest release: v0.4.2
+
+- New language packs: Go, Java/Kotlin and JavaScript (CommonJS) (`examples/risk-limit-go`, `examples/risk-limit-jvm`,
+  `examples/risk-limit-js`).
+- The jails show less of the host: the gate's jail masks `/run` and `/var` (in earlier releases code of a spec or a
+  solution could see the host's Unix sockets there), and the fuzz lanes run in a jail with a read-only file system and
+  no network (controls c171, c172).
+- The gate refuses a Lake configuration that runs code or fetches packages (control c129), and builds no solution that
+  the policy lint refuses (control c170).
+- The statement checks are stricter. In v0.4.0 and v0.4.1 a mutant could read KILLED, or its site be passed over, when
+  it should not; some of these cases need no hostile spec. A locked spec with a chain of `&&` or `||` must regenerate
+  its mutants module and be locked and signed again (`CHANGELOG.md`, "Changed" and "Fixed").
+
+### v0.4.1 (not tagged)
+
 
 - `formal_task.py` refuses a task directory or `FV_ROOT/tasks` that is a symbolic link, takes the step lock relative
   to the opened directory (checking the path once, when the lock is taken), and replaces `state.json` atomically
@@ -108,7 +122,7 @@ your project".
   ended within 20 s is named and left, and the lock is then free (control c147). Not covered: a KILL or a crash of the
   step's own process, a second `formal_task.py` (the gate's or campaign's parent; `pkill -9 -f formal_task.py` hits it
   too), which leaves the step's processes running without the lock, as in v0.4.0 (`CHANGELOG.md`).
-- Upgrading from v0.4.0: `CHANGELOG.md`. New in v0.4.2: the Go, Java/Kotlin and JavaScript (CommonJS) language packs (`examples/risk-limit-go`, `examples/risk-limit-jvm`, `examples/risk-limit-js`).
+- Upgrading from v0.4.0: `CHANGELOG.md`.
 
 ### v0.4.0 (tagged 2026-12-06)
 

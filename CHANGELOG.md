@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.2 | this release (the signed tag carries its date) | |
-| v0.4.1 | the signed tag carries its date | |
+| v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
 | v0.4.0 | 2026-12-06 | |
 | v0.3.5 | 2026-12-03 | |
 | v0.3.4 | 2026-12-02 | |

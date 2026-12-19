@@ -45,7 +45,7 @@ TRON-TVM group was run again on it: (3). The other 11 controls of the group were
 **The commits.** From e6bc8d7 to 4a861d3 the gate changed only in the Java/Kotlin lane of `fuzz/run_fuzz.sh` (each jail
 has its own `/tmp` and working directory), which is why the jvm rehearsal was run again; the rest of that range is
 controls and their parser, `CHANGELOG.md` and `docs/LANGUAGES.md`. The release head differs from 847c38b only in this
-directory and in `CHANGELOG.md`.
+directory, in `CHANGELOG.md` and in `README.md`.
 
 **The default implementation directory.** 1b43591, the commit that put the fuzz lanes into one jail, did not bind the
 directory of the implementation when a run does not name it with `--impl-dir`; 3fb12c5 has the same code, and 6d453f5
