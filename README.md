@@ -41,7 +41,9 @@ The pipeline:
 - **Drafts.** `fuzz/run_fuzz.sh --draft` exercises an unsigned specification. Its results are stamped
   as drafts and never count toward a closure.
 - **Not checked.** Whether the signed specification says what you meant: that is the owner's review. Code outside
-  the routines a specification covers. And the trust model has limits, stated in "Signed SPEC_LOCK and the residual
+  the routines a specification covers. Side effects of the implementation: the fuzzer compares results, so code that
+  computes the right value and also does something else can pass; a check for such code is planned. And the trust
+  model has limits, stated in "Signed SPEC_LOCK and the residual
   risk" below: the gate and the provers share one OS user in the reference deployment.
 - **On first use.** While mapping an upstream project's functions to the statements of a
   specification, we found a signed overflow in Dash Core's superblock payment total, by reading the
