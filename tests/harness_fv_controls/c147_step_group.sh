@@ -105,7 +105,7 @@ step() { local c="$1" want="$2"; shift 2
 step spec-lock DECOMPOSE; step decompose DISCHARGE --by c147; step discharge AUDIT
 lockfree() { python3 -I -c 'import fcntl, os, sys; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)' "$TD/step.lock" 2> /dev/null; }
 # (g) the step group's own functions, on processes of this control
-unit=$(python3 -I - "$ROOT/scripts/formal_task.py" 2> "$W/unit.err" <<'PY'
+unit=$(python3 -I -B - "$ROOT/scripts/formal_task.py" 2> "$W/unit.err" <<'PY'
 import errno, importlib.util, os, signal, subprocess, sys, time
 sp = importlib.util.spec_from_file_location("ft", sys.argv[1]); ft = importlib.util.module_from_spec(sp); sp.loader.exec_module(ft)
 me, out = os.getpid(), []

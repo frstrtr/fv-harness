@@ -919,7 +919,7 @@ env FV_lower=1 'FV_A-B=2' "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock 
 { [ $rh -eq 3 ] && grep -q 'FV_\* name(s) outside \[A-Z0-9_\]' "$V124/h.out" && [ ! -d "$V124/h/build" ]; } \
   || r124+="(h) exit=$rh $(jq -c '{verdict, values: (.env.values | keys | map(select(test("^FV_(lower|A)")))), overrides: .env.overrides}' "$V124/h/fuzz.json" 2>/dev/null) [$(tail -1 "$V124/h.out" | cut -c1-120)]; "
 mkdir -p "$V124/i-corpus"; cp -r "$CPP/corpus/." "$V124/i-corpus/"   # (i)
-mapfile -d '' c124i < <(env FV_lower=1 'FV_A-B=2' /usr/bin/python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import formal_task as f; sys.stdout.write("\0".join(f.fuzz_env_cmd(sys.argv[2:])) + "\0")' \
+mapfile -d '' c124i < <(env FV_lower=1 'FV_A-B=2' /usr/bin/python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); import formal_task as f; sys.stdout.write("\0".join(f.fuzz_env_cmd(sys.argv[2:])) + "\0")' \
   "$ROOT/scripts" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer \
   --corpus "$V124/i-corpus" --no-merge --out "$V124/i" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl")
 "${c124i[@]}" > "$V124/i.out" 2>&1; ri=$?
@@ -989,9 +989,10 @@ V108="$OUT/c108_fuzzdir"; rm -rf "$V108"; mkdir -p "$V108"; cp -r "$CPP"/. "$V10
 CMAKE_DIR="$V108" campaign c108_small --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcs=$?
 FT=(python3 -I "$ROOT/scripts/formal_task.py"); T108="c108-init-$$"
 "${FT[@]}" init "$T108" --project "$D108/proj" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --fuzz-runs 1000 > "$D108/task.out" 2>&1
+HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
 mk108() { # mk108 NAME RUN_DIR: a task in CLOSE whose campaign record is RUN_DIR's
   local tk="c108-$1-$$"; mkdir -p "$FV_ROOT/tasks/$tk"
-  jq --arg a "$D108/audit" --arg c "$2" --arg t "$tk" --arg d "$L108" '.task = $t | .state = "CLOSE" | .last_audit = $a | .last_couple = $c | .lock_digest = $d' \
+  jq --arg a "$D108/audit" --arg c "$2" --arg t "$tk" --arg d "$L108" --argjson h "$HREC" '.harness = $h | .task = $t | .state = "CLOSE" | .last_audit = $a | .last_couple = $c | .lock_digest = $d' \
     "$FV_ROOT/tasks/$T108/state.json" > "$FV_ROOT/tasks/$tk/state.json"; echo "$tk"; }
 st108() { echo "$1:$(jq -r .state "$FV_ROOT/tasks/$2/state.json" 2>/dev/null):$([ -e "$FV_ROOT/tasks/$2/closure.json" ] && echo closure || echo none)"; }
 ta=$(mk108 a "$OUT/c90b_no_classify/run"); "${FT[@]}" close "$ta" >> "$D108/task.out" 2>&1; ra1=$(st108 $? "$ta")

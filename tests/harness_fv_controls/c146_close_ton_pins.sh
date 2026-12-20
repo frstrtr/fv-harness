@@ -37,10 +37,11 @@ fzrec() { # fzrec DIR LOCK SOURCE_RECORD PINS_SHA|null
                 code_hash: "c146", processes: {with_transactions: 1},
                 coupling_pins: (if $p == "null" then null else {file_sha256: $p, checked: ["binding.py"]} end)},
       rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }
+hrec() { python3 -I "$1" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}'; }   # the harness record AUDIT and COUPLE leave (c173)
 close() { # close KEY PROJECT LOCK AUDIT COUPLE IMPL FUZZ [FORMAL_TASK] -> rc; output in W/KEY.out
   local t="$ID$1"; TASKS+=("$t"); mkdir -p "$FV_ROOT/tasks/$t"
   jq -n --arg t "$t" --arg p "$2" --arg l "$3" --arg d "$(sha256sum < "$3" | cut -d' ' -f1)" --arg a "$4" --arg c "$5" \
-    --arg im "$6" --arg cm "$7" '{task: $t, state: "CLOSE", project: $p, lock: $l, lock_digest: $d, lang: "ton-tvm",
+    --arg im "$6" --arg cm "$7" --argjson h "$(hrec "${8:-$ROOT/scripts/formal_task.py}")" '{harness: $h, task: $t, state: "CLOSE", project: $p, lock: $l, lock_digest: $d, lang: "ton-tvm",
     cpp: {lang: "ton-tvm", cmake_dir: $cm, impl_dir: $im, target: "diff_wallet"}, last_audit: $a, last_couple: $c,
     history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
   python3 -I "${8:-$ROOT/scripts/formal_task.py}" close "$t" > "$W/$1.out" 2>&1; local rc=$?
@@ -74,7 +75,8 @@ a = s.index('    if fz.get("lang") == "ton-tvm":\n        # The signed coupling 
 b = s.index("    # Test hooks (controls only", a)
 open(p, "w").write(s[:a] + "    pass   # c146 red: no TON-TVM coupling check\n" + s[b:])
 PY
-for d in config locks fixtures examples prover fuzz; do ln -s "$ROOT/$d" "$HR/$d"; done
+for d in config prover fuzz; do cp -r "$ROOT/$d" "$HR/$d"; done; for d in locks fixtures examples; do ln -s "$ROOT/$d" "$HR/$d"; done
+bash "$HR/scripts/deploy_manifest.sh" c146-red > /dev/null   # a deployment of its own: its harness record is clean
 if grep -q 'c146 red: no TON-TVM coupling check' "$HR/scripts/formal_task.py"; then
   run_all "-red" "$HR/scripts/formal_task.py"
   grep -q 'must carry spec/coupling.pins' "$W/a-red.out" && r+="(red a) still refused for the pins; "

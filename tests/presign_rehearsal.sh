@@ -173,6 +173,10 @@ for e in "${LOCKS[@]}"; do
   chk=$("$RT/harness/scripts/spec_lock.sh" check "$p" "$L" 2>&1) || die "check $n: $(head -3 <<< "$chk" | tr '\n' ' ')"
   grep -qF "fingerprint=$FP " <<< "$(head -1 <<< "$chk")" && grep -q "match=yes" <<< "$(head -1 <<< "$chk")" || die "check $n: $(head -1 <<< "$chk")"
 done
+# The copy's trust files are the rehearsal's now, on purpose: recorded as a deployment of its own, named after the commit
+# and this rehearsal, so that CLOSE (which refuses a harness with changed files) sees exactly the files the suite runs.
+rm -f "$RT/harness/DEPLOYED_MANIFEST.sha256"; (cd "$RT/harness" && bash scripts/deploy_manifest.sh "$commit+$ID") > /dev/null || die "manifest"
+[ "$(cd "$RT/harness" && python3 -I -B scripts/formal_task.py harness | jq -r .dirty)" = false ] || die "the signed copy is not clean"
 shred_key; [ -z "$(ls -A "$K" 2>/dev/null)" ] && [ ! -e "$K" ] || die "the key directory $K remains"
 say "9 locks signed; key shredded; no key file remains ($K gone)"
 

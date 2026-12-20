@@ -145,7 +145,7 @@ if [ -z "$why" ]; then
   { [ "$rn" = 1 ] && grep -q "no task $NT; run init first" "$W/none.out" && [ ! -e "$FV_ROOT/tasks/$NT" ] && [ "$mk" = 0 ]; } \
     || why+="(j) a step on a task that does not exist: exit $rn (want 1, no task), $mk scratch directories made (want 0): $(tail -1 "$W/none.out" | cut -c1-120); "
   # (k) Task.save: the mode kept, UTF-8, nothing left by a failed save
-  sv=$(cd "$W" && python3 -I - "$ROOT/scripts/formal_task.py" "$T" 2> "$W/save.err" <<'PY'
+  sv=$(cd "$W" && python3 -I -B - "$ROOT/scripts/formal_task.py" "$T" 2> "$W/save.err" <<'PY'
 import importlib.util, os, stat, sys
 sp = importlib.util.spec_from_file_location("ft", sys.argv[1]); ft = importlib.util.module_from_spec(sp); sp.loader.exec_module(ft)
 t = ft.Task(sys.argv[2]); f = t.file; keep = f.read_bytes(); mode0 = stat.S_IMODE(os.stat(f).st_mode)

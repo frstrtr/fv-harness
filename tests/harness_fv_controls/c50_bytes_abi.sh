@@ -59,7 +59,7 @@ cp "$X/stub.orig.c" "$B/bytes_oracle_stub.c"; touch "$B/bytes_oracle_stub.c"
 capped_off cmake --build "$B" -j "$FV_JOBS" >> "$X/cmake.log" 2>&1
 SO=$(find "$B" -maxdepth 2 -name 'libbytes_oracle.so' | head -1)
 PYB="${FV_PY:-$FV_ROOT/py/venv/bin/python}"; [ -x "$PYB" ] || PYB=python3
-pyp() { env -u ASAN_OPTIONS "$PYB" -I "$ROOT/tests/harness_fv_controls/bytes_abi/py_path.py" "$SO" "$ROOT/fuzz/python" "$1" > "$X/py-$1.out" 2>&1; }
+pyp() { env -u ASAN_OPTIONS "$PYB" -I -B "$ROOT/tests/harness_fv_controls/bytes_abi/py_path.py" "$SO" "$ROOT/fuzz/python" "$1" > "$X/py-$1.out" 2>&1; }
 pyp good; pg=$?; pyp short; ps=$?; pyp zero; pz=$?
 g1=$(growth "$X/a1.out"); g2=$(growth "$X/a2.out"); gl=$(growth "$X/red-leak.out")
 ok=1; r=""

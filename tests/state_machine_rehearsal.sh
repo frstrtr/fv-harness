@@ -11,7 +11,7 @@ FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/rehearsal"; TASKS="$FV_ROOT/tasks"
 fails=0
 # A run identifier first, so a reader can tell one run's log from another's.
-echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, extra}')"
+echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, unlisted, extra}')"
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
@@ -71,16 +71,17 @@ jq -e '(.closed_tree.commit // "" | length) > 0 and (.harness_commit // "" | len
   "$TASKS/$T/closure.json" > /dev/null && grep -q '^Closed tree: `.*content tree `' "$TASKS/$T/closure.md" \
   && echo "OK    closure names the closed tree ($(jq -r .closed_tree.commit "$TASKS/$T/closure.json" | cut -c1-12)), its content tree ($(jq -r .closed_tree.content_tree "$TASKS/$T/closure.json" | cut -c1-12), differs: Solution.lean written after the commit) and the harness commit ($(jq -r .harness_commit "$TASKS/$T/closure.json"))" \
   || { echo "WRONG closure lacks closed_tree / harness_commit"; fails=1; }
-# Harness cleanliness: a deployment with a manifest is clean, a changed file makes it DIRTY, an added
-# file is deployment data (not dirty).
-HX="$W-harness"; rm -rf "${HX:?}"; mkdir -p "$HX"; (cd "$ROOT" && tar -cf - --exclude=./DEPLOYED_COMMIT --exclude=./DEPLOYED_MANIFEST.sha256 .) | tar -xf - -C "$HX"
+# Harness cleanliness: a deployment with a manifest is clean, also with the host's config/hosts.env and a new lock added;
+# a changed file makes it DIRTY, and so does any other file added where the harness loads code or settings from.
+HX="$W-harness"; rm -rf "${HX:?}"; mkdir -p "$HX"; (cd "$ROOT" && tar -cf - --exclude=./DEPLOYED_COMMIT --exclude=./DEPLOYED_MANIFEST.sha256 --exclude=./config/hosts.env .) | tar -xf - -C "$HX"
 bash "$HX/scripts/deploy_manifest.sh" rehearsal-deploy > /dev/null
+echo 'FV_JOBS=1' > "$HX/config/hosts.env"; echo x > "$HX/locks/rehearsal-added.sha256"
 h1=$(python3 -I "$HX/scripts/formal_task.py" harness)
 printf '\n# changed\n' >> "$HX/fuzz/run_fuzz.sh"; echo 'FV_JOBS=1' > "$HX/config/hosts.env.rehearsal"
 h2=$(python3 -I "$HX/scripts/formal_task.py" harness); rm -rf "${HX:?}"
-if jq -e '.dirty == false and .commit == "rehearsal-deploy"' <<< "$h1" > /dev/null \
-   && jq -e '.dirty == true and .changed == ["fuzz/run_fuzz.sh"] and (.extra | index("config/hosts.env.rehearsal"))' <<< "$h2" > /dev/null; then
-  echo "OK    harness record: clean deployment = clean; a changed file = DIRTY (fuzz/run_fuzz.sh); an added file = deployment data"
+if jq -e '.dirty == false and .commit == "rehearsal-deploy" and (.extra | index("locks/rehearsal-added.sha256"))' <<< "$h1" > /dev/null \
+   && jq -e '.dirty == true and .changed == ["fuzz/run_fuzz.sh"] and .unlisted == ["config/hosts.env.rehearsal"]' <<< "$h2" > /dev/null; then
+  echo "OK    harness record: clean deployment = clean; with hosts.env and a lock added too; a changed file (fuzz/run_fuzz.sh) and an added one in config/ = DIRTY"
 else
   echo "WRONG harness record: clean=$h1 changed=$h2"; fails=1
 fi

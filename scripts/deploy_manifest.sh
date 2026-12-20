@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # deploy_manifest.sh COMMIT — run in a freshly extracted harness deployment (git archive of COMMIT),
 # before any deployment data (config/hosts.env, extra locks) is added. Writes DEPLOYED_COMMIT and
-# DEPLOYED_MANIFEST.sha256 (every file, sorted); formal_task.py's closure then reports the harness as
-# clean, or DIRTY with the files that differ, and lists files added later as deployment data.
+# DEPLOYED_MANIFEST.sha256 (every file, sorted). formal_task.py compares the harness with it at AUDIT, COUPLE and CLOSE:
+# CLOSE refuses a deployment without this manifest, with a file that differs from it, or with a file it does not list in
+# config/, fuzz/, prover/ or scripts/ (config/hosts.env alone may be added there). Other added files (a new lock) are
+# listed in the closure.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -n "${1:-}" ] || { echo "usage: $0 COMMIT" >&2; exit 2; }

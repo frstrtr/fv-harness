@@ -20,6 +20,33 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
+## Changes in v0.4.3 (not released)
+
+### Fixed
+
+- `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and
+  closed the task all the same, and it looked only once, at CLOSE. A gate script edited in place could audit a task, be put
+  back, and leave no trace. Now AUDIT and COUPLE record the harness before and after they run, and CLOSE refuses the task
+  unless every record is clean and all of them, and the harness at CLOSE, are one commit with one digest over the files
+  (control c173). "Unknown" is refused as well. The record is stricter too:
+  - a file added in `config/`, `fuzz/`, `prover/` or `scripts/` counts as a change (`config/hosts.env` excepted; it is
+    recorded by digest and must stay the same during the task). So do a compiled file in `__pycache__`, which Python
+    would run in place of the source, and a link in place of a file;
+  - a checkout is compared with HEAD file by file, so an edit hidden by an index flag is seen;
+  - a copy inside a repository that does not track it is unknown, where it used to read as clean.
+
+  Limit: the harness, the prover and the task directory belong to one OS user. Whoever can edit a gate script can also
+  edit `formal_task.py` or the records (README, "Threat model").
+
+### Changed
+
+- A signer pin added to `config/signer_pins.txt` must be committed (or deployed) before the first task.
+- Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
+- `FV_DEV_HARNESS=REASON` takes a task through its steps on a changed harness. Such a task ends in the new state
+  NOT_COUNTABLE, never CLOSED, and `evidence_guard.py` refuses its bundle.
+- The pre-sign rehearsal records its copy of the harness again after it has put its own key in, so it runs on a clean one.
+- `formal_task.py` writes no compiled files into the harness.
+
 ## Changes in v0.4.2
 
 The dependency audit announced in the v0.4.1 notes is not in this release. It moves to v0.4.3, so that it can cover the Go, Java/Kotlin and JavaScript packs from the start.
