@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# c175_fuzz_only_code.sh OUTDIR — control c175: code that exists only in the fuzz build is refused before any build
+# (fuzz/check_fuzz_only.py, called by run_fuzz.sh for the cpp, go, rust and evm lanes).
+# Planted, each through run_fuzz.sh: ERROR (exit 3) "fuzz-only code check", naming file, line and name, nothing built:
+#   (a) a C++ implementation correct only under a sanitizer, with the drift of control c6 otherwise; (b) the same in Rust
+#   under cfg(debug_assertions) and (c) under cfg(fuzzing), with the drift of control c16; (d) a C++ binding whose edge-case
+#   labels differ in the classify build; (e) a build.rs that reads CARGO_CFG_FUZZING; (f) a CMakeLists.txt that defines one;
+#   (k) the Go lane's C++ binding and (l) the EVM lane's Rust binding (refused before either toolchain is looked for).
+# Honest, through run_fuzz.sh, PASS: (g) C++ and (h) Rust with such names in comments only, (h) with debug_assert! too;
+#   (m) a fuzz directory with vendored copies of the harness's C++ files, which hold such names by design.
+# The check alone: (i) a table of files with the expected lines (splices, strings, nested comments, raw names, a document
+#   named by an #include, a corpus header); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
+# Red: run_fuzz.sh before this check: (a) to (f), (k) and (l) PASS, the planted code unseen.
+# The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
+# names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
+OUT="${1:?usage: c175_fuzz_only_code.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c175.XXXX")" && pwd); r=""; n=0
+CPP="$ROOT/fixtures/conservation_cpp"; RS="$ROOT/examples/risk-limit-rust"; V="$ROOT/tests/harness_fv_controls/variants"
+run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
+  local a=(--lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" --target diff_transfer)
+  [ "$2" = cpp ] || a=(--lean-project "$ROOT/examples/risk-limit/lean" --lock "$ROOT/locks/risk-limit.sha256" --target diff_risk)
+  "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
+  rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
+said() { jq -r '"\(.verdict) [\(.detail | .[0:140])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-140; }
+refused() { # refused KEY TEXT
+  { [ $rc -eq 3 ] && jq -e --arg t "$2" '.verdict == "ERROR" and (.detail | startswith("fuzz-only code check: ") and contains($t))' "$j" > /dev/null 2>&1 \
+      && [ ! -e "$W/$1/build" ] && [ ! -e "$W/$1/cargo-target" ]; } || r+="($1) exit $rc, $(said "$1"), want ERROR naming $2; "; }
+passed() { { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
+line() { grep -nF -m1 -- "$2" "$1" | cut -d: -f1; }
+
+mkdir -p "$W/a-impl"
+{ echo '#if __has_feature(address_sanitizer)'; cat "$CPP/impl/ledger.hpp"; echo '#else'; cat "$V/c6_drift/ledger.hpp"; echo '#endif'; } > "$W/a-impl/ledger.hpp"
+run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "a-impl/ledger.hpp:1: address_sanitizer: "
+cp -r "$CPP/fuzz" "$W/d-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/d-fuzz/binding.hpp"
+run d cpp "$CPP/impl" "$W/d-fuzz"; refused d "d-fuzz/binding.hpp:$(line "$W/d-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
+cp -r "$CPP/fuzz" "$W/f-fuzz"; echo 'add_compile_definitions(X=1) # c175' >> "$W/f-fuzz/CMakeLists.txt"; echo 'target_compile_options(diff_transfer PRIVATE -DFUZZING_BUILD_MODE_X=1)' >> "$W/f-fuzz/CMakeLists.txt"
+run f cpp "$CPP/impl" "$W/f-fuzz"; refused f "f-fuzz/CMakeLists.txt:$(line "$W/f-fuzz/CMakeLists.txt" FUZZING_BUILD_MODE_X): FUZZING_BUILD_MODE_X: "
+cp -r "$CPP/impl" "$W/g-impl"; printf '// not under __has_feature(address_sanitizer)\n/* nor\n   FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION */\n' >> "$W/g-impl/ledger.hpp"
+run g cpp "$W/g-impl" "$CPP/fuzz"; passed g
+cp -r "$CPP/fuzz" "$W/m-fuzz"
+for f in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp; do
+  case "$f" in *.cmake) c="#" ;; *) c="//" ;; esac
+  id=$(awk -v n="$f" -v h="$(sha256sum < "$ROOT/fuzz/$f" | cut -d' ' -f1)" '!/^#/ && $2 == n && $3 == h { print $1; exit }' "$ROOT/fuzz/VENDORED.sha256")
+  [ -n "$id" ] || r+="(m) setup: no VENDORED.sha256 id for $f; "
+  { echo "$c Vendored from fv-harness $id ($f), unchanged below this header."; echo "$c"; cat "$ROOT/fuzz/$f"; } > "$W/m-fuzz/$f"
+done
+run m cpp "$CPP/impl" "$W/m-fuzz"; passed m
+jq -e '.vendored | length == 3 and all(.match)' "$j" > /dev/null 2>&1 || r+="(m) the record does not name three matching vendored files; "
+cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"
+run k go "$ROOT/examples/risk-limit-go/impl" "$W/k-fuzz"; refused k "k-fuzz/binding.hpp:$(line "$W/k-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
+cp -r "$ROOT/examples/risk-limit-evm/fuzz" "$W/l-fuzz"; printf '\n#[cfg(fv_classify)]\npub const C175_ONLY_HERE: u8 = 1;\n' >> "$W/l-fuzz/fuzz_targets/diff_risk.rs"
+run l evm "$ROOT/examples/risk-limit-evm/contract" "$W/l-fuzz"; refused l "l-fuzz/fuzz_targets/diff_risk.rs:$(line "$W/l-fuzz/fuzz_targets/diff_risk.rs" 'cfg(fv_classify)'): fv_classify: "
+
+rust="with Rust"
+if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
+  two() { # two KEY COND : lib.rs correct under cfg(COND), with c16's drift otherwise
+    mkdir -p "$W/$1-impl"; { echo "#[cfg($2)]"; echo 'mod planted {'; cat "$RS/impl/lib.rs"; echo '}'; echo "#[cfg(not($2))]"; echo 'mod planted {'; cat "$RS/impl-drift/lib.rs"; echo '}'
+      echo 'pub use planted::*;'; } > "$W/$1-impl/lib.rs"; }
+  two b debug_assertions; run b rust "$W/b-impl" "$RS/fuzz"; refused b "b-impl/lib.rs:1: debug_assertions: the fuzz build has it on, a release build does not"
+  two c fuzzing; run c rust "$W/c-impl" "$RS/fuzz"; refused c "c-impl/lib.rs:1: fuzzing: "
+  cp -r "$RS/fuzz" "$W/e-fuzz"; sed -i '0,/^fn main() {/s//fn main() {\n    let _planted = env::var("CARGO_CFG_FUZZING").is_ok();/' "$W/e-fuzz/build.rs"
+  run e rust "$RS/impl" "$W/e-fuzz"; refused e "e-fuzz/build.rs:$(line "$W/e-fuzz/build.rs" CARGO_CFG_FUZZING): CARGO_CFG_FUZZING: "
+  cp -r "$RS/impl" "$W/h-impl"; sed -i 's|^    match op % 4 {|    // not under cfg(fuzzing) /* nor cfg!(debug_assertions) */\n    debug_assert!(s.pos <= s.limit);\n    match op % 4 {|' "$W/h-impl/lib.rs"
+  grep -q 'debug_assert!' "$W/h-impl/lib.rs" || r+="(h) setup: the line was not added; "
+  run h rust "$W/h-impl" "$RS/fuzz"; passed h
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(b, c, e, h) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (b), (c), (e), (h): no Rust toolchain"; fi
+
+# (i) the check alone
+T="$W/t"; mkdir -p "$T/corpus"; K="$ROOT/fuzz/check_fuzz_only.py"
+cat > "$T/a.hpp" <<'X'
+#include "notes.md"
+// FUZZING_BUILD_MODE_X
+int a = 1'000; /* __has_feature(address_sanitizer)
+*/ const char* s = "/*"; int FUZZ\
+ING_BUILD_MODE_Y;
+#if __SANITIZE_ADDRESS__ // x
+const char* t = R"x(" /* )x"; int __SANITIZE_THREAD__;
+int MY_FUZZING_BUILD_MODE_X, address_sanitizer2;
+X
+echo '__has_feature(coverage_sanitizer)' > "$T/notes.md"; echo FUZZING_BUILD_MODE_Z > "$T/other.md"
+echo FV_CLASSIFY_BUILD > "$T/corpus/header"; echo FV_CLASSIFY_BUILD > "$T/corpus/crash-$(printf 'a%.0s' $(seq 40))"
+cat > "$T/b.rs" <<'X'
+// cfg(fuzzing)
+/* /* cfg(fuzzing) */ cfg(fuzzing) */
+/// cfg!(debug_assertions)
+fn sanitize<'a>(x: &'a str, fuzzing: char) { debug_assert!(fuzzing != '"'); } // cfg(fuzzing)
+#[cfg(all(unix, not(r#fuzzing)))] mod a {}
+#[cfg_attr(overflow_checks, allow(x))] mod b {}
+#[cfg_attr(unix, doc = "sanitize")] mod c {}
+fn f() -> bool { cfg!( ub_checks ) }
+fn main() { println!("cargo::rustc-check-cfg=cfg(fv_classify)"); var("CARGO_CFG_TARGET_OS");
+  println!("cargo:rustc-cfg=fuzzing"); }
+const R: &str = r#"" // "#; #[cfg(sanitize = "address")] mod d {}
+#[cfg(fv_classify)] mod e {} const S: Option<&str> = option_env!("RUSTFLAGS");
+X
+printf '# -DFV_CLASSIFY_BUILD\nadd_definitions(-DFV_CLASSIFY_BUILD) #[[ x\n]]\nset(X "a#b" DIFF_ORACLE_BINDING)\n' > "$T/CMakeLists.txt"
+printf '# cfg(fuzzing)\n[target."cfg(fuzzing)".dependencies]\nx = "#cfg" # cfg(fuzzing)\n' > "$T/Cargo.toml"; cp "$ROOT/fuzz/fv_classify.hpp" "$T/fv_classify.hpp"
+got=$(python3 -I "$K" --exclude "$T/corpus" --vendored fv_classify.hpp "$T" 2>&1 | cut -d: -f1-3 | tr -d ' ' | LC_ALL=C sort | tr '\n' ' ')
+want="t/CMakeLists.txt:2:FV_CLASSIFY_BUILD t/CMakeLists.txt:4:DIFF_ORACLE_BINDING t/Cargo.toml:2:fuzzing t/a.hpp:4:FUZZING_BUILD_MODE_Y t/a.hpp:6:__SANITIZE_ADDRESS__ t/a.hpp:7:__SANITIZE_THREAD__ t/b.rs:10:fuzzing t/b.rs:11:sanitize t/b.rs:12:RUSTFLAGS t/b.rs:12:fv_classify t/b.rs:5:fuzzing t/b.rs:6:overflow_checks t/b.rs:8:ub_checks t/corpus/header:1:FV_CLASSIFY_BUILD t/notes.md:1:coverage_sanitizer "
+[ "$got" = "$want" ] || r+="(i) not as expected: $(comm -3 <(tr ' ' '\n' <<< "$got" | LC_ALL=C sort) <(tr ' ' '\n' <<< "$want" | LC_ALL=C sort) | tr -s '\t\n' ' ' | cut -c1-300); "
+# (j) the shipped sources
+dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
+out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
+if [ -z "$r" ]; then
+  echo "c175_fuzz_only_code OK refused before any build, with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and (m) with the harness's own files vendored; (i) the table of 15 lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
+else echo "c175_fuzz_only_code WRONG ${r% } (see $W)"; exit 1; fi

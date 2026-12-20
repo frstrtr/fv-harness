@@ -84,7 +84,9 @@ for lang in "${langs[@]}"; do
                   and (.fuzz.jvm.jdk_tree_sha256 | type) == "string" and (.fuzz.jvm.jazzer_tree_sha256 | type) == "string"
                   and (.fuzz.jvm.impl_classes_sha256 | type) == "string" and .fuzz.env.trees.jdk21.match == "yes" and .fuzz.env.trees.jazzer.match == "yes"
                 elif ($l == "js") then (.fuzz.js | type) == "object" and .fuzz.evm == null
-                else .fuzz.evm == null and .fuzz.tron_tvm == null end)' "$C" > /dev/null \
+                else .fuzz.evm == null and .fuzz.tron_tvm == null end)
+           and (if ($l == "evm" or $l == "tron-tvm") then .deployed_code.hash_given == false   # their fv.toml names no deployed hash (c176)
+                elif $l == "ton-tvm" then .deployed_code.hash_given == true else has("deployed_code") | not end)' "$C" > /dev/null \
          && grep -q "language: \`$fl\`" "$TASKS/$T/closure.md" \
          && { [ "$fl" != go ] || grep -q '^- go pins: .*toolchain_tree_sha256 `' "$TASKS/$T/closure.md"; } \
          && { [ "$fl" != jvm ] || grep -q '^- jvm pins: .*jdk_tree_sha256 `[0-9a-f]\{64\}`' "$TASKS/$T/closure.md"; } \

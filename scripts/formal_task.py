@@ -253,6 +253,25 @@ def tree_mismatch(proj: pathlib.Path, ct: dict, snap: dict, sources: list[tuple[
     return ", ".join(sorted(set(bad)))
 
 
+def deployed_code(fz: dict) -> tuple[dict | None, str | None]:
+    """(closure.json "deployed_code", None) for a contract lane (control c176), (None, None) for any other language, or
+    (None, why CLOSE refuses): whether fv.toml named the hash of a deployed contract's code, and what that says."""
+    lane = {"evm": ("evm", "runtime_sha256", "expect_runtime_sha256", "runtime bytecode sha256"),
+            "tron-tvm": ("tron_tvm", "runtime_sha256", "expect_runtime_sha256", "runtime bytecode sha256"),
+            "ton-tvm": ("ton_tvm", "code_hash", "expect_code_hash", "code cell hash")}.get(fz.get("lang"))
+    if not lane:
+        return None, None
+    rec = fz.get(lane[0]) or {}
+    got, exp = rec.get(lane[1]) or None, rec.get(lane[2]) or None
+    if exp and exp != got:   # run_fuzz.sh stops such a campaign before the build (BLOCKED)
+        return None, f"the fuzz record's {lane[3]} {str(got)[:20]} is not the {lane[2]} it names, {str(exp)[:20]}"
+    note = (f"the code compiled here ({lane[3]} {got}) equals the hash given in fv.toml ({lane[2]}); the harness did not "
+            "read that hash from the chain") if exp else \
+           (f"NO DEPLOYED BYTECODE HASH GIVEN: this result is about the code compiled here ({lane[3]} {got or 'not recorded'}), "
+            f"not about a contract on a chain ({lane[2]} is not set in fv.toml)")
+    return {"hash_given": bool(exp), "setting": lane[2], "compiled": got, "note": note}, None
+
+
 def sources_outside(ct: dict, proj: pathlib.Path, dirs: list[str]) -> list[str] | None:
     """The source directories the recorded tree does not contain (None when no tree is recorded)."""
     if ct.get("content_kind") == "git tree":
@@ -1215,6 +1234,10 @@ def cmd_close(a):
     if rehearsal and dev:
         t.move(st, "ERROR", f"CLOSE refused: {DEV_SETTING} in a pre-sign rehearsal, which needs a clean harness")
         return 3
+    deployed, why = deployed_code(fz)
+    if why:
+        t.move(st, "ERROR", f"CLOSE refused: {why}")
+        return 3
     signer = verdict.get("spec_lock_signer") or {}
     bundle = {
         # A development run's bundle says so first: it is never a closure (state NOT_COUNTABLE).
@@ -1225,6 +1248,8 @@ def cmd_close(a):
         # First on purpose: the operator compares this fingerprint with the one they stated.
         "spec_lock_signer": signer,
         **({"reduced_coverage": reduced} if reduced else {}),
+        # A contract lane: whether a deployed contract's code hash was given (information, never a refusal to close).
+        **({"deployed_code": deployed} if deployed else {}),
         "closed_tree": (ct := closed_tree(proj)),
         # The files the checks above read, by sha256: the trusted ones equal the signed lock, the solution the audited one.
         "checked_snapshot": {"sha256": snapshot_digest(snap), "files": len(snap)},
@@ -1288,6 +1313,7 @@ def cmd_close(a):
           f"pinned {signer.get('pinned', '-')}, match={signer.get('match', '-')}). Compare with the fingerprint "
           "the operator stated; a report whose fingerprint differs is void.", "",
           *([f"REDUCED COVERAGE: {reduced['reason']} ({reduced['fuzz_record']})", ""] if reduced else []),
+          *([f"DEPLOYED CODE: {deployed['note']}.", ""] if deployed else []),
           f"# Closure report: {st['task']}", "", f"Closed {bundle['closed']}. Gate **{verdict.get('verdict')}**, "
           f"fuzz **{fz.get('verdict')}**.", "",
           f"Closed tree: `{bundle['closed_tree'].get('commit')}` ({bundle['closed_tree'].get('source')}"

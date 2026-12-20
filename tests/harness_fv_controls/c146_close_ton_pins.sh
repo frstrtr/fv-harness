@@ -7,7 +7,9 @@
 #   (c) the same with the fuzzed binding (binding.py) differing from its signed pins: ERROR, "differs from its signed
 #       coupling pins: binding.py";
 #   (d) the same, all consistent: CLOSED (REHEARSED in a pre-sign rehearsal), the closure naming the pins file
-#       (closure.json .fuzz.ton_tvm.coupling_pins.file_sha256 is the signed spec/coupling.pins).
+#       (closure.json .fuzz.ton_tvm.coupling_pins.file_sha256 is the signed spec/coupling.pins). Its record names no
+#       expect_code_hash, and the receipt says that no deployed bytecode hash was given (control c176's TON-TVM case);
+#   (e) as (d), with expect_code_hash: the receipt says the hash was given, and not read from the chain.
 # Red: formal_task.py without its TON-TVM coupling block: (a), (b) and (c) each close (exit 0, CLOSED or REHEARSED),
 # so a red copy that fails for another reason is not read as a red.
 # Prints one line "c146_close_ton_pins OK|WRONG ...". The tasks are removed at the end.
@@ -28,13 +30,13 @@ cp -r "$EX/fuzz" "$W/v3/fuzz"; cp -r "$EX/fuzz" "$W/v3/fuzz-edited"; printf '\n#
 PINS=$(sha256sum < "$P3/spec/coupling.pins" | cut -d' ' -f1)
 src() { python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$1" --binding-dir "$2" --exclude "$2/corpus"; }
 # A campaign record of the kind run_fuzz.sh writes for a ton-tvm PASS (only the fields CLOSE reads).
-fzrec() { # fzrec DIR LOCK SOURCE_RECORD PINS_SHA|null
-  mkdir -p "$1"; jq -n --arg d "$(sha256sum < "$2" | cut -d' ' -f1)" --argjson src "$3" --arg p "$4" \
+fzrec() { # fzrec DIR LOCK SOURCE_RECORD PINS_SHA|null [EXPECT_CODE_HASH]
+  mkdir -p "$1"; jq -n --arg d "$(sha256sum < "$2" | cut -d' ' -f1)" --argjson src "$3" --arg p "$4" --arg x "${5:-}" \
     --arg e "$FV_TON_TVM_EMULATOR_SHA256" --arg t "$FV_TON_TVM_TREE_SHA256" \
     '{lang: "ton-tvm", verdict: "PASS", lock_digest: $d, source_digests: $src, corpus: ($src.binding_dir + "/corpus"),
       classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}, env: {overrides: []},
       ton_tvm: {emulator_sha256: $e, install_tree_sha256: $t, config_profile: {config_cell_hash: "c146"},
-                code_hash: "c146", processes: {with_transactions: 1},
+                code_hash: "c146", expect_code_hash: (if $x == "" then null else $x end), processes: {with_transactions: 1},
                 coupling_pins: (if $p == "null" then null else {file_sha256: $p, checked: ["binding.py"]} end)},
       rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }
 hrec() { python3 -I "$1" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}'; }   # the harness record AUDIT and COUPLE leave (c173)
@@ -50,7 +52,7 @@ close() { # close KEY PROJECT LOCK AUDIT COUPLE IMPL FUZZ [FORMAL_TASK] -> rc; o
 SRC3=$(src "$W/v3/contract" "$W/v3/fuzz"); SRC3E=$(src "$W/v3/contract" "$W/v3/fuzz-edited")
 SRCC=$(src "$W/v3/contract" "$W/v3/fuzz")
 fzrec "$W/a" "$LC" "$SRCC" null; fzrec "$W/b" "$L3" "$SRC3" "$(printf 'f%.0s' $(seq 64))"
-fzrec "$W/c" "$L3" "$SRC3E" "$PINS"; fzrec "$W/d" "$L3" "$SRC3" "$PINS"
+fzrec "$W/c" "$L3" "$SRC3E" "$PINS"; fzrec "$W/d" "$L3" "$SRC3" "$PINS"; fzrec "$W/e" "$L3" "$SRC3" "$PINS" c146
 PC="$W/cons"; cp -r "$C1/project" "$PC"; rm -rf "$PC/.lake"
 (cd "$PC" && git init -q && git add -A && git -c user.name=c146 -c user.email=c146@localhost commit -qm c146)
 run_all() { # run_all SUFFIX [FORMAL_TASK]
@@ -66,6 +68,12 @@ close d "$P3" "$L3" "$W/v3/run" "$W/d" "$W/v3/contract" "$W/v3/fuzz"; RD=$?
 DP=$(jq -r .fuzz.ton_tvm.coupling_pins.file_sha256 "$W/task-d/closure.json" 2>/dev/null)
 { [ $RD = 0 ] && [ "$(jq -r .state "$W/task-d/state.json" 2>/dev/null)" = "$CLOSED_STATE" ] && [ "$DP" = "$PINS" ]; } \
   || r+="(d) exit=$RD state=$(jq -r .state "$W/task-d/state.json" 2>/dev/null) closure pins=${DP:0:16} (want ${PINS:0:16}) [$(tail -1 "$W/d.out" | cut -c1-140)]; "
+close e "$P3" "$L3" "$W/v3/run" "$W/e" "$W/v3/contract" "$W/v3/fuzz"; RE=$?
+rl() { sed '/^# Closure report/,$d' "$W/task-$1/closure.md" 2>/dev/null | grep '^DEPLOYED CODE: '; }
+{ jq -e '.deployed_code.hash_given == false' "$W/task-d/closure.json" > /dev/null 2>&1 && [[ "$(rl d)" == "DEPLOYED CODE: NO DEPLOYED BYTECODE HASH GIVEN: "* ]]; } \
+  || r+="(d) the receipt does not say that no deployed bytecode hash was given [$(rl d | cut -c1-80)]; "
+{ [ $RE = 0 ] && jq -e '.deployed_code.hash_given == true' "$W/task-e/closure.json" > /dev/null 2>&1 && [[ "$(rl e)" == *"equals the hash given in fv.toml"* ]]; } \
+  || r+="(e) exit=$RE [$(rl e | cut -c1-80)] [$(tail -1 "$W/e.out" | cut -c1-140)]; "
 # red: the same records under a formal_task.py without its TON-TVM coupling block
 HR="$W/red"; mkdir -p "$HR/scripts"; cp -r "$ROOT/scripts/." "$HR/scripts/"
 python3 -I - "$HR/scripts/formal_task.py" <<'PY'
@@ -88,7 +96,7 @@ if grep -q 'c146 red: no TON-TVM coupling check' "$HR/scripts/formal_task.py"; t
   done
 else r+="(red) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins, (c) the fuzzed binding differs from the signed pins: each ERROR; (d) all consistent: $CLOSED_STATE, the closure naming the signed pins file; red: without the coupling check, (a)-(c) each close ($CLOSED_STATE)"
+  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins, (c) the fuzzed binding differs from the signed pins: each ERROR; (d) all consistent: $CLOSED_STATE, the closure naming the signed pins file and saying that no deployed bytecode hash was given; (e) with expect_code_hash: the receipt says it was given; red: without the coupling check, (a)-(c) each close ($CLOSED_STATE)"
 else
   echo "c146_close_ton_pins WRONG ${r% } (see $W)"; exit 1
 fi

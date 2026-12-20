@@ -740,6 +740,28 @@ functions through cgo, write through `unsafe` pointers into the loop's memory, l
 (refused sources, the archive's symbols, the replay counts) guard against accidents; they do not make the comparison
 safe against a hostile implementation, which is reviewed like the binding.
 
+## Code that exists only in the fuzz build is refused
+
+A fuzz build sets names that a release build does not. Code under such a name would be fuzzed and never shipped, or
+shipped and never fuzzed. `fuzz/check_fuzz_only.py` refuses it before any build (verdict ERROR, with file, line, name and
+reason; control c175). Go has had its own check for the `libfuzzer` build tag (control c94).
+
+| Read in | Refused outside comments |
+|---|---|
+| C and C++ implementations; the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer, `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
+| Rust implementations; the Rust binding of the Rust and EVM lanes; `build.rs`; Cargo files | `fuzzing`, `sanitize`, `debug_assertions`, `overflow_checks`, `ub_checks` and `fv_classify` in `cfg`, `cfg!`, `cfg_attr`, `--cfg` and `rustc-cfg=`; `CARGO_CFG_` of one of them; `RUSTFLAGS` |
+
+- An explicit `cfg(debug_assertions)` is refused because the fuzz build has it on and a release build does not: the
+  release would run the other branch. `debug_assert!` is allowed.
+- One exception: a build script may declare `rustc-check-cfg=cfg(fv_classify)`.
+
+**What it does not see.** It is a check of words:
+- a name made by token pasting, or passed to `cfg` through a macro argument;
+- a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding;
+- a test at run time: a sanitizer's symbol, the program's name, an environment variable, timing. Python, Java, Kotlin
+  and JavaScript have only this kind, so there is no such check for them;
+- files outside the implementation and fuzz directories: **dependency crates and headers vendored elsewhere are not read.**
+
 ## TRON virtual machine (TRON-TVM): a reference executor
 
 TRON-TVM contracts use opcodes that revm does not have: CALLTOKEN, TOKENBALANCE, CALLTOKENVALUE,
@@ -868,6 +890,11 @@ install -m 555 solc-static-linux "$FV_ROOT/evm/solc-0.8.39"
 
 So a closure names exact bytecode. For a deployed contract, set `expect_runtime_sha256` to the
 deployed code's sha256. Different compiler output is then BLOCKED before any fuzzer build.
+
+Without it, the receipt says so above its title: "NO DEPLOYED BYTECODE HASH GIVEN: this result is about the code compiled
+here, not about a contract on a chain" (`deployed_code` in `closure.json`; control c176). With it, the receipt says that the
+hash came from `fv.toml`: the harness is offline and never reads it from the chain. TRON-TVM
+(`expect_runtime_sha256`) and TON-TVM (`expect_code_hash`) get the same line.
 
 **Outcome classes.** The labels-only classify binary (a separate `--cfg fv_classify` build of the
 same target) replays the corpus through the oracle. It records the outcome the model implies for

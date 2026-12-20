@@ -755,6 +755,23 @@ if ! SRC_REC="$(src_json)"; then
   verdict 3 ERROR "the implementation or binding directory holds entries that are not regular files: $(jq -r '.refused | join("; ")' <<< "$SRC_REC" 2>/dev/null | cut -c1-300)"
 fi
 SRC_JSON_START="$SRC_REC"
+# No code that exists only in the fuzz build (fuzz/check_fuzz_only.py; control c175): a name the fuzz build sets and a
+# release build does not. Read: the implementation (C, C++, Rust) and the fuzz directory, except the corpus and the
+# vendored harness files check_vendored.sh matched above. Go's implementation has its own check (the go lane below).
+case "$lang" in
+  cpp|rust) fonly=("$SRC_IMPL_DIR" "$cmake_dir") ;;
+  go|evm) fonly=("$cmake_dir") ;;
+  *) fonly=() ;;
+esac
+if [ ${#fonly[@]} -gt 0 ]; then
+  while IFS= read -r v; do fonly=(--vendored "$v" "${fonly[@]}"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
+  fout=$(python3 -I "$HERE/check_fuzz_only.py" --exclude "$corpus" "${fonly[@]}" 2>&1); frc=$?
+  if [ $frc -ne 0 ]; then
+    printf 'fuzz-only code check (exit %s):\n%s\n' "$frc" "$fout" >> "$LOG"
+    [ $frc -eq 1 ] || verdict 3 ERROR "fuzz-only code check failed: $(tail -1 <<< "$fout" | cut -c1-300)"
+    verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | cut -c1-500)"
+  fi
+fi
 BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)

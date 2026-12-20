@@ -141,6 +141,9 @@
 #                 shell function: FAIL as LEAK, the shim never ran, fuzz.json records the clean PATH and the tools;
 #                 (b) --impl-dir given through a symbolic link, and (c) no --impl-dir: the directory CMake built from
 #                 is the physical one the record names; (d) a binding directory with 3000 files: recorded, PASS.
+#   c175_fuzz_only_code  an implementation, binding or build file with code under a name that only the fuzz build sets (a
+#                 sanitizer test, cfg(fuzzing), cfg(debug_assertions), the classify build) is ERROR before any build; the
+#                 same names in comments, and debug_assert!, PASS (tests/harness_fv_controls/c175_fuzz_only_code.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -930,6 +933,11 @@ if [ -z "$r124" ]; then
 else
   echo "c124_env_guard WRONG $r124"; fails=1
 fi
+
+# Control 175: code that exists only in the fuzz build is refused before any build
+# (tests/harness_fv_controls/c175_fuzz_only_code.sh).
+"$ROOT/tests/harness_fv_controls/c175_fuzz_only_code.sh" "${OUT:?}/c175" > "$OUT/c175.out" 2>&1 || fails=1
+grep -E '^c175_fuzz_only_code ' "$OUT/c175.out" || { echo "c175_fuzz_only_code WRONG no verdict line (see $OUT/c175.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that

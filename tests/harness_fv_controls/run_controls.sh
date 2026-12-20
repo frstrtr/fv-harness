@@ -761,7 +761,7 @@ FUZZ_IDS="c1_fuzz c6_cpp_drift c7_lsan_leak c8_vendored_tamper c9_edge_not_exerc
   c13_classify_env c14_zero_limits c30_draft_not_countable c32_len_limits c38_jobs c138_topup c139_fuzz_tmpdir c142_seed_replay c140_rehearsal_overrides c39_remote_bundle c40_guards c42_cmake_args
   c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c141_ssh_control_path c58_remote_same_name c47_run_name c60_runs_time c61_out_unpack
   c48_record_failure c50_bytes_abi c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock
-  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c89_retain_artifact c112_retain_paths c116_retain_uncaptured c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
+  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c89_retain_artifact c112_retain_paths c116_retain_uncaptured c175_fuzz_only_code c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
 LANG_IDS="c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off
   c52_py_merge c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c55_py_oracle_error
   c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins
@@ -897,6 +897,10 @@ collect c172 "$OUT/c172.out" $rc172 c172_fuzz_jail
 # (tests/harness_fv_controls/c173_harness_record.sh).
 "$ROOT/tests/harness_fv_controls/c173_harness_record.sh" "$OUT/c173" "$OUT/c1_clean" > "$OUT/c173.out" 2>&1; rc173=$?
 collect c173 "$OUT/c173.out" $rc173 c173_harness_record
+# Control 176: the receipt of a contract says whether a deployed contract's code hash was given
+# (tests/harness_fv_controls/c176_deployed_code.sh; TON-TVM: control c146).
+"$ROOT/tests/harness_fv_controls/c176_deployed_code.sh" "$OUT/c176" "$OUT/c1_clean" > "$OUT/c176.out" 2>&1; rc176=$?
+collect c176 "$OUT/c176.out" $rc176 c176_deployed_code
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
