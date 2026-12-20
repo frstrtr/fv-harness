@@ -229,7 +229,10 @@ cp <the owner's $N.sha256.sig> locks/
 echo "owner@$N namespaces=\"fv-spec-lock\" <contents of spec_owner_ed25519.pub>" > locks/$N.allowed_signers
 echo "$N SHA256:<fingerprint as the owner stated it> owner key" >> config/signer_pins.txt
 scripts/spec_lock.sh check "$P/lean" locks/$N.sha256                     # match=yes, exit 0
+git add locks/$N.* config/signer_pins.txt && git commit -m "lock and pin for $N"   # in your own clone or fork
 ```
+
+Commit the pin before the first task: CLOSE refuses a harness with uncommitted changes (section 8).
 
 Any later change to a locked file is BLOCKED until the owner signs a new manifest. Read
 "Signed SPEC_LOCK and the residual risk" in the README.
@@ -508,6 +511,23 @@ head -1 $FV_ROOT/tasks/walk/closure.md
 - the Tier-2 counters;
 - the full timeline.
 
+**The harness must be clean, and the same, at every step.** AUDIT and COUPLE record the harness before and after they
+run (its commit and one digest over its files), and CLOSE compares these records with the harness it runs from. It
+refuses the task (ERROR) when:
+- a file of the harness differs from its commit, is missing or is a link;
+- a file that is not the commit's lies in `config/`, `fuzz/`, `prover/` or `scripts/`, a `__pycache__` left by an
+  older version included (delete it). `config/hosts.env` alone may be added there;
+- the commit, the files or `config/hosts.env` changed between two steps;
+- nothing could be compared: a copy that is neither a git checkout nor a deployment with its manifest
+  (`scripts/deploy_manifest.sh`);
+- the task's AUDIT or COUPLE ran on a version before this check: run the task again.
+
+AUDIT and COUPLE print a NOTE when CLOSE will refuse, so that no campaign is run for nothing.
+
+**Development.** To take a task through all its steps on a harness you are changing, set `FV_DEV_HARNESS='why'` for
+AUDIT, COUPLE and CLOSE. The task records the setting and never ends CLOSED: its CLOSE makes every other check, writes a
+bundle that starts with "DEVELOPMENT RUN — NOT COUNTABLE" and ends in state NOT_COUNTABLE.
+
 **The owner's ten-second check:** the fingerprint on the first line must be the one they stated.
 `$FT run walk` drives DISCHARGE → CLOSE in one go. `tests/dry_run/run_dry_run.sh` runs the whole
 walk-through unattended.
@@ -530,3 +550,6 @@ a short fuzz campaign:
 tests/harness_fv_controls/run_controls.sh      # 15 controls; exit 0 iff all behave as specified
 tests/state_machine_rehearsal.sh               # every state transition, mock Tier-2 endpoint
 ```
+
+Run them from a clean checkout or deployment: the controls that close a task are WRONG on a harness with uncommitted
+changes (section 8).

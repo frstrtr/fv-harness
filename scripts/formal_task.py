@@ -15,7 +15,8 @@
     formal_task.py status    TASK
 
 States: SPEC_LOCK, DECOMPOSE, DISCHARGE, AUDIT, COUPLE, CLOSED, plus REHEARSED (the pre-sign rehearsal's end
-in place of CLOSED: never a closure, nothing is legal from it; see rehearsal_check) and the halts BLOCKED (trusted
+in place of CLOSED: never a closure, nothing is legal from it; see rehearsal_check), NOT_COUNTABLE (the same for a
+development run under FV_DEV_HARNESS; see harness_refusal) and the halts BLOCKED (trusted
 files changed: the human must act), CPP_BUGFIX (the C++ disagrees with the oracle; spec/challenge
 is never touched) and ERROR. Each command checks that it is legal in the current state and
 appends to the task's history. Task directories live in $FV_ROOT/tasks/TASK.
@@ -54,6 +55,7 @@ import tempfile
 import threading
 import time
 
+sys.dont_write_bytecode = True   # before the imports below: a __pycache__ in the harness is refused (harness_state)
 HARNESS = pathlib.Path(__file__).resolve().parent.parent
 FV_ROOT = pathlib.Path(os.environ.get("FV_ROOT", pathlib.Path.home() / "fv-harness"))
 spec = importlib.util.spec_from_file_location("dlp", HARNESS / "prover/dispatch_local_prover.py")
@@ -398,7 +400,7 @@ def cmd_init(a):
 def cmd_set(a):
     """Change a task's escalation budget. Logged in the history; takes effect at the next dispatch."""
     t = Task(a.task); st = t.load()
-    if st["state"] in ("CLOSED", "REHEARSED"):
+    if st["state"] in ("CLOSED", "REHEARSED", "NOT_COUNTABLE"):
         print(f"error: the task is {st['state']}"); sys.exit(3)
     old = {k: st.get(k) for k in ("budget", "max_attempts", "same_failure_wall", "falsify")}
     if a.budget is not None:
@@ -597,7 +599,7 @@ def gate_block_cause(verdict: dict, run: pathlib.Path | None = None) -> str:
 
 
 def cmd_audit(a):
-    t = Task(a.task); st = t.load(); guard(st, "audit")
+    t = Task(a.task); st = t.load(); guard(st, "audit"); dev_note(st, "AUDIT"); hb = harness_state()
     n = sum(1 for h in st["history"] if h.get("from") == "AUDIT") + 1
     run = t.dir / f"audit-{n}"
     while os.path.lexists(run):   # the gate needs a fresh run directory (an earlier attempt may have left one, or a link)
@@ -605,7 +607,7 @@ def cmd_audit(a):
     rc = run_logged(trusted_cmd([str(HARNESS / "scripts/verify_proof.sh"), "--project", st["project"], "--lock", st["lock"],
                                  "--out", str(run)]), t.dir / f"audit-{n}.log")
     verdict = json.loads((run / "verdict.json").read_text()) if (run / "verdict.json").is_file() else {}
-    st["last_audit"] = str(run)
+    st["last_audit"] = str(run); harness_note(st, "audit", hb)
     if rc == 0:
         t.move(st, "COUPLE", "gate PASS: " + " ".join(f"{k}={v}" for k, v in sorted(verdict.get("stages", {}).items())),
                verdict=str(run / "verdict.json"))
@@ -642,7 +644,7 @@ def impl_dir_used(st, fz) -> pathlib.Path:
 
 
 def cmd_couple(a):
-    t = Task(a.task); st = t.load(); guard(st, "couple")
+    t = Task(a.task); st = t.load(); guard(st, "couple"); dev_note(st, "COUPLE"); hb = harness_state()
     n = sum(1 for h in st["history"] if h.get("from") == "COUPLE") + 1
     run = t.dir / f"couple-{n}"
     cmd = [str(HARNESS / "fuzz/run_fuzz.sh"), "--lean-project", st["project"], "--lock", st["lock"],
@@ -653,7 +655,7 @@ def cmd_couple(a):
     cmd += ["--time", str(st["cpp"]["time"])] if st["cpp"].get("time") else ["--runs", str(st["cpp"]["runs"] or 1000000)]
     rc = run_logged(fuzz_env_cmd(cmd), t.dir / f"couple-{n}.log")
     fz = json.loads((run / "fuzz.json").read_text()) if (run / "fuzz.json").is_file() else {}
-    st["last_couple"] = str(run)
+    st["last_couple"] = str(run); harness_note(st, "couple", hb)
     if fz and fz.get("lang", "cpp") != fuzz_lang(st):  # the campaign must be the task's language
         t.move(st, "ERROR", f"fuzz ran --lang {fz.get('lang')!r}, the task is {fuzz_lang(st)!r}")
         return 3
@@ -749,35 +751,129 @@ def closed_tree(proj: pathlib.Path, generated: list[pathlib.Path] | None = None)
     return refused(f"{proj} is in no git repository and has no .source-commit, so no tree can be recorded")
 
 
+HARNESS_CODE = ("config", "fuzz", "prover", "scripts")   # the directories whose files the harness runs or reads
+HARNESS_SITE = ("config/hosts.env",)   # the one added file a run may have there: the host's settings, recorded by digest
+
+
 def harness_state() -> dict:
-    """The harness the closure ran with, and whether its files differ from that commit.
-    A deployment (DEPLOYED_COMMIT) is checked against DEPLOYED_MANIFEST.sha256, written at deploy time
-    from the git archive (scripts/deploy_manifest.sh): a changed or missing file makes it dirty; files
-    not in the manifest are listed as deployment data (site config, locks). A checkout uses git status."""
+    """The harness this process runs from: its commit, the files that differ from that commit, and files_sha256, one
+    digest over every file of the harness as it is now (path and content; the host's config/hosts.env included).
+    A deployment (DEPLOYED_COMMIT) is compared with DEPLOYED_MANIFEST.sha256, written at deploy time from the git
+    archive (scripts/deploy_manifest.sh). A checkout is compared with the blobs of HEAD, file by file (so an index flag
+    such as assume-unchanged hides nothing), and with git status (modes, staged changes).
+    "dirty" is true when a file is changed, missing or a symbolic link ("changed"), or when a file that is not the
+    commit's lies in a directory the harness loads code or settings from ("unlisted": config/, fuzz/, prover/, scripts/;
+    a module beside the scripts or a compiled file in __pycache__ would run). config/hosts.env alone may be added. Files
+    added elsewhere (a new lock, an example) are listed in "extra" and are not the harness's. None: nothing could be
+    compared."""
+    digest, changed, listed = hashlib.sha256(), [], set()
+
+    def result(commit: str, kind: str, extra: list[str], note: str | None = None) -> dict:
+        unlisted = []
+        for top in HARNESS_CODE:
+            for d, dirs, files in os.walk(HARNESS / top):
+                dirs.sort()
+                for f in sorted(files) + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
+                    rel = os.path.relpath(os.path.join(d, f), HARNESS)
+                    if rel in listed:
+                        continue
+                    if rel not in HARNESS_SITE or os.path.islink(HARNESS / rel):
+                        unlisted.append(rel)
+                    x = HARNESS / rel
+                    digest.update(f"{sha256(x) if x.is_file() else 'not a regular file'}  {rel}\n".encode())
+        site = {r: sha256(HARNESS / r) for r in HARNESS_SITE if (HARNESS / r).is_file()}
+        return {"commit": commit, "kind": kind, "dirty": None if note else bool(changed or unlisted), "changed": changed[:50],
+                "unlisted": unlisted[:50], "extra": extra[:50], "site": site, "files_sha256": digest.hexdigest(),
+                **({"note": note} if note else {})}
+
     f = HARNESS / "DEPLOYED_COMMIT"
     if f.is_file():
         commit = f.read_text().strip()
         m = HARNESS / "DEPLOYED_MANIFEST.sha256"
         if not m.is_file():
-            return {"commit": commit, "kind": "deployment", "dirty": None, "changed": [], "extra": [],
-                    "note": "no DEPLOYED_MANIFEST.sha256: cleanliness unknown"}
-        listed, changed = set(), []
-        for line in m.read_text().splitlines():
+            return result(commit, "deployment", [], "no DEPLOYED_MANIFEST.sha256: cleanliness unknown")
+        for line in sorted(m.read_text().splitlines(), key=lambda x: x[66:]):
             h, _, rel = line.partition("  ")
             listed.add(rel)
             x = HARNESS / rel
-            if not x.is_file() or sha256(x) != h:
+            now_h = sha256(x) if x.is_file() and not x.is_symlink() else "missing or not a regular file"
+            digest.update(f"{now_h}  {rel}\n".encode())
+            if now_h != h:
                 changed.append(rel)
+        if "scripts/formal_task.py" not in listed:
+            return result(commit, "deployment", [], "DEPLOYED_MANIFEST.sha256 does not list the harness's files: cleanliness unknown")
         skip = {"DEPLOYED_COMMIT", "DEPLOYED_MANIFEST.sha256"}
         extra = sorted(str(x.relative_to(HARNESS)) for x in HARNESS.rglob("*")
                        if x.is_file() and str(x.relative_to(HARNESS)) not in listed | skip and "__pycache__" not in x.parts)
-        return {"commit": commit, "kind": "deployment", "dirty": bool(changed), "changed": changed[:50], "extra": extra[:50]}
+        return result(commit, "deployment", extra)
     r = git("-C", str(HARNESS), "rev-parse", "--short=12", "HEAD", capture_output=True, text=True)
-    if r.returncode == 0:
-        st = git("-C", str(HARNESS), "status", "--porcelain", "--untracked-files=no",
-                            capture_output=True, text=True).stdout.splitlines()
-        return {"commit": r.stdout.strip(), "kind": "git checkout", "dirty": bool(st), "changed": [l[3:] for l in st][:50], "extra": []}
-    return {"commit": "unknown", "kind": "unknown", "dirty": None, "changed": [], "extra": []}
+    ls = git("-C", str(HARNESS), "ls-tree", "-r", "-z", "HEAD", capture_output=True) if r.returncode == 0 else None
+    tree = {}
+    for e in (ls.stdout.split(b"\0") if ls and ls.returncode == 0 else []):
+        if e:
+            meta, path = e.split(b"\t", 1)
+            tree[os.fsdecode(path)] = meta.split()[2].decode()
+    if "scripts/formal_task.py" not in tree:   # no repository, or a copy inside one that does not track the harness
+        return result("unknown", "unknown", [], "neither a deployment nor a git checkout of the harness: cleanliness unknown")
+    for rel, blob in sorted(tree.items()):
+        listed.add(rel)
+        x = HARNESS / rel
+        data = x.read_bytes() if x.is_file() and not x.is_symlink() else None
+        digest.update(f"{hashlib.sha256(data).hexdigest() if data is not None else 'missing or not a regular file'}  {rel}\n".encode())
+        if data is None or (hashlib.sha1 if len(blob) == 40 else hashlib.sha256)(b"blob %d\0" % len(data) + data).hexdigest() != blob:
+            changed.append(rel)
+    st = git("-C", str(HARNESS), "status", "--porcelain", "--untracked-files=no", "--", ".", capture_output=True, text=True)
+    if st.returncode != 0:
+        return result(r.stdout.strip(), "git checkout", [], "git status failed: cleanliness unknown")
+    for line in st.stdout.splitlines():   # what the contents do not show: a mode, a staged change
+        if not any(line[3:].endswith(c) for c in changed):
+            changed.append(line[3:])
+    return result(r.stdout.strip(), "git checkout", [])
+
+
+def harness_why(h: dict) -> str | None:
+    """Why this harness record is not a clean harness, or None."""
+    if h.get("dirty") is False:
+        return None
+    if h.get("dirty") is None:
+        return f"the harness's files could not be compared with a commit ({h.get('note', 'no reason recorded')})"
+    parts = [f"{len(h[k])}{'+' if len(h[k]) == 50 else ''} {t}: {', '.join(h[k][:5])}"
+             for k, t in (("changed", "changed or missing"), ("unlisted", "not the commit's")) if h.get(k)]
+    return f"the harness differs from commit {h.get('commit')} ({'; '.join(parts)})"
+
+
+def harness_note(st: dict, step: str, before: dict):
+    """AUDIT and COUPLE: the harness record before and after the step, kept in the task for CLOSE (harness_refusal)."""
+    after = harness_state()
+    st.setdefault("harness", {})[step] = {"before": before, "after": after}
+    why = harness_why(before) or harness_why(after)
+    if why:
+        print(f"[{st['task']}] NOTE: {why}; CLOSE will refuse this task", file=sys.stderr)
+
+
+def harness_refusal(st: dict, now_rec: dict) -> str | None:
+    """Why CLOSE refuses this task for its harness, or None. Every record must be clean: before and after AUDIT, before and
+    after COUPLE, and at CLOSE; and all of them the same harness: the same commit and the same digest of its files. So a
+    script edited for the audit and put back before CLOSE is refused, and so is an edit that was committed in between.
+    Not seen: an edit made and undone within one step, and one by a writer who also edits this file or the task's
+    state: the harness, the prover and the task directory belong to one OS user."""
+    recs = st.get("harness") or {}
+    named = []
+    for step in ("audit", "couple"):
+        r = recs.get(step) or {}
+        if not r.get("before") or not r.get("after"):
+            return f"the task has no harness record of its {step.upper()} (a step run before this check existed): run the task again"
+        named += [(f"before {step.upper()}", r["before"]), (f"after {step.upper()}", r["after"])]
+    named.append(("at CLOSE", now_rec))
+    for when, h in named:
+        if harness_why(h):
+            return f"{when}, {harness_why(h)}"
+    first = named[0][1]
+    for when, h in named[1:]:
+        if (h.get("commit"), h.get("files_sha256")) != (first.get("commit"), first.get("files_sha256")) or not h.get("files_sha256"):
+            return (f"the harness changed during the task: before AUDIT commit {first.get('commit')}, files {str(first.get('files_sha256'))[:16]}; "
+                    f"{when} commit {h.get('commit')}, files {str(h.get('files_sha256'))[:16]}")
+    return None
 
 
 RETAIN_DEFAULT = 200000  # fuzz/run_fuzz.sh's default [fuzz] retain_runs
@@ -790,6 +886,17 @@ def retention_seeds(ec: dict) -> int:
 
 
 REHEARSAL_HOOK = "FV_TEST_HOOK_REHEARSAL_KEY"
+# FV_DEV_HARNESS=REASON (development only): AUDIT, COUPLE or CLOSE of a task on a harness that CLOSE refuses. The
+# setting is recorded in the task by the step that had it, and the task then never ends CLOSED: its CLOSE, which needs the
+# setting too, makes every other check, writes a bundle marked not countable and ends in NOT_COUNTABLE, a clean harness
+# included. main() takes it out of the environment: no child process sees it.
+DEV_SETTING = "FV_DEV_HARNESS"
+DEV_REASON: str | None = None
+
+
+def dev_note(st: dict, step: str):
+    if DEV_REASON is not None:
+        st.setdefault("dev_harness", []).append({"t": now(), "step": step, "reason": DEV_REASON})
 
 
 def ssh_fingerprints(path: pathlib.Path) -> set[str]:
@@ -841,7 +948,7 @@ def rehearsal_check(verdict: dict, fz: dict) -> tuple[str | None, str | None]:
 
 
 def cmd_close(a):
-    t = Task(a.task); st = t.load(); guard(st, "close")
+    t = Task(a.task); st = t.load(); guard(st, "close"); dev_note(st, "CLOSE"); hs = harness_state()
     sth = st.get("test_hooks") or []
     if sth:  # a step of this task ran with a test hook (controls only): the task is never countable
         t.move(st, "ERROR", f"CLOSE refused: a step of this task ran with test hooks {', '.join(sth)}", test_hooks=sth)
@@ -1044,6 +1151,17 @@ def cmd_close(a):
                 return 3
             with open(hp, "a") as fh:
                 fh.write("\n")
+    # The harness: clean, and the same one at AUDIT, at COUPLE and now. After the checks above, so that a refusal for
+    # another reason reads as before, and before a person is asked to decide on coverage.
+    hwhy = harness_refusal(st, hs)
+    dev = st.get("dev_harness") or []
+    if dev and DEV_REASON is None:
+        t.move(st, "ERROR", f"CLOSE refused: a step of this task ran with {DEV_SETTING} (development only, recorded in the task); "
+                            "it is never a closure")
+        return 3
+    if hwhy and not dev:
+        t.move(st, "ERROR", f"CLOSE refused: {hwhy}")
+        return 3
     # Reduced coverage, read from the record: no classification (FV_NO_CLASSIFY=1, a classification error) or
     # an incomplete class-guided retention pass (retain_runs = 0, its time guard, a stopped generation, a
     # classify build without retention) means the campaign compared fewer inputs than a full one. Never an
@@ -1094,8 +1212,13 @@ def cmd_close(a):
     if why:
         t.move(st, "ERROR", f"CLOSE refused: {why}")
         return 3
+    if rehearsal and dev:
+        t.move(st, "ERROR", f"CLOSE refused: {DEV_SETTING} in a pre-sign rehearsal, which needs a clean harness")
+        return 3
     signer = verdict.get("spec_lock_signer") or {}
     bundle = {
+        # A development run's bundle says so first: it is never a closure (state NOT_COUNTABLE).
+        **({"development": {"setting": DEV_SETTING, "steps": dev, "harness_refusal": hwhy, "countable": False}} if dev else {}),
         # A rehearsal's bundle says so before anything else: it is never a closure (state REHEARSED).
         **({"rehearsal": {"hook": REHEARSAL_HOOK, "id": rehearsal, "signer_fingerprint": signer.get("fingerprint"),
                           "countable": False}} if rehearsal else {}),
@@ -1105,7 +1228,10 @@ def cmd_close(a):
         "closed_tree": (ct := closed_tree(proj)),
         # The files the checks above read, by sha256: the trusted ones equal the signed lock, the solution the audited one.
         "checked_snapshot": {"sha256": snapshot_digest(snap), "files": len(snap)},
-        "harness_commit": (hs := harness_state())["commit"], "harness": hs,
+        "harness_commit": hs["commit"], "harness": hs,
+        # the same commit and files at every step (harness_refusal); here the digests, as each step recorded them
+        "harness_steps": {s: {w: {k: (r.get(w) or {}).get(k) for k in ("commit", "files_sha256", "dirty")} for w in ("before", "after")}
+                          for s, r in sorted((st.get("harness") or {}).items())},
         "task": st["task"], "closed": now(),
         "source_digests": {
             "lock_manifest": st.get("lock_digest"),
@@ -1151,8 +1277,13 @@ def cmd_close(a):
     if close_hooks:
         t.move(st, "ERROR", f"CLOSE refused: test hooks {', '.join(close_hooks)} ran (controls only)", test_hooks=close_hooks)
         return 3
+    he = harness_state()   # the last check before the bundle: this step ran harness scripts too
+    if not dev and (he.get("dirty"), he["commit"], he["files_sha256"]) != (False, hs["commit"], hs["files_sha256"]):
+        t.move(st, "ERROR", f"CLOSE refused: {harness_why(he) or 'the harness changed'} (during CLOSE)")
+        return 3
     (t.dir / "closure.json").write_text(json.dumps(bundle, indent=2, ensure_ascii=False))
-    md = ([f"REHEARSAL — NOT COUNTABLE ({REHEARSAL_HOOK}={rehearsal}; one-time key {signer.get('fingerprint', '-')}). "
+    md = ([f"DEVELOPMENT RUN — NOT COUNTABLE ({DEV_SETTING}: {dev[-1]['reason']}). This is not a closure."
+           + (f" Harness: {hwhy}." if hwhy else ""), ""] if dev else []) + ([f"REHEARSAL — NOT COUNTABLE ({REHEARSAL_HOOK}={rehearsal}; one-time key {signer.get('fingerprint', '-')}). "
            "This is not a closure.", ""] if rehearsal else []) + [f"SPEC-LOCK SIGNER: {signer.get('fingerprint', '-')} ({signer.get('principal', '-')}; "
           f"pinned {signer.get('pinned', '-')}, match={signer.get('match', '-')}). Compare with the fingerprint "
           "the operator stated; a report whose fingerprint differs is void.", "",
@@ -1166,8 +1297,9 @@ def cmd_close(a):
              else "; differs from the commit's tree" if bundle["closed_tree"].get("content_equals_commit") is False else "")
           + "). "
           f"Harness: `{bundle['harness_commit']}` ({bundle['harness']['kind']}; "
-          + {True: "DIRTY: " + ", ".join(bundle["harness"]["changed"][:5]), False: "clean",
-             None: "cleanliness UNKNOWN"}[bundle["harness"]["dirty"]] + ").", "", "## Digests", f"- lock manifest: `{st.get('lock_digest')}`"]
+          + {True: "DIRTY: " + ", ".join((hs["changed"] + hs["unlisted"])[:5]), False: "clean",
+             None: "cleanliness UNKNOWN"}[hs["dirty"]] + f"; files `{hs['files_sha256']}`"
+          + ("" if hwhy else ", the same at AUDIT, COUPLE and CLOSE") + ").", "", "## Digests", f"- lock manifest: `{st.get('lock_digest')}`"]
     md += [f"- {k}: `{v}`" for k, v in bundle["source_digests"]["solution"].items()]
     md += [f"- {k}: `{v}`" for k, v in bundle["source_digests"]["impl"]["files"].items()]
     md += [f"- export {k}: `{v}`" for k, v in (verdict.get("exports_sha256") or {}).items()]
@@ -1219,6 +1351,9 @@ def cmd_close(a):
     md += ["", "## Timeline"] + [f"- {h['t']} {h.get('from', '')} -> {h.get('to', h.get('event', ''))}: {h.get('note', '')}"
                                   for h in st["history"]]
     (t.dir / "closure.md").write_text("\n".join(md) + "\n")
+    if dev:
+        t.move(st, "NOT_COUNTABLE", f"development bundle written (not a closure): {t.dir / 'closure.json'}")
+        return 0
     if rehearsal:
         t.move(st, "REHEARSED", f"rehearsal bundle written (not a closure): {t.dir / 'closure.json'}")
         return 0
@@ -1237,14 +1372,18 @@ def cmd_run(a):
     print(f"[{a.task}] stopped in {st['state']}")
     if st["state"] == "REHEARSED":
         return 0 if os.environ.get(REHEARSAL_HOOK) else 3
+    if st["state"] == "NOT_COUNTABLE":
+        return 0 if DEV_REASON is not None else 3
     return 0 if st["state"] == "CLOSED" else (NEEDS_TIER1 if st["state"] == "DECOMPOSE" else 3)
 
 
 def closure_refusal(t: Task, st: dict) -> str | None:
     """Why this task's closure.json is not a closure, or None (CLOSED with a bundle that is not a rehearsal's)."""
     cj = t.dir / "closure.json"
-    reh = cj.is_file() and "rehearsal" in json.loads(cj.read_text())
-    if st["state"] == "REHEARSED" or reh:
+    doc = json.loads(cj.read_text()) if cj.is_file() else {}
+    if st["state"] == "NOT_COUNTABLE" or "development" in doc:
+        return "a development run (DEVELOPMENT RUN — NOT COUNTABLE): never a closure"
+    if st["state"] == "REHEARSED" or "rehearsal" in doc:
         return "a pre-sign rehearsal (REHEARSAL — NOT COUNTABLE): never a closure"
     if st["state"] != "CLOSED":
         return f"state {st['state']}"
@@ -1567,7 +1706,10 @@ def main():
     # exist is refused before any scratch is made (control c145). status and set read and write state.json only and get no scratch, nor does harness when
     # FV_ROOT does not exist; there Python's temporary files fail, never fall back to /tmp.
     os.environ.pop("TMPDIR", None); tempfile.tempdir = "/nonexistent/fv-no-scratch"
-    global TASK_TMP, STEP_LOCK
+    global TASK_TMP, STEP_LOCK, DEV_REASON
+    DEV_REASON = os.environ.pop(DEV_SETTING, None)   # recorded by the steps, never passed on
+    if DEV_REASON is not None and not DEV_REASON.strip():
+        sys.exit(f"error: {DEV_SETTING} needs a reason, which is recorded: {DEV_SETTING}='why this run uses a changed harness'")
     scratch = None; task = getattr(a, "task", None)
     if task is not None and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", task):
         sys.exit(f"error: task name {task!r} refused: use letters, digits, '.', '_' and '-', "

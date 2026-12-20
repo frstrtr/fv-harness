@@ -286,10 +286,11 @@ mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
       env: {overrides: []}, rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }   # as a campaign records it
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
+HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
 close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
   jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "${P119X:-$P119}" --arg l "${L119X:-$LOCK}" --arg d "$3" \
-    --arg cm "${F119X:-$D119/fuzz}" --arg im "${I119X:-$D119/impl}" '{task: $t, state: "CLOSE",
+    --arg cm "${F119X:-$D119/fuzz}" --arg im "${I119X:-$D119/impl}" --argjson h "$HREC" '{task: $t, state: "CLOSE", harness: $h,
     project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
   env ${HOOK119:+FV_TEST_HOOK_CLOSE_EDIT="$HOOK119"} ${HOOK119I:+FV_TEST_HOOK_CLOSE_EDIT_IMPL="$HOOK119I"} \
@@ -892,6 +893,10 @@ collect c171 "$OUT/c171.out" $rc171 c171_sbx_run_var
 # (tests/harness_fv_controls/c172_fuzz_jail.sh).
 "$ROOT/tests/harness_fv_controls/c172_fuzz_jail.sh" "$OUT/c172" > "$OUT/c172.out" 2>&1; rc172=$?
 collect c172 "$OUT/c172.out" $rc172 c172_fuzz_jail
+# Control 173: CLOSE refuses a task whose harness was not clean, or not the same, at AUDIT, at COUPLE and at CLOSE
+# (tests/harness_fv_controls/c173_harness_record.sh).
+"$ROOT/tests/harness_fv_controls/c173_harness_record.sh" "$OUT/c173" "$OUT/c1_clean" > "$OUT/c173.out" 2>&1; rc173=$?
+collect c173 "$OUT/c173.out" $rc173 c173_harness_record
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

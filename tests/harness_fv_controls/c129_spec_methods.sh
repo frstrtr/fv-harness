@@ -1294,7 +1294,7 @@ else r+="(red) the red patch did not apply; "; fi
 # (f) the generator's literal patterns end at the literal: " + 10", " - 1000", " + 1_000", " + 1#8" and " + 1.5" are
 # not the literal 1 (spec_mutate.py's sites, text only). Red: the same generator without that rule makes " + 10" into
 # "0" (x0).
-lit() { python3 -I - "$1" <<'PY'
+lit() { python3 -I -B - "$1" <<'PY'
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("sm", sys.argv[1]); sm = importlib.util.module_from_spec(sp); sp.loader.exec_module(sm)
 b = "def f (x : Nat) : Nat := x + 10 - 1000 + 1_000 + 1#8 + 1.5 + 1 - 1"
@@ -1312,7 +1312,7 @@ lf=$(lit "$ROOT/scripts/spec_mutate.py"); lr=$(lit "$HL/spec_mutate.py")
 # a line of a block comment starting with `|` (neither is an arm: both are sites). Reds: the generator without its pattern mask
 # takes the three patterns too; the mask of v0.4.2 before this fix (from any line-start `|` to the next `=>` anywhere
 # later) loses the pipeline's and the comment's first site (this control on 53678e3, red-v042.txt).
-pat() { python3 -I - "$1" <<'PY'
+pat() { python3 -I -B - "$1" <<'PY'
 import importlib.util, sys
 sp = importlib.util.spec_from_file_location("sm", sys.argv[1]); sm = importlib.util.module_from_spec(sp); sp.loader.exec_module(sm)
 cases = [("arm", "def f (t : Nat) : Nat → Nat\n  | 0 => t\n  | n + 1 => t + 1\n", "Nat → Nat"),

@@ -392,7 +392,7 @@ tron_tvm_client() { # tron_tvm_client DIR DRIVER_DIR SCRIPT : runs SCRIPT with f
   local d="$1" dd="$2"; fresh "$d/db"
   capped bwrap --dev-bind / / --unshare-net -- env FV_TRON_TVM_CMD="$dd/driver.sh" FV_TRON_TVM_CREATION="$D/creation.hex" \
     FV_TRON_TVM_RUNTIME="$D/runtime.hex" FV_TRON_TVM_DB="$d/db" FV_TEST_PROFILE="${FV_TEST_PROFILE:-}" \
-    python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); exec(open(sys.argv[2]).read())' "$ROOT/fuzz/tron-tvm" "$3"
+    python3 -I -B -c 'import sys; sys.path.insert(0, sys.argv[1]); exec(open(sys.argv[2]).read())' "$ROOT/fuzz/tron-tvm" "$3"
 }
 MAINNET="$ROOT/fuzz/tron-tvm/profiles/mainnet-20261122.json"
 FV_TEST_PROFILE="$MAINNET" tron_tvm_client "$D" "$D" "$ROOT/tests/harness_fv_controls/tron-tvm/known_answers.py" > "$D/answers.txt" 2> "$D/answers.err"; rc=$?

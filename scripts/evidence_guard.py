@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""evidence_guard.py PATH... — refuse pre-sign rehearsal material in evidence, a PR body or a release copy.
+"""evidence_guard.py PATH... — refuse pre-sign rehearsal and development-run material in evidence, a PR body or a release copy.
 
 Nothing from the pre-sign rehearsal (tests/presign_rehearsal.sh: locks signed by a one-time key) is countable, so
 nothing from it may be kept as evidence: every evidence copy, PR body and release copy is checked with this first.
@@ -11,7 +11,10 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
   - a file under a directory named presign-rehearsal.* (the runner's root);
   - an allowed_signers line for a rehearsal principal (rehearsal-ID@fv-harness), a signer-pins file that starts
     "# PRE-SIGN REHEARSAL", and every SSH signature (*.sig) in a directory that holds such a file: a rehearsal's
-    locks copied elsewhere.
+    locks copied elsewhere;
+  - a development run's bundle (formal_task.py under FV_DEV_HARNESS): a JSON document with a "development" object that
+    says "countable": false, a state.json in state NOT_COUNTABLE or with a "dev_harness" record, or a line that starts
+    with "DEVELOPMENT RUN — NOT COUNTABLE".
 The last line of output says how many files were checked and how many entries were passed over (links and what is
 not a regular file, each named in a "SKIPPED" line).
 Exit 0: nothing found, and at least one file checked under every PATH; 1: refused (each finding printed; a file that
@@ -25,7 +28,7 @@ import re
 import pathlib
 import sys
 
-MARKS = ("REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
+MARKS = ("DEVELOPMENT RUN — NOT COUNTABLE", "REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
 PRINCIPAL = re.compile(r"^\s*rehearsal-[A-Za-z0-9._-]+@fv-harness\s")
 
 
@@ -55,6 +58,11 @@ def check_file(p: pathlib.Path) -> list[str]:
                 found.append(f"JSON \"rehearsal\": {json.dumps(doc['rehearsal'])[:80]}")
             if doc.get("state") == "REHEARSED":
                 found.append("state REHEARSED")
+            dev = doc.get("development")
+            if isinstance(dev, dict) and dev.get("countable") is False:
+                found.append(f"JSON \"development\": {json.dumps(dev)[:80]}")
+            if doc.get("state") == "NOT_COUNTABLE" or doc.get("dev_harness"):
+                found.append("a development run's task state")
     return found
 
 
@@ -95,7 +103,7 @@ def main(argv: list[str]) -> int:
             empty.append(a)
     print(f"evidence_guard: {checked} file(s) checked, {skipped} passed over (links, not regular files)")
     if bad:
-        print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal material is never evidence")
+        print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal or development-run material is never evidence")
         return 1
     if empty:
         print(f"evidence_guard: no file was checked under: {' '.join(empty)}", file=sys.stderr)

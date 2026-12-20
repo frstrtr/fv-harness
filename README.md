@@ -223,10 +223,10 @@ before this repository's single root commit.
 | `prover/FvFalsify.lean`, `prover/falsify.sh` | Falsify before prove: open stubs evaluated on samples before any Tier 2 dispatch |
 | `scripts/coupling_pins.sh` | Prints a TON-TVM spec's `spec/coupling.pins` from what a campaign checks |
 | `scripts/fetch_pinned.sh`, `scripts/tree_digest.sh` | A download written only when its sha256 equals the pin; one digest over a toolchain tree |
-| `tests/presign_rehearsal.sh`, `scripts/evidence_guard.py` | The pre-sign rehearsal with a one-time key, and the guard that keeps its material out of evidence |
+| `tests/presign_rehearsal.sh`, `scripts/evidence_guard.py` | The pre-sign rehearsal with a one-time key, and the guard that keeps its material, and that of a development run, out of evidence |
 | `scripts/pretag_check.sh` | Run before a tag: no TO-CONFIRM-BEFORE-TAG marker left, every evidence directory passes the guard |
 | `docs/release-signers` | The release key that signs the tags |
-| `scripts/deploy_manifest.sh` | Records a deployment's commit and file manifest, so a closure can name the harness it ran on |
+| `scripts/deploy_manifest.sh` | Records a deployment's commit and file manifest: CLOSE refuses a deployment without it, or whose files differ from it |
 | `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM, TRON-TVM, TON-TVM, Go, Java/Kotlin and JavaScript) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
 | `scripts/lean_lsp_mcp.sh`, `scripts/preflight_lake_build.sh` | Module 1: sandboxed lean-lsp MCP server; pre-flight build |
 | `prover/` | Module 3: Tier-2 endpoint (`tier2_server.sh`) and `dispatch_local_prover` (`dispatch.sh`) |
@@ -367,6 +367,11 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
 - **Not defended against.** A process running as the same OS user that rewrites the harness itself, the toolchains,
   or the gate's run directory while the gate runs: the checks narrow that window but cannot close it. The complete
   fix is a separate gate user (planned).
+  CLOSE refuses a task unless the harness was clean, and the same commit and files, before and after AUDIT, before and
+  after COUPLE, and while it closes (control c173). That catches a script edited and forgotten, or edited and put back
+  between two steps. It does not stop someone who means to get past it: the harness, the prover and the task directory
+  belong to one OS user, so whoever can edit a gate script can also edit `formal_task.py`, the deployment's manifest or
+  the task's `state.json`, or undo an edit within one step.
 - **Bound by signature (v0.4.0).** For a TON-TVM spec, the binding, the code cell and the TON toolchain it couples
   to are pinned in `spec/coupling.pins`, locked and signed with the spec. The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
