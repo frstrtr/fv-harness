@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""check_fuzz_only.py [--exclude DIR]... [--vendored NAME]... DIR... -- refuses code that exists only in the fuzz build.
+"""check_fuzz_only.py [--exclude DIR]... [--vendored FILE]... DIR... -- refuses code that exists only in the fuzz build.
 
 The fuzz build sets names that a production build does not. Code under such a name is fuzzed and never shipped, or
 shipped and never fuzzed, so the campaign would say nothing about it. run_fuzz.sh runs this before any build of the
@@ -18,7 +18,7 @@ Refused too, because the compiler and this check would read the file differently
   any file       the name of a corpus file that this check skips: code has no reason to include a corpus input.
 
 Every file is read except: files under --exclude (the corpus) named by the SHA-1 of their content, the rule of
-scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, by name, directly in a DIR); and
+scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, each by its path); and
 documents (.md, .rst, .adoc) that no file read names. Comments are skipped by the rules of the language that a file's suffix names.
 A file that a C or Rust file names is read by that language's rules as well. In any other file a comment counts as text.
 C and C++ are searched a second time with their comments: a name after #, %: or ??= on the same line is refused there too, so
@@ -255,18 +255,20 @@ def main():
     ap.add_argument("--vendored", action="append", default=[])
     ap.add_argument("dirs", nargs="+")
     a = ap.parse_args()
-    ex = [os.path.realpath(e) for e in a.exclude]
+    ex, vendored = [os.path.realpath(e) for e in a.exclude], {os.path.realpath(v) for v in a.vendored}
+    roots = {os.path.realpath(d) for d in a.dirs}
     bad, unread, files, docs, skipped = [], [], [], [], set()   # skipped: the SHA-1 in each name
     for root in a.dirs:
         if not os.path.isdir(root):
             print(f"{root}: not a directory", file=sys.stderr); return 2
         root = os.path.realpath(root)
         for cur, dirs, names in os.walk(root, onerror=lambda e: unread.append(f"{e.filename}: {e.strerror}")):
-            dirs.sort()
+            # A DIR inside another one is read once, as itself.
+            dirs[:] = sorted(d for d in dirs if os.path.join(cur, d) not in roots)
             corpus = any(cur == e or cur.startswith(e + os.sep) for e in ex)
             for f in sorted(names):
                 p = os.path.join(cur, f)
-                if cur == root and f in a.vendored:
+                if p in vendored:
                     continue
                 if corpus and re.search(r"(?:^|-)[0-9a-f]{40}$", f) and srcd.content_named(f, srcd.file_sha1(p) or ""):
                     skipped.add(f[-40:]); continue

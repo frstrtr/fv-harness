@@ -745,7 +745,9 @@ safe against a hostile implementation, which is reviewed like the binding.
 Since the binding can defeat the comparison, the spec owner can sign it with the spec: the locked project carries
 `spec/coupling.pins`, with a section for each binding of that spec (one spec may serve several languages). A section names
 every file of the fuzz directory by sha256 (the binding, the classes, `fv.toml`, `CMakeLists.txt`, Cargo files, named seeds)
-and every `--cmake-arg`. Corpus files named by the hash of their content are left out, since the campaign writes them.
+and every `--cmake-arg`. An implementation directory may contain the fuzz directory (`--impl-dir PROJECT`, `PROJECT/fuzz`):
+the fuzz directory is signed all the same. If it lies inside the fuzz directory, its files are not part of the section.
+Corpus files named by the hash of their content are left out, since the campaign writes them.
 
 1. Read the binding. The signature says that these files are the ones you read.
 2. Print the section on the gate host and put it in the file (one section after another):
@@ -756,7 +758,7 @@ and every `--cmake-arg`. Corpus files named by the hash of their content are lef
 |---|---|---|
 | has a section for this binding, and all of it matches | runs | closes; `closure.json` `binding_signature.state` is `signed` |
 | has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before any build | BLOCKED, whatever reason is given |
-| has no section for this binding, or the spec has no such file | runs | exit 11, the task stays in CLOSE; `--unsigned-binding REASON` closes it |
+| has no section for this binding, or the spec has no such file | runs | exit 11, the task stays in CLOSE; `--unsigned-binding REASON` closes it. No reason is needed if the spec lock itself lists every file of the fuzz directory |
 | is a TON-TVM file from before v0.4.3, without sections | its pins are checked as before | the same exit 11; the message names the files it does not cover |
 
 The reason is a person's decision. `closure.json` records it (`unsigned_binding`), and `closure.md` says above its title that

@@ -765,7 +765,7 @@ case "$lang" in
   *) fonly=() ;;
 esac
 if [ ${#fonly[@]} -gt 0 ]; then
-  while IFS= read -r v; do fonly=(--vendored "$v" "${fonly[@]}"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
+  while IFS= read -r v; do fonly=(--vendored "$cmake_dir/$v" "${fonly[@]}"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
   fout=$(python3 -I "$HERE/check_fuzz_only.py" --exclude "$corpus" "${fonly[@]}" 2>&1); frc=$?
   if [ $frc -ne 0 ]; then
     printf 'fuzz-only code check (exit %s):\n%s\n' "$frc" "$fout" >> "$LOG"

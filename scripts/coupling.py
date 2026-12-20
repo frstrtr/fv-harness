@@ -75,13 +75,14 @@ def content_named(p: str) -> bool:
 
 def binding_files(src: dict, project: str, locked: dict) -> dict:
     """{path: sha256} a section must pin: the binding record without the files the lock lists, and the implementation's if its
-    directory lies inside the fuzz directory (the implementation is recorded, not signed). A campaign with its corpus
+    directory lies inside the fuzz directory (the implementation is recorded, not signed). An implementation directory that
+    is the fuzz directory, or that contains it, leaves nothing out. A campaign with its corpus
     elsewhere records every file of corpus/ here: the content-named ones are left out all the same."""
     base, impl, proj = (os.path.realpath(p) for p in (src["binding_dir"], src["impl_dir"], project))
-    out = {}
+    inside, out = impl.startswith(base + os.sep), {}
     for rel, h in (src.get("binding") or {}).items():
         p = os.path.join(base, rel)
-        if p.startswith(impl + os.sep) and impl != base:
+        if inside and p.startswith(impl + os.sep):
             continue
         if p.startswith(proj + os.sep) and locked.get(os.path.relpath(p, proj)) == h:
             continue
@@ -89,6 +90,12 @@ def binding_files(src: dict, project: str, locked: dict) -> dict:
             continue
         out[rel] = h
     return out
+
+
+def all_locked(src: dict, project: str, locked: dict) -> bool:
+    """The spec lock lists every file of the binding record, and there is one."""
+    base, proj, rec = os.path.realpath(src["binding_dir"]), os.path.realpath(project), src.get("binding") or {}
+    return bool(rec) and all(locked.get(os.path.relpath(os.path.join(base, rel), proj)) == h for rel, h in rec.items())
 
 
 def parse(data: bytes) -> tuple[dict, list[str]]:
@@ -121,9 +128,11 @@ def evaluate(data: bytes | None, lang: str, target: str, src: dict, project: str
            "checked": [], "uncovered": [], "problems": []}
     everything = sorted(files) + [f"cmake_arg {n}" for n, _, _ in args]
     if data is None:
-        res["uncovered"] = everything
-        if not everything and lang != "ton-tvm":
-            res["state"] = "signed"   # the whole fuzz directory is in the spec lock
+        # Only the lock can stand for a section. An empty list for any other reason (nothing recorded) is not a signature.
+        if not args and lang != "ton-tvm" and all_locked(src, project, locked):
+            res["state"] = "signed"
+        else:
+            res["uncovered"] = everything or sorted(src.get("binding") or {}) or ["no file recorded"]
         return res
     sections, bad = parse(data)
     old = lang == "ton-tvm" and None in sections
@@ -133,7 +142,7 @@ def evaluate(data: bytes | None, lang: str, target: str, src: dict, project: str
     if lines is None and not bad:
         res["uncovered"] = everything
         return res
-    want, used = facts or {}, []   # used: the facts that differ, after the files in the message
+    want, used = facts or {}, []   # used: facts that differ and unknown keys, after the files in the message
     seen, pinned, pargs, pcache = set(), {}, {}, {}
     for f in lines or []:
         key, vals = f[0], f[1:]
@@ -162,7 +171,7 @@ def evaluate(data: bytes | None, lang: str, target: str, src: dict, project: str
             elif facts is not None and vals[0] != want[key]:
                 used.append(f"{key} pinned {vals[0][:20]}, used {want[key][:20]}")
         else:
-            bad.append(f"unknown key {key}"); continue
+            used.append(f"unknown key {key}"); continue
         if name in seen:
             bad.append(f"{name} twice")
         seen.add(name)
