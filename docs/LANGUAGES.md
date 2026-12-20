@@ -754,9 +754,16 @@ reason; control c175). Go has had its own check for the `libfuzzer` build tag (c
 - An explicit `cfg(debug_assertions)` is refused because the fuzz build has it on and a release build does not: the
   release would run the other branch. `debug_assert!` is allowed.
 - One exception: a build script may declare `rustc-check-cfg=cfg(fv_classify)`.
+- C and C++ are searched twice, the second time with their comments. A comment may name `address_sanitizer`, but a comment
+  that quotes the whole directive, such as `// #if __has_feature(address_sanitizer)`, is refused: reword it.
+- Also refused, because the compiler and the check could read the file differently: a `<...>` header name that holds a comment
+  mark, a quote or a backslash, and the trigraph `??/`.
+- Also refused: code that names a corpus input. The check does not read files that are named by the SHA-1 of their content.
+- A file that a C or Rust file names is read by that language's rules too, whatever its suffix.
 
 **What it does not see.** It is a check of words:
-- a name made by token pasting, or passed to `cfg` through a macro argument;
+- a name made by token pasting, or passed to `cfg` through a macro argument; a file name made that way;
+- a directive that runs over several lines, if the first pass takes it for a comment;
 - a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding;
 - a test at run time: a sanitizer's symbol, the program's name, an environment variable, timing. Python, Java, Kotlin
   and JavaScript have only this kind, so there is no such check for them;

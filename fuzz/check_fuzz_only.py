@@ -13,10 +13,16 @@ Refused, outside comments:
   Rust, TOML     fuzzing, sanitize, debug_assertions, overflow_checks, ub_checks and fv_classify in a cfg, cfg! or
                  cfg_attr condition, in --cfg and in cargo's rustc-cfg=; CARGO_CFG_ of one of them; RUSTFLAGS.
                  debug_assert! stays allowed. One exception: the declaration rustc-check-cfg=cfg(fv_classify).
+Refused too, because the compiler and this check would read the file differently:
+  C, C++         a <...> header name that holds /*, //, a quote or a backslash; the trigraph ??/ (a backslash in C++14);
+  any file       the name of a corpus file that this check skips: code has no reason to include a corpus input.
 
-Every file is read except: files under --exclude (the corpus) named by their SHA-1; the harness files check_vendored.sh
-matched (--vendored, by name, directly in a DIR); and documents (.md, .rst, .adoc) that no file read names. Comments are skipped in files whose suffix names their
-language; in any other file a comment counts as text.
+Every file is read except: files under --exclude (the corpus) named by the SHA-1 of their content, the rule of
+scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, by name, directly in a DIR); and
+documents (.md, .rst, .adoc) that no file read names. Comments are skipped by the rules of the language that a file's suffix names.
+A file that a C or Rust file names is read by that language's rules as well. In any other file a comment counts as text.
+C and C++ are searched a second time with their comments: a name after #, %: or ??= on the same line is refused there too, so
+a comment may name address_sanitizer but not quote the whole directive.
 
 This is a check of words. It does not see a name made by token pasting or passed through a macro argument, a name of
 the project's own that its build files define, or a test at run time (a sanitizer's symbol, the program's name, an
@@ -26,9 +32,17 @@ Prints one line per finding (path:line: name: why) and exits 1 if there is any, 
 that cannot be read. Read-only.
 """
 import argparse
+import hashlib
+import importlib.util
 import os
 import re
 import sys
+
+sys.dont_write_bytecode = True   # no __pycache__ in the harness (control c173)
+_spec = importlib.util.spec_from_file_location(
+    "source_digests", os.path.join(os.path.dirname(os.path.realpath(__file__)), "../scripts/source_digests.py"))
+srcd = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(srcd)
 
 C_EXT = {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp", ".inc"}
 DOC_EXT = {".md", ".rst", ".adoc"}
@@ -44,6 +58,11 @@ RS_ELSEWHERE = re.compile(r"(?:--cfg[\s=\"',]+|rustc-cfg=)(?:r#)?(" + RS_NAMES +
                           r"|(?<![A-Za-z0-9])((?:CARGO_|CARGO_ENCODED_|CARGO_BUILD_)?RUSTFLAGS)(?![A-Za-z0-9_])")
 DECLARED = "rustc-check-cfg=cfg(fv_classify)"
 CLOSER = {"(": ")", "[": "]", "{": "}"}
+# Where the compiler reads <...> as one header name: after these words, and after ( since a macro can stand for the word.
+HEADER_WORDS = {"include", "include_next", "import", "embed", "__has_include", "__has_include_next", "__has_embed"}
+HEADER_NAME, TRIGRAPH = "a <...> name with a comment mark, a quote or a backslash", "??/"
+BREAK = r"[\s\"'<>()/\\,;:=]+"   # what a file name in a text is cut out by
+HEX40 = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
 
 
 def blank(text):
@@ -51,16 +70,37 @@ def blank(text):
     return re.sub(r"[^\n]", " ", text)
 
 
+def marked(s):
+    """s with each line splice (backslash, newline), which the compiler removes first, replaced by a mark. A carriage
+    return alone ends a line for clang."""
+    return re.sub(r"\\[ \t\f\v]*\n", "\0", s.replace("\0", " ").replace("\r", "\n"))
+
+
 def c_code(s):
-    """C or C++ source without its comments. Line splices (backslash, newline) are removed first, as the compiler does;
-    each is replaced by a mark that keeps the line count."""
-    s = re.sub(r"\\[ \t\r\f\v]*\n", "\0", s)
+    """(C or C++ source without its comments and line splices, with every line kept; what it refuses to read: [(line, name)])"""
+    s = marked(s)
     tok = re.compile(r'(?P<raw>(?:u8|[uUL])?R"(?P<d>[^()\\\s"]{0,16})\(.*?\)(?P=d)")'
                      r"|(?P<num>\.?[0-9](?:[eEpP][+-]|'[0-9A-Za-z_]|[0-9A-Za-z_.])*)"
                      r"|(?P<id>[A-Za-z_\0][A-Za-z0-9_\0]*)"
                      r'|(?P<str>"(?:\\.|[^"\\\n])*"?|' r"'(?:\\.|[^'\\\n])*'?)"
-                     r"|(?P<line>/\0*/[^\n]*)|(?P<block>/\0*\*.*?(?:\*\0*/|\Z))", re.S)
-    return splices(tok.sub(lambda m: keep(m.group(0)) if m.group("line") or m.group("block") else m.group(0), s))
+                     r"|(?P<line>/\0*/[^\n]*)|(?P<block>/\0*\*.*?(?:\*\0*/|\Z))|(?P<header><[^>\n]*>?)|(?P<other>[^\s\0])", re.S)
+    out, odd, at, prev = [], [], 0, ""
+    i = 0
+    while m := tok.search(s, i):
+        t, i = m.group(0), m.end()
+        out.append(s[at:m.start()])
+        if m.group("line") or m.group("block"):
+            out.append(keep(t))
+        elif m.group("header") and not (prev in HEADER_WORDS or prev == "("):
+            i = m.start() + 1; out.append("<"); prev = "<"   # an operator: what follows is read as usual
+        else:
+            if m.group("header") and re.search(r"/\*|//|[\"'\\]", t.replace("\0", "")):
+                odd.append((1 + s.count("\n", 0, m.start()) + s.count("\0", 0, m.start()), HEADER_NAME))
+            out.append(t); prev = t.replace("\0", "") or prev   # a splice alone is no token
+        at = i
+    out.append(s[at:])
+    odd += [(1 + s.count("\n", 0, x.start()) + s.count("\0", 0, x.start()), TRIGRAPH) for x in re.finditer(r"\?\0*\?\0*/", s)]
+    return splices("".join(out)), odd
 
 
 def keep(comment):
@@ -126,6 +166,10 @@ def toml_code(s):
 
 
 def why(name):
+    if name in (HEADER_NAME, TRIGRAPH):
+        return "the compiler and this check can read what follows differently"
+    if name.startswith("corpus file "):
+        return "the check does not read corpus inputs, and code has no reason to name one"
     n = name.removeprefix("CARGO_CFG_").lower()
     if n in ("debug_assertions", "overflow_checks", "ub_checks"):
         return "the fuzz build has it on, a release build does not, so the two run different code"
@@ -142,6 +186,12 @@ def why(name):
 
 def find_c(s):
     return [(m.start(1), m.group(1)) for m in C_NAME.finditer(s)]
+
+
+def quoted(s):
+    """The second pass over C and C++, comments included: a name after a directive mark (#, %: or ??=) on one line. The first
+    pass could take code for a comment; this one cannot, so a comment that quotes a whole directive is refused as well."""
+    return [(n, m.group(1)) for n, x in lines(marked(s)) if (d := re.search(r"#|%:|\?\?=", x)) for m in C_NAME.finditer(x, d.end())]
 
 
 def find_rust(s):
@@ -164,21 +214,39 @@ def find_rust(s):
     return out
 
 
-def check(path):
-    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
-        s = fh.read().replace("\r\n", "\n")
+def language(path):
     base, ext = os.path.basename(path), os.path.splitext(path)[1].lower()
-    if ext in C_EXT:
-        code = c_code(s); hits = find_c(code)
-    elif ext == ".rs":
+    return "c" if ext in C_EXT else "rust" if ext == ".rs" else "toml" if ext == ".toml" \
+        else "cmake" if base == "CMakeLists.txt" or ext == ".cmake" else "text"
+
+
+def check(s, lang):
+    """[(line, name)] of the text s read by the rules of lang."""
+    odd = []
+    if lang == "c":
+        code, odd = c_code(s); hits = find_c(code); odd += quoted(s)
+    elif lang == "rust":
         code = rust_code(s); hits = find_rust(code)
-    elif base == "CMakeLists.txt" or ext == ".cmake":
+    elif lang == "cmake":
         code = cmake_code(s); hits = find_c(code)
-    elif ext == ".toml":
+    elif lang == "toml":
         code = toml_code(s); hits = find_rust(code)
     else:
-        code = s; hits = find_c(s) + find_rust(s)
-    return s, sorted({(code.count("\n", 0, i) + 1, name) for i, name in hits})
+        code = splices(marked(s)); hits = find_c(code) + find_rust(code)
+    return odd + [(code.count("\n", 0, i) + 1, name) for i, name in hits]
+
+
+def lines(flat):
+    """(line number, line) of a text whose splices are marks: the pieces of one logical line are joined."""
+    n = 1
+    for x in flat.split("\n"):
+        yield n, x.replace("\0", "")
+        n += 1 + x.count("\0")
+
+
+def read(path):
+    with open(path, encoding="utf-8", errors="replace", newline="") as fh:
+        return fh.read().replace("\r\n", "\n")
 
 
 def main():
@@ -188,7 +256,7 @@ def main():
     ap.add_argument("dirs", nargs="+")
     a = ap.parse_args()
     ex = [os.path.realpath(e) for e in a.exclude]
-    bad, unread, todo, docs = [], [], [], []
+    bad, unread, files, docs, skipped = [], [], [], [], set()   # skipped: the SHA-1 in each name
     for root in a.dirs:
         if not os.path.isdir(root):
             print(f"{root}: not a directory", file=sys.stderr); return 2
@@ -197,18 +265,37 @@ def main():
             dirs.sort()
             corpus = any(cur == e or cur.startswith(e + os.sep) for e in ex)
             for f in sorted(names):
-                if (cur == root and f in a.vendored) or (corpus and re.search(r"(?:^|-)[0-9a-f]{40}$", f)):
+                p = os.path.join(cur, f)
+                if cur == root and f in a.vendored:
                     continue
-                (docs if os.path.splitext(f)[1].lower() in DOC_EXT else todo).append((root, os.path.join(cur, f)))
+                if corpus and re.search(r"(?:^|-)[0-9a-f]{40}$", f) and srcd.content_named(f, srcd.file_sha1(p) or ""):
+                    skipped.add(f[-40:]); continue
+                (docs if os.path.splitext(f)[1].lower() in DOC_EXT else files).append((root, p))
+    todo, done, found, named = [(r, p, language(p)) for r, p in files], set(), set(), {}   # named: {base name: the files}
+    for r, p in files + docs:
+        named.setdefault(os.path.basename(p), []).append((r, p))
+    spaced = [b for b in named if re.search(BREAK, b)]
     while todo:
-        root, p = todo.pop(0)
+        root, p, lang = todo.pop(0)
+        if (p, lang) in done:
+            continue
+        done.add((p, lang))
         try:
-            text, hits = check(p)
+            s = read(p)
         except OSError as e:
             unread.append(f"{p}: {e.strerror}"); continue
-        bad += [f"{os.path.join(os.path.basename(root), os.path.relpath(p, root))}:{n}: {name}: {why(name)}" for n, name in hits]
-        named = [d for d in docs if os.path.basename(d[1]) in text]   # an #include or include! can name any file
-        docs = [d for d in docs if d not in named]; todo += named
+        where = os.path.join(os.path.basename(root), os.path.relpath(p, root))
+        found |= {(where, n, name) for n, name in check(s, lang)}
+        # What the text names: an #include or include! can name any file, over line splices too (in Rust with the indentation
+        # after them). Each splice becomes as many marks as it has line ends.
+        flat = re.sub(r"\\[ \t\r\f\v]*\n\s*", lambda m: "\0" * m.group(0).count("\n"), s.replace("\0", " "))
+        for n, x in lines(flat):
+            found |= {(where, n, f"corpus file {h}") for h in HEX40.findall(x) if h in skipped}
+            for b in (set(re.split(BREAK, x)) & named.keys()) | {b for b in spaced if b in x}:
+                # read by its own rules, and by those of the language that names it (text is searched whole: nothing to add)
+                todo += [(r, q, k) for r, q in named[b]
+                         for k in {language(q), lang if lang in ("c", "rust") and language(q) != "text" else language(q)}]
+    bad = [f"{w}:{n}: {name}: {why(name)}" for w, n, name in sorted(found)]
     if unread:
         print("cannot be read: " + "; ".join(unread[:3]), file=sys.stderr); return 2
     print("\n".join(bad), end="\n" if bad else "")

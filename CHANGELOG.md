@@ -27,8 +27,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - Code that exists only in the fuzz build is refused before any build, in C, C++ and Rust (`fuzz/check_fuzz_only.py`, control
   c175): code under a sanitizer test, under `cfg(fuzzing)`, or in the labels-only classify build. Such an implementation
   could pass the campaign and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**:
-  the fuzz build has it on, a release build does not. `debug_assert!` stays allowed. docs/LANGUAGES.md lists the names
-  and what a check of words cannot see.
+  the fuzz build has it on, a release build does not. `debug_assert!` stays allowed. So is a comment that names such a word,
+  but not one that quotes a whole `#if` line. docs/LANGUAGES.md lists the names and what a check of words cannot see.
 - The receipt of an EVM, TRON-TVM or TON-TVM contract says above its title whether the hash of a deployed contract's code
   was given (`deployed_code` in `closure.json`; controls c176 and c146). Without one it says that the result is about the
   code compiled here, not about a contract on a chain. CLOSE does not refuse such a task.
