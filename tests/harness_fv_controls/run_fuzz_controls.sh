@@ -127,7 +127,8 @@
 #                 replayed, FAIL; (b) a reused --out: an earlier run's stop is neither listed nor replayed, PASS.
 #   c116_retain_uncaptured  a generation that stops on an input it could not leave behind (a test hook: its artifact
 #                 directory unwritable, the recording off) is ERROR "not captured", never PASS: (a) a trap,
-#                 (b) an AddressSanitizer report, (c) a LeakSanitizer report.
+#                 (b) an AddressSanitizer report, (c) a LeakSanitizer report; test_hooks are exactly that hook and
+#                 the unpinned spec's (lib_unpinned.sh).
 #   c120_source_record  (f) the oracle copy is checked against the lock: a writer between the lock check and the copy
 #                 is BLOCKED before any build. And the sources fuzz.json records and checks again before the verdict: (a) a source in a build/
 #                 subdirectory of the implementation, a .pyc file and a file named build, and a source in a target/
@@ -163,7 +164,7 @@
 #                 no override). (f) With
 #                 SSH_AUTH_SOCK set by the caller, an implementation that traps when it sees SSH_AUTH_SOCK or the
 #                 private carrier name RUN_FUZZ_SSH_AUTH_SOCK: PASS (neither reached it), ssh_agent recorded, and no
-#                 override. (g) The ssh worker path still gets the socket: --remote ssh:C124:1 whose ssh arguments
+#                 override but the unpinned spec's FV_SIGNER_PINS (its binding is changed: lib_unpinned.sh). (g) The ssh worker path still gets the socket: --remote ssh:C124:1 whose ssh arguments
 #                 (FV_WORKER_SSH_C124: -F /dev/null and a ProxyCommand that records the SSH_AUTH_SOCK it sees, then
 #                 fails; a worker target that any bundle meets) make the worker connection fail (ERROR), and the ProxyCommand saw the caller's socket.
 #   c90_retention_recorded  (a) a generation stopped by its time guard is in classes.error; (b) FV_NO_CLASSIFY=1
@@ -174,7 +175,8 @@
 #                 --reduced-coverage REASON on the same task (the reason right after the signer in closure.json,
 #                 at the head of closure.md, whose coverage section says "not classified"); (b) the same through
 #                 run; (c) the retention time guard (c90 (a)) and (d) a retention budget at or below its corpus
-#                 (retain_runs = 10) are refused; (e) a record with a test hook is ERROR even with the flag.
+#                 (retain_runs = 10) are refused (their campaigns changed fv.toml, so ran on the unpinned spec: the
+#                 task gets c90 (b)'s record with that campaign's classification); (e) a record with a test hook is ERROR even with the flag.
 #   c59_merge_inner_start  the inner merge process exits at start, before any input (no input to blame;
 #                 libFuzzer exits 0 having merged nothing): ERROR "did not complete in one attempt".
 #   c30_draft_not_countable  a draft (an UNSIGNED spec_lock.sh manifest) can be validated with
@@ -198,12 +200,20 @@ CLOSED_STATE=CLOSED; RH=0; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && { CLOSED_
 FIX="$ROOT/fixtures/conservation"; LOCK="$ROOT/locks/conservation.sha256"
 CPP="$ROOT/fixtures/conservation_cpp/fuzz"
 fails=0
+# A campaign on a CHANGED binding (another fv.toml or binding, a --cmake-arg, extra files) runs on the unpinned copy of the spec
+# (lib_unpinned.sh: never countable, CLOSE refuses it): UNPIN=1 campaign ..., or UFIX, ULOCK and env "${UENV[@]}" where
+# run_fuzz.sh is called directly. Every other campaign runs on the shipped spec, whose lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" conservation="$FIX" || { echo "unpinned_specs WRONG the unpinned spec could not be made"; fails=1; }
+UFIX=$(up_lean conservation); ULOCK=$(up_lock conservation); UENV=("${UP_ENV[@]}")
+UHOOK='"FV_TEST_HOOK_EPHEMERAL_KEY"'   # the hook every such run records (jq text), next to the control's own
 
-campaign() { # campaign ID ARGS...  (CMAKE_DIR overrides the fuzz directory)
-  local id="$1"; shift
+campaign() { # campaign ID ARGS...  (CMAKE_DIR overrides the fuzz directory; UNPIN=1: the unpinned spec, above)
+  local id="$1" sp=(--lean-project "$FIX" --lock "$LOCK") ue=(); shift
+  [ -z "${UNPIN:-}" ] || { sp=(--lean-project "$UFIX" --lock "$ULOCK"); ue=("${UENV[@]}"); }
   rm -rf "$OUT/$id"; mkdir -p "$OUT/$id"
   cp -r "$CPP/corpus" "$OUT/$id/corpus"
-  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "${CMAKE_DIR:-$CPP}" \
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" "${sp[@]}" --cmake-dir "${CMAKE_DIR:-$CPP}" \
     --target diff_transfer --corpus "$OUT/$id/corpus" --no-merge --out "$OUT/$id/run" "$@" \
     > "$OUT/$id/run_fuzz.out" 2>&1
 }
@@ -270,7 +280,7 @@ fi
 V9="$OUT/c9_fuzzdir"; rm -rf "$V9"; mkdir -p "$V9"; cp -r "$CPP"/. "$V9"/
 sed -i 's|return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|return Op{fvfuzz::pick_u64(in), in.ConsumeIntegralInRange<uint64_t>(0, 10000)};  // c9: never above the cap|' "$V9/binding.hpp"
 grep -q 'c9: never above the cap' "$V9/binding.hpp" || echo "c9 setup: generator line not found" >&2
-CMAKE_DIR="$V9" campaign c9_edge_not_exercised --runs 20000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"
+UNPIN=1 CMAKE_DIR="$V9" campaign c9_edge_not_exercised --runs 20000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"
 rc=$?
 j="$OUT/c9_edge_not_exercised/run/fuzz.json"; j1="$OUT/c1_fuzz/run/fuzz.json"
 cls="domain: fee rate above the cap (bps > 10000)"
@@ -297,7 +307,7 @@ for c in c11_hang c12_growth; do
     c11_hang)   printf 'timeout = 2\n' >> "$D/fv.toml" ;;          # the fixture's [fuzz] table
     c12_growth) printf 'rss_limit_mb = 256\n' >> "$D/fv.toml" ;;
   esac
-  CMAKE_DIR="$D" campaign $c --time 60 --impl-dir "$VAR/$c"
+  UNPIN=1 CMAKE_DIR="$D" campaign $c --time 60 --impl-dir "$VAR/$c"
   rc=$?; j="$OUT/$c/run/fuzz.json"
   want="HANG: input exceeded 2 s"; [ $c = c12_growth ] && want="OOM: "
   art=$(ls "$OUT/$c/run/artifacts/" 2>/dev/null | grep -E '^(timeout|oom)-' | head -1)
@@ -388,7 +398,7 @@ for kv in "max_len = 0" "len_control = -1"; do
 done
 Z="$D32/set"; mkdir -p "$Z"; cp -r "$ROOT/fixtures/conservation_cpp/." "$Z/ex"; printf 'max_len = 300\nlen_control = 0\n' >> "$Z/ex/fuzz/fv.toml"
 cp -r "$CPP/corpus" "$Z/corpus"
-"$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$Z/ex/fuzz" --target diff_transfer \
+env "${UENV[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$UFIX" --lock "$ULOCK" --cmake-dir "$Z/ex/fuzz" --target diff_transfer \
   --corpus "$Z/corpus" --no-merge --runs 3000 --out "$Z/run" > "$Z/run_fuzz.out" 2>&1; src=$?
 j32="$Z/run/fuzz.json"
 if [ -z "$bad32" ] && [ $src -eq 0 ] && classes_ok "$j32" && jq -e '.verdict == "PASS" and .limits.max_len == 300 and .limits.len_control == 0' "$j32" > /dev/null \
@@ -621,7 +631,7 @@ cp -r "$CPP/corpus" "$D42/corpus"
 FV_CMAKE_ARGS="-DFV_CONTROL_UNUSED_SITE=1" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$CPP" \
   --target diff_transfer --no-merge --runs 2000 --corpus "$D42/corpus" --out "$D42/ok" > "$D42/ok.out" 2>&1; rc42=$?
 # FV_ names are harness-owned: the site default above must be refused too; then a valid pair must pass.
-FV_CMAKE_ARGS="-DSITE_DEPS_DIR=$ROOT/fixtures/conservation_cpp/impl" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" \
+env "${UENV[@]}" FV_CMAKE_ARGS="-DSITE_DEPS_DIR=$ROOT/fixtures/conservation_cpp/impl" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$UFIX" --lock "$ULOCK" \
   --cmake-dir "$CPP" --target diff_transfer --no-merge --runs 2000 --corpus "$D42/corpus" --cmake-arg "-DEXTRA_DEFINITION=1" \
   --out "$D42/ok2" > "$D42/ok2.out" 2>&1; rc42b=$?
 want=$( (cd "$ROOT/fixtures/conservation_cpp/impl" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum) | sha256sum | cut -d' ' -f1)
@@ -707,7 +717,7 @@ V89="$OUT/c89_fuzzdir"; rm -rf "$V89"; mkdir -p "$V89"; cp -r "$CPP"/. "$V89"/
 sed -i 's|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  Op o{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)}; if (o.amt == 10000 \&\& o.bps == 10000) __builtin_trap();  // c89\n  return o;|' "$V89/binding.hpp"
 sed -i 's/^retain_runs = .*/retain_runs = 200000/' "$V89/fv.toml"
 grep -q '// c89' "$V89/binding.hpp" || echo "c89 setup: generator line not found" >&2
-CMAKE_DIR="$V89" campaign c89_retain_artifact --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"
+UNPIN=1 CMAKE_DIR="$V89" campaign c89_retain_artifact --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"
 rc=$?; j="$OUT/c89_retain_artifact/run/fuzz.json"
 ga=$(jq -r '.classes.retention.generation_artifacts // [] | join(" ")' "$j" 2>/dev/null)
 if [ $rc -eq 1 ] && jq -e '(.detail | contains("retention replay")) and ((.classes.retention.generation_artifacts // []) | length) >= 1' "$j" > /dev/null \
@@ -724,8 +734,8 @@ fi
 # environment variable) must neither list nor replay the first run's stop: PASS, no generation artifact, every
 # retained input replayed and nothing else.
 r112=""; D112="$OUT/c112 out"; rm -rf "$D112"; mkdir -p "$D112"
-c112() { # c112 FUZZDIR RUNDIR CORPUS
-  "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$1" --target diff_transfer --corpus "$3" \
+c112() { # c112 FUZZDIR RUNDIR CORPUS   (c89's binding: the unpinned spec)
+  env "${UENV[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$UFIX" --lock "$ULOCK" --cmake-dir "$1" --target diff_transfer --corpus "$3" \
     --no-merge --out "$2" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$2.out" 2>&1; }
 V112="$OUT/c112_fuzzdir"; rm -rf "$V112"; mkdir -p "$V112"; cp -r "$V89"/. "$V112"/   # c89's trap, only while FV_C112_TRAP is set
 sed -i 's|if (o.amt == 10000 \&\& o.bps == 10000) __builtin_trap();  // c89|if (o.amt == 10000 \&\& o.bps == 10000 \&\& std::getenv("FV_C112_TRAP")) __builtin_trap();  // c112|' "$V112/binding.hpp"
@@ -766,11 +776,11 @@ for k in trap asan leak ubsan exit; do
   sed -i "s|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  Op o{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)}; if (o.amt == 10000 \&\& o.bps == 10000) $act  // c116\n  return o;|" "$V116/binding.hpp"
   grep -q '// c116' "$V116/binding.hpp" || r116+="($k) setup: generator line not found; "
   rm -rf "$OUT/c116$k"; mkdir -p "$OUT/c116$k"; cp -r "$CPP/corpus" "$OUT/c116$k/corpus"
-  FV_TEST_HOOK_RETAIN_NO_ARTIFACT=1 "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V116" --target diff_transfer \
+  env "${UENV[@]}" FV_TEST_HOOK_RETAIN_NO_ARTIFACT=1 "$ROOT/fuzz/run_fuzz.sh" --lean-project "$UFIX" --lock "$ULOCK" --cmake-dir "$V116" --target diff_transfer \
     --corpus "$OUT/c116$k/corpus" --no-merge --out "$OUT/c116$k/run" --runs 1 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$OUT/c116$k/run_fuzz.out" 2>&1; rc=$?
   j="$OUT/c116$k/run/fuzz.json"
-  { [ $rc -eq 3 ] && jq -e '(.detail | contains("stopped on an input that was not captured")) and .test_hooks == ["FV_TEST_HOOK_RETAIN_NO_ARTIFACT"]' "$j" > /dev/null; } \
-    || r116+="($k) exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null | cut -c1-160); "
+  { [ $rc -eq 3 ] && jq -e '(.detail | contains("stopped on an input that was not captured")) and .test_hooks == ['"$UHOOK"', "FV_TEST_HOOK_RETAIN_NO_ARTIFACT"]' "$j" > /dev/null; } \
+    || r116+="($k) exit=$rc $(jq -c '{verdict, detail, test_hooks}' "$j" 2>/dev/null | cut -c1-200); "
 done
 if [ -z "$r116" ]; then
   echo "c116_retain_uncaptured OK a generation stop with nothing captured is ERROR for (a) a trap, (b) an AddressSanitizer report, (c) a LeakSanitizer report, (d) an UndefinedBehaviorSanitizer report, (e) the target calling exit() ($(jq -r '.detail | .[0:90]' "$OUT/c116exit/run/fuzz.json")); hook recorded"
@@ -783,13 +793,14 @@ fi
 r120=""; V120="$OUT/c120"; rm -rf "$V120"; mkdir -p "$V120"
 mk120() { # mk120 KEY: V120/KEY/{impl, fuzz (with its corpus, the default place)}
   mkdir -p "$V120/$1"; cp -r "$ROOT/fixtures/conservation_cpp/impl" "$V120/$1/impl"; mkdir -p "$V120/$1/fuzz"; cp -r "$CPP"/. "$V120/$1/fuzz/"; }
-rf120() { # rf120 KEY [ENV...] -> rc; fuzz.json at V120/KEY/run
-  local k="$1"; shift
-  env "$@" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V120/$k/fuzz" --target diff_transfer \
+rf120() { # rf120 KEY [ENV...] -> rc; fuzz.json at V120/KEY/run   (UNPIN=1: the unpinned spec)
+  local k="$1" sp=(--lean-project "$FIX" --lock "$LOCK") ue=(); shift
+  [ -z "${UNPIN:-}" ] || { sp=(--lean-project "$UFIX" --lock "$ULOCK"); ue=("${UENV[@]}"); }
+  env "${ue[@]}" "$@" "$ROOT/fuzz/run_fuzz.sh" "${sp[@]}" --cmake-dir "$V120/$k/fuzz" --target diff_transfer \
     --corpus "$V120/$k/fuzz/corpus" --no-merge --out "$V120/$k/run" --runs 1 --impl-dir "$V120/$k/impl" > "$V120/$k/run_fuzz.out" 2>&1; }
 mk120 a; mkdir -p "$V120/a/impl/build" "$V120/a/fuzz/target"; echo '// c120' > "$V120/a/impl/build/x.cpp"
 printf 'c120' > "$V120/a/impl/cached.pyc"; echo c120 > "$V120/a/impl/build/build"; echo '// c120' > "$V120/a/fuzz/target/mod.rs"
-FV_NO_CLASSIFY=1 rf120 a; ra=$?; j="$V120/a/run/fuzz.json"
+FV_NO_CLASSIFY=1 UNPIN=1 rf120 a; ra=$?; j="$V120/a/run/fuzz.json"
 { [ $ra -eq 0 ] && jq -e '.source_digests | (.impl | has("build/x.cpp") and has("cached.pyc") and has("build/build"))
      and (.binding | has("target/mod.rs")) and .refused == [] and ([.binding | keys[] | select(startswith("corpus/"))] == ["corpus/seed-saturation-ff", "corpus/seed-zero"])
      and .excluded == [$c]' --arg c "$(realpath "$V120/a/fuzz/corpus")" "$j" > /dev/null; } \
@@ -829,8 +840,9 @@ rf123() { # rf123 KEY CMAKE_DIR [--impl-dir DIR] [ENV...] -- RUN_FUZZ_ARGS...
   local k="$1" cm="$2" ia=() envs=(); shift 2
   [ "${1:-}" = --impl-dir ] && { ia=(--impl-dir "$2"); shift 2; }
   while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+  local sp=(--lean-project "$FIX" --lock "$LOCK"); [ -z "${UNPIN:-}" ] || { sp=(--lean-project "$UFIX" --lock "$ULOCK"); envs=("${UENV[@]}" "${envs[@]}"); }
   mkdir -p "$V123/$k"; cp -r "$CPP/corpus" "$V123/$k/corpus"
-  env "${envs[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$cm" --target diff_transfer \
+  env "${envs[@]}" "$ROOT/fuzz/run_fuzz.sh" "${sp[@]}" --cmake-dir "$cm" --target diff_transfer \
     --corpus "$V123/$k/corpus" --no-merge --out "$V123/$k/run" "${ia[@]}" "$@" > "$V123/$k/out" 2>&1; }
 fv_c123_fn() { :; }; export -f fv_c123_fn
 rf123 a "$CPP" --impl-dir "$ROOT/tests/harness_fv_controls/variants/c7_leak" \
@@ -854,7 +866,7 @@ for k in b c; do
 done
 mkdir -p "$V123/d"; cp -r "$CPP" "$V123/d/fuzz"; mkdir -p "$V123/d/fuzz/extra"
 (cd "$V123/d/fuzz/extra" && for i in $(seq 1 3000); do echo "$i" > "f$i.txt"; done)
-rf123 d "$V123/d/fuzz" --impl-dir "$ROOT/fixtures/conservation_cpp/impl" FV_NO_CLASSIFY=1 -- --runs 1; rd=$?
+UNPIN=1 rf123 d "$V123/d/fuzz" --impl-dir "$ROOT/fixtures/conservation_cpp/impl" FV_NO_CLASSIFY=1 -- --runs 1; rd=$?
 jd="$V123/d/run/fuzz.json"
 { [ $rd -eq 0 ] && jq -e '(.source_digests.binding | length) > 3000' "$jd" > /dev/null; } \
   || r123+="(d) exit=$rd $(jq -c '{verdict, detail: (.detail | .[0:100])}' "$jd" 2>/dev/null); "
@@ -906,10 +918,10 @@ V124F="$V124/ssh-fuzz"; mkdir -p "$V124F" "$V124/ssh-corpus"; cp -r "$CPP/." "$V
 sed -i '1i #include <cstdlib>  // c124 (f)' "$V124F/binding.hpp"
 sed -i 's|  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|  if (std::getenv("SSH_AUTH_SOCK") \|\| std::getenv("RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)\n  return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};|' "$V124F/binding.hpp"
 grep -q 'RUN_FUZZ_SSH_AUTH_SOCK")) __builtin_trap();  // c124 (f)' "$V124F/binding.hpp" || r124+="(f) setup: binding line not found; "
-env SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$FIX" --lock "$LOCK" --cmake-dir "$V124F" --target diff_transfer \
+env "${UENV[@]}" SSH_AUTH_SOCK="$V124/agent.sock" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$UFIX" --lock "$ULOCK" --cmake-dir "$V124F" --target diff_transfer \
   --corpus "$V124/ssh-corpus" --no-merge --out "$V124/ssh" --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl" > "$V124/ssh.out" 2>&1; rf=$?
-{ [ $rf -eq 0 ] && jq -e '.verdict == "PASS" and .env.ssh_agent == true and .env.overrides == []' "$V124/ssh/fuzz.json" > /dev/null; } \
-  || r124+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent, overrides: .env.overrides}' "$V124/ssh/fuzz.json" 2>/dev/null); "
+{ [ $rf -eq 0 ] && jq -e '.verdict == "PASS" and .env.ssh_agent == true and .env.overrides == ["FV_SIGNER_PINS"] and .test_hooks == ['"$UHOOK"']' "$V124/ssh/fuzz.json" > /dev/null; } \
+  || r124+="(f) exit=$rf $(jq -c '{verdict, detail: (.detail | .[0:90]), ssh_agent: .env.ssh_agent, overrides: .env.overrides, test_hooks}' "$V124/ssh/fuzz.json" 2>/dev/null); "
 mkdir -p "$V124/g-corpus"; cp -r "$CPP/corpus/." "$V124/g-corpus/"   # (g)
 printf '#!/bin/sh\nprintf "%%s" "${SSH_AUTH_SOCK:-unset}" > %q\nexit 1\n' "$V124/g-proxy-saw" > "$V124/g-proxy"; chmod +x "$V124/g-proxy"
 env SSH_AUTH_SOCK="$V124/agent.sock" FV_WORKER_SSH_C124="-F /dev/null -o ProxyCommand=$V124/g-proxy c124-worker" \
@@ -949,7 +961,7 @@ grep -E '^c177_expansion ' "$OUT/c177.out" || { echo "c177_expansion WRONG no ve
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that
 # neither classification nor retention ran.
 V90="$OUT/c90_fuzzdir"; rm -rf "$V90"; mkdir -p "$V90"; cp -r "$CPP"/. "$V90"/; sed -i 's/^retain_runs = .*/retain_runs = 200000/' "$V90/fv.toml"
-FV_RETAIN_GUARD_S=1 CMAKE_DIR="$V90" campaign c90a_retain_guard --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; ra=$?; ja="$OUT/c90a_retain_guard/run/fuzz.json"
+FV_RETAIN_GUARD_S=1 UNPIN=1 CMAKE_DIR="$V90" campaign c90a_retain_guard --runs 1000 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; ra=$?; ja="$OUT/c90a_retain_guard/run/fuzz.json"
 FV_NO_CLASSIFY=1 campaign c90b_no_classify --runs 1000; rb=$?; jb="$OUT/c90b_no_classify/run/fuzz.json"
 if [ $ra -eq 0 ] && jq -e '.verdict == "PASS" and (.classes.error // "" | contains("retention: the generation stopped after")) and .classes.retention.complete == false' "$ja" > /dev/null \
    && [ $rb -eq 0 ] && jq -e '.verdict == "PASS" and (.classes.skipped // "" | contains("FV_NO_CLASSIFY=1")) and .classes.retention.skipped == "FV_NO_CLASSIFY=1"' "$jb" > /dev/null; then
@@ -1000,7 +1012,7 @@ jq -n --arg d "$L108" '{verdict: "PASS", stages: {spec_sat: "PASS", spec_mutatio
 mkdir -p "$D108/hooked"   # c1's clean record with a test hook added
 jq '.test_hooks = ["FV_TEST_HOOK_REPLAY_STATUS"]' "$OUT/c1_fuzz/run/fuzz.json" > "$D108/hooked/fuzz.json" 2>/dev/null
 V108="$OUT/c108_fuzzdir"; rm -rf "$V108"; mkdir -p "$V108"; cp -r "$CPP"/. "$V108"/; sed -i 's/^retain_runs = .*/retain_runs = 10/' "$V108/fv.toml"
-CMAKE_DIR="$V108" campaign c108_small --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcs=$?
+UNPIN=1 CMAKE_DIR="$V108" campaign c108_small --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcs=$?
 FT=(python3 -I "$ROOT/scripts/formal_task.py"); T108="c108-init-$$"
 "${FT[@]}" init "$T108" --project "$D108/proj" --lock "$LOCK" --cmake-dir "$CPP" --target diff_transfer --fuzz-runs 1000 > "$D108/task.out" 2>&1
 HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
@@ -1015,8 +1027,12 @@ ta=$(mk108 a "$OUT/c90b_no_classify/run"); "${FT[@]}" close "$ta" $U108 >> "$D10
 "${FT[@]}" close "$ta" $U108 --reduced-coverage "c108: a control" >> "$D108/task.out" 2>&1; ra2=$(st108 $? "$ta")
 tb=$(mk108 b "$OUT/c90b_no_classify/run"); "${FT[@]}" run "$tb" $U108 >> "$D108/task.out" 2>&1; rb1=$(st108 $? "$tb")
 "${FT[@]}" run "$tb" $U108 --reduced-coverage "c108: through run" >> "$D108/task.out" 2>&1; rb2=$(st108 $? "$tb")
-tc=$(mk108 c "$OUT/c90a_retain_guard/run"); "${FT[@]}" close "$tc" $U108 >> "$D108/task.out" 2>&1; rc1=$(st108 $? "$tc")
-td=$(mk108 d "$OUT/c108_small/run"); "${FT[@]}" close "$td" $U108 >> "$D108/task.out" 2>&1; rd1=$(st108 $? "$td")
+# (c), (d) are about the retention record. Their campaigns (c90a, c108_small) ran a changed fv.toml, so on the unpinned spec, whose
+# runs CLOSE refuses for the ephemeral-key hook before it reads coverage. The task gets a crafted record instead: c90b's (the
+# shipped binding and lock, the same budget) with the classification of that campaign, the part these cases are about.
+craft108() { mkdir -p "$D108/$1"; jq --slurpfile x "$2/fuzz.json" '.classes = $x[0].classes' "$OUT/c90b_no_classify/run/fuzz.json" > "$D108/$1/fuzz.json"; echo "$D108/$1"; }
+tc=$(mk108 c "$(craft108 crafted-c "$OUT/c90a_retain_guard/run")"); "${FT[@]}" close "$tc" $U108 >> "$D108/task.out" 2>&1; rc1=$(st108 $? "$tc")
+td=$(mk108 d "$(craft108 crafted-d "$OUT/c108_small/run")"); "${FT[@]}" close "$td" $U108 >> "$D108/task.out" 2>&1; rd1=$(st108 $? "$td")
 te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" $U108 --reduced-coverage "c108" >> "$D108/task.out" 2>&1; re1=$(st108 $? "$te")
 for tk in "$ta" "$tb" "$tc" "$td" "$te" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
 cj="$D108/$ta/closure.json"; cm="$D108/$ta/closure.md"

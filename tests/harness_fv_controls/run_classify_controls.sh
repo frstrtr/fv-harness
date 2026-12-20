@@ -52,14 +52,27 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
 LOCK="$ROOT/locks/risk-limit.sha256"; LEAN="$ROOT/examples/risk-limit/lean"
 fails=0
+# A campaign on a CHANGED binding (another fv.toml, binding or classes file, extra corpus files) runs on the unpinned copy of its
+# spec (lib_unpinned.sh: never countable, CLOSE refuses it): UNPIN=1 campaign ... Every other campaign runs on the shipped spec,
+# whose lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" risk-limit="$LEAN" token-faucet="$ROOT/examples/token-faucet-tron-tvm/lean" conservation="$ROOT/fixtures/conservation" \
+  || { echo "unpinned_specs WRONG the unpinned specs could not be made"; fails=1; }
+UENV=("${UP_ENV[@]}")
 GAP_D="domain: q at or above 2^32"; GAP_G="generic: q = max"
 
 fresh() { rm -rf "${1:?}"; mkdir -p "$1"; }
 campaign() { # campaign ID LANG EXAMPLE_COPY IMPL TARGET LOCK LEAN ARGS...
-  local id="$1" lang="$2" dir="$3" impl="$4" target="$5" lock="$6" lean="$7"; shift 7
+  local id="$1" lang="$2" dir="$3" impl="$4" target="$5" lock="$6" lean="$7" ue=(); shift 7
+  if [ -n "${UNPIN:-}" ]; then   # UNPIN=1: the same spec, unpinned
+    case "$lean" in "$LEAN") lean=$(up_lean risk-limit); lock=$(up_lock risk-limit) ;;
+      "$ROOT/examples/token-faucet-tron-tvm/lean") lean=$(up_lean token-faucet); lock=$(up_lock token-faucet) ;;
+      *) echo "campaign $id: no unpinned copy of $lean" > "$OUT/$id.setup"; return 125 ;; esac
+    ue=("${UENV[@]}")
+  fi
   fresh "$OUT/$id"
   cp -r "$lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"; cp -r "$dir/fuzz/corpus" "$OUT/$id/corpus"
-  "$ROOT/fuzz/run_fuzz.sh" --lang "$lang" --lean-project "$OUT/$id/lean" --lock "$lock" --cmake-dir "$dir/fuzz" \
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" --lang "$lang" --lean-project "$OUT/$id/lean" --lock "$lock" --cmake-dir "$dir/fuzz" \
     --target "$target" --impl-dir "$dir/$impl" --corpus "$OUT/$id/corpus" --no-merge --out "$OUT/$id/run" "$@" \
     > "$OUT/$id/run_fuzz.out" 2>&1
 }
@@ -105,7 +118,7 @@ if [ "$have_rust" = 1 ]; then
   X="$OUT/ex68"; copy_example "$R" "$X"
   sed -i 's|((inp.byte() % 4) as u64, inp.pick_u64())|((inp.byte() % 4) as u64, inp.pick_u64() \& 0xFFFF_FFFF) // c68: q < 2^32|' "$X/fuzz/fuzz_targets/diff_risk.rs"
   grep -q 'c68: q < 2^32' "$X/fuzz/fuzz_targets/diff_risk.rs" || echo "c68 setup: generator line not found" >&2
-  campaign c68_gap_rust rust "$X" impl diff_risk "$LOCK" "$LEAN" --runs 20000
+  UNPIN=1 campaign c68_gap_rust rust "$X" impl diff_risk "$LOCK" "$LEAN" --runs 20000
   gap_check c68_gap_rust "$X/fuzz/fuzz_targets/diff_risk.rs" $?
 else absent rust "${FV_RUST_HOME:-$FV_ROOT/rust}" c68_gap_rust; fi
 
@@ -114,7 +127,7 @@ if [ "$have_py" = 1 ]; then
   X="$OUT/ex69"; copy_example "$P" "$X"
   sed -i 's|    return (inp.byte() % 4, inp.pick_u64())|    return (inp.byte() % 4, inp.pick_u64() \& 0xFFFFFFFF)  # c69: q < 2^32|' "$X/fuzz/binding.py"
   grep -q 'c69: q < 2^32' "$X/fuzz/binding.py" || echo "c69 setup: generator line not found" >&2
-  campaign c69_gap_py python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 20000
+  UNPIN=1 campaign c69_gap_py python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 20000
   gap_check c69_gap_py "$X/fuzz/classes.py" $?
 else absent python "$PY" c69_gap_py; fi
 
@@ -122,7 +135,7 @@ else absent python "$PY" c69_gap_py; fi
 if [ "$have_evm" = 1 ]; then
   X="$OUT/ex70"; copy_example "$E" "$X"
   cp "$ROOT/tests/harness_fv_controls/variants/c70_evm_gap/diff_risk.rs" "$X/fuzz/fuzz_targets/diff_risk.rs"
-  campaign c70_gap_evm evm "$X" contract diff_risk "$LOCK" "$LEAN" --runs 20000
+  UNPIN=1 campaign c70_gap_evm evm "$X" contract diff_risk "$LOCK" "$LEAN" --runs 20000
   gap_check c70_gap_evm "$X/fuzz/fuzz_targets/diff_risk.rs" $?
 else absent evm "${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}" c70_gap_evm; fi
 
@@ -131,7 +144,7 @@ if [ "$have_tron" = 1 ]; then
   X="$OUT/ex71"; copy_example "$F" "$X"
   sed -i 's|    return (inp.byte() % 4, inp.pick_u64())|    return (inp.byte() % 4, inp.pick_u64() \& 0xFFFFFFFF)  # c71: q < 2^32|' "$X/fuzz/binding.py"
   grep -q 'c71: q < 2^32' "$X/fuzz/binding.py" || echo "c71 setup: generator line not found" >&2
-  campaign c71_gap_tron_tvm tron-tvm "$X" contract diff_faucet "$ROOT/locks/token-faucet.sha256" "$F/lean" --runs 3000 --time 1800
+  UNPIN=1 campaign c71_gap_tron_tvm tron-tvm "$X" contract diff_faucet "$ROOT/locks/token-faucet.sha256" "$F/lean" --runs 3000 --time 1800
   gap_check c71_gap_tron_tvm "$X/fuzz/classes.py" $?
 else absent tron-tvm "$TH" c71_gap_tron_tvm; fi
 
@@ -176,8 +189,8 @@ if [ "$have_py" = 1 ]; then
   rca=$?; ja="$OUT/c75a_env/run/fuzz.json"
   X="$OUT/ex75b"; copy_example "$P" "$X"; printf 'raise RuntimeError("c75: classes.py raises at import")\n' > "$X/fuzz/classes.py"
   cp -r "$P/impl-drift" "$X/impl-drift"
-  campaign c75b_raise python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000; rcb=$?; jb="$OUT/c75b_raise/run/fuzz.json"
-  campaign c75b_raise_drift python "$X" impl-drift diff_risk "$LOCK" "$LEAN" --runs 130000 --time 1200; rcb2=$?; jb2="$OUT/c75b_raise_drift/run/fuzz.json"
+  UNPIN=1 campaign c75b_raise python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000; rcb=$?; jb="$OUT/c75b_raise/run/fuzz.json"
+  UNPIN=1 campaign c75b_raise_drift python "$X" impl-drift diff_risk "$LOCK" "$LEAN" --runs 130000 --time 1200; rcb2=$?; jb2="$OUT/c75b_raise_drift/run/fuzz.json"
   W="$OUT/c75b_raise/run/fuzz-diff_risk"
   leak=$(grep -lE 'fv_classify|fv_sink|FV_CLASSIFY|classes\.py' "$W" "$ROOT/fuzz/python/fv_diff.py" 2>/dev/null | tr '\n' ' ')
   X="$OUT/ex75d"; copy_example "$P" "$X"; M="$OUT/c75d_imports/run/tmp/imports.log"   # in the run: the jail shows nothing else writable
@@ -198,7 +211,7 @@ PYEOF
   # a seed with one reduce step (limit 0, pos 0, open 0; one step, the operation repeated: reduce q=0), so the
   # corpus replay itself reaches the raise, not only the retention generation
   printf '\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\3\0\0' > "$X/fuzz/corpus/c75f-reduce"
-  campaign c75f_describe_raises python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000; rcf=$?; jf="$OUT/c75f_describe_raises/run/fuzz.json"
+  UNPIN=1 campaign c75f_describe_raises python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000; rcf=$?; jf="$OUT/c75f_describe_raises/run/fuzz.json"
   te="SKIP"
   if [ "$have_tron" = 1 ]; then
     X="$OUT/ex75e"; copy_example "$F" "$X"
@@ -213,7 +226,7 @@ def describe(k, before, op, after):  # c75 (e): sends a transaction from the lab
     _t.get().call(_USER, _t.calldata("dispense(address)", [_t.addr_word(_USER)]))
     _describe(k, before, op, after)
 PYEOF
-    campaign c75e_tron_tx tron-tvm "$X" contract diff_faucet "$ROOT/locks/token-faucet.sha256" "$F/lean" --runs 300 --time 900
+    UNPIN=1 campaign c75e_tron_tx tron-tvm "$X" contract diff_faucet "$ROOT/locks/token-faucet.sha256" "$F/lean" --runs 300 --time 900
     rce=$?; je="$OUT/c75e_tron_tx/run/fuzz.json"
     if [ $rce -eq 0 ] && jq -e '.verdict == "PASS" and (.classes.error // "" | contains("transaction")) and .tron_tvm.processes.with_transactions >= 1' "$je" > /dev/null; then
       te="ok: PASS, $(jq -r '.classes.error | .[0:100]' "$je"); driver_starts $(jq -r .tron_tvm.processes.driver_starts "$je")"
@@ -258,7 +271,7 @@ PYEOF
 fresh "$OUT/c73_cpp"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$OUT/c73_cpp/corpus"   # C++: no toolchain beyond the gate's
 # retention is the subject here: the fixture's small budget is raised to the default, 200000 (retain_check)
 cp -r "$ROOT/fixtures/conservation_cpp/fuzz" "$OUT/c73_cpp/fuzz"; sed -i 's/^retain_runs = .*/retain_runs = 200000/' "$OUT/c73_cpp/fuzz/fv.toml"
-"$ROOT/fuzz/run_fuzz.sh" --lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" \
+env "${UENV[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$(up_lean conservation)" --lock "$(up_lock conservation)" \
   --cmake-dir "$OUT/c73_cpp/fuzz" --target diff_transfer --corpus "$OUT/c73_cpp/corpus" --no-merge \
   --impl-dir "$ROOT/fixtures/conservation_cpp/impl" --out "$OUT/c73_cpp/run" --runs 20000 > "$OUT/c73_cpp/run_fuzz.out" 2>&1; rc1=$?
 w1=$(retain_check "$OUT/c73_cpp/run" 3> "$OUT/c73_cpp/only.txt")
@@ -283,7 +296,7 @@ if [ "$have_py" = 1 ]; then
   cp "$ROOT/tests/harness_fv_controls/variants/c74_reduce_over/risk.py" "$X/impl-c74/risk.py"
   bad=""; sig=(); rm -rf "${OUT:?}"/ex74r-*
   for k in 1 2 3; do
-    campaign "c74_$k" python "$X" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?; j="$OUT/c74_$k/run/fuzz.json"
+    UNPIN=1 campaign "c74_$k" python "$X" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?; j="$OUT/c74_$k/run/fuzz.json"
     a=$(ls "$OUT/c74_$k/run/artifacts/" 2>/dev/null | grep '^mismatch-' | head -1)
     # The oracle's mismatch-<hash> is the reproducer: the detail must not say none was written, and no input may be
     # kept as a mere candidate.

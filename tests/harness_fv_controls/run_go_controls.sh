@@ -83,6 +83,11 @@ else
 fi
 on() { [ -z "$SEL" ] || [[ " $SEL " == *" $1 "* ]]; }
 fails=0
+# A campaign on a CHANGED binding (here c92c (a)'s added class) runs on the unpinned copy of the spec (lib_unpinned.sh: never
+# countable, CLOSE refuses it): UNPIN=1 gorun ... Every other campaign runs on the shipped spec, whose lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" risk-limit="$LEAN" || { echo "unpinned_specs WRONG the unpinned spec could not be made"; fails=1; }
+UENV=("${UP_ENV[@]}")
 GSE=""   # gorun's setup failures, read (and cleared) by each control
 if [ ! -x "$GH/bin/go" ]; then
   for c in $ALL; do
@@ -96,12 +101,13 @@ fi
 gorun() { # gorun ID IMPL_DIR [NAME=VALUE...] -- ARGS...: one campaign, environment additions passed to run_fuzz.sh
   local id="$1" impl="$2"; shift 2
   local envs=(); while [ $# -gt 0 ] && [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
-  if ! { rm -rf "${OUT:?}/${id:?}" && mkdir -p "$OUT/$id" && cp -r "$LEAN" "$OUT/$id/lean" && rm -rf "${OUT:?}/${id:?}/lean/.lake" \
+  local src="$LEAN" lk="$LOCK"; [ -z "${UNPIN:-}" ] || { src=$(up_lean risk-limit); lk=$(up_lock risk-limit); envs=("${UENV[@]}" "${envs[@]}"); }   # UNPIN=1
+  if ! { rm -rf "${OUT:?}/${id:?}" && mkdir -p "$OUT/$id" && cp -r "$src" "$OUT/$id/lean" && rm -rf "${OUT:?}/${id:?}/lean/.lake" \
           && cp -r "$G/fuzz/corpus" "$OUT/$id/corpus"; }; then
     GSE+="$id: the run directory (lean project, corpus) could not be set up; "; return 125
   fi
   # GORUN_TIMEOUT: an outer guard for a run whose per-input timeout is what is tested (the hang variant)
-  ${GORUN_TIMEOUT:+timeout -k 60 "$GORUN_TIMEOUT"} env "${envs[@]}" "${GORUN_H:-$ROOT}/fuzz/run_fuzz.sh" --lang go --lean-project "$OUT/$id/lean" --lock "$LOCK" --cmake-dir "${GORUN_FZ:-$G/fuzz}" \
+  ${GORUN_TIMEOUT:+timeout -k 60 "$GORUN_TIMEOUT"} env "${envs[@]}" "${GORUN_H:-$ROOT}/fuzz/run_fuzz.sh" --lang go --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "${GORUN_FZ:-$G/fuzz}" \
     --target diff_risk --impl-dir "$impl" --corpus "$OUT/$id/corpus" --no-merge --out "$OUT/$id/run" "$@" > "$OUT/$id/run_fuzz.out" 2>&1
 }
 mm() { grep -h -A4 -m1 'diff-oracle: MISMATCH' "$OUT/$1/run/campaign.log" "$OUT/$1/run/replay.log" 2>/dev/null | grep -E 'op |oracle|impl' | tr -s ' ' | tr '\n' ';' | cut -c1-200; }
@@ -252,7 +258,7 @@ variant "$V" 's|^import "unsafe"$|import (\n\t"os"\n\t"unsafe"\n)|; s|^\t\tif q 
 FZ92="$OUT/c92c-fuzz/fuzz"; rm -rf "${OUT:?}/c92c-fuzz"; mkdir -p "$OUT/c92c-fuzz" && cp -r "$G/fuzz" "$FZ92" \
   && sed -i 's|^\( *\)FV_CLASS("zero-quantity order", op.op % 4 == 0 \&\& op.q == 0),$|&\n\1FV_CLASS("c92c: an accepted order, q above 0", op.op % 4 == 0 \&\& op.q > 0 \&\& after.last == 1),|' "$FZ92/classes.hpp" \
   && grep -q 'c92c: an accepted order' "$FZ92/classes.hpp" || se+="(a) the class was not added; "
-GORUN_FZ="$FZ92" gorun c92c_exit0 "$V" -- --runs 1; rc=$?; j="$OUT/c92c_exit0/run/fuzz.json"
+UNPIN=1 GORUN_FZ="$FZ92" gorun c92c_exit0 "$V" -- --runs 1; rc=$?; j="$OUT/c92c_exit0/run/fuzz.json"
 if [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("the retention replay exited 0 before comparing every retained input"))' "$j" > /dev/null 2>&1; then
   okl+="(a) exit $rc, $(verdict_of "$j"); "; else r+="(a) exit=$rc $(verdict_of "$j"), want the retention replay's short count; "; fi
 # (c) the regression replay: the inputs the retention replay met, now in the persisted corpus

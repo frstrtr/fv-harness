@@ -107,13 +107,21 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
 LOCK="$ROOT/locks/risk-limit.sha256"; LEAN="$ROOT/examples/risk-limit/lean"
 fails=0
+# A campaign on a CHANGED binding (another fv.toml, binding or Cargo file) runs on the unpinned copy of its spec (lib_unpinned.sh:
+# never countable, CLOSE refuses it): UNPIN=1 before lang_campaign or rf. Every other campaign runs on the shipped spec, whose
+# lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" risk-limit="$LEAN" token-faucet="$ROOT/examples/token-faucet-tron-tvm/lean" \
+  || { echo "unpinned_specs WRONG the unpinned specs could not be made"; fails=1; }
+UENV=("${UP_ENV[@]}")
 
-lang_campaign() { # lang_campaign ID LANG DIR IMPL ARGS...
-  local id="$1" lang="$2" dir="$3" impl="$4"; shift 4
+lang_campaign() { # lang_campaign ID LANG DIR IMPL ARGS...   (UNPIN=1: the unpinned spec, above)
+  local id="$1" lang="$2" dir="$3" impl="$4" src="$LEAN" lk="$LOCK" ue=(); shift 4
+  [ -z "${UNPIN:-}" ] || { src=$(up_lean risk-limit); lk=$(up_lock risk-limit); ue=("${UENV[@]}"); }
   rm -rf "$OUT/$id"; mkdir -p "$OUT/$id"
-  cp -r "$LEAN" "$OUT/$id/lean"; rm -rf "$OUT/$id/lean/.lake"
+  cp -r "$src" "$OUT/$id/lean"; rm -rf "$OUT/$id/lean/.lake"
   cp -r "$dir/fuzz/corpus" "$OUT/$id/corpus"
-  "$ROOT/fuzz/run_fuzz.sh" --lang "$lang" --lean-project "$OUT/$id/lean" --lock "$LOCK" --cmake-dir "$dir/fuzz" \
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" --lang "$lang" --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "$dir/fuzz" \
     --target diff_risk --impl-dir "$dir/$impl" --corpus "$OUT/$id/corpus" $([ "${LANG_MERGE:-0}" = 1 ] || echo --no-merge) --out "$OUT/$id/run" "$@" \
     > "$OUT/$id/run_fuzz.out" 2>&1
 }
@@ -184,7 +192,7 @@ lang_campaign c18_rust_vendored_tamper rust "$E18" impl-drift --time 10
 rca=$?; ja="$OUT/c18_rust_vendored_tamper/run/fuzz.json"
 E18b="$OUT/c18b_ex"; rm -rf "$E18b"; cp -r "$R" "$E18b"; rm -rf "$E18b/fuzz/target"
 sed -i 's|^fv_diff_main!(Risk);|libfuzzer_sys::fuzz_target!(\|data: \&[u8]\| { let _ = data; }); // own loop|' "$E18b/fuzz/fuzz_targets/diff_risk.rs"
-lang_campaign c18b_rust_own_loop rust "$E18b" impl-drift --time 10
+UNPIN=1 lang_campaign c18b_rust_own_loop rust "$E18b" impl-drift --time 10
 rcb=$?; jb="$OUT/c18b_rust_own_loop/run/fuzz.json"
 if [ $rc0 -eq 0 ] && [ $rca -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("fv_diff.rs"))' "$ja" > /dev/null \
    && [ ! -d "$OUT/c18_rust_vendored_tamper/run/cargo-target" ] \
@@ -200,7 +208,7 @@ for where in Cargo.toml .cargo/config.toml; do
   E19="$OUT/c19_ex_${where//[\/.]/_}"; rm -rf "$E19"; cp -r "$R" "$E19"; rm -rf "$E19/fuzz/target"
   mkdir -p "$(dirname "$E19/fuzz/$where")"; printf '\n[profile.release]\noverflow-checks = false\n' >> "$E19/fuzz/$where"
   id="c19_${where//[\/.]/_}"
-  lang_campaign "$id" rust "$E19" impl-overflow --time 10
+  UNPIN=1 lang_campaign "$id" rust "$E19" impl-overflow --time 10
   rc=$?; j="$OUT/$id/run/fuzz.json"
   if [ $rc -ne 3 ] || ! jq -e '.detail | contains("overflow checks or debug assertions switched off")' "$j" > /dev/null; then
     bad+="$where(exit=$rc: $(jq -r .detail "$j" 2>/dev/null | cut -c1-60)) "
@@ -258,7 +266,7 @@ lang_campaign c24_py_vendored_tamper python "$E24" impl-drift --time 10
 rca=$?; ja="$OUT/c24_py_vendored_tamper/run/fuzz.json"
 E24b="$OUT/c24b_ex"; rm -rf "$E24b"; cp -r "$P" "$E24b"
 printf '\n\ndef TestOneInput(data):  # own loop\n    pass\n' >> "$E24b/fuzz/binding.py"
-lang_campaign c24b_py_own_loop python "$E24b" impl-drift --time 10
+UNPIN=1 lang_campaign c24b_py_own_loop python "$E24b" impl-drift --time 10
 rcb=$?; jb="$OUT/c24b_py_own_loop/run/fuzz.json"
 if [ -n "$pid" ] && [ $rc0 -eq 0 ] && [ $rca -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("fv_diff.py"))' "$ja" > /dev/null \
    && [ ! -d "$OUT/c24_py_vendored_tamper/run/build" ] && [ $rcb -eq 3 ] && jq -e '.detail | contains("TestOneInput")' "$jb" > /dev/null; then
@@ -271,7 +279,7 @@ for v in nofn zero; do
   rm -rf "$E55-$v"; cp -r "$P" "$E55-$v"
   [ $v = nofn ] && printf '\nORACLE_BYTES = {"fv_no_such_export": 4}\n' >> "$E55-$v/fuzz/binding.py"
   [ $v = zero ] && printf '\nORACLE_BYTES = {"fv_no_such_export": 0}\n' >> "$E55-$v/fuzz/binding.py"
-  lang_campaign c55_py_oracle_error_$v python "$E55-$v" impl --time 10
+  UNPIN=1 lang_campaign c55_py_oracle_error_$v python "$E55-$v" impl --time 10
   rc=$?; j="$OUT/c55_py_oracle_error_$v/run/fuzz.json"
   [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("oracle: ORACLE_BYTES"))' "$j" > /dev/null \
     || r55+="$v exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)] "
@@ -291,7 +299,7 @@ else
 E25="$OUT/c25_ex"; rm -rf "$E25"; cp -r "$X" "$E25"
 rt=$(python3 -I "$ROOT/fuzz/evm/compile.py" --solc "$SOLC" --src-dir "$E25/contract" --fv-toml "$E25/fuzz/fv.toml" --out "$OUT/c25_compile" | jq -r .runtime_sha256)
 printf 'expect_runtime_sha256 = "%s"\n' "$rt" >> "$E25/fuzz/fv.toml"
-lang_campaign c25_evm_clean evm "$E25" contract --runs "${FV_EVM_CLEAN_RUNS:-1000000}"
+UNPIN=1 lang_campaign c25_evm_clean evm "$E25" contract --runs "${FV_EVM_CLEAN_RUNS:-1000000}"
 rc=$?; j="$OUT/c25_evm_clean/run/fuzz.json"
 if [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j")" = PASS ] && [ "$(jq -r .evm.solc_sha256 "$j")" = "$FV_SOLC_SHA256" ] \
    && [ "$(jq -r .evm.runtime_sha256 "$j")" = "$rt" ] && [ "$(jq '.classes.not_exercised | length' "$j")" = 0 ] \
@@ -335,7 +343,7 @@ FV_NO_CLASSIFY=1 lang_campaign c28_evm_vendored_tamper evm "$E28" contract --tim
 rca=$?; ja="$OUT/c28_evm_vendored_tamper/run/fuzz.json"
 E28b="$OUT/c28b_ex"; rm -rf "$E28b"; cp -r "$X" "$E28b"
 printf '\nlibfuzzer_sys::fuzz_target!(|data: &[u8]| { let _ = data; });\n' >> "$E28b/fuzz/fuzz_targets/diff_risk.rs"
-FV_NO_CLASSIFY=1 lang_campaign c28b_evm_own_target evm "$E28b" contract --time 10
+FV_NO_CLASSIFY=1 UNPIN=1 lang_campaign c28b_evm_own_target evm "$E28b" contract --time 10
 rcb=$?; jb="$OUT/c28b_evm_own_target/run/fuzz.json"
 if [ -n "$eid" ] && [ $rc0 -eq 0 ] && [ $rca -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("fv_evm.rs"))' "$ja" > /dev/null \
    && [ ! -d "$OUT/c28_evm_vendored_tamper/run/cargo-target" ] && [ $rcb -eq 3 ] && jq -e '.detail | contains("fv_diff_main!")' "$jb" > /dev/null; then
@@ -350,7 +358,7 @@ FV_SOLC="$B29/solc" FV_NO_CLASSIFY=1 lang_campaign c29_evm_solc evm "$X" contrac
 rca=$?; ja="$OUT/c29_evm_solc/run/fuzz.json"
 E29="$OUT/c29_ex"; rm -rf "$E29"; cp -r "$X" "$E29"
 printf 'expect_runtime_sha256 = "%064d"\n' 0 >> "$E29/fuzz/fv.toml"
-FV_NO_CLASSIFY=1 lang_campaign c29b_evm_runtime evm "$E29" contract --time 10
+FV_NO_CLASSIFY=1 UNPIN=1 lang_campaign c29b_evm_runtime evm "$E29" contract --time 10
 rcb=$?; jb="$OUT/c29b_evm_runtime/run/fuzz.json"
 if [ "$c29_setup_ok" = 1 ] && [ $rca -eq 3 ] && jq -e '.detail | contains("not the pinned build")' "$ja" > /dev/null && [ ! -d "$OUT/c29_evm_solc/run/evm" ] \
    && [ $rcb -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("expect_runtime_sha256"))' "$jb" > /dev/null \
@@ -448,8 +456,9 @@ FV_TRON_SOLC="$R/solc" "$ROOT/fuzz/run_fuzz.sh" --lang tron-tvm --lean-project "
   --cmake-dir "$F/fuzz" --target diff_faucet --impl-dir "$F/contract" --no-merge --time 10 --out "$R/solcrun" > /dev/null 2>&1; re=$?
 # (f)-(k): through run_fuzz.sh. hx NAME: a copy of the harness to change; rf HARNESS NAME ARGS: one faucet run.
 hx() { local h="$R/hx-$1"; fresh "$h"; cp -r "$ROOT/fuzz" "$ROOT/scripts" "$ROOT/config" "$h/"; echo "$h"; }
-rf() { local h="$1" n="$2"; shift 2; fresh "$R/$n"; cp -r "$F/fuzz/corpus" "$R/$n/corpus"
-  "$h/fuzz/run_fuzz.sh" --lang tron-tvm --lean-project "$F/lean" --lock "$ROOT/locks/token-faucet.sha256" --target diff_faucet \
+rf() { local h="$1" n="$2" sp=(--lean-project "$F/lean" --lock "$ROOT/locks/token-faucet.sha256") ue=(); shift 2; fresh "$R/$n"; cp -r "$F/fuzz/corpus" "$R/$n/corpus"
+  [ -z "${UNPIN:-}" ] || { sp=(--lean-project "$(up_lean token-faucet)" --lock "$(up_lock token-faucet)"); ue=("${UENV[@]}"); }   # a changed binding
+  env "${ue[@]}" "$h/fuzz/run_fuzz.sh" --lang tron-tvm "${sp[@]}" --target diff_faucet \
     --impl-dir "$F/contract" --corpus "$R/$n/corpus" --out "$R/$n/run" "$@" > "$R/$n/out" 2>&1; }
 H=$(hx refuse); cp "$R/unknown.json" "$H/fuzz/tron-tvm/profiles/mainnet-20261122.json"
 jq --arg s "$(sha256sum < "$R/unknown.json" | cut -d' ' -f1)" '.sha256 = $s' "$ROOT/fuzz/tron-tvm/profiles/mainnet-20261122.meta.json" > "$H/fuzz/tron-tvm/profiles/mainnet-20261122.meta.json"
@@ -467,11 +476,11 @@ PY
 rf "$H" h --cmake-dir "$F/fuzz" --no-merge --time 10; rf_h=$?
 for v in dies nocall warmonly; do fresh "$R/fz-$v"; cp -r "$F/fuzz/." "$R/fz-$v/"; done
 python3 -I "$ROOT/tests/harness_fv_controls/tron-tvm/make_variants.py" "$R/fz-dies/binding.py" "$R/fz-nocall/binding.py" "$R/fz-warmonly/binding.py"
-rf "$ROOT" i --cmake-dir "$R/fz-dies" --time 60; rf_i=$?
+UNPIN=1 rf "$ROOT" i --cmake-dir "$R/fz-dies" --time 60; rf_i=$?
 ni_a=$(ls "$F/fuzz/corpus" | wc -l); ni_b=$(ls "$R/i/corpus" | wc -l)
-rf "$ROOT" j --cmake-dir "$R/fz-nocall" --no-merge --time 15; rf_j=$?
+UNPIN=1 rf "$ROOT" j --cmake-dir "$R/fz-nocall" --no-merge --time 15; rf_j=$?
 JAVA_TOOL_OPTIONS=-Xint rf "$ROOT" k --cmake-dir "$F/fuzz" --no-merge --time 10; rf_k=$?
-rf "$ROOT" l --cmake-dir "$R/fz-warmonly" --no-merge --time 15; rf_l=$?
+UNPIN=1 rf "$ROOT" l --cmake-dir "$R/fz-warmonly" --no-merge --time 15; rf_l=$?
 H=$(hx nofork); python3 -I - "$H/fuzz/tron-tvm/FvTronTvmDriver.java" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -498,7 +507,7 @@ t2 = re.sub(r"(?m)^timeout = [0-9]+.*$", "timeout = 3", t)
 assert t2 != t, "c36 n: timeout line not found"
 open(d + "/fv.toml", "w").write(t2)
 PY
-rf "$ROOT" n --cmake-dir "$R/fz-slow" --runs 2000 --time 600; rf_n=$?
+UNPIN=1 rf "$ROOT" n --cmake-dir "$R/fz-slow" --runs 2000 --time 600; rf_n=$?
 nn_a=$(ls "$F/fuzz/corpus" | wc -l); nn_b=$(ls "$R/n/corpus" | wc -l)
 # (o) a driver with the VM trace off: no coverage, so the reference did not demonstrably run
 H=$(hx notrace); python3 -I - "$H/fuzz/tron-tvm/FvTronTvmDriver.java" <<'PY'
@@ -520,7 +529,7 @@ assert b.count(a) == 1, "c36 p: make_op not found"
 b = b.replace(a, a + "    global RAISE_N\n    RAISE_N = globals().get('RAISE_N', 0) + 1\n    if RAISE_N == 20:\n        raise ValueError('c36 p: binding bug')\n", 1)
 open(p, "w").write(b)
 PY
-rf "$ROOT" p --cmake-dir "$R/fz-raise" --runs 2000 --time 600; rf_p=$?
+UNPIN=1 rf "$ROOT" p --cmake-dir "$R/fz-raise" --runs 2000 --time 600; rf_p=$?
 np_a=$(ls "$F/fuzz/corpus" | wc -l); np_b=$(ls "$R/p/corpus" | wc -l); pe=$(ls "$R/p/run/artifacts/" 2>/dev/null | grep -c '^binding-error-')
 dj() { jq -r .detail "$R/$1/run/fuzz.json" 2>/dev/null | cut -c1-110; }
 c36b=""

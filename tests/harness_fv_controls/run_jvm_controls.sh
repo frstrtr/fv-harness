@@ -61,6 +61,11 @@ LOCK="$ROOT/locks/risk-limit.sha256"; LEAN="$ROOT/examples/risk-limit/lean"; X="
 JDK="${FV_JDK21_HOME:-$FV_ROOT/jdk-${FV_JDK21_VERSION:-21.0.13.1+2}}"; JZ="${FV_JAZZER_HOME:-$FV_ROOT/jazzer-${FV_JAZZER_VERSION:-0.30.0}}"
 ALL="c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap c100_jvm_pins c101_jvm_coverage c151_jvm_env"
 fails=0
+# A campaign on a CHANGED binding (another fv.toml or RiskBinding.java) runs on the unpinned copy of the spec (lib_unpinned.sh:
+# never countable, CLOSE refuses it): UNPIN=1 jrun ... Every other campaign runs on the shipped spec, whose lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" risk-limit="$LEAN" || { echo "unpinned_specs WRONG the unpinned spec could not be made"; fails=1; }
+UENV=("${UP_ENV[@]}")
 if [ ! -x "$JDK/bin/javac" ] || [ ! -x "$JZ/jazzer" ]; then
   for c in $ALL; do
     if [[ " ${FV_REQUIRE_LANGS:-} " == *" jvm "* ]]; then echo "$c WRONG required language jvm (FV_REQUIRE_LANGS) but no JDK 21 / Jazzer ($JDK, $JZ)"; fails=1
@@ -74,15 +79,17 @@ jrun() { # jrun ID IMPL_DIR HARNESS FUZZ_DIR -- ARGS...: one campaign (from OUT/
   # (--no-merge unless JRUN_MERGE=1)
   local id="$1" impl="$2" h="${3:-$ROOT}" fz="${4:-$X/fuzz}" nm=--no-merge; shift 4; [ "${1:-}" = -- ] && shift
   [ "${JRUN_MERGE:-0}" != 1 ] || nm=
+  local lk="$LOCK" ue=(); [ -z "${UNPIN:-}" ] || { lk=$(up_lock risk-limit); ue=("${UENV[@]}"); }   # UNPIN=1: the unpinned spec
   rm -rf "${OUT:?}/${id:?}"; runcopies "$id" || return 97
-  (cd "$OUT/$id/cwd" && "$h/fuzz/run_fuzz.sh" --lang jvm --lean-project "$OUT/$id/lean" --lock "$LOCK" --cmake-dir "$fz" \
+  (cd "$OUT/$id/cwd" && env "${ue[@]}" "$h/fuzz/run_fuzz.sh" --lang jvm --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "$fz" \
     --target diff_risk --impl-dir "$impl" --corpus "$OUT/$id/corpus" ${nm:+"$nm"} --out "$OUT/$id/run" "$@") > "$OUT/$id/run_fuzz.out" 2>&1
 }
 # Setup failures (a copy, a fixture, a patch of the control's own that did not apply) are ERROR "(case) setup: ...",
 # never WRONG: JSETUP lists the run ids whose copies failed, se and se151 the setup failures of c100 and c151.
 JSETUP=""; se=""; se151=""
-runcopies() { # runcopies ID: OUT/ID/cwd, the Lean project (without .lake) and the corpus; a failure is recorded in JSETUP
-  { mkdir -p "$OUT/$1/cwd" && cp -r "$LEAN" "$OUT/$1/lean" && rm -rf "${OUT:?}/$1/lean/.lake" && cp -r "$X/fuzz/corpus" "$OUT/$1/corpus"; } \
+runcopies() { # runcopies ID: OUT/ID/cwd, the Lean project (without .lake; UNPIN=1: the unpinned one) and the corpus; a failure is recorded in JSETUP
+  local src="$LEAN"; [ -z "${UNPIN:-}" ] || src=$(up_lean risk-limit)
+  { mkdir -p "$OUT/$1/cwd" && cp -r "$src" "$OUT/$1/lean" && rm -rf "${OUT:?}/$1/lean/.lake" && cp -r "$X/fuzz/corpus" "$OUT/$1/corpus"; } \
     || { JSETUP+="$1 "; return 1; }
 }
 jsetup() { [[ " $JSETUP" == *" $1 "* ]]; }   # jsetup ID: the copies of run ID failed
@@ -156,7 +163,7 @@ jrun c100b_kotlinc_pin "$X/impl-kotlin" "$H" "" -- --runs 100; rc=$?; j="$OUT/c1
 F="$OUT/c100c-fuzz"; fuzzdir "$F" || se+="(c) setup: the fuzz directory copy failed; "
 sed -i 's|^public final class RiskBinding implements Binding<long\[\], long\[\]> {|&\n  public static void fuzzerTestOneInput(byte[] d) {}  // c100c: its own loop|' "$F/RiskBinding.java"
 grep -q 'c100c' "$F/RiskBinding.java" || se+="(c) setup: the binding edit did not apply; "
-jrun c100c_own_loop "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c100c_own_loop/run/fuzz.json"
+UNPIN=1 jrun c100c_own_loop "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c100c_own_loop/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("must not define fuzzerTestOneInput")' "$j" > /dev/null; } || r+="(c) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 # (d) throws on q = 0xFFFFFFFF, an edge value the generator favours
 V="$OUT/c100d-impl"; variant "$V" 's|      case 1: open -= umin(q, open); last = 0; break;|      case 1: if (q == 0xFFFFFFFFL) throw new IllegalStateException("c100d"); open -= umin(q, open); last = 0; break;|' || se+="(d) setup: the variant did not apply; "
@@ -186,12 +193,12 @@ jrun c100f_pin_unset "$X/impl" "$H" "" -- --runs 100; rc=$?; j="$OUT/c100f_pin_u
 F="$OUT/c100h-fuzz"; fuzzdir "$F" || se+="(h) setup: the fuzz directory copy failed; "
 sed -i 's|  public long\[\] makeOp(Input in, long\[\] s) { return new long\[\] {in.u8() % 4, in.pickU64()}; }|  public long[] makeOp(Input in, long[] s) { long o = in.u8() % 4, q = in.pickU64(); if (q == 0xFFFFFFFFL) throw new IllegalStateException("c100h"); return new long[] {o, q}; }|' "$F/RiskBinding.java"
 grep -q c100h "$F/RiskBinding.java" || se+="(h) setup: the binding edit did not apply; "
-jrun c100h_binding_throws "$X/impl" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100h_binding_throws/run/fuzz.json"
+UNPIN=1 jrun c100h_binding_throws "$X/impl" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100h_binding_throws/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | test("^oracle: (initialState / )?makeOp") and contains("c100h")' "$j" > /dev/null \
   && compgen -G "$OUT/c100h_binding_throws/run/artifacts/binding-error-*" > /dev/null; } || r+="(h) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 F="$OUT/c100h2-fuzz"; fuzzdir "$F" || se+="(h2) setup: the fuzz directory copy failed; "; sed -i 's|Map.of("fv_risk_pos", 5,|Map.of("fv_risk_pos", 17,|' "$F/RiskBinding.java"
 grep -q '"fv_risk_pos", 17' "$F/RiskBinding.java" || se+="(h2) setup: the binding edit did not apply; "
-jrun c100h2_arity "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c100h2_arity/run/fuzz.json"
+UNPIN=1 jrun c100h2_arity "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c100h2_arity/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("fv_risk_pos is declared with 17 arguments")' "$j" > /dev/null; } || r+="(h2) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 # (i) a writer after the build (test hook): the compiled classes differ at the verdict
 FV_TEST_HOOK_JVM_EDIT=1 jrun c100i_class_edit "$X/impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c100i_class_edit/run/fuzz.json"
@@ -206,7 +213,7 @@ wj=$(find "$OUT/c100j_write_classes/run" -name c100j-written 2>/dev/null | head 
 # 3 s (its alarm ticks in whole seconds, so the alarm text alone does not tell a 2 s timeout from a 3 s one)
 F="$OUT/c100k-fuzz"; fuzzdir "$F" 'timeout = 3' || se+="(k) setup: the fuzz directory copy failed; "
 V="$OUT/c100k-impl"; variant "$V" 's|      case 1: open -= umin(q, open); last = 0; break;|      case 1: if (q == 0xFFFFFFFFL) { while (true) { Thread.onSpinWait(); } } open -= umin(q, open); last = 0; break;|' || se+="(k) setup: the variant did not apply; "
-jrun c100k_hang "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100k_hang/run/fuzz.json"
+UNPIN=1 jrun c100k_hang "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100k_hang/run/fuzz.json"
 al=$(grep -h -m1 -oE 'ALARM: working on the last Unit for [0-9]+ seconds' "$OUT/c100k_hang/run/campaign.log" "$OUT/c100k_hang/run/replay.log" 2>/dev/null | head -1)
 tv=$(grep -h -m1 -oE 'and the timeout value is [0-9]+' "$OUT/c100k_hang/run/campaign.log" "$OUT/c100k_hang/run/replay.log" 2>/dev/null | head -1 | grep -oE '[0-9]+$')
 { [ $rc -eq 1 ] && jq -e '.detail | startswith("HANG: input exceeded 3 s")' "$j" > /dev/null && [ -n "$al" ] && [ "${tv:-x}" = 3 ]; } \
@@ -234,7 +241,7 @@ peakrss() { # peakrss ID TAG: the highest RSS (MB, VmRSS) the variant printed in
   grep -rhoE "$2: rss_mb=[0-9]+" --include='*.log' "$OUT/$1/run" 2>/dev/null | grep -oE '[0-9]+$' | sort -n | tail -1; }
 F="$OUT/c100l2-fuzz"; fuzzdir "$F" 'rss_limit_mb = 1000' || se+="(l2) setup: the fuzz directory copy failed; "
 V="$OUT/c100l2-impl"; variant "$V" 's|  private Risk() {}|  private Risk() {}\n  static long rssMb() { try { for (String x : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("/proc/self/status"))) if (x.startsWith("VmRSS:")) return Long.parseLong(x.replaceAll("[^0-9]", "")) / 1024; } catch (Exception e) { } return -1; }|; s|      case 1: open -= umin(q, open); last = 0; break;|      case 1: if (q == 0xFFFFFFFFL) { try { java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true); sun.misc.Unsafe u = (sun.misc.Unsafe) f.get(null); for (int k = 0; k < 150; k++) { long a = u.allocateMemory(8L << 20); u.setMemory(a, 8L << 20, (byte) 1); if (k % 16 == 15) System.err.println("c100l2: rss_mb=" + rssMb()); } System.err.println("c100l2: rss_mb=" + rssMb()); Thread.sleep(5000); } catch (Exception x) { throw new IllegalStateException(x); } } open -= umin(q, open); last = 0; break;|' || se+="(l2) setup: the variant did not apply; "
-jrun c100l2_rss "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100l2_rss/run/fuzz.json"
+UNPIN=1 jrun c100l2_rss "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100l2_rss/run/fuzz.json"
 u=$(usedmb "$j"); { grep -qs 'c100l2: rss_mb=' "$V/risk/Risk.java" && grep -qs 'static long rssMb()' "$V/risk/Risk.java"; } || se+="(l2) setup: the RSS print did not apply; "
 pr=$(peakrss c100l2_rss c100l2)
 { [ $rc -eq 1 ] && jq -e '.detail | contains("OOM: out-of-memory") and contains("limit: 1000Mb")' "$j" > /dev/null && [ "${u:-0}" -gt 1000 ]; } \
@@ -246,7 +253,7 @@ V="$OUT/c100p-impl"; variant "$V" 's|  private Risk() {}|  private Risk() {}\n  
 F="$OUT/c100p-fuzz"; fuzzdir "$F" || se+="(p) setup: the fuzz directory copy failed; "
 sed -i 's|  public long\[\] makeOp(Input in, long\[\] s) { return new long\[\] {in.u8() % 4, in.pickU64()}; }|  public long[] makeOp(Input in, long[] s) { long o = in.u8() % 4, q = in.pickU64(); if (q == 0xFFFFFFFFL) risk.Risk.depth(0); return new long[] {o, q}; }  // c100p|' "$F/RiskBinding.java"
 grep -q c100p "$F/RiskBinding.java" || se+="(p) setup: the variant or the binding edit did not apply; "
-jrun c100p_stack "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100p_stack/run/fuzz.json"
+UNPIN=1 jrun c100p_stack "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100p_stack/run/fuzz.json"
 cr=$(crash c100p_stack)
 { [ $rc -eq 1 ] && jq -e '.detail | startswith("java exception:") and endswith("(caused by java.lang.StackOverflowError)")' "$j" > /dev/null \
   && [ "${cr% *}" -ge 1 ] && [ "${cr#* }" -ge 1 ] && ! grep -qs 'diff-oracle: ORACLE ERROR' "$OUT/c100p_stack/run/campaign.log" "$OUT/c100p_stack/run/replay.log"; } \
@@ -270,7 +277,7 @@ j="$OUT/$id/fuzz.impl-kotlin.json"; wq=$(grep -c 'kotlin-stdlib.jar' "$OUT/$id/r
 # used past it. A launcher that appended its own larger -rss_limit_mb would end (n2) otherwise: a HANG once the hold
 # outlasts the timeout, or an OOM at that larger limit, with "used" absent or past 1000 MB.
 F="$OUT/c100n-fuzz"; fuzzdir "$F" 'rss_limit_mb = 1000' || se+="(n) setup: the fuzz directory copy failed; "
-jrun c100n1_rss_clean "$X/impl" "" "$F" -- --time 20; rc=$?; j="$OUT/c100n1_rss_clean/run/fuzz.json"
+UNPIN=1 jrun c100n1_rss_clean "$X/impl" "" "$F" -- --time 20; rc=$?; j="$OUT/c100n1_rss_clean/run/fuzz.json"
 pk=$(grep -rhoE 'peak_rss_mb: *[0-9]+|rss: [0-9]+Mb' --include='*.log' "$OUT/c100n1_rss_clean/run" 2>/dev/null | grep -oE '[0-9]+' | sort -n | tail -1)
 n1="peak ${pk:-none} MB, limit 1000 MB, margin $(( 1000 - ${pk:-1000} )) MB"; hc=""
 if [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ -n "$pk" ]; then
@@ -282,7 +289,7 @@ else
 fi
 V="$OUT/c100n2-impl"; variant "$V" 's|  private Risk() {}|  private Risk() {}\n  static long rssMb() { try { for (String x : java.nio.file.Files.readAllLines(java.nio.file.Paths.get("/proc/self/status"))) if (x.startsWith("VmRSS:")) return Long.parseLong(x.replaceAll("[^0-9]", "")) / 1024; } catch (Exception e) { } return -1; }|; s|      case 1: open -= umin(q, open); last = 0; break;|      case 1: if (q == 0xFFFFFFFFL) { try { java.lang.reflect.Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe"); f.setAccessible(true); sun.misc.Unsafe u = (sun.misc.Unsafe) f.get(null); for (int k = 0; k < 88; k++) { long a = u.allocateMemory(8L << 20); u.setMemory(a, 8L << 20, (byte) 1); if (k % 16 == 15) System.err.println("c100n2: rss_mb=" + rssMb()); } System.err.println("c100n2: rss_mb=" + rssMb()); Thread.sleep(5000); } catch (Exception x) { throw new IllegalStateException(x); } } open -= umin(q, open); last = 0; break;|' || se+="(n) setup: the n2 variant did not apply; "
 { grep -qs 'c100n2: rss_mb=' "$V/risk/Risk.java" && grep -qs 'static long rssMb()' "$V/risk/Risk.java"; } || se+="(n) setup: the n2 RSS print did not apply; "
-jrun c100n2_rss_leak "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100n2_rss_leak/run/fuzz.json"; u=$(usedmb "$j"); pr2=$(peakrss c100n2_rss_leak c100n2)
+UNPIN=1 jrun c100n2_rss_leak "$V" "" "$F" -- --runs 2000000 --time 1800; rc=$?; j="$OUT/c100n2_rss_leak/run/fuzz.json"; u=$(usedmb "$j"); pr2=$(peakrss c100n2_rss_leak c100n2)
 { [ $rc -eq 1 ] && jq -e '.detail | contains("OOM: out-of-memory") and contains("limit: 1000Mb")' "$j" > /dev/null && [ "${u:-0}" -gt 1000 ]; } \
   || r+="(n) n2 exit=$rc used=${u:-none} peak-rss=${pr2:-none}MB [$(jq -r '.verdict + ": " + .detail' "$j" 2>/dev/null | cut -c1-90)]; "
 # (o) a run interrupted (TERM) during its campaign: the run directory is writable again (removable) afterwards
@@ -383,7 +390,7 @@ grep -q '^export C151_PROBE=1$' "$H/config/hosts.env" || se151+="(d) setup: the 
 F="$OUT/c151d-fuzz"; fuzzdir "$F" || se151+="(d) setup: the fuzz directory copy failed; "
 sed -i 's|^public final class RiskBinding implements Binding<long\[\], long\[\]> {|&\n  static { if (System.getenv("C151_PROBE") != null) throw new IllegalStateException("c151d: C151_PROBE reached the JVM"); }|' "$F/RiskBinding.java"
 grep -q c151d "$F/RiskBinding.java" || se151+="(d) setup: the binding edit did not apply; "
-jrun c151d_site_probe "$X/impl" "$H" "$F" -- --runs 2000; rc=$?; j="$OUT/c151d_site_probe/run/fuzz.json"
+UNPIN=1 jrun c151d_site_probe "$X/impl" "$H" "$F" -- --runs 2000; rc=$?; j="$OUT/c151d_site_probe/run/fuzz.json"
 # The text logs only (-I; never RUN/jvm, whose compiled binding holds the message as a string constant): no probe
 # message, no ORACLE ERROR, no binding-error-* input.
 { [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && classes_ok "$j" \

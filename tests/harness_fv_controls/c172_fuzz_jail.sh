@@ -47,6 +47,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 . "$ROOT/scripts/lib.sh"
 OUT="${1:?usage: c172_fuzz_jail.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c172.XXXX")" && pwd -P); why=""; dtx=" (d) ASan and LSan report inside the jail;"
+# A changed binding runs on the unpinned copy of its spec (lib_unpinned.sh: never countable, CLOSE refuses it): UNPIN=1 before
+# the call. A tree from before the signed bindings (a red copy) has no helper and needs none: its shipped specs pin nothing.
+UENV=()
+if [ -f "$ROOT/tests/harness_fv_controls/lib_unpinned.sh" ]; then
+  . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+  unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" || why+="the unpinned specs could not be made; "
+  UENV=("${UP_ENV[@]}")
+elif [ -e "$ROOT/fixtures/conservation/spec/coupling.pins" ]; then why+="lib_unpinned.sh is missing; "; fi
 export FV_JAIL_RW="$W" FV_JAIL_RO="$ROOT"
 s=$(capped_off find / \( -path /proc -o -path /sys -o -path /dev \) -prune -o -type s -print 2>&1 | grep -v "^find: .*: Permission denied$")
 [ -z "$s" ] || why+="(a) sockets in the jail: $(wc -l <<< "$s") [$(head -4 <<< "$s" | tr '\n' ' ' | cut -c1-200)]; "
@@ -210,7 +218,8 @@ jtx=""
 jrun() { # jrun TAG LANG LEAN LOCK TARGET RUNS [ARG...]: one campaign of the copied project $W/j-TAG/p, no --impl-dir
   local d="$W/j-$1" l="$2" lean="$3" lk="$4" t="$5" n="$6"; shift 6
   cp -r "$lean" "$d/lean" && rm -rf "${d:?}/lean/.lake"
-  "$ROOT/fuzz/run_fuzz.sh" --lang "$l" --lean-project "$d/lean" --lock "$lk" --cmake-dir "$d/p/fuzz" --target "$t" \
+  local ue=(); [ -z "${UNPIN:-}" ] || ue=("${UENV[@]}")
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" --lang "$l" --lean-project "$d/lean" --lock "$lk" --cmake-dir "$d/p/fuzz" --target "$t" \
     --no-merge --out "$d/run" --runs "$n" --jobs 1 "$@" > "$d/run_fuzz.out" 2>&1; }
 # jrefuses WHAT PATH: "refused" if this tree's own fv_jail_given, called on PATH alone, refuses it. The cases that name /
 # and FV_ROOT start only then: a tree that accepts / would hash every file of the host and build in an open jail, and one
@@ -232,7 +241,8 @@ else
   mkdir -p "$W/j-deps2"; printf '// c172 (j)\n' > "$W/j-deps2/fv_c172_dep2.hpp"
   ln -s "$W/j-deps" "$W/j-deps-link"; ln -s "$W/j-deps2" "$W/j-deps/inner"
   sed -i 's|^#include "fv_c172_dep.hpp"$|&\n#include "fv_c172_dep2.hpp"|' "$W/j-cpp/p/fuzz/binding.hpp"
-  jrun cpp cpp "${cl[@]}" 3000 --cmake-arg "-DC172_DEPS=$W/j-deps-link;$W/j-deps/inner"; rj=$?
+  ucl=("${cl[@]}"); [ ${#UENV[@]} -eq 0 ] || ucl=("$(up_lean conservation)" "$(up_lock conservation)" diff_transfer)
+  UNPIN=1 jrun cpp cpp "${ucl[@]}" 3000 --cmake-arg "-DC172_DEPS=$W/j-deps-link;$W/j-deps/inner"; rj=$?
   [ $rj -eq 0 ] && [[ "$(jv cpp)" == PASS* ]] && jtx+=" ../impl (and a CMake definition's two directories, given through links) PASS;" || why+="(j) ../impl: exit $rj [$(jv cpp)]; "
   jrun none cpp "${cl[@]}" 1000; rj=$?
   [ $rj -eq 3 ] && [[ "$(jv none)" == "ERROR the implementation directory "*"/j-none/p/fuzz/../impl does not exist"* ]] && jtx+=" no ../impl: ERROR, named;" \

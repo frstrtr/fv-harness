@@ -15,18 +15,30 @@
 # The check alone: (i) a table of files with the expected lines (splices, strings, nested comments, raw names, a document
 #   named by an #include, a corpus header, a corpus file with a wrong SHA-1 in its name; header names through __has_include and
 #   a macro; a trigraph; GNU line markers; a directive quoted in a comment, refused, and the bare name, which passes; files read by another language's rules); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
-# Red: run_fuzz.sh before this check: (a) to (f), (k) and (l) PASS, the planted code unseen; (n) and (o) PASS on its first version. Before vendored files were
-# named by path: (p) is refused, (q) PASSes.
+# (m) and (p) change the binding and reach its check (c174), so they run on the unpinned spec (lib_unpinned.sh). The planted
+# cases stop at this check, before the binding's: the shipped spec (with the check removed they are BLOCKED there, not PASS).
+# Red: run_fuzz.sh before this check: (a) to (f), (k) and (l) PASS, the planted code unseen (BLOCKED where they change the fuzz directory); (n) and (o) PASS on its first version. Before vendored files were
+# named by path: (p) is refused, (q) PASSes (now BLOCKED: its fuzz directory is (m)'s, on the shipped spec).
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
 OUT="${1:?usage: c175_fuzz_only_code.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c175.XXXX")" && pwd); r=""; n=0
+# A changed binding runs on the unpinned copy of its spec (lib_unpinned.sh: never countable, CLOSE refuses it): UNPIN=1 before
+# the call. A tree from before the signed bindings (a red copy) has no helper and needs none: its shipped specs pin nothing.
+UENV=()
+if [ -f "$ROOT/tests/harness_fv_controls/lib_unpinned.sh" ]; then
+  . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+  unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" || r+="the unpinned specs could not be made; "
+  UENV=("${UP_ENV[@]}")
+elif [ -e "$ROOT/fixtures/conservation/spec/coupling.pins" ]; then r+="lib_unpinned.sh is missing; "; fi
 CPP="$ROOT/fixtures/conservation_cpp"; RS="$ROOT/examples/risk-limit-rust"; V="$ROOT/tests/harness_fv_controls/variants"
 run() { # run KEY LANG IMPL FUZZ_DIR [CORPUS] : sets rc and j
   local a=(--lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" --target diff_transfer)
   [ "$2" = cpp ] || a=(--lean-project "$ROOT/examples/risk-limit/lean" --lock "$ROOT/locks/risk-limit.sha256" --target diff_risk)
-  "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "${5:-$W/$1-corpus}" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
+  local ue=(); if [ -n "${UNPIN:-}" ] && [ ${#UENV[@]} -gt 0 ]; then   # the same spec, unpinned
+    ue=("${UENV[@]}"); local s=conservation; [ "$2" = cpp ] || s=risk-limit; a[1]=$(up_lean $s); a[3]=$(up_lock $s); fi
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "${5:-$W/$1-corpus}" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
   rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
 said() { jq -r '"\(.verdict) [\(.detail | .[0:140])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-140; }
 refused() { # refused KEY TEXT
@@ -59,10 +71,10 @@ for f in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp; do
   [ -n "$id" ] || r+="(m) setup: no VENDORED.sha256 id for $f; "
   { echo "$c Vendored from fv-harness $id ($f), unchanged below this header."; echo "$c"; cat "$ROOT/fuzz/$f"; } > "$W/m-fuzz/$f"
 done
-run m cpp "$CPP/impl" "$W/m-fuzz"; passed m
+UNPIN=1 run m cpp "$CPP/impl" "$W/m-fuzz"; passed m
 jq -e '.vendored | length == 3 and all(.match)' "$j" > /dev/null 2>&1 || r+="(m) the record does not name three matching vendored files; "
 mkdir -p "$W/p-proj"; cp -r "$CPP"/impl/. "$W/p-proj/"; cp -r "$W/m-fuzz" "$W/p-proj/fuzz"
-run p cpp "$W/p-proj" "$W/p-proj/fuzz"; passed p
+UNPIN=1 run p cpp "$W/p-proj" "$W/p-proj/fuzz"; passed p
 mkdir -p "$W/q-impl"; cp "$W/a-impl/ledger.hpp" "$W/q-impl/fv_classify.hpp"; echo '#include "fv_classify.hpp"' > "$W/q-impl/ledger.hpp"
 run q cpp "$W/q-impl" "$W/m-fuzz"; refused q "q-impl/fv_classify.hpp:1: address_sanitizer: "
 cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"

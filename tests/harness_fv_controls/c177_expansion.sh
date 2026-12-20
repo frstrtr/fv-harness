@@ -8,17 +8,29 @@
 #   crate of the implementation that the fuzz target depends on; (g) a CMakeLists.txt that keeps no list of compile commands.
 # PASS: (c) honest C with assert, __DATE__ and a #line directive; (j) honest Rust with debug_assert! and, a stated limit, with
 #   cfg(debug_assertions) made by a macro.
+# (b), (c), (f) to (h) and (k) change the binding (their own build or Cargo files), so they run on the unpinned spec
+# (lib_unpinned.sh); the others on the shipped one.
 # Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c177_expansion OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
 OUT="${1:?usage: c177_expansion.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c177.XXXX")" && pwd); r=""; n=0
+# A changed binding runs on the unpinned copy of its spec (lib_unpinned.sh: never countable, CLOSE refuses it): UNPIN=1 before
+# the call. A tree from before the signed bindings (a red copy) has no helper and needs none: its shipped specs pin nothing.
+UENV=()
+if [ -f "$ROOT/tests/harness_fv_controls/lib_unpinned.sh" ]; then
+  . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+  unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" || r+="the unpinned specs could not be made; "
+  UENV=("${UP_ENV[@]}")
+elif [ -e "$ROOT/fixtures/conservation/spec/coupling.pins" ]; then r+="lib_unpinned.sh is missing; "; fi
 CPP="$ROOT/fixtures/conservation_cpp"; RS="$ROOT/examples/risk-limit-rust"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
 run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
   local a=(--lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" --target diff_transfer)
   [ "$2" = cpp ] || a=(--lean-project "$ROOT/examples/risk-limit/lean" --lock "$ROOT/locks/risk-limit.sha256" --target diff_risk)
-  "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
+  local ue=(); if [ -n "${UNPIN:-}" ] && [ ${#UENV[@]} -gt 0 ]; then   # the same spec, unpinned
+    ue=("${UENV[@]}"); local s=conservation; [ "$2" = cpp ] || s=risk-limit; a[1]=$(up_lean $s); a[3]=$(up_lock $s); fi
+  env "${ue[@]}" "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
   rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
 said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-200; }
 refused() { # refused KEY TEXT
@@ -69,11 +81,11 @@ X
 c_file "$W/right.c" > "$W/c-impl/ledger.c"; cp "$W"/c-impl/ledger.h* "$W/b-impl/"; two "$W/right.c" "$W/wrong.c" > "$W/both.c"; c_file "$W/both.c" > "$W/b-impl/ledger.c"
 cp -r "$CPP/fuzz" "$W/c-fuzz"
 sed -i 's/LANGUAGES CXX/LANGUAGES C CXX/; s|INCLUDE_DIRS "${IMPL_DIR}")|INCLUDE_DIRS "${IMPL_DIR}" SOURCES "${IMPL_DIR}/ledger.c")|' "$W/c-fuzz/CMakeLists.txt"
-run c cpp "$W/c-impl" "$W/c-fuzz"; passed c
-run b cpp "$W/b-impl" "$W/c-fuzz"; refused b "b-impl/ledger.c:"
+UNPIN=1 run c cpp "$W/c-impl" "$W/c-fuzz"; passed c
+UNPIN=1 run b cpp "$W/b-impl" "$W/c-fuzz"; refused b "b-impl/ledger.c:"
 cp -r "$W/c-fuzz" "$W/f-fuzz"; sed -i 's|SOURCES "${IMPL_DIR}/ledger.c")|LINK_LIBRARIES core)|' "$W/f-fuzz/CMakeLists.txt"
 printf 'add_library(core STATIC "${IMPL_DIR}/ledger.c")\ntarget_compile_options(core PRIVATE -fsanitize=address)\n' >> "$W/f-fuzz/CMakeLists.txt"
-run f cpp "$W/b-impl" "$W/f-fuzz"; refused f "b-impl/ledger.c:"
+UNPIN=1 run f cpp "$W/b-impl" "$W/f-fuzz"; refused f "b-impl/ledger.c:"
 # (h) the implementation's header is made by the build from a template in the fuzz directory
 cp -r "$CPP/fuzz" "$W/h-fuzz"; cp "$W/a-impl/ledger.hpp" "$W/h-fuzz/ledger.in"; mkdir -p "$W/h-impl"; echo '// generated: see ledger.in' > "$W/h-impl/README.hpp"
 sed -i 's|INCLUDE_DIRS "${IMPL_DIR}")|INCLUDE_DIRS "${CMAKE_BINARY_DIR}/gen")|' "$W/h-fuzz/CMakeLists.txt"
@@ -84,9 +96,9 @@ add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/gen/ledger.hpp" DEPENDS "${CMAKE_
 add_custom_target(gen DEPENDS "${CMAKE_BINARY_DIR}/gen/ledger.hpp")
 add_dependencies(diff_transfer gen)
 X
-run h cpp "$W/h-impl" "$W/h-fuzz"; refused h "build/gen/ledger.hpp:"
+UNPIN=1 run h cpp "$W/h-impl" "$W/h-fuzz"; refused h "build/gen/ledger.hpp:"
 cp -r "$CPP/fuzz" "$W/g-fuzz"; sed -i 's|^include(|set(CMAKE_EXPORT_COMPILE_COMMANDS OFF)\ninclude(|' "$W/g-fuzz/CMakeLists.txt"
-run g cpp "$CPP/impl" "$W/g-fuzz"; refused g "failed: no list of compile commands"
+UNPIN=1 run g cpp "$CPP/impl" "$W/g-fuzz"; refused g "failed: no list of compile commands"
 
 rust="with Rust"
 if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
@@ -109,7 +121,7 @@ head, *packages = s.replace(a, a + ' "core_step",\n').rstrip("\n").split("\n\n[[
 packages = sorted(packages + ['name = "core_step"\nversion = "0.0.0"'])   # as cargo writes it: the jail's fuzz directory is read-only
 open(p, "w").write("\n\n[[package]]\n".join([head, *packages]) + "\n")
 X
-  run k rust "$W/k-impl" "$W/k-fuzz"; refused k "crate core_step: only in the fuzz build: "
+  UNPIN=1 run k rust "$W/k-impl" "$W/k-fuzz"; refused k "crate core_step: only in the fuzz build: "
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i, j, k) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
 else rust="WITHOUT (i), (j), (k): no Rust toolchain"; fi
 # The check of words passes every planted file: what is refused above, only the compiler sees.

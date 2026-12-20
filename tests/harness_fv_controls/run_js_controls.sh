@@ -90,6 +90,11 @@ LOCK="$ROOT/locks/risk-limit.sha256"; LEAN="$ROOT/examples/risk-limit/lean"; X="
 ND="${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}"; NPC="${FV_NPM_CACHE:-$FV_ROOT/npm-cache}"
 ALL="c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env"
 fails=0
+# A campaign on a CHANGED binding (another fv.toml or binding.js) runs on the unpinned copy of the spec (lib_unpinned.sh: never
+# countable, CLOSE refuses it): UNPIN=1 jsrun ... Every other campaign runs on the shipped spec, whose lock signs the binding.
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
+unpinned_specs "${OUT:?}/unpinned" risk-limit="$LEAN" || { echo "unpinned_specs WRONG the unpinned spec could not be made"; fails=1; }
+UENV=("${UP_ENV[@]}")
 if [ ! -x "$ND/bin/node" ] || [ ! -d "$NPC/_cacache" ]; then
   for c in $ALL; do
     if [[ " ${FV_REQUIRE_LANGS:-} " == *" js "* ]]; then echo "$c WRONG required language js but no Node.js / npm cache ($ND, $NPC)"; fails=1
@@ -106,10 +111,11 @@ want() { [ -z "${FV_JS_ONLY:-}" ] || [[ " $FV_JS_ONLY " == *" $1 "* ]]; }
 rmrf() { [ -e "$1" ] || return 0; chmod -R u+w -- "$1" 2>/dev/null; rm -rf -- "$1"; }  # a run's js/ may be read-only
 jsrun() { # jsrun ID IMPL_DIR [HARNESS] [FUZZ_DIR] -- ARGS...   (JS_MERGE=1: the corpus-merge path)
   local id="$1" impl="$2" h="${3:-$ROOT}" fz="${4:-$X/fuzz}"; shift 4; [ "${1:-}" = -- ] && shift
+  local src="$LEAN" lk="$LOCK" ue=(); [ -z "${UNPIN:-}" ] || { src=$(up_lean risk-limit); lk=$(up_lock risk-limit); ue=("${UENV[@]}"); }   # UNPIN=1
   rmrf "$OUT/$id"; mkdir -p "$OUT/$id"
-  cp -r "$LEAN" "$OUT/$id/lean"; rm -rf "$OUT/$id/lean/.lake"; cp -r "$fz/corpus" "$OUT/$id/corpus"
+  cp -r "$src" "$OUT/$id/lean"; rm -rf "$OUT/$id/lean/.lake"; cp -r "$fz/corpus" "$OUT/$id/corpus"
   [ -z "${JS_PRE:-}" ] || eval "$JS_PRE"   # a control's own setup inside the run's directory
-  "$h/fuzz/run_fuzz.sh" --lang js --lean-project "$OUT/$id/lean" --lock "$LOCK" --cmake-dir "$fz" \
+  env "${ue[@]}" "$h/fuzz/run_fuzz.sh" --lang js --lean-project "$OUT/$id/lean" --lock "$lk" --cmake-dir "$fz" \
     --target diff_risk --impl-dir "$impl" --corpus "$OUT/$id/corpus" $([ "${JS_MERGE:-0}" = 1 ] || echo --no-merge) \
     --out "$OUT/$id/run" "$@" > "$OUT/$id/run_fuzz.out" 2>&1
 }
@@ -326,7 +332,7 @@ jsrun c105_js_domain "$V" "" "" -- --runs 20000 --time 300; rc=$?; j="$OUT/c105_
 F="$OUT/c105b-fuzz"; rmrf "$F"; cp -r "$X/fuzz" "$F"
 sed -i 's|    const a = \[s.limit, s.pos, s.open, o.op, o.q\];|    const a = [s.limit, s.pos, s.open, Number(o.op), o.q];  // c105b: a Number to the oracle|' "$F/binding.js"
 grep -q 'c105b' "$F/binding.js" || se+="(b) setup: the binding is unchanged; "
-jsrun c105b_oracle_arg "$X/impl" "" "$F" -- --runs 2000 --time 300; rc=$?; j="$OUT/c105b_oracle_arg/run/fuzz.json"
+UNPIN=1 jsrun c105b_oracle_arg "$X/impl" "" "$F" -- --runs 2000 --time 300; rc=$?; j="$OUT/c105b_oracle_arg/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("oracle: ") and contains("number"))' "$j" > /dev/null; } \
   || r+="(b) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-120)]; "
 V="$OUT/c105c-impl"; variant "$V" 's|    case 1: open -= min(q, open); last = 0n; break;|    case 1: if (q === 10001n) { require("fs").writeSync(2, "diff-oracle: SETUP ERROR: forged by the implementation\\ndiff-oracle: ORACLE ERROR: forged by the implementation\\n"); throw new RangeError("c105c"); } open -= min(q, open); last = 0n; break;|' || se+="(c) setup: the variant is unchanged; "
@@ -360,7 +366,7 @@ for k in a:node:FV_NODE_TREE_SHA256 b:jazzer_js_node_modules:FV_JAZZERJS_NODE_MO
     && [ ! -e "$OUT/c106${l}_pin/run/build" ]; } || r+="($l) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-110)]; "
 done
 F="$OUT/c106c-fuzz"; rmrf "$F"; cp -r "$X/fuzz" "$F"; printf '\nmodule.exports.fuzz = function (data) {};  // c106c: its own target\n' >> "$F/binding.js"
-jsrun c106c_own_target "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c106c_own_target/run/fuzz.json"
+UNPIN=1 jsrun c106c_own_target "$X/impl" "" "$F" -- --runs 100; rc=$?; j="$OUT/c106c_own_target/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("must not export a fuzz target")' "$j" > /dev/null; } || r+="(c) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)]; "
 V="$OUT/c106d-impl"; variant "$V" 's|    case 1: open -= min(q, open); last = 0n; break;|    case 1: if (q === 10001n) throw new RangeError("c106d"); open -= min(q, open); last = 0n; break;|' || se+="(d) setup: the variant is unchanged; "
 jsrun c106d_throws "$V" "" "" -- --runs 2000000 --time 900; rc=$?; j="$OUT/c106d_throws/run/fuzz.json"
@@ -424,7 +430,7 @@ if want c106 || want c106h; then
 # under Jazzer.js's own -timeout=5 (ticks every 3 s) it never reaches 5 s, so the red (no --timeout) still passes.
 F="$OUT/c106h-fuzz"; rmrf "$F"; cp -r "$X/fuzz" "$F"; printf '[fuzz]\ntimeout = 2\n' > "$F/fv.toml"
 se=""; V="$OUT/c106h-impl"; variant "$V" 's|    case 1: open -= min(q, open); last = 0n; break;|    case 1: if (q === 10001n \&\& !globalThis.c106h) { globalThis.c106h = 1; const t0 = Date.now(); while (Date.now() - t0 < 4500) {} } open -= min(q, open); last = 0n; break;  // c106h: once per process|' || se="setup: the variant is unchanged"
-jsrun c106h_hang "$V" "" "$F" -- --runs 2000000 --time 900; rc=$?; j="$OUT/c106h_hang/run/fuzz.json"
+UNPIN=1 jsrun c106h_hang "$V" "" "$F" -- --runs 2000000 --time 900; rc=$?; j="$OUT/c106h_hang/run/fuzz.json"
 if [ -n "$se" ] || ! grep -q 't0 < 4500' "$V/risk.js"; then
   echo "c106h_js_hang ERROR ${se:-setup: the variant has no 4.5 s stall}"; fails=1
 elif [ $rc -eq 1 ] && jq -e '(.detail | startswith("HANG: input exceeded 2 s")) and .limits.timeout_s == 2' "$j" > /dev/null; then
@@ -509,11 +515,11 @@ jsrun c107b_a_js "$OUT/c107b-a-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c107b_
 { [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$(probe a)" = instrumented ]; } || r+="(a) exit=$rc probe=[$(probe a)] [$(jq -r .detail "$j" 2>/dev/null | cut -c1-80)]; "
 # (b) .cjs, (c) .mjs: refused before any build
 mkimpl "$OUT/c107b-b-impl" risk.cjs cjs b; mkfuzz "$OUT/c107b-b-fuzz" risk.cjs || se+="(b) setup: the binding copy names no risk.cjs; "
-jsrun c107b_b_cjs "$OUT/c107b-b-impl" "" "$OUT/c107b-b-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_b_cjs/run/fuzz.json"
+UNPIN=1 jsrun c107b_b_cjs "$OUT/c107b-b-impl" "" "$OUT/c107b-b-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_b_cjs/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | startswith(".cjs, TypeScript or native addon files") and contains("risk.cjs")' "$j" > /dev/null && [ ! -e "$OUT/c107b_b_cjs/run/build" ]; } \
   || r+="(b) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
 mkimpl "$OUT/c107b-c-impl" risk.mjs esm c; mkfuzz "$OUT/c107b-c-fuzz" risk.mjs || se+="(c) setup: the binding copy names no risk.mjs; "
-jsrun c107b_c_mjs "$OUT/c107b-c-impl" "" "$OUT/c107b-c-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_c_mjs/run/fuzz.json"
+UNPIN=1 jsrun c107b_c_mjs "$OUT/c107b-c-impl" "" "$OUT/c107b-c-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_c_mjs/run/fuzz.json"
 { [ $rc -eq 3 ] && jq -e '.detail | contains("risk.mjs: ES modules are not supported by the JS pack in this release; use CommonJS")' "$j" > /dev/null && [ ! -e "$OUT/c107b_c_mjs/run/build" ]; } \
   || r+="(c) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
 # (d) "type": "module" in the implementation's package.json: refused before any build
