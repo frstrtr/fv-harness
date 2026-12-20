@@ -22,7 +22,9 @@ $FT init "$T" --project "$W" --lock "$ROOT/locks/conservation.sha256" \
   --budget "${DRY_BUDGET:-8}" --max-attempts "${DRY_MAX_ATTEMPTS:-2}" --fuzz-runs 1000000 || exit 3
 $FT spec-lock "$T" || exit $?
 $FT decompose "$T" --by "Tier-1 planner: tests/dry_run/skeleton/Solution.lean" || exit $?
-$FT run "$T"
+# Until the lock signs this binding (spec/coupling.pins), CLOSE asks for a reason.
+grep -qs "^binding cpp diff_transfer$" "$W/spec/coupling.pins" && ub="" || ub="--unsigned-binding=dry-run"
+$FT run "$T" $ub
 rc=$?
 $FT status "$T"
 exit $rc

@@ -17,6 +17,7 @@
 #   a link to a file of the same content; (o) a task without harness records (its steps ran before this check existed);
 #   (t) a script edited while CLOSE runs, after its first record; in a checkout, (u) an untracked file in fuzz/ and (v) an
 #   untracked module in scripts/ that git ignores, so git status does not show it.
+#   (w) fuzz/ replaced by a link to a directory of the same content.
 #   FV_DEV_HARNESS=REASON (development): (p) on an edited harness: exit 0, state NOT_COUNTABLE, the bundle and
 #   closure.md say so first, status says not closed, evidence_guard.py refuses it; (q) the same on a clean harness; (r)
 #   set at AUDIT only: refused at CLOSE; (s) without a reason: nothing runs.
@@ -71,16 +72,17 @@ new() { # new KEY deploy|git|bare : the case's harness H and its task, in state 
     lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer", runs: 1000}, history: [],
     stubs: {}, rounds: 0}' > "$TD/state.json" || se+="($K) the task; "; }
 ft() { env -u FV_DEV_HARNESS FV_ROOT="$R" ${DEV+FV_DEV_HARNESS="$DEV"} ${EDIT:+FV_C173_EDIT="$EDIT"} ${EDITC:+FV_C173_EDIT_CLOSE="$EDITC"} python3 -I "$H/scripts/formal_task.py" "$@" >> "$W/$K.out" 2>&1; }
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 st() { jq -r .state "$TD/state.json" 2>/dev/null; }
 step() { # step audit|couple : the step must pass (the refusal is CLOSE's)
   local want; case "$1" in audit) want=COUPLE ;; couple) want=CLOSE ;; esac
   ft "$1" "$T"; local rc=$?; [ $rc -eq 0 ] && [ "$(st)" = "$want" ] || se+="($K) $1: exit $rc, state $(st) [$(tail -1 "$W/$K.out" | cut -c1-120)]; "; }
 refused() { # refused PATTERN : close, which must refuse for that reason
-  ft close "$T"; local rc=$? why; why=$(jq -r '.history[-1].note // ""' "$TD/state.json")
+  ft close "$T" $(ub "$P" cpp diff_transfer c173); local rc=$? why; why=$(jq -r '.history[-1].note // ""' "$TD/state.json")
   if [ $rc -eq 3 ] && [ "$(st)" = ERROR ] && [ ! -e "$TD/closure.json" ] && grep -qE -- "^CLOSE refused: .*$1" <<< "$why"; then done_+="$K "
   else r+="($K) close: exit $rc, state $(st), closure $([ -e "$TD/closure.json" ] && echo written || echo none) [${why:0:110}] (want a refusal: $1); "; fi; }
 closed() { # closed : close, which must close
-  ft close "$T"; local rc=$?
+  ft close "$T" $(ub "$P" cpp diff_transfer c173); local rc=$?
   if [ $rc -eq 0 ] && [ "$(st)" = "$CLOSED_STATE" ] && jq -e '.harness as $h | $h.dirty == false and ($h.files_sha256 | length) == 64
        and ([.harness_steps[][] | .files_sha256 == $h.files_sha256 and .commit == $h.commit and .dirty == false] | length == 4 and all)' "$TD/closure.json" > /dev/null \
      && grep -qE '^.*Harness: .*clean; files `[0-9a-f]{64}`, the same at AUDIT, COUPLE and CLOSE' "$TD/closure.md"; then done_+="$K "
@@ -109,6 +111,7 @@ new k deploy; echo "raise SystemExit" > "$H/scripts/json.py"; step audit; step c
 new l deploy; mkdir -p "$H/scripts/__pycache__"; echo x > "$H/scripts/__pycache__/c173.pyc"; step audit; step couple; refused "not the commit's: scripts/__pycache__/c173.pyc"
 new m deploy; echo "# one" > "$H/config/hosts.env"; step audit; echo "# two" > "$H/config/hosts.env"; step couple; refused "the harness changed during the task"
 new n deploy; cp -p "$H/$VICTIM" "$W/same"; ln -sf "$W/same" "$H/$VICTIM"; step audit; step couple; refused "before AUDIT, the harness differs from commit c173-n .*$VICTIM"
+new w deploy; mv "$H/fuzz" "$W/fuzz-elsewhere" && ln -s "$W/fuzz-elsewhere" "$H/fuzz" || se+="(w) the link; "; step audit; step couple; refused "before AUDIT, the harness differs from commit c173-w .*fuzz"
 new o deploy; step audit; step couple; jq 'del(.harness)' "$TD/state.json" > "$W/o.json" && cp "$W/o.json" "$TD/state.json"; refused "the task has no harness record of its AUDIT"
 new u git; echo x > "$H/fuzz/c173_added.cmake"; step audit; step couple; refused "not the commit's: fuzz/c173_added.cmake"
 new v git; echo "scripts/json.py" >> "$H/.git/info/exclude"; echo "raise SystemExit" > "$H/scripts/json.py"
@@ -118,7 +121,7 @@ new t deploy; step audit; step couple; EDITC="$H/$VICTIM"; refused "the harness 
 # The development setting. Inside a pre-sign rehearsal it is refused (a rehearsal needs a clean harness): not run there.
 if [ -z "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then
   for k in p q; do
-    new $k deploy; [ $k = q ] || edit; DEV="c173: development"; step audit; step couple; ft close "$T"; rc=$?; unset DEV
+    new $k deploy; [ $k = q ] || edit; DEV="c173: development"; step audit; step couple; ft close "$T" $(ub "$P" cpp diff_transfer c173); rc=$?; unset DEV
     { [ $rc -eq 0 ] && [ "$(st)" = NOT_COUNTABLE ] && [ "$(jq -r 'keys_unsorted[0]' "$TD/closure.json")" = development ] \
       && jq -e --arg k $k '.development | .countable == false and (.steps | length) == 3 and .steps[0].reason == "c173: development"
            and (if $k == "p" then (.harness_refusal | contains("differs from commit")) else .harness_refusal == null end)' "$TD/closure.json" > /dev/null \

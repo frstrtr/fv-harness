@@ -60,13 +60,14 @@ records() { # records KEY GATE_ID COUPLE_ID SIGNER_FP: W/KEY/audit (c1's run, re
       classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}, rehearsal: (if $c == "" then null else $c end)}' \
     > "$W/$1/couple/fuzz.json"; }
 HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 close() { # close KEY [ENV...] -> rc; the task in W/KEY/task (FV_ROOT/tasks is left as found)
   local k="$1" t="c132$1-$$"; shift; mkdir -p "$FV_ROOT/tasks/$t"
   jq -n --arg t "$t" --arg a "$W/$k/audit" --arg c "$W/$k/couple" --arg p "$P" --arg l "$LOCK" --arg d "$LD" --arg cm "$W/fuzz" \
     --arg im "$W/impl" --argjson h "$HREC" '{harness: $h, task: $t, state: "CLOSE", project: $p, lock: $l, lock_digest: $d, lang: "cpp",
     cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"}, last_audit: $a, last_couple: $c, history: [],
     stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
-  env -u FV_TEST_HOOK_REHEARSAL_KEY -u FV_REHEARSAL_REAL_HARNESS "$@" python3 -I "$ROOT/scripts/formal_task.py" close "$t" \
+  env -u FV_TEST_HOOK_REHEARSAL_KEY -u FV_REHEARSAL_REAL_HARNESS "$@" python3 -I "$ROOT/scripts/formal_task.py" close "$t" $(ub "$P" cpp diff_transfer c132) \
     --reduced-coverage "c132: the rehearsal guards (c1's gate may predate a stage)" > "$W/$k/close.out" 2>&1; local rc=$?
   # (a) only: the commands from REHEARSED, before the task leaves FV_ROOT/tasks
   if [ "$k" = a ]; then

@@ -9,9 +9,10 @@
     formal_task.py discharge TASK            # Tier 2 on every open stub; walls go back to DECOMPOSE
     formal_task.py audit     TASK            # scripts/verify_proof.sh; failure -> DECOMPOSE
     formal_task.py couple    TASK            # fuzz/run_fuzz.sh; a mismatch opens a C++ bugfix task
-    formal_task.py close     TASK [--reduced-coverage REASON]  # closure bundle: closure.json + closure.md; a
-                                             # record with reduced coverage stays in CLOSE (exit 11) without it
-    formal_task.py run       TASK [--reduced-coverage REASON]  # discharge -> audit -> couple -> close until a stop
+    formal_task.py close     TASK [--reduced-coverage REASON] [--unsigned-binding REASON]  # closure bundle: closure.json
+                                             # + closure.md; a record with reduced coverage, and a binding the spec
+                                             # owner has not signed, each stay in CLOSE (exit 11) without their reason
+    formal_task.py run       TASK [the same two options]       # discharge -> audit -> couple -> close until a stop
     formal_task.py status    TASK
 
 States: SPEC_LOCK, DECOMPOSE, DISCHARGE, AUDIT, COUPLE, CLOSED, plus REHEARSED (the pre-sign rehearsal's end
@@ -61,6 +62,9 @@ FV_ROOT = pathlib.Path(os.environ.get("FV_ROOT", pathlib.Path.home() / "fv-harne
 spec = importlib.util.spec_from_file_location("dlp", HARNESS / "prover/dispatch_local_prover.py")
 dlp = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(dlp)
+spec = importlib.util.spec_from_file_location("coupling", HARNESS / "scripts/coupling.py")
+coupling = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(coupling)
 spec = importlib.util.spec_from_file_location("source_digests", HARNESS / "scripts/source_digests.py")
 srcd = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(srcd)
@@ -695,7 +699,7 @@ def cmd_couple(a):
                bugfix=str(t.dir / f"cpp-bugfix-{n}.json"))
         return CPP_BUGFIX
     if rc == 2:
-        t.move(st, "BLOCKED", "fuzz BLOCKED: spec project differs from lock")
+        t.move(st, "BLOCKED", f"fuzz BLOCKED: {fz.get('detail') or 'spec project differs from lock'}")
         return NEEDS_HUMAN
     t.move(st, "ERROR", f"fuzz ERROR (exit {rc})")
     return 3
@@ -790,6 +794,8 @@ def harness_state() -> dict:
     def result(commit: str, kind: str, extra: list[str], note: str | None = None) -> dict:
         unlisted = []
         for top in HARNESS_CODE:
+            if os.path.islink(HARNESS / top):   # its files would be another tree's, whatever they hold now
+                changed.append(top); digest.update(f"a link  {top}\n".encode())
             for d, dirs, files in os.walk(HARNESS / top):
                 dirs.sort()
                 for f in sorted(files) + [x for x in dirs if os.path.islink(os.path.join(d, x))]:
@@ -1128,33 +1134,29 @@ def cmd_close(a):
         diff += [k for k in ("impl_dir", "binding_dir", "excluded") if src_now.get(k) != sd.get(k)]
         t.move(st, "ERROR", f"CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: {', '.join(diff)[:300]}")
         return 3
-    if fz.get("lang") == "ton-tvm":
-        # The signed coupling pins (spec/coupling.pins, in the lock): the campaign must have checked exactly the
-        # pinned file, and the binding files it pins must be the ones the source record names.
-        pin_sha = locked.get("spec/coupling.pins")
-        cp = (fz.get("ton_tvm") or {}).get("coupling_pins") or {}
-        if not pin_sha:
-            t.move(st, "BLOCKED", "CLOSE refused: a TON-TVM spec must carry spec/coupling.pins in its signed lock")
-            return NEEDS_HUMAN
-        if cp.get("file_sha256") != pin_sha:
-            t.move(st, "ERROR", f"CLOSE refused: the campaign checked coupling pins {str(cp.get('file_sha256'))[:16]}, "
-                                f"the signed lock names {pin_sha[:16]}")
+    # The signed binding (spec/coupling.pins, in the lock; scripts/coupling.py, as the campaign checked it): compared again
+    # from the signed bytes. The campaign must have checked exactly the signed file.
+    pin_sha, pin_bytes, ton = locked.get(coupling.PINS), None, fz.get("lang") == "ton-tvm"
+    if ton and not pin_sha:
+        t.move(st, "BLOCKED", "CLOSE refused: a TON-TVM spec must carry spec/coupling.pins in its signed lock")
+        return NEEDS_HUMAN
+    if pin_sha:
+        cp = (((fz.get("ton_tvm") or {}).get("coupling_pins") if ton else fz.get("binding_signature")) or {}).get("file_sha256")
+        if cp != pin_sha:
+            t.move(st, "ERROR", f"CLOSE refused: the campaign checked coupling pins {str(cp)[:16]}, the signed lock names {pin_sha[:16]}")
             return 3
-        pf = proj / "spec" / "coupling.pins"
+        pf = proj / coupling.PINS
         pin_bytes = pf.read_bytes() if pf.is_file() and not pf.is_symlink() else b""
         if hashlib.sha256(pin_bytes).hexdigest() != pin_sha:   # read once; these bytes must be the signed ones
             t.move(st, "BLOCKED", "CLOSE refused: spec/coupling.pins as read now differs from the signed lock")
             return NEEDS_HUMAN
-        pins = {}
-        for line in pin_bytes.decode(errors="replace").splitlines():
-            f = line.split()
-            if len(f) == 2 and not f[0].startswith("#"):
-                pins[f[0]] = f[1]
-        bnd = sd.get("binding") or {}
-        miss = [k for k in ("binding.py", "classes.py", "fv.toml") if k in pins and bnd.get(k) != pins[k]]
-        if miss:
-            t.move(st, "ERROR", f"CLOSE refused: the fuzzed binding differs from its signed coupling pins: {', '.join(miss)}")
-            return 3
+    bsig = coupling.evaluate(pin_bytes, fuzz_lang(st), st["cpp"]["target"], sd, str(proj), locked, fz.get("cmake_args"), None, None)
+    if bsig["state"] == "mismatch":   # whatever reason is given
+        t.move(st, "BLOCKED", f"CLOSE refused: the fuzzed binding differs from its signed coupling pins: {'; '.join(bsig['problems'])[:400]}")
+        return NEEDS_HUMAN
+    if ton and bsig["state"] == "none":
+        t.move(st, "BLOCKED", f"CLOSE refused: spec/coupling.pins has no section for {bsig['section']}, which a TON-TVM spec must carry")
+        return NEEDS_HUMAN
     # Test hooks (controls only; README "Test hooks"): a writer between the checks above and the tree record below.
     # FV_TEST_HOOK_CLOSE_EDIT=REL appends a line to the project file REL, FV_TEST_HOOK_CLOSE_EDIT_IMPL=REL to the
     # implementation file REL; each must name a regular file inside that directory. A CLOSE that ran a hook is
@@ -1211,16 +1213,30 @@ def cmd_close(a):
             # number generated nothing, though the pass "completed"
             gaps.append(f"class-guided retention generated nothing: a budget of {rt['runs']} executions, at or below "
                         f"the {retention_seeds(ec)} corpus inputs it replays first")
-    reduced = None
-    if gaps:
-        if not getattr(a, "reduced_coverage", None):
-            # Stays in CLOSE: the same command with --reduced-coverage REASON (a person's decision) can close it.
-            st["history"].append({"t": now(), "event": "close refused", "note": f"reduced coverage ({'; '.join(gaps)})"})
-            t.save(st)
-            print(f"[{st['task']}] CLOSE refused: reduced coverage ({'; '.join(gaps)}); the task stays in CLOSE: close it "
-                  "only with --reduced-coverage REASON (formal_task.py close or run), which the closure records")
-            return NEEDS_HUMAN
+    # A binding outside the signature, wholly or partly: the same kind of question with an option and a receipt line of its
+    # own. A task with both gaps needs both reasons.
+    reduced = unsigned = bgap = None
+    left = bsig["uncovered"]
+    if bsig["state"] == "none":
+        bgap = (f"spec/coupling.pins has no section for {bsig['section']}" if pin_sha else "the signed lock has no spec/coupling.pins")
+    elif bsig["state"] == "partial":
+        bgap = f"the signature does not cover {', '.join(left[:6])}" + (f" and {len(left) - 6} more" if len(left) > 6 else "")
+    ask = []   # the task stays in CLOSE: the same command with the reason (a person's decision) can close it
+    if bgap and getattr(a, "unsigned_binding", None):
+        unsigned = {"reason": a.unsigned_binding, "gap": bgap, "state": bsig["state"], "uncovered": left}
+    elif bgap:
+        ask.append((f"binding not {'fully ' if bsig['state'] == 'partial' else ''}signed ({bgap})", "--unsigned-binding"))
+    if gaps and getattr(a, "reduced_coverage", None):
         reduced = {"reason": a.reduced_coverage, "fuzz_record": "; ".join(gaps)}
+    elif gaps:
+        ask.append((f"reduced coverage ({'; '.join(gaps)})", "--reduced-coverage"))
+    for note, opt in ask:
+        st["history"].append({"t": now(), "event": "close refused", "note": note})
+        print(f"[{st['task']}] CLOSE refused: {note}; the task stays in CLOSE: close it only with {opt} REASON "
+              "(formal_task.py close or run), which the closure records")
+    if ask:
+        t.save(st)
+        return NEEDS_HUMAN
 
     def grab(stage, pat):
         p = audit / "stages" / f"{stage}.log"
@@ -1248,6 +1264,7 @@ def cmd_close(a):
         # First on purpose: the operator compares this fingerprint with the one they stated.
         "spec_lock_signer": signer,
         **({"reduced_coverage": reduced} if reduced else {}),
+        **({"unsigned_binding": unsigned} if unsigned else {}),
         # A contract lane: whether a deployed contract's code hash was given (information, never a refusal to close).
         **({"deployed_code": deployed} if deployed else {}),
         "closed_tree": (ct := closed_tree(proj)),
@@ -1265,6 +1282,7 @@ def cmd_close(a):
             "binding_dir": {"dir": sd["binding_dir"], "files": sd["binding"]},
             "excluded": sd.get("excluded") or [],
         },
+        "binding_signature": {k: bsig[k] for k in ("state", "section", "file_sha256", "checked", "uncovered")},
         "exports_sha256": verdict.get("exports_sha256"),
         "gate": {"verdict": verdict.get("verdict"), "stages": verdict.get("stages"), "run": str(audit),
                  # the sites the mutation generator did not mutate (&& / || whose swap would regroup), from the verdict
@@ -1313,6 +1331,7 @@ def cmd_close(a):
           f"pinned {signer.get('pinned', '-')}, match={signer.get('match', '-')}). Compare with the fingerprint "
           "the operator stated; a report whose fingerprint differs is void.", "",
           *([f"REDUCED COVERAGE: {reduced['reason']} ({reduced['fuzz_record']})", ""] if reduced else []),
+          *([f"BINDING {'PARTLY' if unsigned['state'] == 'partial' else 'NOT'} SIGNED: {unsigned['reason']} ({unsigned['gap']})", ""] if unsigned else []),
           *([f"DEPLOYED CODE: {deployed['note']}.", ""] if deployed else []),
           f"# Closure report: {st['task']}", "", f"Closed {bundle['closed']}. Gate **{verdict.get('verdict')}**, "
           f"fuzz **{fz.get('verdict')}**.", "",
@@ -1339,6 +1358,8 @@ def cmd_close(a):
     md += [f"- {n}: {s['status']}" + (f" ({s['closed_by']})" if s.get("closed_by") else "")
            + (f"; walled: {s['wall_reason']}" if s.get("wall_reason") else "") for n, s in st["stubs"].items()]
     md += ["", "## Differential fuzz", f"- language: `{fz.get('lang', 'cpp')}`, implementation `{bundle['source_digests']['impl']['dir']}`",
+           f"- binding `{sd['binding_dir']}`: " + {"signed": f"every file signed with the spec (section {bsig['section']})",
+                                                  "partial": "partly signed", "none": "not signed"}[bsig["state"]],
            f"- {fz.get('stats', '').strip()}", f"- {fz.get('campaign_seconds')} s"]
     ex = fz.get("evm") or fz.get("tron_tvm") or fz.get("ton_tvm") or fz.get("go") or fz.get("jvm") or fz.get("js")
     if ex:
@@ -1708,6 +1729,9 @@ def main():
     for c in ("spec-lock", "discharge", "audit", "couple", "run", "status", "close"):
         sub.add_parser(c).add_argument("task")
     for c in ("close", "run"):
+        sub.choices[c].add_argument("--unsigned-binding", metavar="REASON",
+                                    help="close a task whose binding the spec owner did not sign, or signed in part (no section for it "
+                                         "in the locked spec/coupling.pins); REASON is recorded near the signer in the closure")
         sub.choices[c].add_argument("--reduced-coverage", metavar="REASON",
                                     help="close a campaign whose record shows reduced coverage (no classification, a "
                                          "classification error, or a class-guided retention pass that was skipped, incomplete "

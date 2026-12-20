@@ -105,6 +105,7 @@ for v in a b c d e f g h i j k; do
 done
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
 ID="c143-$(basename "$W" | tr -c 'A-Za-z0-9\n' '-')"
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 step() { # step TASK LABEL TRACE(0|1) WANT_STATE: one formal_task step with the decoy TMPDIR; checks state and scratch
   local k="$1" l="$2" tr="$3" want="$4" rc st; shift 4; local t="$k$ID" sub="$1"; shift
   if [ "$tr" = 1 ]; then (cd "$W" && TMPDIR="$DECOY" "${ST[@]}" -o "$W/strace/$k-$l.txt" "${FT[@]}" "$sub" "$t" "$@") > "$W/$k-$l.out" 2>&1; rc=$?
@@ -124,7 +125,7 @@ done
 step a spec-lock 1 DECOMPOSE spec-lock; step a decompose 1 DISCHARGE decompose --by c143; step a discharge 1 AUDIT discharge
 step a audit 0 COUPLE audit; step a couple 1 CPP_BUGFIX couple
 step b spec-lock 0 DECOMPOSE spec-lock; step b decompose 0 DISCHARGE decompose --by c143; step b discharge 0 AUDIT discharge
-step b audit 0 COUPLE audit; step b couple 0 CLOSE couple; step b close 1 "$CLOSED_STATE" close
+step b audit 0 COUPLE audit; step b couple 0 CLOSE couple; step b close 1 "$CLOSED_STATE" close $(ub "$W/b" cpp diff_transfer c143)
 traces=0; outside=""; jail=0
 for f in "$W"/strace/*.txt; do
   [ -f "$f" ] || continue; traces=$((traces + 1))

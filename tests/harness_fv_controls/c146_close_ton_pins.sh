@@ -4,7 +4,7 @@
 # (project/, run/: a gate PASS of the conservation fixture under its signed lock).
 #   (a) a ton-tvm task whose signed lock has no spec/coupling.pins (the conservation fixture): BLOCKED, "must carry";
 #   (b) wallet v3 r2 under its signed lock, the campaign record naming other coupling pins: ERROR, "checked coupling pins";
-#   (c) the same with the fuzzed binding (binding.py) differing from its signed pins: ERROR, "differs from its signed
+#   (c) the same with the fuzzed binding (binding.py) differing from its signed pins: BLOCKED, even with a reason, "differs from its signed
 #       coupling pins: binding.py";
 #   (d) the same, all consistent: CLOSED (REHEARSED in a pre-sign rehearsal), the closure naming the pins file
 #       (closure.json .fuzz.ton_tvm.coupling_pins.file_sha256 is the signed spec/coupling.pins). Its record names no
@@ -40,13 +40,14 @@ fzrec() { # fzrec DIR LOCK SOURCE_RECORD PINS_SHA|null [EXPECT_CODE_HASH]
                 coupling_pins: (if $p == "null" then null else {file_sha256: $p, checked: ["binding.py"]} end)},
       rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }
 hrec() { python3 -I "$1" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}'; }   # the harness record AUDIT and COUPLE leave (c173)
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 close() { # close KEY PROJECT LOCK AUDIT COUPLE IMPL FUZZ [FORMAL_TASK] -> rc; output in W/KEY.out
   local t="$ID$1"; TASKS+=("$t"); mkdir -p "$FV_ROOT/tasks/$t"
   jq -n --arg t "$t" --arg p "$2" --arg l "$3" --arg d "$(sha256sum < "$3" | cut -d' ' -f1)" --arg a "$4" --arg c "$5" \
     --arg im "$6" --arg cm "$7" --argjson h "$(hrec "${8:-$ROOT/scripts/formal_task.py}")" '{harness: $h, task: $t, state: "CLOSE", project: $p, lock: $l, lock_digest: $d, lang: "ton-tvm",
     cpp: {lang: "ton-tvm", cmake_dir: $cm, impl_dir: $im, target: "diff_wallet"}, last_audit: $a, last_couple: $c,
     history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
-  python3 -I "${8:-$ROOT/scripts/formal_task.py}" close "$t" > "$W/$1.out" 2>&1; local rc=$?
+  python3 -I "${8:-$ROOT/scripts/formal_task.py}" close "$t" $(ub "$2" ton-tvm diff_wallet c146) > "$W/$1.out" 2>&1; local rc=$?
   cp -r "$FV_ROOT/tasks/$t" "$W/task-$1"; return $rc
 }
 SRC3=$(src "$W/v3/contract" "$W/v3/fuzz"); SRC3E=$(src "$W/v3/contract" "$W/v3/fuzz-edited")
@@ -61,9 +62,9 @@ run_all() { # run_all SUFFIX [FORMAL_TASK]
   close "c$1" "$P3" "$L3" "$W/v3/run" "$W/c" "$W/v3/contract" "$W/v3/fuzz-edited" "${2:-}"; RC=$?
 }
 run_all ""
-{ [ $RA = 11 ] && grep -q 'a TON-TVM spec must carry spec/coupling.pins' "$W/a.out"; } || r+="(a) exit=$RA [$(tail -1 "$W/a.out" | cut -c1-120)]; "
+{ [ $RA = 11 ] && grep -qE 'a TON-TVM spec must carry( spec/coupling.pins|$)' "$W/a.out"; } || r+="(a) exit=$RA [$(tail -1 "$W/a.out" | cut -c1-120)]; "
 { [ $RB = 3 ] && grep -q 'the campaign checked coupling pins' "$W/b.out"; } || r+="(b) exit=$RB [$(tail -1 "$W/b.out" | cut -c1-120)]; "
-{ [ $RC = 3 ] && grep -q 'differs from its signed coupling pins: binding.py' "$W/c.out"; } || r+="(c) exit=$RC [$(tail -1 "$W/c.out" | cut -c1-120)]; "
+{ [ $RC = 11 ] && grep -q 'differs from its signed coupling pins: binding.py' "$W/c.out"; } || r+="(c) exit=$RC [$(tail -1 "$W/c.out" | cut -c1-120)]; "
 close d "$P3" "$L3" "$W/v3/run" "$W/d" "$W/v3/contract" "$W/v3/fuzz"; RD=$?
 DP=$(jq -r .fuzz.ton_tvm.coupling_pins.file_sha256 "$W/task-d/closure.json" 2>/dev/null)
 { [ $RD = 0 ] && [ "$(jq -r .state "$W/task-d/state.json" 2>/dev/null)" = "$CLOSED_STATE" ] && [ "$DP" = "$PINS" ]; } \
@@ -79,9 +80,11 @@ HR="$W/red"; mkdir -p "$HR/scripts"; cp -r "$ROOT/scripts/." "$HR/scripts/"
 python3 -I - "$HR/scripts/formal_task.py" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()
-a = s.index('    if fz.get("lang") == "ton-tvm":\n        # The signed coupling pins')
+a = s.index("    # The signed binding (spec/coupling.pins, in the lock;")
 b = s.index("    # Test hooks (controls only", a)
-open(p, "w").write(s[:a] + "    pass   # c146 red: no TON-TVM coupling check\n" + s[b:])
+open(p, "w").write(s[:a] + """    # c146 red: no TON-TVM coupling check
+    pin_sha, bsig = None, {"state": "signed", "section": "-", "file_sha256": None, "checked": [], "uncovered": []}
+""" + s[b:])
 PY
 for d in config prover fuzz; do cp -r "$ROOT/$d" "$HR/$d"; done; for d in locks fixtures examples; do ln -s "$ROOT/$d" "$HR/$d"; done
 bash "$HR/scripts/deploy_manifest.sh" c146-red > /dev/null   # a deployment of its own: its harness record is clean
@@ -96,7 +99,7 @@ if grep -q 'c146 red: no TON-TVM coupling check' "$HR/scripts/formal_task.py"; t
   done
 else r+="(red) the red patch did not apply; "; fi
 if [ -z "$r" ]; then
-  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins, (c) the fuzzed binding differs from the signed pins: each ERROR; (d) all consistent: $CLOSED_STATE, the closure naming the signed pins file and saying that no deployed bytecode hash was given; (e) with expect_code_hash: the receipt says it was given; red: without the coupling check, (a)-(c) each close ($CLOSED_STATE)"
+  echo "c146_close_ton_pins OK CLOSE of a ton-tvm task: (a) no coupling pins in the signed lock: BLOCKED; (b) the campaign checked other pins: ERROR; (c) the fuzzed binding differs from the signed pins: BLOCKED, a reason given; (d) all consistent: $CLOSED_STATE, the closure naming the signed pins file and saying that no deployed bytecode hash was given; (e) with expect_code_hash: the receipt says it was given; red: without the coupling check, (a)-(c) each close ($CLOSED_STATE)"
 else
   echo "c146_close_ton_pins WRONG ${r% } (see $W)"; exit 1
 fi

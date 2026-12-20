@@ -221,7 +221,7 @@ before this repository's single root commit.
 | `prover/FvInitNames.lean` | The kernel replay's added names (a fixed list of seven Nat operations, so that con-leche and con-ron can install a certified Nat operation): each must be the toolchain's own `Init` constant, else `SPEC-REPLAY ERROR` |
 | `scripts/spec_lint.py` | The spec lint, on the trusted tree before anything is built (a finding: no build, gate ERROR, exit 3) and again first in both spec stages: no code that runs at build time, no syntax of its own, nothing unsafe in any `.lean` file of the trusted tree; a plain `lakefile.toml` (no `lakefile.lean`, no `require`, no compiler options) and no dependency package (`SPEC-LINT`, both spec stages ERROR, every other stage `not run: spec lint refused`). A spec that needs an option outside the list: ask; the allow-list changes only by release |
 | `prover/FvFalsify.lean`, `prover/falsify.sh` | Falsify before prove: open stubs evaluated on samples before any Tier 2 dispatch |
-| `scripts/coupling_pins.sh` | Prints a TON-TVM spec's `spec/coupling.pins` from what a campaign checks |
+| `scripts/coupling_pins.sh`, `scripts/coupling.py` | Print a binding's section for the spec's signed `spec/coupling.pins`, and check it at COUPLE and CLOSE |
 | `scripts/fetch_pinned.sh`, `scripts/tree_digest.sh` | A download written only when its sha256 equals the pin; one digest over a toolchain tree |
 | `tests/presign_rehearsal.sh`, `scripts/evidence_guard.py` | The pre-sign rehearsal with a one-time key, and the guard that keeps its material, and that of a development run, out of evidence |
 | `scripts/pretag_check.sh` | Run before a tag: no TO-CONFIRM-BEFORE-TAG marker left, every evidence directory passes the guard |
@@ -372,8 +372,9 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   between two steps. It does not stop someone who means to get past it: the harness, the prover and the task directory
   belong to one OS user, so whoever can edit a gate script can also edit `formal_task.py`, the deployment's manifest or
   the task's `state.json`, or undo an edit within one step.
-- **Bound by signature (v0.4.0).** For a TON-TVM spec, the binding, the code cell and the TON toolchain it couples
-  to are pinned in `spec/coupling.pins`, locked and signed with the spec. The Lean and Python toolchain trees are
+- **Bound by signature (v0.4.0; the binding of every language since v0.4.3).** The files of the fuzz directory, and for a
+  TON-TVM spec the code cell and the TON toolchain too, are pinned in `spec/coupling.pins`, locked and signed with the spec.
+  A task whose binding the owner has not signed closes only with a recorded reason (`docs/LANGUAGES.md`). The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a

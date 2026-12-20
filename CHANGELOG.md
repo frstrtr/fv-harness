@@ -33,6 +33,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   was given (`deployed_code` in `closure.json`; controls c176 and c146). Without one it says that the result is about the
   code compiled here, not about a contract on a chain. CLOSE does not refuse such a task.
 
+- The spec owner's signature can cover the binding of every language, not only a TON-TVM one. `spec/coupling.pins` in the
+  locked project has a section for each binding: every file of the fuzz directory and every `--cmake-arg`
+  (`scripts/coupling_pins.sh` prints it; control c174). A binding that differs from its section is BLOCKED before any build and
+  at CLOSE. Until now a binding that returned the oracle's own answer could close under a signed spec.
+- `formal_task.py close|run TASK --unsigned-binding REASON`. **A task whose binding is not signed, or only partly, no longer
+  closes without it** (exit 11, the task stays in CLOSE). It is separate from `--reduced-coverage`. A TON-TVM pin file from
+  before this version keeps its checks and counts as partly signed: it does not name `CMakeLists.txt` or the named seeds.
+
 ### Fixed
 
 - `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and
@@ -42,7 +50,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   (control c173). "Unknown" is refused as well. The record is stricter too:
   - a file added in `config/`, `fuzz/`, `prover/` or `scripts/` counts as a change (`config/hosts.env` excepted; it is
     recorded by digest and must stay the same during the task). So do a compiled file in `__pycache__`, which Python
-    would run in place of the source, and a link in place of a file;
+    would run in place of the source, and a link in place of a file or of one of these directories;
   - a checkout is compared with HEAD file by file, so an edit hidden by an index flag is seen;
   - a copy inside a repository that does not track it is unknown, where it used to read as clean.
 

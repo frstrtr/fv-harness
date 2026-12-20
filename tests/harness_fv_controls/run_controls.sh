@@ -287,6 +287,7 @@ mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
 HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KEY.out (P119, I119, F119: the layout)
   local t="c119$1-$$"; mkdir -p "$FV_ROOT/tasks/$t"
   jq -n --arg t "$t" --arg a "$2" --arg c "${4:-$D119/couple}" --arg p "${P119X:-$P119}" --arg l "${L119X:-$LOCK}" --arg d "$3" \
@@ -294,7 +295,7 @@ close119() { # close119 KEY AUDIT LOCK_DIGEST [COUPLE] -> rc; output in $D119/KE
     project: $p, lock: $l, lock_digest: $d, lang: "cpp", cpp: {lang: "cpp", cmake_dir: $cm, impl_dir: $im, target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
   env ${HOOK119:+FV_TEST_HOOK_CLOSE_EDIT="$HOOK119"} ${HOOK119I:+FV_TEST_HOOK_CLOSE_EDIT_IMPL="$HOOK119I"} \
-    python3 -I "$ROOT/scripts/formal_task.py" close "$t" > "$D119/$1.out" 2>&1; local r=$?
+    python3 -I "$ROOT/scripts/formal_task.py" close "$t" $(ub "${P119X:-$P119}" cpp diff_transfer c119) > "$D119/$1.out" 2>&1; local r=$?
   cp -r "$FV_ROOT/tasks/$t" "$D119/"; rm -rf "${FV_ROOT:?}/tasks/${t:?}"; return $r
 }
 refused119() { # refused119 KEY RC WANT_RC PATTERN
@@ -897,6 +898,10 @@ collect c172 "$OUT/c172.out" $rc172 c172_fuzz_jail
 # (tests/harness_fv_controls/c173_harness_record.sh).
 "$ROOT/tests/harness_fv_controls/c173_harness_record.sh" "$OUT/c173" "$OUT/c1_clean" > "$OUT/c173.out" 2>&1; rc173=$?
 collect c173 "$OUT/c173.out" $rc173 c173_harness_record
+# Control 174: the binding under the spec owner's signature (spec/coupling.pins), and a task whose binding is not signed
+# closes only with --unsigned-binding REASON (tests/harness_fv_controls/c174_signed_binding.sh).
+"$ROOT/tests/harness_fv_controls/c174_signed_binding.sh" "$OUT/c174" "$OUT/c1_clean" > "$OUT/c174.out" 2>&1; rc174=$?
+collect c174 "$OUT/c174.out" $rc174 c174_signed_binding
 # Control 176: the receipt of a contract says whether a deployed contract's code hash was given
 # (tests/harness_fv_controls/c176_deployed_code.sh; TON-TVM: control c146).
 "$ROOT/tests/harness_fv_controls/c176_deployed_code.sh" "$OUT/c176" "$OUT/c1_clean" > "$OUT/c176.out" 2>&1; rc176=$?

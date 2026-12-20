@@ -340,7 +340,7 @@ left=$(find "$K78" \( -name 'key' -o -name 'key.pub' -o -name 'key.*' \) -print 
 # (l) red: the same wrong binding pin through a harness copy whose pin check is removed must PASS, so (g) is the
 # check's own refusal.
 H="$OUT/c78l-harness"; hcopy "$H"
-sed -i 's@^      \[ -z "\$bad" \] || verdict 2 BLOCKED "spec/coupling.pins: .*$@      : # c78 (l) red: the pin check removed@' "$H/fuzz/run_fuzz.sh"
+sed -i 's@^  \[ "\$(jq -r .state <<< "\$BSIG_JSON")" != mismatch \] \\$@  : "c78 (l) red: the pin check removed" \\@' "$H/fuzz/run_fuzz.sh"
 if grep -q 'c78 (l) red: the pin check removed' "$H/fuzz/run_fuzz.sh"; then
   pin_run c78l_red "$P78/g" "$H"; jl="$OUT/c78l_red/run/fuzz.json"
   jq -e '.verdict == "DRAFT PASS"' "$jl" > /dev/null 2>&1 || r+="(l) red did not pass without the check: exit=$(jq -r .exit "$jl" 2>/dev/null); "

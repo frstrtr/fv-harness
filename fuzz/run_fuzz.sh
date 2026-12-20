@@ -599,6 +599,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   local J="$RUN/.verdict-parts"; mkdir -p "$J"
   printf '%s' "${EVM_JSON:-null}" > "$J/evm.json"; printf '%s' "${WORKERS_JSON:-null}" > "$J/workers.json"
   printf '%s' "${CLASSES_JSON:-null}" > "$J/classes.json"; printf '%s' "${REMOTE_JSON:-null}" > "$J/remote.json"
+  printf '%s' "${BSIG_JSON:-null}" > "$J/bsig.json"
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
@@ -611,12 +612,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile envf "$J/env.json" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -772,6 +773,27 @@ if [ ${#fonly[@]} -gt 0 ]; then
     verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | cut -c1-500)"
   fi
 fi
+# The binding under the spec owner's signature: spec/coupling.pins in the locked project (scripts/coupling.py; control
+# c174). A section for this binding must name every file of the fuzz directory and every --cmake-arg as they are: a
+# different, missing or extra one is BLOCKED before anything is built. Without a section the campaign runs, fuzz.json says
+# so, and CLOSE asks for a reason (--unsigned-binding). TON-TVM calls this in its lane, once its own facts are known.
+BSIG_JSON=null
+binding_signature() { # binding_signature [FACTS_JSON CACHE_FILES_JSON]
+  local pin="$RUN/oracle_project/spec/coupling.pins" lk a=()
+  lk=$(awk '$2 == "spec/coupling.pins" { print $1 }' "$lockc")
+  if [ -n "$lk" ]; then
+    [ -f "$pin" ] && [ ! -L "$pin" ] && [ "$(sha256sum < "$pin" | cut -d' ' -f1)" = "$lk" ] \
+      || verdict 2 BLOCKED "spec/coupling.pins: the copy differs from the lock; not coupled"
+    a=(--pins "$pin")
+  fi
+  printf '%s' "$SRC_REC" > "$RUN/binding-record.json"
+  BSIG_JSON=$(python3 -I "$HERE/../scripts/coupling.py" check "${a[@]}" --lang "$lang" --target "$target" --src "$RUN/binding-record.json" \
+    --project "$proj" --lock "$lockc" --cmake-args "$CMAKE_ARGS_JSON" --facts "${1:-{\}}" --cache "${2:-{\}}" 2>> "$LOG") && [ -n "$BSIG_JSON" ] \
+    || { BSIG_JSON=null; verdict 3 ERROR "spec/coupling.pins could not be checked (see $LOG)"; }
+  [ "$(jq -r .state <<< "$BSIG_JSON")" != mismatch ] \
+    || verdict 2 BLOCKED "spec/coupling.pins: $(jq -r '.problems | join("; ")' <<< "$BSIG_JSON" | cut -c1-600); not coupled"
+}
+[ "$lang" = ton-tvm ] || binding_signature
 BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)
@@ -1288,56 +1310,19 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     chash=$("$py" -B -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$RUN/ton-tvm/code.boc")
     [ -z "$expc" ] || [ "$expc" = "$chash" ] \
       || verdict 2 BLOCKED "code cell hash $chash differs from expect_code_hash $expc (fv.toml); not coupled"
-    # Signed coupling pins: spec/coupling.pins inside the locked project, so the spec owner's signature covers the
-    # binding, the code and the TON toolchain this campaign couples to. One "KEY VALUE" pair per line ("#" comments):
-    #   binding.py | classes.py | fv.toml  SHA256      the wallet's fuzz-directory files
-    #   code_hash HEX                                    the code cell (the published hash for a standard wallet)
-    #   source STRING      func release|0.2.0            [ton-tvm] source and the compiler it needs
-    #   emulator_sha256 | install_tree_sha256 | profile_boc_sha256 | venv_requirements_lock_sha256 SHA256
-    #   func_0_2_0_sha256 SHA256                         only with func 0.2.0
-    #   cache_file NAME SHA256                           one per func_files source of an @cache source, as read
-    # Required for a signed (countable) TON-TVM campaign; checked when present in a draft. Any difference, a
-    # missing or unknown key, or a copy that differs from the lock: BLOCKED, before the oracle is built.
-    COUPLING_JSON=null
-    cpin="$RUN/oracle_project/spec/coupling.pins"
-    cpin_lock=$(awk '$2 == "spec/coupling.pins" { print $1 }' "$lockc")
-    if [ -n "$cpin_lock" ]; then
-      [ -f "$cpin" ] && [ ! -L "$cpin" ] && [ "$(sha256sum < "$cpin" | cut -d' ' -f1)" = "$cpin_lock" ] \
-        || verdict 2 BLOCKED "spec/coupling.pins: the copy differs from the lock; not coupled"
-      rlock="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/requirements.lock"
-      declare -A want=( [binding.py]="$(sha256sum < "$cmake_dir/binding.py" | cut -d' ' -f1)"
-        [classes.py]="$(sha256sum < "$cmake_dir/classes.py" 2>/dev/null | cut -d' ' -f1)"
-        [fv.toml]="$(sha256sum < "$cmake_dir/fv.toml" | cut -d' ' -f1)" [code_hash]="$chash" [source]="$src"
-        [func]="${fver:-release}" [emulator_sha256]="$esha" [install_tree_sha256]="$tsha" [profile_boc_sha256]="$psha"
-        [venv_requirements_lock_sha256]="$(sha256sum < "$rlock" 2>/dev/null | cut -d' ' -f1)" )
-      [ -f "$cmake_dir/classes.py" ] || unset 'want[classes.py]'
-      [ "$fver" = "0.2.0" ] && want[func_0_2_0_sha256]="$fsha"
-      bad=""; seen=" "; cache_seen="{}"
-      while read -r k v1 v2 rest; do
-        [ -z "$k" ] || [[ "$k" == \#* ]] && continue
-        [ -z "${rest:-}" ] || { bad+="line '$k $v1 $v2 $rest' has extra fields; "; continue; }
-        if [ "$k" = cache_file ]; then
-          [ -n "$v1" ] && [[ "$v2" =~ ^[0-9a-f]{64}$ ]] || { bad+="cache_file '$v1' needs a sha256; "; continue; }
-          cache_seen=$(jq -c --arg f "$v1" --arg h "$v2" '.[$f] = $h' <<< "$cache_seen"); continue
-        fi
-        [ -z "${v2:-}" ] || { bad+="$k has extra fields; "; continue; }
-        [ -n "${want[$k]+x}" ] || { bad+="unknown key $k; "; continue; }
-        [ -n "$v1" ] || { bad+="$k has no value; "; continue; }
-        [ -n "${want[$k]}" ] || { bad+="$k could not be measured (${k%_sha256} missing or unreadable); "; continue; }
-        [[ "$seen" == *" $k "* ]] && { bad+="$k twice; "; continue; }
-        seen+="$k "
-        [ "$v1" = "${want[$k]}" ] || bad+="$k pinned ${v1:0:20}, used ${want[$k]:0:20}; "
-      done < "$cpin"
-      for k in "${!want[@]}"; do [[ "$seen" == *" $k "* ]] || bad+="$k not pinned; "; done
-      cache_used=$(jq -c '.files // {}' <<< "${CACHE_FILES_JSON:-null}" 2>/dev/null || echo '{}'); [ -n "$cache_used" ] || cache_used='{}'
-      [ "$(jq -cS . <<< "$cache_seen")" = "$(jq -cS . <<< "$cache_used")" ] \
-        || bad+="cache_file pins $(jq -cS . <<< "$cache_seen" | cut -c1-80) differ from the sources read $(jq -cS . <<< "$cache_used" | cut -c1-80); "
-      [ -z "$bad" ] || verdict 2 BLOCKED "spec/coupling.pins: ${bad%; }; not coupled"
-      COUPLING_JSON=$(jq -nc --arg f "$cpin_lock" --arg k "$(tr ' ' '\n' <<< "$seen" | sed '/^$/d' | LC_ALL=C sort | tr '\n' ' ')" \
-        '{file_sha256: $f, checked: ($k | split(" ") | map(select(. != "")))}')
-    elif [ "$draft" -eq 0 ]; then
+    # What this campaign couples to beside the files: the code, the compiler it needs, the emulator and its tree, the
+    # config profile, the venv's lock, the sources read from the cache. A signed (countable) TON-TVM campaign needs a
+    # pin for each (binding_signature above; scripts/coupling.py); a draft is checked when its project has the pins.
+    rlock="${FV_TON_TVM_HOME:-$FV_ROOT/ton}/requirements.lock"
+    facts=$(jq -nc --arg c "$chash" --arg s "$src" --arg f "${fver:-release}" --arg e "$esha" --arg t "$tsha" --arg p "$psha" \
+      --arg r "$(sha256sum < "$rlock" 2>/dev/null | cut -d' ' -f1)" --arg o "$([ "$fver" != "0.2.0" ] || echo "$fsha")" \
+      '{code_hash: $c, source: $s, func: $f, emulator_sha256: $e, install_tree_sha256: $t, profile_boc_sha256: $p,
+        venv_requirements_lock_sha256: $r} + (if $f == "0.2.0" then {func_0_2_0_sha256: $o} else {} end)')
+    binding_signature "$facts" "$(jq -c '.files // {}' <<< "${CACHE_FILES_JSON:-null}" 2>/dev/null || echo '{}')"
+    if [ "$draft" -eq 0 ] && [ "$(jq -r .state <<< "$BSIG_JSON")" = none ]; then
       verdict 2 BLOCKED "a signed TON-TVM spec must carry spec/coupling.pins (the binding, the code and the toolchain under the owner's signature); not coupled"
     fi
+    COUPLING_JSON=$(jq -c 'if .file_sha256 == null or .state == "none" then null else {file_sha256, checked} end' <<< "$BSIG_JSON")
     EVM_JSON=$(jq -nc --arg rel "${FV_TON_TVM_RELEASE:-v2026.10}" --arg esha "$esha" --arg tsha "$tsha" --arg prof "$prof" --argjson pmeta "$(cat "$pm")" \
       --arg src "$src" --arg ssha "$(sha256sum < "$srcf" | cut -d' ' -f1)" --arg ch "$chash" --arg exp "$expc" --argjson now "$tnow" --arg snote "${SRC_NOTE:-}" \
       --arg cs "$(sha256sum < "$HERE/ton-tvm/fv_ton_tvm.py" | cut -d' ' -f1)" --argjson cf "${CACHE_FILES_JSON:-null}" --argjson cp "$COUPLING_JSON" \

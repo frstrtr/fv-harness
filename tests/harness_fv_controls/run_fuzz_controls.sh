@@ -1002,14 +1002,16 @@ mk108() { # mk108 NAME RUN_DIR: a task in CLOSE whose campaign record is RUN_DIR
   local tk="c108-$1-$$"; mkdir -p "$FV_ROOT/tasks/$tk"
   jq --arg a "$D108/audit" --arg c "$2" --arg t "$tk" --arg d "$L108" --argjson h "$HREC" '.harness = $h | .task = $t | .state = "CLOSE" | .last_audit = $a | .last_couple = $c | .lock_digest = $d' \
     "$FV_ROOT/tasks/$T108/state.json" > "$FV_ROOT/tasks/$tk/state.json"; echo "$tk"; }
+# This control is about the other question, reduced coverage: the binding's own (c174) gets its reason until the lock signs it.
+grep -qs "^binding cpp diff_transfer$" "$D108/proj/spec/coupling.pins" && U108="" || U108="--unsigned-binding=c108"
 st108() { echo "$1:$(jq -r .state "$FV_ROOT/tasks/$2/state.json" 2>/dev/null):$([ -e "$FV_ROOT/tasks/$2/closure.json" ] && echo closure || echo none)"; }
-ta=$(mk108 a "$OUT/c90b_no_classify/run"); "${FT[@]}" close "$ta" >> "$D108/task.out" 2>&1; ra1=$(st108 $? "$ta")
-"${FT[@]}" close "$ta" --reduced-coverage "c108: a control" >> "$D108/task.out" 2>&1; ra2=$(st108 $? "$ta")
-tb=$(mk108 b "$OUT/c90b_no_classify/run"); "${FT[@]}" run "$tb" >> "$D108/task.out" 2>&1; rb1=$(st108 $? "$tb")
-"${FT[@]}" run "$tb" --reduced-coverage "c108: through run" >> "$D108/task.out" 2>&1; rb2=$(st108 $? "$tb")
-tc=$(mk108 c "$OUT/c90a_retain_guard/run"); "${FT[@]}" close "$tc" >> "$D108/task.out" 2>&1; rc1=$(st108 $? "$tc")
-td=$(mk108 d "$OUT/c108_small/run"); "${FT[@]}" close "$td" >> "$D108/task.out" 2>&1; rd1=$(st108 $? "$td")
-te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" --reduced-coverage "c108" >> "$D108/task.out" 2>&1; re1=$(st108 $? "$te")
+ta=$(mk108 a "$OUT/c90b_no_classify/run"); "${FT[@]}" close "$ta" $U108 >> "$D108/task.out" 2>&1; ra1=$(st108 $? "$ta")
+"${FT[@]}" close "$ta" $U108 --reduced-coverage "c108: a control" >> "$D108/task.out" 2>&1; ra2=$(st108 $? "$ta")
+tb=$(mk108 b "$OUT/c90b_no_classify/run"); "${FT[@]}" run "$tb" $U108 >> "$D108/task.out" 2>&1; rb1=$(st108 $? "$tb")
+"${FT[@]}" run "$tb" $U108 --reduced-coverage "c108: through run" >> "$D108/task.out" 2>&1; rb2=$(st108 $? "$tb")
+tc=$(mk108 c "$OUT/c90a_retain_guard/run"); "${FT[@]}" close "$tc" $U108 >> "$D108/task.out" 2>&1; rc1=$(st108 $? "$tc")
+td=$(mk108 d "$OUT/c108_small/run"); "${FT[@]}" close "$td" $U108 >> "$D108/task.out" 2>&1; rd1=$(st108 $? "$td")
+te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" $U108 --reduced-coverage "c108" >> "$D108/task.out" 2>&1; re1=$(st108 $? "$te")
 for tk in "$ta" "$tb" "$tc" "$td" "$te" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
 cj="$D108/$ta/closure.json"; cm="$D108/$ta/closure.md"
 refused() { jq -e --arg w "$2" '[.history[] | select(.event == "close refused" and (.note | contains($w)))] | length >= 1' "$D108/$1/state.json" > /dev/null; }

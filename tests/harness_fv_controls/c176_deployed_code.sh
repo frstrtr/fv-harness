@@ -23,6 +23,7 @@ P="$W/project"; cp -r "$C1/project" "$P" && rm -rf "${P:?}/.lake" && cp -r "$ROO
 python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$W/impl" --binding-dir "$W/fuzz" --exclude "$W/fuzz/corpus" > "$W/src.json" || setup "the source record"
 H=$(python3 -I "$FT" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # as AUDIT and COUPLE leave it (c173)
 A=$(printf 'a%.0s' $(seq 64)); B=$(printf 'b%.0s' $(seq 64))
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 close() { # close KEY LANG EXPECTED_HASH : compiled hash A
   local t="$ID$1" d="$W/$1"; TASKS+=("$t"); mkdir -p "$d" "$FV_ROOT/tasks/$t"
   jq -n --arg l "$2" --arg e "$3" --arg g "$A" --arg d "$LD" --slurpfile s "$W/src.json" '{lang: $l, verdict: "PASS", lock_digest: $d,
@@ -33,7 +34,7 @@ close() { # close KEY LANG EXPECTED_HASH : compiled hash A
   jq -n --arg t "$t" --arg p "$P" --arg l "$L" --arg d "$LD" --arg a "$C1/run" --arg c "$d" --arg w "$W" --arg g "$2" --argjson h "$H" '{harness: $h, task: $t, state: "CLOSE",
     project: $p, lock: $l, lock_digest: $d, lang: $g, cpp: {lang: $g, cmake_dir: ($w + "/fuzz"), impl_dir: ($w + "/impl"), target: "diff_transfer"},
     last_audit: $a, last_couple: $c, history: [], stubs: {}, rounds: 0}' > "$FV_ROOT/tasks/$t/state.json"
-  python3 -I "$FT" close "$t" > "$d/close.out" 2>&1; rc=$?; cp -r "$FV_ROOT/tasks/$t" "$d/task"; st=$(jq -r .state "$d/task/state.json" 2>/dev/null)
+  python3 -I "$FT" close "$t" $(ub "$P" "$2" diff_transfer c176) > "$d/close.out" 2>&1; rc=$?; cp -r "$FV_ROOT/tasks/$t" "$d/task"; st=$(jq -r .state "$d/task/state.json" 2>/dev/null)
   head_=$(sed '/^# Closure report/,$d' "$d/task/closure.md" 2>/dev/null | grep '^DEPLOYED CODE: '); f=$(jq -c .deployed_code "$d/task/closure.json" 2>/dev/null); }
 bad() { r+="($1) exit $rc, state $st, field ${f:0:70}, line [${head_:0:90}] [$(tail -1 "$W/$1/close.out" | cut -c1-110)]; "; }
 for k in "a evm" "b tron-tvm"; do set -- $k; close "$1" "$2" ""

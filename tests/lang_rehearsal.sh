@@ -29,6 +29,7 @@ DRIFT_RUNS=100000   # over 10x the largest find so far (9204 executions, EVM)
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
 # that closes then ends in REHEARSED (never a closure). Any other run must end CLOSED.
 CLOSED_STATE=CLOSED; [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ] && CLOSED_STATE=REHEARSED
+ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 langs=("$@"); [ ${#langs[@]} -gt 0 ] || langs=(cpp go rust python evm tron-tvm)
 # A --lang js run left by SIGKILL keeps read-only files (its Jazzer.js tree, bridge, oracle, wrappers): made writable first.
 fails=0; [ ! -e "${W:?}" ] || chmod -R u+w -- "$W" 2>/dev/null; rm -rf "${W:?}"; mkdir -p "$W" "$TASKS"
@@ -64,7 +65,7 @@ for lang in "${langs[@]}"; do
     budget=(--fuzz-time 10); [ "$kind" = bad ] && budget=(--fuzz-runs "$DRIFT_RUNS")
     $FT init "$T" --project "$D/lean" --lock "$ROOT/locks/$lock.sha256" --cmake-dir "$D/ex/$fz" --target "$tgt" \
       --lang "$fl" "${impl_args[@]}" "${budget[@]}" > "$D/init.out" 2>&1 || { echo "WRONG $T: init failed: $(tail -2 "$D/init.out")"; fails=1; continue; }
-    for step in spec-lock "decompose --by rehearsal" discharge audit couple close; do
+    for step in spec-lock "decompose --by rehearsal" discharge audit couple "close $(ub "$D/lean" "$fl" "$tgt" lang-rehearsal)"; do
       $FT $step "$T" >> "$D/steps.out" 2>&1; rc=$?
       st=$(jq -r .state "$TASKS/$T/state.json")
       [ "$st" = CPP_BUGFIX ] || [ "$st" = "$CLOSED_STATE" ] || [ $rc -eq 0 ] || break

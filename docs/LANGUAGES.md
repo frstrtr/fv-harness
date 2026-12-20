@@ -740,6 +740,33 @@ functions through cgo, write through `unsafe` pointers into the loop's memory, l
 (refused sources, the archive's symbols, the replay counts) guard against accidents; they do not make the comparison
 safe against a hostile implementation, which is reviewed like the binding.
 
+## The binding under the spec owner's signature
+
+Since the binding can defeat the comparison, the spec owner can sign it with the spec: the locked project carries
+`spec/coupling.pins`, with a section for each binding of that spec (one spec may serve several languages). A section names
+every file of the fuzz directory by sha256 (the binding, the classes, `fv.toml`, `CMakeLists.txt`, Cargo files, named seeds)
+and every `--cmake-arg`. Corpus files named by the hash of their content are left out, since the campaign writes them.
+
+1. Read the binding. The signature says that these files are the ones you read.
+2. Print the section on the gate host and put it in the file (one section after another):
+   `scripts/coupling_pins.sh --lang cpp --target diff_x --fuzz-dir DIR`, with each `--cmake-arg` the campaign gets.
+3. Lock and sign the spec as usual (`scripts/spec_lock.sh`), then run AUDIT again: the lock has changed.
+
+| The locked `spec/coupling.pins` | COUPLE | CLOSE |
+|---|---|---|
+| has a section for this binding, and all of it matches | runs | closes; `closure.json` `binding_signature.state` is `signed` |
+| has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before any build | BLOCKED, whatever reason is given |
+| has no section for this binding, or the spec has no such file | runs | exit 11, the task stays in CLOSE; `--unsigned-binding REASON` closes it |
+| is a TON-TVM file from before v0.4.3, without sections | its pins are checked as before | the same exit 11; the message names the files it does not cover |
+
+The reason is a person's decision. `closure.json` records it (`unsigned_binding`), and `closure.md` says above its title that
+the binding is not signed, or only partly. It is separate from `--reduced-coverage`: a task with both gaps needs both
+reasons. A signed TON-TVM spec with no pins for its binding is BLOCKED, as before (controls c174, c146, c78).
+
+**What it does not cover.** A bad binding that the owner signs. The implementation: it is recorded, not signed. A file
+included from outside the fuzz directory. A CMake definition from the site's own `FV_CMAKE_ARGS` may be left out of the
+section; the binding then counts as partly signed.
+
 ## Code that exists only in the fuzz build is refused
 
 A fuzz build sets names that a release build does not. Code under such a name would be fuzzed and never shipped, or
@@ -764,7 +791,8 @@ reason; control c175). Go has had its own check for the `libfuzzer` build tag (c
 **What it does not see.** It is a check of words:
 - a name made by token pasting, or passed to `cfg` through a macro argument; a file name made that way;
 - a directive that runs over several lines, if the first pass takes it for a comment;
-- a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding;
+- a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding (both can
+  be under the signature, see above);
 - a test at run time: a sanitizer's symbol, the program's name, an environment variable, timing. Python, Java, Kotlin
   and JavaScript have only this kind, so there is no such check for them;
 - files outside the implementation and fuzz directories: **dependency crates and headers vendored elsewhere are not read.**
@@ -791,7 +819,7 @@ and bounce phases. Inputs come from the same Python loop as `--lang python`. The
 in `fuzz/fv.toml`: a Fift file, a script of the pinned release, or FunC source read at a pinned commit from a
 read-only source cache; any code whose hash is not `expect_code_hash` (the published hash, for a standard wallet)
 is BLOCKED before the build. A signed TON-TVM spec carries `spec/coupling.pins` (`scripts/coupling_pins.sh` prints
-it): the binding, `classes.py` and `fv.toml`, the code hash and its source, the compiler, the emulator, the install
+it): the files of the fuzz directory (see "The binding under the spec owner's signature"), the code hash and its source, the compiler, the emulator, the install
 tree, the config profile and the venv lock, each checked at COUPLE. An independent TON-TVM (tycho-vm) gives a second
 reading in the controls only (c80, c82). See `docs/TON-TVM-REFERENCE.md` for the pins, the source forms, what the
 wallet slices cover and their limits; controls c76–c87, c110 and c111.
