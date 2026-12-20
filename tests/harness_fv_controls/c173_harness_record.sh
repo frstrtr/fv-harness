@@ -6,7 +6,8 @@
 # recorded with deploy_manifest.sh. formal_task.py and everything CLOSE runs are the real ones. The steps are the real
 # audit, couple and close, not forged states.
 #   Closed: (a) a clean deployment with config/hosts.env and a new lock added: the closure names the digest of the
-#     harness's files, equal at every step, and no step leaves a compiled file in the harness; (b) a clean git checkout.
+#     harness's files, equal at every step, and no step leaves a compiled file in the harness; (b) a clean git checkout with the same two
+#     untracked files.
 #   Refused (exit 3, ERROR, no closure), for the reason named:
 #   (c) a script edited before AUDIT and put back before CLOSE; (d) edited only at CLOSE; (e) edited during COUPLE;
 #   (f) edited between AUDIT and COUPLE with a new manifest, so that each record is clean; (g) the same in a checkout,
@@ -14,11 +15,12 @@
 #   not track it; (j) a checkout whose index hides the edit (assume-unchanged); (k) a new module beside the scripts;
 #   (l) a compiled file in scripts/__pycache__; (m) config/hosts.env changed between two steps; (n) a script replaced by
 #   a link to a file of the same content; (o) a task without harness records (its steps ran before this check existed);
-#   (t) a script edited while CLOSE runs, after its first record.
+#   (t) a script edited while CLOSE runs, after its first record; in a checkout, (u) an untracked file in fuzz/ and (v) an
+#   untracked module in scripts/ that git ignores, so git status does not show it.
 #   FV_DEV_HARNESS=REASON (development): (p) on an edited harness: exit 0, state NOT_COUNTABLE, the bundle and
 #   closure.md say so first, status says not closed, evidence_guard.py refuses it; (q) the same on a clean harness; (r)
 #   set at AUDIT only: refused at CLOSE; (s) without a reason: nothing runs.
-# Red: formal_task.py before this check: every case of (c) to (o) and (t) is CLOSED, and (p) to (r) too.
+# Red: formal_task.py before this check: every case of (c) to (o) and (t) to (v) is CLOSED, and (p) to (r) too.
 # Prints one line "c173_harness_record OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -90,7 +92,7 @@ new a deploy; echo "# c173: site settings" > "$H/config/hosts.env"; echo x > "$H
 step audit; step couple; closed
 pc=$(find "$H" -name '*.pyc' | head -1); [ -z "$pc" ] || r+="(a) a step left a compiled file in the harness: ${pc#"$H"/}; "
 jq -e '.harness.site["config/hosts.env"] | length == 64' "$TD/closure.json" > /dev/null 2>&1 || r+="(a) the closure does not name the digest of config/hosts.env; "
-new b git; step audit; step couple; closed
+new b git; echo "# c173: site settings" > "$H/config/hosts.env"; echo x > "$H/locks/c173-added.sha256"; step audit; step couple; closed
 new c deploy; cp -p "$H/$VICTIM" "$W/victim"; edit; step audit; cp -p "$W/victim" "$H/$VICTIM"; step couple; refused "before AUDIT, the harness differs from commit c173-c .*$VICTIM"
 new d deploy; step audit; step couple; edit; refused "at CLOSE, the harness differs from commit c173-d .*$VICTIM"
 new e deploy; step audit; EDIT="$H/$VICTIM"; step couple; EDIT=""; refused "after COUPLE, the harness differs from commit c173-e .*$VICTIM"
@@ -108,6 +110,10 @@ new l deploy; mkdir -p "$H/scripts/__pycache__"; echo x > "$H/scripts/__pycache_
 new m deploy; echo "# one" > "$H/config/hosts.env"; step audit; echo "# two" > "$H/config/hosts.env"; step couple; refused "the harness changed during the task"
 new n deploy; cp -p "$H/$VICTIM" "$W/same"; ln -sf "$W/same" "$H/$VICTIM"; step audit; step couple; refused "before AUDIT, the harness differs from commit c173-n .*$VICTIM"
 new o deploy; step audit; step couple; jq 'del(.harness)' "$TD/state.json" > "$W/o.json" && cp "$W/o.json" "$TD/state.json"; refused "the task has no harness record of its AUDIT"
+new u git; echo x > "$H/fuzz/c173_added.cmake"; step audit; step couple; refused "not the commit's: fuzz/c173_added.cmake"
+new v git; echo "scripts/json.py" >> "$H/.git/info/exclude"; echo "raise SystemExit" > "$H/scripts/json.py"
+[ -z "$(git -C "$H" status --porcelain --untracked-files=all)" ] || se+="(v) git status shows the ignored file; "
+step audit; step couple; refused "not the commit's: scripts/json.py"
 new t deploy; step audit; step couple; EDITC="$H/$VICTIM"; refused "the harness differs from commit c173-t .*$VICTIM.*during CLOSE"; EDITC=""
 # The development setting. Inside a pre-sign rehearsal it is refused (a rehearsal needs a clean harness): not run there.
 if [ -z "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then
@@ -131,5 +137,5 @@ fi
 if [ -n "$se" ]; then echo "c173_harness_record ERROR setup: $se${r:+also: $r}(see $W)"; exit 2
 elif [ -z "$r" ]; then
   rm -rf "${W:?}"/h-* "${W:?}/base"
-  echo "c173_harness_record OK closed only on one clean harness: (a) a deployment with hosts.env and a lock added, (b) a checkout: $CLOSED_STATE; refused, each for its own reason: an edit undone before CLOSE, at CLOSE only, during COUPLE, during CLOSE, recorded or committed between steps; no manifest, a copy inside another repository, an edit hidden in the index, an added module, a compiled file, changed site settings, a link, no records; FV_DEV_HARNESS never ends CLOSED (cases: ${done_% })"
+  echo "c173_harness_record OK closed only on one clean harness: (a) a deployment with hosts.env and a lock added, (b) a checkout with the same: $CLOSED_STATE; refused, each for its own reason: an edit undone before CLOSE, at CLOSE only, during COUPLE, during CLOSE, recorded or committed between steps; no manifest, a copy inside another repository, an edit hidden in the index, an added module or other file (untracked or ignored in a checkout too), a compiled file, changed site settings, a link, no records; FV_DEV_HARNESS never ends CLOSED (cases: ${done_% })"
 else echo "c173_harness_record WRONG $r(see $W)"; exit 1; fi
