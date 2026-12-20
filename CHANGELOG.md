@@ -29,6 +29,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   could pass the campaign and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**:
   the fuzz build has it on, a release build does not. `debug_assert!` stays allowed. So is a comment that names such a word,
   but not one that quotes a whole `#if` line. docs/LANGUAGES.md lists the names and what a check of words cannot see.
+- The compiler checks the same thing for names that a macro makes (`fuzz/check_expansion.py`, control c177): it expands the
+  project's C, C++ and Rust code as the fuzz build does and as a release build would. A difference is refused before the
+  campaign. A CMake project must not switch off `CMAKE_EXPORT_COMPILE_COMMANDS`.
 - The receipt of an EVM, TRON-TVM or TON-TVM contract says above its title whether the hash of a deployed contract's code
   was given (`deployed_code` in `closure.json`; controls c176 and c146). Without one it says that the result is about the
   code compiled here, not about a contract on a chain. CLOSE does not refuse such a task.

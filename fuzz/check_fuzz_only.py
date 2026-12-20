@@ -15,6 +15,7 @@ Refused, outside comments:
                  debug_assert! stays allowed. One exception: the declaration rustc-check-cfg=cfg(fv_classify).
 Refused too, because the compiler and this check would read the file differently:
   C, C++         a <...> header name that holds /*, //, a quote or a backslash; the trigraph ??/ (a backslash in C++14);
+                 a GNU line marker (# 1 "file"), which could hide code from check_expansion.py (#line stays allowed);
   any file       the name of a corpus file that this check skips: code has no reason to include a corpus input.
 
 Every file is read except: files under --exclude (the corpus) named by the SHA-1 of their content, the rule of
@@ -24,9 +25,9 @@ A file that a C or Rust file names is read by that language's rules as well. In 
 C and C++ are searched a second time with their comments: a name after #, %: or ??= on the same line is refused there too, so
 a comment may name address_sanitizer but not quote the whole directive.
 
-This is a check of words. It does not see a name made by token pasting or passed through a macro argument, a name of
-the project's own that its build files define, or a test at run time (a sanitizer's symbol, the program's name, an
-environment variable). It does not read files outside the DIRs: dependency crates, headers vendored elsewhere.
+This is a check of words. It does not see a name made by token pasting or passed through a macro argument (check_expansion.py
+does, except debug_assertions), a name of the project's own that its build files define, or a test at run time (a sanitizer's
+symbol, the program's name, an environment variable). It does not read files outside the DIRs: dependency crates, headers vendored elsewhere.
 
 Prints one line per finding (path:line: name: why) and exits 1 if there is any, 0 if none, 2 on a usage error or a file
 that cannot be read. Read-only.
@@ -61,6 +62,7 @@ CLOSER = {"(": ")", "[": "]", "{": "}"}
 # Where the compiler reads <...> as one header name: after these words, and after ( since a macro can stand for the word.
 HEADER_WORDS = {"include", "include_next", "import", "embed", "__has_include", "__has_include_next", "__has_embed"}
 HEADER_NAME, TRIGRAPH = "a <...> name with a comment mark, a quote or a backslash", "??/"
+LINE_MARKER, MARKS = 'a line marker (# 1 "file")', re.compile(r'\s*(?:#|%:|\?\?=)\s*[0-9]+\s*"')
 BREAK = r"[\s\"'<>()/\\,;:=]+"   # what a file name in a text is cut out by
 HEX40 = re.compile(r"(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])")
 
@@ -168,6 +170,8 @@ def toml_code(s):
 def why(name):
     if name in (HEADER_NAME, TRIGRAPH):
         return "the compiler and this check can read what follows differently"
+    if name == LINE_MARKER:
+        return "it can name another file as the source of the code that follows"
     if name.startswith("corpus file "):
         return "the check does not read corpus inputs, and code has no reason to name one"
     n = name.removeprefix("CARGO_CFG_").lower()
@@ -225,6 +229,7 @@ def check(s, lang):
     odd = []
     if lang == "c":
         code, odd = c_code(s); hits = find_c(code); odd += quoted(s)
+        odd += [(n, LINE_MARKER) for n, x in [*enumerate(code.split("\n"), 1), *lines(marked(s))] if MARKS.match(x)]
     elif lang == "rust":
         code = rust_code(s); hits = find_rust(code)
     elif lang == "cmake":

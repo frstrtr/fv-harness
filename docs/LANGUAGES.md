@@ -787,11 +787,23 @@ reason; control c175). Go has had its own check for the `libfuzzer` build tag (c
   that quotes the whole directive, such as `// #if __has_feature(address_sanitizer)`, is refused: reword it.
 - Also refused, because the compiler and the check could read the file differently: a `<...>` header name that holds a comment
   mark, a quote or a backslash, and the trigraph `??/`.
+- Also refused in C and C++: a GNU line marker (`# 1 "file"`), which could hide code from the second check. `#line` is allowed.
 - Also refused: code that names a corpus input. The check does not read files that are named by the SHA-1 of their content.
 - A file that a C or Rust file names is read by that language's rules too, whatever its suffix.
 
-**What it does not see.** It is a check of words:
-- a name made by token pasting, or passed to `cfg` through a macro argument; a file name made that way;
+**The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
+each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers, the coverage and
+the fuzzing names. Any difference in the project's own code is ERROR, after the build and before the campaign.
+
+| Lane | What is expanded | What is compared |
+|---|---|---|
+| C++ and Go | every C and C++ source whose object the build made, with the compile command that CMake configured | the lines of files in the implementation, fuzz and build directories, except the vendored harness files |
+| Rust and EVM | every crate whose main source lies in the implementation or fuzz directory, with the arguments cargo gives | the whole crate |
+
+**What the two checks do not see:**
+- `cfg(debug_assertions)` whose name a macro makes. Both expansions have the fuzz build's debug assertions and overflow checks,
+  because otherwise every `debug_assert!` would be a difference;
+- the labels-only classify build: the harness's own macros differ there by design. Only the check of words covers it;
 - a directive that runs over several lines, if the first pass takes it for a comment;
 - a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding (both can
   be under the signature, see above);

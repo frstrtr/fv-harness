@@ -764,8 +764,10 @@ case "$lang" in
   go|evm) fonly=("$cmake_dir") ;;
   *) fonly=() ;;
 esac
+fvend=()
 if [ ${#fonly[@]} -gt 0 ]; then
-  while IFS= read -r v; do fonly=(--vendored "$cmake_dir/$v" "${fonly[@]}"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
+  while IFS= read -r v; do fvend+=(--vendored "$cmake_dir/$v"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
+  fonly=("${fvend[@]}" "${fonly[@]}")
   fout=$(python3 -I "$HERE/check_fuzz_only.py" --exclude "$corpus" "${fonly[@]}" 2>&1); frc=$?
   if [ $frc -ne 0 ]; then
     printf 'fuzz-only code check (exit %s):\n%s\n' "$frc" "$fout" >> "$LOG"
@@ -773,6 +775,22 @@ if [ ${#fonly[@]} -gt 0 ]; then
     verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | cut -c1-500)"
   fi
 fi
+# The same question put to the compiler (fuzz/check_expansion.py; control c177): the project's own code, expanded as the fuzz
+# build does and as a release build would, must be the same. It runs in the build jail, between the build (which makes the
+# headers it generates) and the campaign. The C and C++ lanes take the commands that CMake configured, copied before the build.
+expansion_refused() { # expansion_refused EXIT TEXT
+  printf 'expansion check (exit %s):\n%s\n' "$1" "$2" >> "$LOG"
+  [ "$1" -ne 0 ] || return 0
+  [ "$1" -eq 1 ] || verdict 3 ERROR "expansion check failed: $(tail -1 <<< "$2" | cut -c1-300)"
+  verdict 3 ERROR "expansion check: the fuzz build expands the project's own code differently from a release build: $(head -2 <<< "$2" | tr '\n' ';' | cut -c1-500)"
+}
+commands_kept() { cp -- "$RUN/build/compile_commands.json" "$RUN/compile_commands.json" 2> /dev/null || :; }   # none: the check names it
+expansion_c() {
+  local out rc
+  out=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/compile_commands.json" \
+        --own "$SRC_IMPL_DIR" --own "$cmake_dir" --own "$RUN/build" "${fvend[@]}" 2>&1); rc=$?
+  expansion_refused $rc "$out"
+}
 # The binding under the spec owner's signature: spec/coupling.pins in the locked project (scripts/coupling.py; control
 # c174). A section for this binding must name every file of the fuzz directory and every --cmake-arg as they are: a
 # different, missing or extra one is BLOCKED before anything is built. Without a section the campaign runs, fuzz.json says
@@ -798,9 +816,11 @@ BIN_CLS=""; CLS_FILE=()
 case "$lang" in
   cpp)
     cfg+=(-DIMPL_DIR="$SRC_IMPL_DIR")   # always: never the CMakeLists' own default, which the record would not name
-    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+    if ! { capped_off cmake "${cfg[@]}" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && commands_kept \
+           && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
+    expansion_c
     BIN="$RUN/build/$target"
     # The labels-only classify build is optional: without it (e.g. an older vendored
     # LeanOracle.cmake) the run is simply not classified. It never affects the verdict.
@@ -964,9 +984,11 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       '{toolchain: $v, toolchain_tree_sha256: $t, go_mod_sum_sha256: $m, build: $b, go_env: $e, package_dirs: $d,
         runtime_env: {GOTRACEBACK: "single"}}')
     cfg+=(-DGO_IMPL_ARCHIVE="$GD/impl.a")
-    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
+    if ! { capped_off cmake "${cfg[@]}" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON && commands_kept \
+           && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
+    expansion_c
     BIN="$RUN/build/$target"
     if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \
        && [ -x "$RUN/build/${target}_classify" ]; then
@@ -1021,20 +1043,27 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     fi
     # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds)
     cargo_home_binds "$rh" "$RUN/cargo-home" || verdict 3 ERROR "cannot set up the run's cargo home $RUN/cargo-home"
-    cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS
+    cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS [NAME=VALUE for cargo]
       (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
          FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
-         FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
+         FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" "${@:3}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
     env_tool rustc "$(offjail_args; bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
     TSRC_SHA=$(sha256sum < "$tsrc" | cut -d' ' -f1)  # the fv_class! sources as built (classify_report.py checks them)
     CLS_FILE=("--classes-file" "$tsrc" "--classes-file-sha256" "$TSRC_SHA")
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
-    if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS" \
-           && cargo_build "$RUN/cargo-target" ""; } >> "$LOG" 2>&1; then
-      verdict 3 ERROR "fuzzer build failed (see $LOG)"
-    fi
+    # The compiler goes through fuzz/check_expansion.py: it expands each crate of the project twice and stops at a difference.
+    mkdir -p "$RUN/expansion"; unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
+    printf '#!/bin/sh\nexec python3 -I -B %q rustc --out %q --own %q --own %q -- "$@"\n' \
+      "$HERE/check_expansion.py" "$RUN/expansion" "$impl_dir" "$cmake_dir" > "$RUN/expansion/rustc"; chmod +x "$RUN/expansion/rustc"
+    { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS" \
+      && cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc"; } >> "$LOG" 2>&1; brc=$?
+    [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
+    [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
+    [ $brc -eq 0 ] || verdict 3 ERROR "fuzzer build failed (see $LOG)"
+    grep -q "^crate $target: " "$RUN/expansion/compared" 2> /dev/null || expansion_refused 2 "the crate $target was not expanded"
+    expansion_refused 0 "$(cat "$RUN/expansion/compared")"
     if [ "$lang" = evm ] && { [ ! -f "$cmake_dir/Cargo.lock" ] || [ "$(sha256sum < "$cmake_dir/Cargo.lock")" != "$lock0" ]; }; then
       verdict 3 ERROR "Cargo.lock is missing or changed during the build: dependencies must be pinned in the committed Cargo.lock"
     fi

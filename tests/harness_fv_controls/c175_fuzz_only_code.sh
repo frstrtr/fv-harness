@@ -14,7 +14,7 @@
 #   fuzz directory inside the implementation directory.
 # The check alone: (i) a table of files with the expected lines (splices, strings, nested comments, raw names, a document
 #   named by an #include, a corpus header, a corpus file with a wrong SHA-1 in its name; header names through __has_include and
-#   a macro; a trigraph; a directive quoted in a comment, refused, and the bare name, which passes; files read by another language's rules); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
+#   a macro; a trigraph; GNU line markers; a directive quoted in a comment, refused, and the bare name, which passes; files read by another language's rules); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
 # Red: run_fuzz.sh before this check: (a) to (f), (k) and (l) PASS, the planted code unseen; (n) and (o) PASS on its first version. Before vendored files were
 # named by path: (p) is refused, (q) PASSes.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
@@ -106,6 +106,7 @@ printf '#define H __has_include\n#if !H(<x"y.h>) /*\n// */ && __SANITIZE_C__\n#e
 printf 'const char* s = "??/" /* ";\n#if __SANITIZE_D__\n/* */\n' > "$T/c4.hpp"
 printf '// x\r#if __SANITIZE_E__\nbool b = f(a < 3 /* c */ && c > 2); // <x//y>\n' > "$T/c5.hpp"
 printf '// #if __has_feature(address_sanitizer)\n// __has_feature(address_sanitizer)\n/* #\n%%: if __SANITIZE_I__\n?\\\n?=if __SANITIZE_J__ */\n' > "$T/c9.hpp"
+printf '#line 5 "x.y"\n# 7 "/usr/include/x.h" 1 3\n/*\n # 1 thing\n*/\nconst char* s = R"(\n# 1 "x.h" 1\n)";\n' > "$T/c10.hpp"
 printf '#include "c6.cmake"\n#include "c\\\n6.rs"\n#include "c6.txt"\n#include "corpus/%s\\\n%s"\n' "${SK:0:9}" "${SK:9}" > "$T/c6.hpp"
 printf '#if __SANITIZE_F__\n' > "$T/c6.cmake"; printf '#if __SANITIZE_G__\n' > "$T/c6.rs"; printf '#if __SANIT\\\nIZE_H__\n' > "$T/c6.txt"; cp "$T/c6.cmake" "$T/c7.cmake"
 printf 'include!("c8.h"); include!("corpus/\\\n   w2-crash-%s");\n' "$SK" > "$T/c8.rs"; printf '#[cfg(fuzzing)] mod x {}\n' > "$T/c8.h"
@@ -129,6 +130,7 @@ got=$(python3 -I "$K" --exclude "$T/corpus" --vendored "$T/fv_classify.hpp" "$T"
 want="t/CMakeLists.txt:2:FV_CLASSIFY_BUILD t/CMakeLists.txt:4:DIFF_ORACLE_BINDING t/Cargo.toml:2:fuzzing t/a.hpp:4:FUZZING_BUILD_MODE_Y t/a.hpp:6:__SANITIZE_ADDRESS__ t/a.hpp:7:__SANITIZE_THREAD__ t/b.rs:10:fuzzing t/b.rs:11:sanitize t/b.rs:12:RUSTFLAGS t/b.rs:12:fv_classify t/b.rs:5:fuzzing t/b.rs:6:overflow_checks t/b.rs:8:ub_checks t/corpus/crash-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:1:FV_CLASSIFY_BUILD t/corpus/header:1:FV_CLASSIFY_BUILD t/notes.md:1:coverage_sanitizer "
 HN="a<...>namewithacommentmark,aquoteorabackslash"
 want+="t/c1.hpp:2:$HN t/c1.hpp:3:__SANITIZE_A__ t/c2.hpp:1:$HN t/c2.hpp:1:__SANITIZE_B__ t/c3.hpp:2:$HN t/c3.hpp:3:__SANITIZE_C__ t/c4.hpp:1:??/ t/c4.hpp:2:__SANITIZE_D__ t/c9.hpp:1:address_sanitizer t/c9.hpp:4:__SANITIZE_I__ t/c9.hpp:5:__SANITIZE_J__ t/c5.hpp:2:__SANITIZE_E__ "
+want+="t/c10.hpp:2:alinemarker(#1\"file\") t/c10.hpp:7:alinemarker(#1\"file\") "
 want+="t/c6.hpp:5:corpusfile$SK t/c6.cmake:1:__SANITIZE_F__ t/c6.rs:1:__SANITIZE_G__ t/c6.txt:1:__SANITIZE_H__ t/c8.rs:1:corpusfile$SK t/c8.h:1:fuzzing "
 want=$(tr ' ' '\n' <<< "$want" | grep . | LC_ALL=C sort | tr '\n' ' ')
 [ "$got" = "$want" ] || r+="(i) not as expected: $(comm -3 <(tr ' ' '\n' <<< "$got" | LC_ALL=C sort) <(tr ' ' '\n' <<< "$want" | LC_ALL=C sort) | tr -s '\t\n' ' ' | cut -c1-300); "

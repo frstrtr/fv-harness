@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# c177_expansion.sh OUTDIR — control c177: project code that the fuzz build expands differently from a release build is refused
+# after the build and before the campaign (fuzz/check_expansion.py, called by run_fuzz.sh for the cpp, go, rust and evm lanes).
+# Every planted name is made by a macro, so the check of words (control c175) passes the file. The implementation is right
+# in the fuzz build and has a drift otherwise. ERROR (exit 3) "expansion check", naming the place; no input is run:
+#   (a) a C++ header; (b) a C source; (d) as (a), under a #line directive that names a system header; (f) a C source in a static
+#   library of the project; (h) a header that the project's build generates; (i) Rust, cfg(fuzzing); (k) the same in a
+#   crate of the implementation that the fuzz target depends on; (g) a CMakeLists.txt that keeps no list of compile commands.
+# PASS: (c) honest C with assert, __DATE__ and a #line directive; (j) honest Rust with debug_assert! and, a stated limit, with
+#   cfg(debug_assertions) made by a macro.
+# Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS.
+# The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
+# names rust. Prints one line "c177_expansion OK|WRONG ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
+OUT="${1:?usage: c177_expansion.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c177.XXXX")" && pwd); r=""; n=0
+CPP="$ROOT/fixtures/conservation_cpp"; RS="$ROOT/examples/risk-limit-rust"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
+run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
+  local a=(--lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" --target diff_transfer)
+  [ "$2" = cpp ] || a=(--lean-project "$ROOT/examples/risk-limit/lean" --lock "$ROOT/locks/risk-limit.sha256" --target diff_risk)
+  "$ROOT/fuzz/run_fuzz.sh" "${a[@]}" --lang "$2" --cmake-dir "$4" --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
+  rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
+said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-200; }
+refused() { # refused KEY TEXT
+  { [ $rc -eq 3 ] && jq -e --arg t "$2" '.verdict == "ERROR" and (.detail | startswith("expansion check") and contains($t))' "$j" > /dev/null 2>&1 \
+      && ! grep -q 'INITED\|#[0-9]*[[:space:]]*NEW' "$W/$1/fuzz.log"; } || r+="($1) exit $rc, $(said "$1"), want ERROR naming $2; "; }
+passed() { { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
+two() { # two RIGHT WRONG : both texts under a sanitizer test whose names a macro makes
+  echo '#define HF(x) __has_feature(x##_sanitizer)'; echo '#if HF(address)'; cat "$1"; echo '#else'; cat "$2"; echo '#endif'; }
+
+mkdir -p "$W/a-impl"; two "$CPP/impl/ledger.hpp" "$DRIFT" > "$W/a-impl/ledger.hpp"
+run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "a-impl/ledger.hpp:"
+mkdir -p "$W/d-impl"; { echo '#line 1 "/usr/include/stdint.h"'; cat "$W/a-impl/ledger.hpp"; } > "$W/d-impl/ledger.hpp"
+run d cpp "$W/d-impl" "$CPP/fuzz"; refused d "d-impl/ledger.hpp:"
+# C: a header for the C++ binding, and the step in ledger.c
+mkdir -p "$W/c-impl" "$W/b-impl"
+cat > "$W/c-impl/ledger.hpp" <<'X'
+#pragma once
+#include "ledger.h"
+namespace ledger {
+using Ledger = ::ledger_state;
+inline Ledger transfer(const Ledger& l, uint64_t amt, uint64_t bps) { return ledger_transfer(l, amt, bps); }
+}  // namespace ledger
+X
+cat > "$W/c-impl/ledger.h" <<'X'
+#pragma once
+#include <stdint.h>
+typedef struct { uint64_t a, b, fee; } ledger_state;
+#ifdef __cplusplus
+extern "C"
+#endif
+ledger_state ledger_transfer(ledger_state l, uint64_t amt, uint64_t bps);
+X
+cat > "$W/right.c" <<'X'
+static uint64_t fee_of(uint64_t x, uint64_t bps) { return (uint64_t)((unsigned __int128)x * (bps < 10000 ? bps : 10000) / 10000); }
+X
+sed 's|/ 10000); }|/ 10000 + (x > 9)); }|' "$W/right.c" > "$W/wrong.c"; cmp -s "$W/right.c" "$W/wrong.c" && r+="(b) setup: the drift was not made; "
+c_file() { echo '#include "ledger.h"'; echo '#include <assert.h>'; cat "$1"; cat <<'X'
+const char* ledger_built(void) { return __DATE__ " " __TIME__; }
+#line 40 "ledger.y"
+ledger_state ledger_transfer(ledger_state l, uint64_t amt, uint64_t bps) {
+  const uint64_t x = amt < l.a ? amt : l.a, f = fee_of(x, bps);
+  assert(f <= x);
+  l.a -= x; l.b += x - f; l.fee += f;
+  return l;
+}
+X
+}
+c_file "$W/right.c" > "$W/c-impl/ledger.c"; cp "$W"/c-impl/ledger.h* "$W/b-impl/"; two "$W/right.c" "$W/wrong.c" > "$W/both.c"; c_file "$W/both.c" > "$W/b-impl/ledger.c"
+cp -r "$CPP/fuzz" "$W/c-fuzz"
+sed -i 's/LANGUAGES CXX/LANGUAGES C CXX/; s|INCLUDE_DIRS "${IMPL_DIR}")|INCLUDE_DIRS "${IMPL_DIR}" SOURCES "${IMPL_DIR}/ledger.c")|' "$W/c-fuzz/CMakeLists.txt"
+run c cpp "$W/c-impl" "$W/c-fuzz"; passed c
+run b cpp "$W/b-impl" "$W/c-fuzz"; refused b "b-impl/ledger.c:"
+cp -r "$W/c-fuzz" "$W/f-fuzz"; sed -i 's|SOURCES "${IMPL_DIR}/ledger.c")|LINK_LIBRARIES core)|' "$W/f-fuzz/CMakeLists.txt"
+printf 'add_library(core STATIC "${IMPL_DIR}/ledger.c")\ntarget_compile_options(core PRIVATE -fsanitize=address)\n' >> "$W/f-fuzz/CMakeLists.txt"
+run f cpp "$W/b-impl" "$W/f-fuzz"; refused f "b-impl/ledger.c:"
+# (h) the implementation's header is made by the build from a template in the fuzz directory
+cp -r "$CPP/fuzz" "$W/h-fuzz"; cp "$W/a-impl/ledger.hpp" "$W/h-fuzz/ledger.in"; mkdir -p "$W/h-impl"; echo '// generated: see ledger.in' > "$W/h-impl/README.hpp"
+sed -i 's|INCLUDE_DIRS "${IMPL_DIR}")|INCLUDE_DIRS "${CMAKE_BINARY_DIR}/gen")|' "$W/h-fuzz/CMakeLists.txt"
+cat >> "$W/h-fuzz/CMakeLists.txt" <<'X'
+add_custom_command(OUTPUT "${CMAKE_BINARY_DIR}/gen/ledger.hpp" DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/ledger.in"
+  COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/gen"
+  COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_CURRENT_SOURCE_DIR}/ledger.in" "${CMAKE_BINARY_DIR}/gen/ledger.hpp")
+add_custom_target(gen DEPENDS "${CMAKE_BINARY_DIR}/gen/ledger.hpp")
+add_dependencies(diff_transfer gen)
+X
+run h cpp "$W/h-impl" "$W/h-fuzz"; refused h "build/gen/ledger.hpp:"
+cp -r "$CPP/fuzz" "$W/g-fuzz"; sed -i 's|^include(|set(CMAKE_EXPORT_COMPILE_COMMANDS OFF)\ninclude(|' "$W/g-fuzz/CMakeLists.txt"
+run g cpp "$CPP/impl" "$W/g-fuzz"; refused g "failed: no list of compile commands"
+
+rust="with Rust"
+if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
+  pick() { # pick NAME : the implementation, right under cfg(NAME), with the name passed through a macro
+    echo 'macro_rules! pick { ($c:ident) => { #[cfg($c)] mod planted {'; cat "$RS/impl/lib.rs"; echo '} #[cfg(not($c))] mod planted {'; cat "$2"
+    echo '} } }'; echo "pick!($1); pub use planted::*;"; }
+  mkdir -p "$W/i-impl" "$W/j-impl" "$W/k-impl/core/src"
+  pick fuzzing "$RS/impl-drift/lib.rs" > "$W/i-impl/lib.rs"; run i rust "$W/i-impl" "$RS/fuzz"; refused i "crate diff_risk: only in the fuzz build: "
+  pick debug_assertions "$RS/impl-drift/lib.rs" | sed 's|^    match op % 4 {|    debug_assert!(s.pos <= s.limit);\n    match op % 4 {|' > "$W/j-impl/lib.rs"
+  grep -q 'debug_assert!' "$W/j-impl/lib.rs" || r+="(j) setup: the line was not added; "
+  run j rust "$W/j-impl" "$RS/fuzz"; passed j
+  cp "$W/i-impl/lib.rs" "$W/k-impl/core/src/lib.rs"; echo 'pub use core_step::*;' > "$W/k-impl/lib.rs"; cp -r "$RS/fuzz" "$W/k-fuzz"
+  printf '[package]\nname = "core_step"\nversion = "0.0.0"\nedition = "2021"\n' > "$W/k-impl/core/Cargo.toml"
+  sed -i 's|^libfuzzer-sys = .*|&\ncore_step = { path = "../k-impl/core" }|' "$W/k-fuzz/Cargo.toml"
+  python3 -I - "$W/k-fuzz/Cargo.lock" <<'X' || r+="(k) setup: Cargo.lock has another form; "
+import sys
+p = sys.argv[1]; s = open(p).read(); a = 'name = "risk-limit-fuzz"\nversion = "0.0.0"\ndependencies = [\n'
+assert s.count(a) == 1
+head, *packages = s.replace(a, a + ' "core_step",\n').rstrip("\n").split("\n\n[[package]]\n")
+packages = sorted(packages + ['name = "core_step"\nversion = "0.0.0"'])   # as cargo writes it: the jail's fuzz directory is read-only
+open(p, "w").write("\n\n[[package]]\n".join([head, *packages]) + "\n")
+X
+  run k rust "$W/k-impl" "$W/k-fuzz"; refused k "crate core_step: only in the fuzz build: "
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i, j, k) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (i), (j), (k): no Rust toolchain"; fi
+# The check of words passes every planted file: what is refused above, only the compiler sees.
+out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclude "$W/none" --vendored "$W/none" 2>&1); rw=$?
+[ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
+if [ -z "$r" ]; then
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation; (g) no list of compile commands: ERROR; PASS: (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
+else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi

@@ -210,7 +210,7 @@ before this repository's single root commit.
 | `fuzz/diff_oracle_template.cpp` | Reusable differential fuzzer (Module 5) |
 | `fuzz/LeanOracle.cmake` | `lean_oracle_library()` and `add_diff_fuzzer()` CMake functions |
 | `fuzz/run_fuzz.sh` | COUPLE stage: lock check, oracle build, corpus replay, campaign, corpus merge |
-| `fuzz/go/`, `fuzz/jvm/`, `fuzz/js/`, `fuzz/rust/`, `fuzz/python/`, `fuzz/evm/` | The harness-owned part of each language's fuzz lane; `fuzz/check_fuzz_only.py` refuses code that only the fuzz build would contain |
+| `fuzz/go/`, `fuzz/jvm/`, `fuzz/js/`, `fuzz/rust/`, `fuzz/python/`, `fuzz/evm/` | The harness-owned part of each language's fuzz lane; `fuzz/check_fuzz_only.py` and `fuzz/check_expansion.py` refuse code that only the fuzz build would contain |
 | `fuzz/worker/` | Multi-worker campaigns: the worker runner, shared-host guards, batch merge rules, the copy-back check |
 | `fuzz/tron-tvm/` | The TRON-TVM reference executor: java-tron driver, Python client, contract coverage, chain-parameter profiles |
 | `examples/token-faucet-tron-tvm/` | A capped TRC-10 faucet contract on the TRON-TVM reference, with drift control |
