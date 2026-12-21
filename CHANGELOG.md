@@ -32,9 +32,11 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   lists the configure step writes are kept where the build cannot write, and the harness links the fuzz target itself, with
   its own dependency file; the campaign runs that binary. If that link took, from the run directory or the project's
   directories, an object or other input that no kept compile command made (the oracle's archive aside), or if the harness
-  cannot link the target, every file counts as read. More than one link line or `link.d` of the target is ERROR. Not seen:
+  cannot link the target (the line is not one command, names `$ORIGIN`, or fails where the harness links it), every file
+  counts as read. More than one link line or `link.d` of the target is ERROR, and so is a build that configured again (the
+  lists it compiled with differ from the kept ones). Not seen:
   an object that a later build step overwrites (see docs/LANGUAGES.md). Other text files (CI files, Makefiles, documents,
-  files under `.git`) are read only when a source names them. Refused: code under a
+  files under `.git`) are read only when a source names them (under `.git`: by a path through it). Refused: code under a
   sanitizer test, under `cfg(fuzzing)`, or in the labels-only classify build. Such an implementation could pass the campaign
   and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**: the fuzz build has it on, a
   release build does not. `debug_assert!` stays allowed. So is a comment that names such a word, but not one that quotes a
@@ -61,16 +63,19 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
-- **The oracle is now out of the project's reach during the build.** Up to v0.4.2 the Lean oracle's archive was built by
-  a step of the project's CMake build, with the oracle copy and the oracle's shared object writable to every later step of
-  the build: a configure or build step, a Rust build script run by cargo, or TON-TVM's Fift assembly of the contract
+- **The project's build steps can no longer change the oracle's files.** Up to v0.4.2 the Lean oracle's archive was built
+  by a step of the project's CMake build, with the oracle copy and the oracle's shared object writable to every later step
+  of the build: a configure or build step, a Rust build script run by cargo, or TON-TVM's Fift assembly of the contract
   could have changed the oracle the campaign compares against. Under v0.4.2's threat model (the implementation is not
-  adversarial, the binding is trusted) an honest project does not reach this; it matters once the implementation is
-  untrusted, which is where v0.4.3 starts. Now the harness builds the archive itself before any step of the project and
-  records its sha256; it records every shared object the oracle's build makes before any step that runs implementation
-  code (cargo); both are read-only in every later jail, and both digests are checked after the build, before any input
-  runs (fuzz.json `oracle_build`). Fift runs in a jail that can write only its own output. The binaries and wrappers that
-  hold or load the oracle are read-only while the campaign runs (control c175 (ab), (ac)).
+  adversarial, the binding is trusted) an honest project does not reach this. Now the harness builds the archive itself
+  from a fresh copy of the locked files before any step of the project, and records its sha256; it records every shared
+  object the oracle's build makes (and its links) before any step that runs implementation code (cargo); both are
+  read-only in every later jail, and both digests are checked after the build, before any input runs (fuzz.json
+  `oracle_build`). Fift runs in a jail that can write only its own output. The fuzz binary (C and C++: the one the harness
+  linked; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is checked before
+  any input runs and again at the verdict (fuzz.json `binary_sha256`). What this covers is the files: code of the
+  implementation that is linked into the fuzz process, or runs inside it, is not defended against (see "Threat model of
+  the coupling" in docs/LANGUAGES.md; control c175 (ab), (ac), (ad)).
 - The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
   controls can run in it; before, they stopped at once for a missing toolchain.
 - `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and

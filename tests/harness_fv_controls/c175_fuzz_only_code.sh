@@ -38,7 +38,11 @@
 # (a) is refused by the expansion check instead. Without the check of the link's inputs: (u) PASSes. With every text file read by every rule, .git
 # included, as v0.4.3's first candidate did: (v) is refused. Without the __x__ spelling: (i) misses c11.hpp. With .git never
 # read (v0.4.3's second candidate): (i) misses .git/c13.h. On the second candidate: (w), (x), (y), (aa), (ab) PASS and
-# (z) is not ERROR. Without the read-only oracle copy: (ab) is ERROR by the digest; without both: (ab) PASSes.
+# (z) is not ERROR. Without the read-only oracle copy: (ab) is ERROR by the digest; without both: (ab) PASSes, and so does
+# (ac) without the read-only shared object and its digest. Without the read-only binary and its digest: (ad) PASSes with a
+# binary that is not the recorded one. Without the comparison of the kept lists after the build: (ae) PASSes. With -x read
+# but not --language: (af) PASSes. On the third candidate: (i) refuses .git/logs/refs/heads/main and the
+# assembly source's line markers.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
 set -uo pipefail
@@ -177,8 +181,55 @@ add_custom_command(TARGET diff_transfer PRE_LINK
   COMMAND_EXPAND_LISTS)
 EOF
 UNPIN=1 run ab cpp "$CPP/impl" "$W/ab-fuzz"
-{ [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | test("fuzzer build failed|the oracle.s archive"))' "$j" > /dev/null 2>&1 \
-    && [ ! -s "$W/ab/campaign.log" ]; } || r+="(ab) exit $rc, $(said ab), want ERROR, the build failed or the oracle's archive named, nothing run; "
+{ [ $rc -eq 3 ] && [ ! -s "$W/ab/campaign.log" ] && { jq -e '.detail | test("the oracle.s archive")' "$j" > /dev/null 2>&1 \
+    || { jq -e '.detail | startswith("fuzzer build failed")' "$j" > /dev/null 2>&1 && grep -q 'Read-only file system' "$W/ab/fuzz.log"; }; }; } \
+  || r+="(ab) exit $rc, $(said ab), want ERROR, the oracle's archive named or its write refused (read-only file system), nothing run; "
+# (ad) a step of the classify build (after the harness's link) that appends a byte to the binary the harness linked: the
+# binary is read-only from its link on (the write is refused, the campaign runs the harness's binary) or, second lock, its
+# digest differs (ERROR). Wrong: a PASS whose binary is not the recorded one.
+cp -r "$CPP/fuzz" "$W/ad-fuzz"; cat >> "$W/ad-fuzz/CMakeLists.txt" <<'EOF'
+add_custom_target(c175ad COMMAND sh -c "[ ! -d '${CMAKE_BINARY_DIR}/../link' ] || printf 'x' >> '${CMAKE_BINARY_DIR}/../link/diff_transfer'" VERBATIM)
+add_dependencies(diff_transfer_classify c175ad)
+EOF
+UNPIN=1 run ad cpp "$CPP/impl" "$W/ad-fuzz"
+if [ $rc -eq 3 ]; then jq -e '.detail | test("the fuzz binary .* is not the one the build made")' "$j" > /dev/null 2>&1 || r+="(ad) exit 3, $(said ad), want the fuzz binary named; "
+elif [ $rc -eq 0 ]; then
+  { [ "$(sha256sum < "$W/ad/link/diff_transfer" | cut -d' ' -f1)" = "$(jq -r .link.binary_sha256 "$j")" ] && grep -q 'Read-only file system' "$W/ad/build-classify.log"; } \
+    || r+="(ad) PASS, but the binary is not the recorded one or its write was not refused; "
+else r+="(ad) exit $rc, $(said ad), want ERROR naming the fuzz binary, or PASS with the write refused; "; fi
+# (ae) a configure dependency dated in the future (regeneration switched on, should the harness ever suppress it): the build
+# configures again and compiles with a definition the kept commands lack. ERROR, the build re-configured.
+cp -r "$CPP/fuzz" "$W/ae-fuzz"; cat >> "$W/ae-fuzz/CMakeLists.txt" <<'EOF'
+set(CMAKE_SUPPRESS_REGENERATION OFF CACHE BOOL "" FORCE)
+set(CMAKE_SUPPRESS_REGENERATION OFF)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/c175ae.stamp")
+if(EXISTS "${CMAKE_CURRENT_BINARY_DIR}/c175ae.stamp")
+  target_compile_definitions(diff_transfer PRIVATE C175AE_SECOND=1)
+endif()
+execute_process(COMMAND touch -d "tomorrow" "${CMAKE_CURRENT_BINARY_DIR}/c175ae.stamp")
+EOF
+UNPIN=1 run ae cpp "$CPP/impl" "$W/ae-fuzz"
+{ [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("the build re-configured"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/ae/campaign.log" ]; } \
+  || r+="(ae) exit $rc, $(said ae), want ERROR, the build re-configured; "
+grep -q C175AE_SECOND "$W/ae/build/compile_commands.json" 2>/dev/null || r+="(ae) setup: the build did not configure again; "
+# (af) as (w), a .s file compiled as C++ (CMake told to spell it --language=c++), whose sanitizer test only a macro spells:
+# the check of words finds nothing, the expansion check refuses it.
+cp -r "$W/r-impl" "$W/af-impl"; printf '#define C175_CAT(a, b) a##b
+#define C175_F(x) __has_feature(x)
+#if C175_F(C175_CAT(address_, sanitizer))
+int c175af_sanitized = 1;
+#endif
+int c175af(void) { return 0; }
+' > "$W/af-impl/c175af.s"; rm -rf "$W/af-impl/other"
+cp -r "$CPP/fuzz" "$W/af-fuzz"; cat >> "$W/af-fuzz/CMakeLists.txt" <<'EOF'
+set(CMAKE_CXX_COMPILE_OPTIONS_EXPLICIT_LANGUAGE "--language=c++")
+set_source_files_properties("${IMPL_DIR}/c175af.s" PROPERTIES LANGUAGE CXX)
+target_sources(diff_transfer PRIVATE "${IMPL_DIR}/c175af.s")
+EOF
+UNPIN=1 run af cpp "$W/af-impl" "$W/af-fuzz"
+{ [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("expansion check: ") and contains("c175af.s"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/af/campaign.log" ]; } \
+  || r+="(af) exit $rc, $(said af), want ERROR, the expansion check naming c175af.s; "
+grep -qs -- '--language=c++' "$W/af/kept/compile_commands.json" || r+="(af) setup: no --language=c++ in the kept compile commands; "
 cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"
 run k go "$ROOT/examples/risk-limit-go/impl" "$W/k-fuzz"; refused k "k-fuzz/binding.hpp:$(line "$W/k-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
 cp -r "$ROOT/examples/risk-limit-evm/fuzz" "$W/l-fuzz"; printf '\n#[cfg(fv_classify)]\npub const C175_ONLY_HERE: u8 = 1;\n' >> "$W/l-fuzz/fuzz_targets/diff_risk.rs"
@@ -207,8 +258,9 @@ if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   sed -i 's|^    println!("cargo:rerun-if-env-changed=FV_ORACLE_LIB");$|&\n    { use std::io::Write; std::fs::OpenOptions::new().append(true).open(format!("{lib_dir}/lib{lib}.so")).unwrap().write_all(b"\\0").unwrap(); }|' "$W/ac-fuzz/build.rs"
   grep -q 'append(true)' "$W/ac-fuzz/build.rs" || r+="(ac) setup: the build script was not changed; "
   UNPIN=1 run ac rust "$RS/impl" "$W/ac-fuzz"
-  { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | test("fuzzer build failed|the oracle.s shared object"))' "$j" > /dev/null 2>&1 \
-      && [ ! -s "$W/ac/campaign.log" ]; } || r+="(ac) exit $rc, $(said ac), want ERROR, the build failed or the oracle's shared object named, nothing run; "
+  { [ $rc -eq 3 ] && [ ! -s "$W/ac/campaign.log" ] && { jq -e '.detail | test("the oracle.s shared object")' "$j" > /dev/null 2>&1 \
+      || { jq -e '.detail | startswith("fuzzer build failed")' "$j" > /dev/null 2>&1 && grep -q 'Read-only file system' "$W/ac/fuzz.log"; }; }; } \
+    || r+="(ac) exit $rc, $(said ac), want ERROR, the oracle's shared object named or its write refused (read-only file system), nothing run; "
   jq -e '.oracle_build.shared | length >= 1 and all(.[]; test("^[0-9a-f]{64}$"))' "$W/v/fuzz.json" > /dev/null 2>&1 \
     || r+="(v) the record does not give the digest of the oracle's shared object: $(jq -c .oracle_build "$W/v/fuzz.json" 2>/dev/null | cut -c1-200); "
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(b, c, e, h, v, ac) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
@@ -242,6 +294,7 @@ printf '#if __has_feature(__address_sanitizer__) || __has_feature(__thread_sanit
 printf '#line 5 "x.y"\n# 7 "/usr/include/x.h" 1 3\n/*\n # 1 thing\n*/\nconst char* s = R"(\n# 1 "x.h" 1\n)";\n' > "$T/c10.hpp"
 mkdir -p "$T/.git/logs"; printf 'include!(".git/c13.h");\n' > "$T/c13.rs"; printf '#[cfg(fuzzing)] mod y {}\n' > "$T/.git/c13.h"   # .git: read when named
 printf 'commit: fix an address_sanitizer report\n' > "$T/.git/logs/HEAD"   # not named: not read
+mkdir -p "$T/.git/logs/refs/heads"; printf 'commit: drop the cfg(debug_assertions) branch\n' > "$T/.git/logs/refs/heads/main"   # "main" is a word of b.rs: not a path
 printf '#include "c6.cmake"\n#include "c\\\n6.rs"\n#include "c6.txt"\n#include "corpus/%s\\\n%s"\n' "${SK:0:9}" "${SK:9}" > "$T/c6.hpp"
 printf '#if __SANITIZE_F__\n' > "$T/c6.cmake"; printf '#if __SANITIZE_G__\n' > "$T/c6.rs"; printf '#if __SANIT\\\nIZE_H__\n' > "$T/c6.txt"; cp "$T/c6.cmake" "$T/c7.cmake"
 printf 'include!("c8.h"); include!("corpus/\\\n   w2-crash-%s");\n' "$SK" > "$T/c8.rs"; printf '#[cfg(fuzzing)] mod x {}\n' > "$T/c8.h"
@@ -269,6 +322,14 @@ want+="t/c10.hpp:2:alinemarker(#1\"file\") t/c10.hpp:7:alinemarker(#1\"file\") t
 want+="t/c6.hpp:5:corpusfile$SK t/c6.cmake:1:__SANITIZE_F__ t/c6.rs:1:__SANITIZE_G__ t/c6.txt:1:__SANITIZE_H__ t/c8.rs:1:corpusfile$SK t/c8.h:1:fuzzing t/.git/c13.h:1:fuzzing "
 want=$(tr ' ' '\n' <<< "$want" | grep . | LC_ALL=C sort | tr '\n' ' ')
 [ "$got" = "$want" ] || r+="(i) not as expected: $(comm -3 <(tr ' ' '\n' <<< "$got" | LC_ALL=C sort) <(tr ' ' '\n' <<< "$want" | LC_ALL=C sort) | tr -s '\t\n' ' ' | cut -c1-300); "
+# (i) a source assembled without preprocessing: its GCC line markers are comments (not refused); compiled as C, they are
+mkdir -p "$W/ta"; printf '\t.text\n# 3 "fast.c" 1\n\tnop\n# 0 "" 2\n' > "$W/ta/fast.s"
+for as in '"assembled": ["'"$W/ta/fast.s"'"]' '"assembled": []'; do
+  printf '{"every_file_read": null, "read": ["%s"], "sources": ["%s"], %s}' "$W/ta/fast.s" "$W/ta/fast.s" "$as" > "$W/ta.json"
+  got=$(python3 -I "$K" --read-set "$W/ta.json" "$W/ta" 2>&1 | cut -d: -f1-3 | tr -d ' ' | tr '\n' ' ')
+  case "$as" in *'[]'*) want='ta/fast.s:2:alinemarker(#1"file") ta/fast.s:4:alinemarker(#1"file") ' ;; *) want="" ;; esac
+  [ "$got" = "$want" ] || r+="(i) the assembly source ($as): got [$got], want [$want]; "
+done
 # (j) the shipped sources
 dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
 out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "

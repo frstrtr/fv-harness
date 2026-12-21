@@ -548,12 +548,19 @@ if [ "$draft" -eq 1 ]; then
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
 SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
+BIN_SHA=""; BIN_CHECKED=""   # the fuzz binary's digest once it is locked (bin_locked), and verdict()'s check of it
 JVM_CHECKED=""; JVM_DIGESTS_START=""   # --lang jvm: the same for the JVM's toolchains, classes, bridge and oracle
 declare -gA JVM_BOUND=()   # --lang jvm: each read-only input as written -> the resolved path it is bound (and digested) at
 JS_NM=""; JS_ND=""; JS_JZ=""   # --lang js: the run's Jazzer.js node_modules (in RUN/js/jz) and the Node.js tree, checked again by verdict()
 JS_DIG=(); JS_DIGESTS_START=""   # --lang js: "name path" of the bridge, oracle, Lean runtime and wrappers; their digests at the start
 js_digests() { local e; for e in ${JS_DIG[@]+"${JS_DIG[@]}"}; do echo "${e%% *} $(sha256sum < "${e#* }" 2>/dev/null | cut -d' ' -f1)"; done; }
 verdict() { # verdict EXIT VERDICT DETAIL
+  # The fuzz binary again: what fuzz.json records (link.binary_sha256, binary_sha256) must be what the campaign ran.
+  if [ -n "$BIN_SHA" ] && [ -z "$BIN_CHECKED" ]; then
+    BIN_CHECKED=1
+    [ "$(sha256sum < "$BIN" 2> /dev/null | cut -d' ' -f1)" = "$BIN_SHA" ] \
+      || set -- 3 ERROR "the fuzz binary $BIN is not the one the build made (sha256 changed); not coupled"
+  fi
   # The sources again: what fuzz.json records must be what was built and run.
   if [ -n "${SRC_JSON_START:-}" ] && [ -z "$SRC_CHECKED" ]; then
     SRC_CHECKED=1; local jnow
@@ -616,12 +623,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -699,6 +706,8 @@ if [ -n "${FV_TEST_HOOK_ORACLE_EDIT:-}" ]; then   # controls only (recorded in t
   [ -f "$he" ] && [ ! -L "$he" ] || verdict 3 ERROR "FV_TEST_HOOK_ORACLE_EDIT names no regular file in the project"
   echo "-- edited after the lock check (test hook)" >> "$he"
 fi
+# Never an earlier run's copy (its .lake could hold archives built while the copy was writable to that run's project).
+rm -rf -- "${RUN:?}/oracle_project" && [ ! -e "$RUN/oracle_project" ] || verdict 3 ERROR "cannot remove the previous run's $RUN/oracle_project"
 mkdir -p "$RUN/oracle_project"
 (cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
 (cd "$RUN/oracle_project" && sha256sum --check --quiet --strict "$lockc") >> "$LOG" 2>&1 \
@@ -718,7 +727,7 @@ if os.path.isfile(os.path.join(d, "lakefile.toml")):
         names = [l.get("name") for l in tomllib.load(f).get("lean_lib", [])]
 else:
     with open(os.path.join(d, "lakefile.lean"), encoding="utf-8") as f:
-        names = [a or b for a, b in re.findall(r"^\s*lean_lib\s+(?:\u00ab([^\u00bb]+)\u00bb|([A-Za-z_][\w.]*))", f.read(), re.M)]
+        names = [a or b for a, b in re.findall(r"^\s*(?:@\[[^\]\n]*\]\s*)?lean_lib\s+(?:\u00ab([^\u00bb]+)\u00bb|([A-Za-z_][\w.]*))", f.read(), re.M)]
 print("\n".join(n for n in names if isinstance(n, str) and re.fullmatch(r"[A-Za-z_][\w.]*", n)))
 PYL
 }
@@ -737,24 +746,29 @@ fi
 FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$RUN/oracle_project"; export FV_JAIL_RO_LAST
 # The shared oracle (lean_oracle_shared: rust, evm, python, TRON-TVM, TON-TVM, JVM, JS): every shared object that the
 # oracle's CMake build made, recorded right after that build and before any step that runs implementation code (cargo and
-# the build scripts it runs), and read-only in every later jail; oracle_unchanged checks it too.
+# the build scripts it runs), and read-only in every later jail; oracle_unchanged checks it too. A versioned object
+# (lib.so -> lib.so.1 -> lib.so.1.0) is recorded with its links: each link by its target ("-> TARGET"), which
+# oracle_unchanged reads again (a link cannot be bound read-only; repointing it is ERROR).
 ORACLE_SO_JSON='{}'
 oracle_so_kept() {
-  local f
+  local f v
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    ORACLE_SO_JSON=$(jq -c --arg k "${f#"$RUN"/}" --arg s "$(sha256sum < "$f" | cut -d' ' -f1)" '. + {($k): $s}' <<< "$ORACLE_SO_JSON")
-    FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$f"
-  done < <(find "$RUN/build" -name '*.so' -type f 2> /dev/null | LC_ALL=C sort)
+    if [ -L "$f" ]; then v="-> $(readlink -- "$f")"; else v=$(sha256sum < "$f" | cut -d' ' -f1); FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$f"; fi
+    ORACLE_SO_JSON=$(jq -c --arg k "${f#"$RUN"/}" --arg s "$v" '. + {($k): $s}' <<< "$ORACLE_SO_JSON")
+  done < <(find "$RUN/build" \( -name '*.so' -o -name '*.so.*' \) \( -type f -o -type l \) 2> /dev/null | LC_ALL=C sort)
   export FV_JAIL_RO_LAST
 }
+so_now() { if [ -L "$1" ]; then echo "-> $(readlink -- "$1")"; else sha256sum < "$1" 2> /dev/null | cut -d' ' -f1; fi; }
 oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them;
   # every shared object the oracle's build made, as recorded
   local oa k now=()
   for k in $(jq -r 'keys[]' <<< "$ORACLE_SO_JSON"); do
-    [ "$(sha256sum < "$RUN/$k" 2> /dev/null | cut -d' ' -f1)" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_SO_JSON")" ] \
-      || verdict 3 ERROR "the oracle's shared object $k is not the one its build made (sha256 changed); not coupled"
+    [ "$(so_now "$RUN/$k")" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_SO_JSON")" ] \
+      || verdict 3 ERROR "the oracle's shared object $k is not the one its build made (sha256 or link target changed); not coupled"
   done
+  [ -z "$BIN_SHA" ] || [ "$(sha256sum < "$BIN" 2> /dev/null | cut -d' ' -f1)" = "$BIN_SHA" ] \
+    || verdict 3 ERROR "the fuzz binary $BIN is not the one the build made (sha256 changed); not coupled"
   while IFS= read -r oa; do [ -n "$oa" ] && now+=("${oa##*/}"); done < <(oracle_archives)
   for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do
     [ "$(sha256sum < "$RUN/oracle_project/.lake/build/lib/$k" 2> /dev/null | cut -d' ' -f1)" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_BUILD_JSON")" ] \
@@ -762,6 +776,12 @@ oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it 
   done
   [ "${#now[@]}" -eq "$(jq length <<< "$ORACLE_BUILD_JSON")" ] \
     || verdict 3 ERROR "the oracle's build directory holds an archive the harness did not build: ${now[*]}; not coupled"
+}
+# The fuzz binary, once built (cpp: linked by the harness; rust, evm: cargo's), read-only in every later jail before any
+# other step of the project runs (the classify build), its digest recorded; oracle_unchanged and verdict() compare it.
+bin_locked() {
+  [ -f "$BIN" ] && [ ! -L "$BIN" ] || verdict 3 ERROR "the fuzz binary $BIN is not a regular file"
+  BIN_SHA=$(sha256sum < "$BIN" | cut -d' ' -f1); FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$BIN"; export FV_JAIL_RO_LAST
 }
 
 # 2. Build.
@@ -887,6 +907,22 @@ commands_kept() { # after the configure step, outside the jail; a list that is m
   [ "$n" -eq 1 ] && kept "$l" link.txt && printf '%s' "${l%/CMakeFiles/*}" > "$RUN/kept/link-dir"
   return 0
 }
+# The lists as the build used them: a re-configure during the build (a configure dependency newer than the generated
+# files: CMake's cmake_check_build_system runs the configure again in the build's jail) would compile with commands that
+# were never kept. A difference is ERROR. (Regeneration is not suppressed: CMake then writes no CMakeFiles/Makefile.cmake,
+# its list of the files it read, which the read set needs. A re-configure that writes the same lists changes nothing.)
+configured_unchanged() {
+  local d="" l
+  same() { { [ ! -e "$1" ] && [ ! -e "$2" ]; } || cmp -s -- "$1" "$2"; }   # neither there: the check that reads it says so
+  same "$RUN/kept/compile_commands.json" "$RUN/build/compile_commands.json" || d+="compile_commands.json "
+  same "$RUN/kept/Makefile.cmake" "$RUN/build/CMakeFiles/Makefile.cmake" || d+="CMakeFiles/Makefile.cmake "
+  l=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.txt" -type f)
+  if [ "$(grep -c . <<< "$l")" != "$(cat -- "$RUN/kept/link-count" 2> /dev/null)" ]; then d+="the link lines of $target "
+  elif [ -f "$RUN/kept/link-dir" ]; then
+    [ "$l" = "$(cat -- "$RUN/kept/link-dir")/CMakeFiles/$target.dir/link.txt" ] && same "$RUN/kept/link.txt" "$l" || d+="${l#"$RUN"/} "
+  fi
+  [ -z "$d" ] || verdict 3 ERROR "the build re-configured: ${d% } differ from the lists the configure step wrote (a configure dependency newer than the build, or regeneration switched back on)"
+}
 # The fuzz target, linked by the harness: the link line CMake configured (RUN/kept/link.txt, one command), with the harness's
 # own output and dependency file, in a jail of its own after the build (no process of the build is left: each jail is a
 # pid namespace that ends with its command), where RUN is read-only but for RUN/link. Every binary the verdict reads is this
@@ -947,7 +983,9 @@ case "$lang" in
            && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
+    configured_unchanged
     relink
+    bin_locked   # before the classify build: no later step of the project can replace what the campaign runs
     wr=(); IFS=: read -r -a jw <<< "$FV_JAIL_RW"; for w in "${jw[@]}"; do wr+=(--writable "$w"); done
     oa=(); for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do oa+=(--oracle-archive "$RUN/oracle_project/.lake/build/lib/$k"); done
     expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --cmake-list "$RUN/kept/Makefile.cmake" \
@@ -1203,6 +1241,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     fi
     BIN="$RUN/cargo-target/x86_64-unknown-linux-gnu/release/$target"
     [ -x "$BIN" ] || verdict 3 ERROR "cargo fuzz produced no binary at $BIN"
+    bin_locked   # before the classify build, whose build scripts run again
     # The labels-only classify binary: a separate build with --cfg fv_classify (never compares).
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ] && cargo_build "$RUN/cargo-target-classify" " --cfg fv_classify" >> "$RUN/build-classify.log" 2>&1 \
        && [ -x "$RUN/cargo-target-classify/x86_64-unknown-linux-gnu/release/$target" ]; then
@@ -1226,6 +1265,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
     oracle_so_kept
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
@@ -1339,6 +1379,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
     oracle_so_kept
     BIN="$RUN/fuzz-$target"
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap, and a
@@ -1505,6 +1546,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
     oracle_so_kept
     BIN="$RUN/fuzz-$target"
     tenv() { printf 'FV_TON_TVM_EMULATOR=%q FV_TON_TVM_CONFIG=%q FV_TON_TVM_CONFIG_HASH=%q FV_TON_TVM_CODE=%q FV_TON_TVM_CODE_HASH=%q FV_TON_TVM_NOW=%q FV_TON_TVM_STATUS=%q' \
@@ -1579,6 +1621,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
     oracle_so_kept
     J="$RUN/jvm"; [ ! -e "$J" ] || { chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; }
     mkdir -p "$J/impl" "$J/driver" "$J/binding" "$J/home" "$J/cwd" "$J/reproducers"
@@ -1784,6 +1827,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
     oracle_so_kept
     capped_off clang -shared -fPIC -O2 -I"$nd/include/node" "$HERE/js/fv_oracle_napi.c" -ldl -o "$J/fv_oracle_napi.node" >> "$LOG" 2>&1 \
       || verdict 3 ERROR "the Node-API bridge did not build (see $LOG)"
@@ -1952,7 +1996,8 @@ keep_reproducers() { # a failing input joins the persisted corpus, so replay fai
 oracle_unchanged   # after every lane's build, before any input runs
 # From here no step builds: the binaries and wrappers that hold or load the oracle are read-only in every jail (the code
 # under test runs in them, and later processes, replays and the retention start from these files).
-for f in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do [ -f "$f" ] && FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$f"; done; export FV_JAIL_RO_LAST
+[ -n "$BIN_SHA" ] || [ ! -f "$BIN" ] || bin_locked
+[ -z "$BIN_CLS" ] || [ ! -f "$BIN_CLS" ] || { FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$BIN_CLS"; export FV_JAIL_RO_LAST; }
 CAP_BIN=capped_off; CAP_CLS=capped_off
 if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   for w in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do

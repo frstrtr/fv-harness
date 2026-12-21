@@ -3,15 +3,20 @@
 The Lean oracle is exported from the signed specification as **C ABI functions** (`@[export]`). It
 is built from the locked files only, as a static library (`lean_oracle_library`, plus a shared
 library `oracle_shared` for FFI users). The harness builds it itself (`lake build NAME:static` for every `lean_lib` of the
-lakefile), from the checked copy of the locked files, before any step of the project runs, and records each archive's
+lakefile), from a fresh, checked copy of the locked files (an earlier run's copy is removed first), before any step of the project runs, and records each archive's
 sha256 (fuzz.json `oracle_build`). From then on the copy is read-only in every jail: the project's configure and build
 cannot change the oracle's sources or its archive, and the archives are checked against their digests again after the
 build and before the harness links a C or C++ target; a difference, or an archive the harness did not build, is ERROR.
 The shared objects that the oracle's CMake build makes from that archive (rust, evm, python, TRON-TVM, TON-TVM, JVM, JS) are
 recorded the same way right after that build, before any step that runs implementation code (cargo and the build scripts
-it runs), are read-only in every later jail, and are checked before any input runs. TON-TVM's Fift, which runs the
-contract's assembler source, runs before that build in a jail that can write only its own output. While the campaign runs,
-the binaries and wrappers that hold or load the oracle are read-only too. Any language with a C FFI and a coverage-guided fuzzer can
+it runs), are read-only in every later jail, and are checked before any input runs; a versioned object's links are recorded
+by their targets and read again, and the object the binding names must be one regular file. TON-TVM's Fift, which runs the
+contract's assembler source, runs before that build in a jail that can write only its own output. The fuzz binary (C and
+C++: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
+checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
+while the campaign runs. All of this is about files: the project's build steps cannot change the oracle's files or the
+binary the campaign runs. Code of the implementation that is linked into the fuzz process, or runs inside it, can still
+choose what the binary calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.
@@ -728,7 +733,11 @@ function, by comparing the wrong fields, or, in Python or JavaScript, by monkeyp
 
 The implementation under test is assumed non-adversarial as well: in C++, Rust, Python, Java/Kotlin and JavaScript it
 runs inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too
-(a TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library).
+(a TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library). What the
+harness does defend is the oracle's files and the fuzz binary against the project's build steps (above). Code linked
+into the fuzz process can still choose which code the oracle's names reach: its own definitions of those names, a
+`--wrap` or `--defsym` from a library's usage requirements, a linker or response file of its own, or a change to memory
+at run time. No check of the link closes that; only an oracle in a separate process would.
 
 The harness-owned driver (`diff_oracle_template.cpp`, `fuzz/rust/fv_diff.rs`,
 `fuzz/python/fv_diff.py`, `fuzz/jvm/fv/FvDiff.java`, `fuzz/js/fv_diff.js`), the vendored-file pins and the run-time guards protect the **loop and
@@ -788,7 +797,8 @@ the build. Go has had its own check for the `libfuzzer` build tag (control c94).
 **In C and C++, only what the build read is judged.** An implementation directory may hold a whole source tree, of which the
 fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: the source of
 every kept compile command, whatever its suffix, and judged by the C rules (a `.s` file compiled as C or C++ through `-x`
-is expanded like any other; a real assembly file is listed and judged too); every file that the harness's own preprocessing
+or `--language` is expanded like any other; a real assembly file, assembled without preprocessing, is listed and its words
+are judged, while its line markers, which the assembler reads as comments, are not); every file that the harness's own preprocessing
 of those commands read (the expansion below, with `-MD`, in both expansions); and every file that CMake read while it
 configured (its own list, `CMakeFiles/Makefile.cmake`). It is wider than the build where `__has_include` only tests a file.
 A finding in any other file of the implementation directory is not refused; fuzz.json lists it under
@@ -800,10 +810,14 @@ The lists that the configure step writes (the compile commands, CMake's list and
 itself**: after the build, in a jail of its own (no process of the build is left, and the run directory is read-only but for
 its `link/` directory), it runs the kept link line with its own output and its own linker dependency file. That binary is the
 one the campaign, the replays and the retention run (fuzz.json `link`: `relinked`, `binary_sha256`); the labels-only classify
-binary stays as built. More than one link line, or more than one `link.d`, of the fuzz target is ERROR.
+binary stays as built. More than one link line, or more than one `link.d`, of the fuzz target is ERROR. After the build the
+lists it used are compared with the kept ones: a build that configured again with different results (CMake re-runs the
+configure step when a configure dependency is newer than the build) is ERROR.
 
 Every file counts as read, and `fuzz_only.every_file_read` says why, if the harness cannot link the target (the link line is
-not one plain command, or the configured build has none; the build's own binary then runs, and fuzz.json says so), or if
+not one plain command, or the configured build has none, or it names `$ORIGIN`, which resolves from where the output lies,
+or it fails where the harness links it: a linker without `--dependency-file`, an option that writes beside the build, which
+is read-only then; the build's own binary then runs, and fuzz.json says so), or if
 its link took, from the run directory (all of it writable during the build), the corpus or the implementation, fuzz and
 build directories, an object, an archive member or any other file that no kept compile command made (for example an object
 that a custom command compiles, wherever it writes it), except the oracle's archive under the oracle project's `.lake`; or

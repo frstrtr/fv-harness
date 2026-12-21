@@ -245,9 +245,10 @@ def language(path):
 def check(s, lang):
     """[(line, name)] of the text s read by the rules of lang."""
     odd = []
-    if lang == "c":
+    if lang in ("c", "asm"):   # asm: a source assembled without preprocessing, whose line markers are comments
         code, odd = c_code(s); hits = find_c(code); odd += quoted(s)
-        odd += [(n, LINE_MARKER) for n, x in [*enumerate(code.split("\n"), 1), *lines(marked(s))] if MARKS.match(x)]
+        if lang == "c":
+            odd += [(n, LINE_MARKER) for n, x in [*enumerate(code.split("\n"), 1), *lines(marked(s))] if MARKS.match(x)]
     elif lang == "rust":
         code = rust_code(s); hits = find_rust(code)
     elif lang == "cmake":
@@ -274,14 +275,15 @@ def read(path):
 
 def read_set(path):
     """The read set that check_expansion.py wrote (--read-out): the real paths (or None, and the reason every file counts),
-    and the sources of the kept compile commands, which are judged by the C rules whatever their suffix."""
+    the sources of the kept compile commands, which are judged by the C rules whatever their suffix, and those of them that
+    are assembled without preprocessing (their words are judged, not their line markers: the assembler reads them as comments)."""
     try:
         with open(path, encoding="utf-8") as f:
             r = json.load(f)
-        c = set(r["sources"])
-        return ((None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")) + (c,)
+        c, s = set(r["sources"]), set(r["assembled"])
+        return ((None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")) + (c, s)
     except (OSError, ValueError, KeyError, TypeError) as e:
-        return None, f"the read set cannot be read ({e})", set()
+        return None, f"the read set cannot be read ({e})", set(), set()
 
 
 def main():
@@ -293,7 +295,7 @@ def main():
     ap.add_argument("--not-read-out")
     ap.add_argument("dirs", nargs="+")
     a = ap.parse_args()
-    built, why_all, as_c = read_set(a.read_set) if a.read_set else (None, "", set())
+    built, why_all, as_c, asm = read_set(a.read_set) if a.read_set else (None, "", set(), set())
     if_read = {os.path.realpath(d) for d in a.if_read}
     ex, vendored = [os.path.realpath(e) for e in a.exclude], {os.path.realpath(v) for v in a.vendored}
     roots = {os.path.realpath(d) for d in a.dirs}
@@ -319,10 +321,16 @@ def main():
                 (docs if os.path.splitext(f)[1].lower() in DOC_EXT else files).append((root, p))
     # Sources first; any other text file (CI files, Makefiles, notes) only when a file read names it.
     todo, done, found, named = [(r, p, language(p)) for r, p in files if language(p) != "text"], set(), set(), {}   # named: {base name: the files}
-    todo += [(r, p, "c") for r, p in files + docs + git if p in as_c]   # a kept compile command's source, whatever its suffix
+    todo += [(r, p, "asm" if p in asm else "c") for r, p in files + docs + git if p in as_c]   # a kept compile command's source
     unread_by_build = set()   # where: files under an --if-read DIR that the build did not read
     for r, p in files + docs + git:
         named.setdefault(os.path.basename(p), []).append((r, p))
+    # A file under .git is followed only when the naming line spells a path through .git to it (an #include, include!,
+    # #[path] and the like), never on a bare word: every repository has HEAD, config, refs/heads/<branch> and logs.
+    through = {}
+    for r, p in git:
+        parts = os.path.relpath(p, r).split(os.sep); k = len(parts) - 1 - parts[::-1].index(".git") if ".git" in parts else 0
+        through[p] = "/".join([".git", *parts[k + 1:]]) if ".git" in parts else parts[-1]
     spaced = [b for b in named if re.search(BREAK, b)]
     while todo:
         root, p, lang = todo.pop(0)
@@ -344,7 +352,7 @@ def main():
             found |= {(where, n, f"corpus file {h}") for h in HEX40.findall(x) if h in skipped}
             for b in (set(re.split(BREAK, x)) & named.keys()) | {b for b in spaced if b in x}:
                 # read by its own rules, and by those of the language that names it (text is searched whole: nothing to add)
-                todo += [(r, q, k) for r, q in named[b]
+                todo += [(r, q, k) for r, q in named[b] if q not in through or through[q] in x
                          for k in {language(q), lang if lang in ("c", "rust") and language(q) != "text" else language(q)}]
     bad = [f"{w}:{n}: {name}: {why(name)}" for w, n, name in sorted(found) if w not in unread_by_build]
     if unread:

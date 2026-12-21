@@ -14,8 +14,8 @@ in both expansions and sees the name undefined, while any line that expands it, 
 one deeper: code that tests the include depth would differ, a false refusal, never a hidden one. The labels-only classify
 build is not expanded: a condition that a macro makes from FV_CLASSIFY_BUILD reaches only the labels, not the verdict.
 C mode also writes the read set for check_fuzz_only.py (--read-out FILE): every kept command's source (also listed as
-"sources", which are judged by the C rules whatever their suffix; a .s file is expanded when -x names C or C++, else only
-listed), every file that its own preprocessing read (clang -E -MD, in both expansions; wider than the build, for a
+"sources", which are judged by the C rules whatever their suffix; a .s file is expanded when -x or --language names C or
+C++, else only listed, and also as "assembled": its words are judged, not its line markers), every file that its own preprocessing read (clang -E -MD, in both expansions; wider than the build, for a
 __has_include reads nothing), and every file CMake read while it configured (--cmake-list, a kept copy).
 Every file counts as read instead ("every_file_read" names why) if the harness's own link of the fuzz target (link mode;
 --link-deps, its dependency file) could not run (--link-why), or took an object, a member of an archive, or another input
@@ -148,11 +148,13 @@ def release_c(args, template, shims):
 
 
 def language_x(args):
-    """The language that -x names last before the source (-x c, -xc), or None."""
+    """The language that -x names last before the source (-x c, -xc, --language c, --language=c), or None."""
     x = None
     for i, a in enumerate(args):
-        if a == "-x" and i + 1 < len(args):
+        if a in ("-x", "--language") and i + 1 < len(args):
             x = args[i + 1]
+        elif a.startswith("--language="):
+            x = a[len("--language="):]
         elif a.startswith("-x") and len(a) > 2:
             x = a[2:]
     return x if x not in (None, "none", "assembler") else None
@@ -289,12 +291,12 @@ def c_mode(a):
     tmp = tempfile.mkdtemp(prefix="read-", dir=os.path.dirname(os.path.abspath(a.read_out))) if a.read_out else None
     shims = tempfile.mkdtemp(prefix="shim-")   # the jail's own /tmp: the kept lists lie in a directory it cannot write
     try:
-        return c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims)
+        return c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, set())
     finally:
         shutil.rmtree(shims, ignore_errors=True)
 
 
-def c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims):
+def c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, assembled):
     for c in commands:
         args, cwd, src = c.get("arguments") or shlex.split(c["command"]), c["directory"], c["file"]
         made_ = c.get("output") or next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "-o"), None)
@@ -303,7 +305,8 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
         rs = os.path.realpath(os.path.join(cwd, src))
         sources.add(rs)   # every kept command's source: read, and judged by the C rules whatever its suffix
         if src.lower().endswith(".s") and not src.endswith(".S") and not language_x(args):   # assembly: not preprocessed
-            made.add(os.path.realpath(os.path.join(cwd, made_))); read.add(rs); continue
+            made.add(os.path.realpath(os.path.join(cwd, made_))); read.add(rs)
+            assembled.add(rs); continue
         fuzz = plain(args)
         try:
             tpl = os.path.basename(src) == TEMPLATE and (rs in vendored or not inside(rs, own))
@@ -338,7 +341,8 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
         elif not why:
             why = "no list of the files CMake read"
         with open(a.read_out, "w", encoding="utf-8") as f:
-            json.dump({"every_file_read": why or None, "read": sorted(read), "sources": sorted(sources)}, f)
+            json.dump({"every_file_read": why or None, "read": sorted(read), "sources": sorted(sources),
+                       "assembled": sorted(assembled)}, f)
     print("\n".join(found) if found else f"{seen} source(s) expanded twice, {lines} line(s) of the project's own code, no difference")
     return 1 if found else 0
 
@@ -351,7 +355,9 @@ SHELL_WORDS = {";", "&&", "||", "|", "&", ">", ">>", "<", "2>", "2>&1", "(", ")"
 def link_mode(a):
     """Runs the link line that CMake configured (a copy of the target's link.txt, kept where the build cannot write) in
     --link-dir, with the harness's own output (--out) and dependency file (--link-deps). Exit 0: linked; 3 and one line:
-    the line is not one command this can run, so every file counts as read; 2: the link failed."""
+    the line is not one command this can run, or the link that it runs fails (a linker without --dependency-file, an option
+    that writes beside the build, which is read-only here), so the build's own binary is used and every file counts as
+    read. A line that names $ORIGIN (a run path found from where the output lies) is not run here, for the same reason."""
     try:
         with open(a.link_txt, encoding="utf-8", errors="surrogateescape") as f:
             todo = [x for x in f.read().splitlines() if x.strip()]
@@ -365,6 +371,8 @@ def link_mode(a):
         print(f"the configured link line cannot be split into words: {e}"); return 3
     if not args or any(w in SHELL_WORDS or "`" in w or "$(" in w for w in args):
         print("the configured link line is not one plain command"); return 3
+    if any("$ORIGIN" in w or "${ORIGIN}" in w for w in args):
+        print("the configured link line names $ORIGIN, which the binary resolves from where it lies"); return 3
     out, i = [], 0
     while i < len(args):
         w = args[i]
@@ -378,7 +386,8 @@ def link_mode(a):
     out += ["-o", a.out, "-Xlinker", f"--dependency-file={a.link_deps}"]
     p = subprocess.run(out, cwd=a.link_dir, stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr)
     if p.returncode or not os.path.isfile(a.out) or not os.path.isfile(a.link_deps):
-        print(f"the harness's link of the fuzz target failed (exit {p.returncode})", file=sys.stderr); return 2
+        print(f"the configured link line fails where the harness links it (exit {p.returncode}"
+              f"{'' if p.returncode else ', no output or no dependency file'})"); return 3
     return 0
 
 
