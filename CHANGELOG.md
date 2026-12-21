@@ -28,12 +28,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   c175): before the build, except a C or C++ implementation, which is judged after it by the files the build read (as the
   harness's own preprocessing of each compile command reads them, and CMake's list). An implementation directory may hold a
   whole source tree; a finding in a file the build did not read is listed in fuzz.json (`fuzz_only.not_compiled`) and in
-  the receipt, not refused. Every kept compile command's source is read and judged by the C rules, whatever its suffix. The
+  the receipt, not refused. Every kept compile command's source, and every file that a C or C++ unit's preprocessing read,
+  is read and judged by the C rules, whatever its suffix (an assembly source that only the assembler reads: by its words,
+  not its line markers). The
   lists the configure step writes are kept where the build cannot write, and the harness links the fuzz target itself, with
-  its own dependency file; the campaign runs that binary. If that link took, from the run directory or the project's
-  directories, an object or other input that no kept compile command made (the oracle's archive aside), or if the harness
-  cannot link the target (the line is not one command, names `$ORIGIN`, or fails where the harness links it), every file
-  counts as read. More than one link line or `link.d` of the target is ERROR, and so is a build that configured again (the
+  its own dependency file; the campaign runs that binary, or, when the harness cannot link the target (the line is not one
+  command, names `$ORIGIN`, or fails where the harness links it), the build's own binary, with every file counted as read
+  (fuzz.json `link.relinked` false). If that link took, from the run directory or the project's
+  directories, an object or other input that no kept compile command made (the oracle's archive aside), every file counts
+  as read too. More than one link line or `link.d` of the target is ERROR, and so is a build that configured again (the
   lists it compiled with differ from the kept ones). Not seen:
   an object that a later build step overwrites (see docs/LANGUAGES.md). Other text files (CI files, Makefiles, documents,
   files under `.git`) are read only when a source names them (under `.git`: by a path through it). Refused: code under a
@@ -73,8 +76,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   read-only in every later jail, and both digests are checked after the build, before any input runs (fuzz.json
   `oracle_build`). Fift runs in a jail that can write only its own output. The fuzz binary (C and C++: the one the harness
   linked; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is checked before
-  any input runs and again at the verdict (fuzz.json `binary_sha256`). What this covers is the files: code of the
-  implementation that is linked into the fuzz process, or runs inside it, is not defended against (see "Threat model of
+  any input runs and again at the verdict (fuzz.json `binary_sha256`). What this covers is the files: once the fuzz binary
+  is made, no later step of the project can change it, or the oracle's files, unseen. Where the build itself makes the
+  binary (Rust and EVM, and C and C++ when the harness falls back to the build's own), that build's steps run around it
+  and, like code of the implementation that is linked into the fuzz process or runs inside it, are not defended against (see "Threat model of
   the coupling" in docs/LANGUAGES.md; control c175 (ab), (ac), (ad)).
 - The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
   controls can run in it; before, they stopped at once for a missing toolchain.

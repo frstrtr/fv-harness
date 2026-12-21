@@ -41,7 +41,8 @@
 # (z) is not ERROR. Without the read-only oracle copy: (ab) is ERROR by the digest; without both: (ab) PASSes, and so does
 # (ac) without the read-only shared object and its digest. Without the read-only binary and its digest: (ad) PASSes with a
 # binary that is not the recorded one. Without the comparison of the kept lists after the build: (ae) PASSes. With -x read
-# but not --language: (af) PASSes. On the third candidate: (i) refuses .git/logs/refs/heads/main and the
+# but not --language: (af) PASSes. With every assembled source judged without line markers, even one a C++ unit includes
+# (the fourth candidate): (ag) PASSes. On the third candidate: (i) refuses .git/logs/refs/heads/main and the
 # assembly source's line markers.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
@@ -230,6 +231,38 @@ UNPIN=1 run af cpp "$W/af-impl" "$W/af-fuzz"
 { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("expansion check: ") and contains("c175af.s"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/af/campaign.log" ]; } \
   || r+="(af) exit $rc, $(said af), want ERROR, the expansion check naming c175af.s; "
 grep -qs -- '--language=c++' "$W/af/kept/compile_commands.json" || r+="(af) setup: no --language=c++ in the kept compile commands; "
+# (ag) a .s with a kept command of its own (assembled) that a C++ unit also includes: as C it hides a sanitizer test under a
+# GNU line marker naming a system header (which the expansion does not count as the project's own), while the assembler
+# skips it (.if 0). Refused: a file that C or C++ preprocessing read is judged by the C rules, line markers included.
+# (ah) its honest twin: a .s as GCC -S writes it, line markers included, that no C unit includes: PASS.
+cp -r "$W/r-impl" "$W/ag-impl"; rm -rf "$W/ag-impl/other"; printf '#if 0
+.if 0
+#endif
+#define C175AG_C(a, b) a##b
+#define C175AG_F(x) __has_feature(x)
+# 1 "/usr/include/stdio.h" 1 3
+#if C175AG_F(C175AG_C(address_, sanitizer))
+static int c175ag_fuzz = 1;
+#endif
+# 10 "c175ag.s" 2
+#if 0
+.endif
+#endif
+' > "$W/ag-impl/c175ag.s"; sed -i '1i #include "c175ag.s"' "$W/ag-impl/ledger.hpp"
+grep -q c175ag "$W/ag-impl/ledger.hpp" || r+="(ag) setup: the include was not added; "
+cp -r "$CPP/fuzz" "$W/ag-fuzz"; cat >> "$W/ag-fuzz/CMakeLists.txt" <<'EOF'
+enable_language(ASM)
+target_sources(diff_transfer PRIVATE "${IMPL_DIR}/c175ag.s")
+EOF
+UNPIN=1 run ag cpp "$W/ag-impl" "$W/ag-fuzz"; built_refused ag "ag-impl/c175ag.s:6: a line marker"
+jq -e '.sources | map(select(endswith("/c175ag.s"))) | length == 1' "$W/ag/fuzz-only-read.json" > /dev/null 2>&1 || r+="(ag) setup: c175ag.s is not a kept source; "
+cp -r "$W/r-impl" "$W/ah-impl"; rm -rf "$W/ah-impl/other"; printf '\t.text\n# 3 "fast.c" 1\n\tnop\n# 0 "" 2\n' > "$W/ah-impl/c175ah.s"
+cp -r "$CPP/fuzz" "$W/ah-fuzz"; cat >> "$W/ah-fuzz/CMakeLists.txt" <<'EOF'
+enable_language(ASM)
+target_sources(diff_transfer PRIVATE "${IMPL_DIR}/c175ah.s")
+EOF
+UNPIN=1 run ah cpp "$W/ah-impl" "$W/ah-fuzz"; passed ah
+jq -e '.assembled | map(select(endswith("/c175ah.s"))) | length == 1' "$W/ah/fuzz-only-read.json" > /dev/null 2>&1 || r+="(ah) setup: c175ah.s is not listed as assembled; "
 cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"
 run k go "$ROOT/examples/risk-limit-go/impl" "$W/k-fuzz"; refused k "k-fuzz/binding.hpp:$(line "$W/k-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
 cp -r "$ROOT/examples/risk-limit-evm/fuzz" "$W/l-fuzz"; printf '\n#[cfg(fv_classify)]\npub const C175_ONLY_HERE: u8 = 1;\n' >> "$W/l-fuzz/fuzz_targets/diff_risk.rs"
@@ -324,10 +357,13 @@ want=$(tr ' ' '\n' <<< "$want" | grep . | LC_ALL=C sort | tr '\n' ' ')
 [ "$got" = "$want" ] || r+="(i) not as expected: $(comm -3 <(tr ' ' '\n' <<< "$got" | LC_ALL=C sort) <(tr ' ' '\n' <<< "$want" | LC_ALL=C sort) | tr -s '\t\n' ' ' | cut -c1-300); "
 # (i) a source assembled without preprocessing: its GCC line markers are comments (not refused); compiled as C, they are
 mkdir -p "$W/ta"; printf '\t.text\n# 3 "fast.c" 1\n\tnop\n# 0 "" 2\n' > "$W/ta/fast.s"
-for as in '"assembled": ["'"$W/ta/fast.s"'"]' '"assembled": []'; do
+# (also read by a C unit's preprocessing: they are, as in a C file)
+fs='"'"$W/ta/fast.s"'"'
+for as in "\"assembled\": [$fs], \"preprocessed\": []" "\"assembled\": [], \"preprocessed\": []" "\"assembled\": [$fs], \"preprocessed\": [$fs]"; do
   printf '{"every_file_read": null, "read": ["%s"], "sources": ["%s"], %s}' "$W/ta/fast.s" "$W/ta/fast.s" "$as" > "$W/ta.json"
   got=$(python3 -I "$K" --read-set "$W/ta.json" "$W/ta" 2>&1 | cut -d: -f1-3 | tr -d ' ' | tr '\n' ' ')
-  case "$as" in *'[]'*) want='ta/fast.s:2:alinemarker(#1"file") ta/fast.s:4:alinemarker(#1"file") ' ;; *) want="" ;; esac
+  case "$as" in *'"preprocessed": []') want=""; [[ "$as" == *'"assembled": []'* ]] && want='ta/fast.s:2:alinemarker(#1"file") ta/fast.s:4:alinemarker(#1"file") ' ;;
+    *) want='ta/fast.s:2:alinemarker(#1"file") ta/fast.s:4:alinemarker(#1"file") ' ;; esac
   [ "$got" = "$want" ] || r+="(i) the assembly source ($as): got [$got], want [$want]; "
 done
 # (j) the shipped sources

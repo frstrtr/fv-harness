@@ -276,11 +276,12 @@ def read(path):
 def read_set(path):
     """The read set that check_expansion.py wrote (--read-out): the real paths (or None, and the reason every file counts),
     the sources of the kept compile commands, which are judged by the C rules whatever their suffix, and those of them that
-    are assembled without preprocessing (their words are judged, not their line markers: the assembler reads them as comments)."""
+    are assembled without preprocessing (their words are judged, not their line markers: the assembler reads them as comments),
+    unless a C or C++ unit's preprocessing read them; every file that such preprocessing read is judged by the C rules."""
     try:
         with open(path, encoding="utf-8") as f:
             r = json.load(f)
-        c, s = set(r["sources"]), set(r["assembled"])
+        c, s = set(r["sources"]) | set(r["preprocessed"]), set(r["assembled"]) - set(r["preprocessed"])
         return ((None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")) + (c, s)
     except (OSError, ValueError, KeyError, TypeError) as e:
         return None, f"the read set cannot be read ({e})", set(), set()

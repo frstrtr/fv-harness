@@ -14,9 +14,10 @@ by their targets and read again, and the object the binding names must be one re
 contract's assembler source, runs before that build in a jail that can write only its own output. The fuzz binary (C and
 C++: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
 checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
-while the campaign runs. All of this is about files: the project's build steps cannot change the oracle's files or the
-binary the campaign runs. Code of the implementation that is linked into the fuzz process, or runs inside it, can still
-choose what the binary calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
+while the campaign runs. All of this is about files: once the fuzz binary is made, no later step of the project can change
+it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C and C++ when the harness
+falls back to the build's own), that build's steps run around it and, like code linked into the process, can choose what
+it calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.
@@ -798,7 +799,8 @@ the build. Go has had its own check for the `libfuzzer` build tag (control c94).
 fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: the source of
 every kept compile command, whatever its suffix, and judged by the C rules (a `.s` file compiled as C or C++ through `-x`
 or `--language` is expanded like any other; a real assembly file, assembled without preprocessing, is listed and its words
-are judged, while its line markers, which the assembler reads as comments, are not); every file that the harness's own preprocessing
+are judged, while its line markers, which the assembler reads as comments, are not, unless a C or C++ unit's preprocessing
+also read it; every file that such preprocessing read is judged by the C rules, line markers included, whatever its suffix); every file that the harness's own preprocessing
 of those commands read (the expansion below, with `-MD`, in both expansions); and every file that CMake read while it
 configured (its own list, `CMakeFiles/Makefile.cmake`). It is wider than the build where `__has_include` only tests a file.
 A finding in any other file of the implementation directory is not refused; fuzz.json lists it under

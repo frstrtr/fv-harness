@@ -15,7 +15,9 @@ one deeper: code that tests the include depth would differ, a false refusal, nev
 build is not expanded: a condition that a macro makes from FV_CLASSIFY_BUILD reaches only the labels, not the verdict.
 C mode also writes the read set for check_fuzz_only.py (--read-out FILE): every kept command's source (also listed as
 "sources", which are judged by the C rules whatever their suffix; a .s file is expanded when -x or --language names C or
-C++, else only listed, and also as "assembled": its words are judged, not its line markers), every file that its own preprocessing read (clang -E -MD, in both expansions; wider than the build, for a
+C++, else only listed, and also as "assembled": its words are judged, not its line markers, unless a C or C++ unit's
+preprocessing read it too), and every file that a C or C++ unit's preprocessing read ("preprocessed": judged by the C rules,
+line markers included, whatever its suffix), every file that its own preprocessing read (clang -E -MD, in both expansions; wider than the build, for a
 __has_include reads nothing), and every file CMake read while it configured (--cmake-list, a kept copy).
 Every file counts as read instead ("every_file_read" names why) if the harness's own link of the fuzz target (link mode;
 --link-deps, its dependency file) could not run (--link-why), or took an object, a member of an archive, or another input
@@ -291,12 +293,12 @@ def c_mode(a):
     tmp = tempfile.mkdtemp(prefix="read-", dir=os.path.dirname(os.path.abspath(a.read_out))) if a.read_out else None
     shims = tempfile.mkdtemp(prefix="shim-")   # the jail's own /tmp: the kept lists lie in a directory it cannot write
     try:
-        return c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, set())
+        return c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, set(), set())
     finally:
         shutil.rmtree(shims, ignore_errors=True)
 
 
-def c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, assembled):
+def c_compare(a, commands, own, vendored, found, seen, lines, read, made, sources, tmp, shims, assembled, preprocessed):
     for c in commands:
         args, cwd, src = c.get("arguments") or shlex.split(c["command"]), c["directory"], c["file"]
         made_ = c.get("output") or next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "-o"), None)
@@ -320,7 +322,7 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
                 d = os.path.join(tmp, f"{seen}.{k}.d")
                 try:
                     run(v + ["-E", "-o", os.devnull, "-MD", "-MF", d, "-MT", "x"], cwd)
-                    read |= depfile_paths(d, cwd); os.unlink(d)
+                    p = depfile_paths(d, cwd); read |= p; preprocessed |= p; os.unlink(d)
                 except (Failed, OSError) as e:
                     raise Failed(f"{os.path.basename(src)}: the files read: {e}") from None
             read.add(os.path.realpath(os.path.join(cwd, src)))
@@ -342,7 +344,7 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
             why = "no list of the files CMake read"
         with open(a.read_out, "w", encoding="utf-8") as f:
             json.dump({"every_file_read": why or None, "read": sorted(read), "sources": sorted(sources),
-                       "assembled": sorted(assembled)}, f)
+                       "assembled": sorted(assembled - preprocessed), "preprocessed": sorted(preprocessed)}, f)
     print("\n".join(found) if found else f"{seen} source(s) expanded twice, {lines} line(s) of the project's own code, no difference")
     return 1 if found else 0
 
