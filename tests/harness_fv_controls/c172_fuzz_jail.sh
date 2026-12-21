@@ -113,7 +113,9 @@ F="$ROOT/fuzz/run_fuzz.sh"
 #   e1 no `--dev-bind`; e2 every bwrap call takes the jail's arguments (OFFJ, offjail_args, capped_off, or a wrapper's
 #   `%s` from offjail_q); e3 each generated driver wrapper (`exec bwrap %s-- `): the printf argument that fills that
 #   `%s` is "$(offjail_q)"; e4 every line that runs "$BIN", "$BIN_CLS" or a bundle's fv_worker.sh on this host does so
-#   through $CAP_BIN, $CAP_CLS or capped_off (the forms that only build, test, copy or name the file are listed);
+#   through $CAP_BIN, $CAP_CLS or capped_off (the forms that only build, test, copy or name the file are listed; the
+#   binary lock's hash through stdin, `sha256sum < "$BIN"`, and its tests, `[ -f "$BIN" ]`, `[ ! -f "$BIN_CLS" ]`,
+#   `[ ! -L "$BIN" ]`, `[ -z "$BIN_CLS" ]`, are cut out of the line first, so any other use of "$BIN" on that line is still judged);
 #   e5 $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
 #   check, and no other line calls plain `capped` but on bwrap with the jail.
 e=$(python3 -I -B - "$F" 2>&1 <<'PY_END'
@@ -152,8 +154,9 @@ NOEXEC = re.compile(r'\[ -x "\$BIN"|> "\$BIN(_CLS)?"|chmod |\bcp |objdump|for w 
                     r'JS_DIG\+=|JS_RW\+=|\bBIN=|--bin "\$BIN_CLS"|"\$\(offjail_q\)" "\$BIN\.inner"|"\$BIN\.inner"|'
                     r'\[ -n "\$BIN_CLS" \]|CAP_BIN=|libleanshared\.so" "\$BIN" \$\{BIN_CLS:\+"\$BIN_CLS"\}; do$')
 RUNS = re.compile(r'"\$BIN"|"\$BIN_CLS"|fv_worker\.sh"')
+HASHTEST = re.compile(r'sha256sum < "\$BIN"|\[ (?:! )?-[fLzn] "\$BIN(?:_CLS)?" \]')   # the binary lock: reads or tests the file or its name
 for no, l in code:
-    if not RUNS.search(l): continue
+    if not RUNS.search(HASHTEST.sub("", l)): continue
     if re.search(r'\$CAP_BIN |\$CAP_CLS |capped_off ', l): continue
     if '"$RD/bundle/fv_worker.sh"' in l: continue   # the ssh worker's command line, run on the leased host
     if NOEXEC.search(l): continue
