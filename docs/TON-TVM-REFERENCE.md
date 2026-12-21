@@ -22,7 +22,7 @@ the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_co
   With `func = "0.2.0"` the copy is compiled unchanged by the pinned FunC 0.2.0 build (wallet v4 r2,
   whose source pins exactly that version; `config/pins.env`). The copy is deleted once func has run.
 - In every form, a code whose hash differs from `expect_code_hash` (for the standard wallets, the
-  published hash) is BLOCKED before any build. If `fv.toml` does not set it, the receipt says above its title that no
+  published hash) is BLOCKED before the oracle and fuzzer build (only the contract is compiled, to measure it). If `fv.toml` does not set it, the receipt says above its title that no
   deployed bytecode hash was given (control c146).
 
 ## Limits

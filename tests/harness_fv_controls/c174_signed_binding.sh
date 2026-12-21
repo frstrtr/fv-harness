@@ -14,11 +14,14 @@
 #     the first section, (l3) an unknown key.
 #   (k) At CLOSE, a campaign record of another binding than the signed one: BLOCKED with --unsigned-binding too.
 #   Not signed: (g) only another language has a section, (h) no pin file: exit 11, the task stays in CLOSE; then closed
-#     with --unsigned-binding REASON, the reason in closure.json and at the head of closure.md; (i) reduced coverage as
+#     with --unsigned-binding REASON (a reason of blanks only: exit 2, still in CLOSE), the reason in closure.json and at the
+#     head of closure.md; (i) reduced coverage as
 #     well: each reason alone leaves the task in CLOSE, both close it, with a line for each.
 #   The fuzz directory inside the implementation directory, through the full path: (o) with its section, CLOSED as signed;
 #     (p) without pins, exit 11, then closed with a reason. (q) The comparison alone, without pins: the two directories beside
 #     each other, the one inside the other both ways, the same, an empty fuzz directory, one that the lock lists (signed).
+#     (q2) A fuzz-directory file whose name has whitespace: coupling.py prints no section (exit 2, naming it); with a section,
+#     mismatch, the problem saying why.
 # Red: the code before this check: (b) to (f), (j) and (l) pass the campaign, and the wrong implementation of (b) is CLOSED.
 # Prints one line "c174_signed_binding OK|WRONG|ERROR ...". The tasks are removed at the end.
 set -uo pipefail
@@ -139,10 +142,20 @@ state() { # state IMPL FUZZ [LOCK] : STATE, then the number of files not covered
 q="$(state "$FX/impl" "$W/q/par/fuzz") $(state "$W/q/par" "$W/q/par/fuzz") $(state "$W/q/in/fuzz/impl" "$W/q/in/fuzz") $(state "$W/q/in/fuzz" "$W/q/in/fuzz") $(state "$FX/impl" "$W/q/empty") $(state "$W/q/par" "$W/q/par/fuzz" "$W/q/lock")"
 qw="none:true:true:false none:true:true:false none:true:true:false none:true:true:true none:true:false:false signed:false:false:false"
 [ "$q" = "$qw" ] && ok || r+="(q) the layouts give $q (want $qw); "
+K=q2   # a fuzz-directory file whose name has whitespace: no section can name it; with a section, mismatch saying why
+cp -r "$W/q/par" "$W/q/sp" && echo x > "$W/q/sp/fuzz/my notes.txt" || setup "the layout of (q2)"
+python3 -I -B "$ROOT/scripts/source_digests.py" --impl-dir "$W/q/sp" --binding-dir "$W/q/sp/fuzz" > "$W/q/sp.json"
+python3 -I -B "$ROOT/scripts/coupling.py" section --lang cpp --target diff_transfer --src "$W/q/sp.json" --project "$W/q/sp" > /dev/null 2> "$W/q/sp.err"; q2=$?
+printf 'binding cpp diff_transfer\n' > "$W/q/sp.pins"
+q2s=$(python3 -I -B "$ROOT/scripts/coupling.py" check --pins "$W/q/sp.pins" --lang cpp --target diff_transfer --src "$W/q/sp.json" --project "$W/q/sp" \
+  | jq -r '"\(.state):\(.problems | map(select(contains("whitespace"))) | length)"')
+{ [ $q2 = 2 ] && grep -q "name has whitespace, which spec/coupling.pins cannot name: 'my notes.txt'" "$W/q/sp.err" && [ "$q2s" = mismatch:1 ]; } && ok \
+  || r+="(q2) a file name with whitespace: section exit $q2 [$(head -1 "$W/q/sp.err" | cut -c1-100)], check $q2s (want 2, mismatch:1); "
 for c in "g other has no section for cpp diff_transfer" "h none the signed lock has no spec/coupling.pins"; do
   read -r k s why <<< "$c"; new "$k" "$s" clean; step couple "$T"; [ "$S" = CLOSE ] || { say "COUPLE"; continue; }
   step close "$T"; { is 11 CLOSE && [ ! -e "$TD/closure.json" ] && grep -q "CLOSE refused: binding not signed (.*$why" "$W/$K.out"; } || { say "close without a reason"; continue; }
   step close "$T" --reduced-coverage "c174: the wrong reason"; is 11 CLOSE || { say "close with the other reason"; continue; }
+  step close "$T" --unsigned-binding " 	"; { is 2 CLOSE && grep -q 'needs a reason, not blanks' "$W/$K.out"; } || { say "close with a blank reason"; continue; }
   step close "$T" --unsigned-binding "c174: a reason"
   if is 0 "$CLOSED_STATE" && jq -e --arg w "$why" '.unsigned_binding.reason == "c174: a reason" and (.unsigned_binding.gap | contains($w)) and .binding_signature.state == "none"
        and (.unsigned_binding.uncovered | index("binding.hpp")) and (has("reduced_coverage") | not)' "$TD/closure.json" > /dev/null \

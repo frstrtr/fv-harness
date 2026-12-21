@@ -757,7 +757,7 @@ Corpus files named by the hash of their content are left out, since the campaign
 | The locked `spec/coupling.pins` | COUPLE | CLOSE |
 |---|---|---|
 | has a section for this binding, and all of it matches | runs | closes; `closure.json` `binding_signature.state` is `signed` |
-| has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before any build | BLOCKED, whatever reason is given |
+| has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before the oracle and fuzzer build (TON-TVM compiles the contract first: its code hash is one of the pinned facts) | BLOCKED, whatever reason is given |
 | has no section for this binding, or the spec has no such file | runs | exit 11, the task stays in CLOSE; `--unsigned-binding REASON` closes it. No reason is needed if the spec lock itself lists every file of the fuzz directory |
 | is a TON-TVM file from before v0.4.3, without sections | its pins are checked as before | the same exit 11; the message names the files it does not cover |
 
@@ -772,13 +772,39 @@ section; the binding then counts as partly signed.
 ## Code that exists only in the fuzz build is refused
 
 A fuzz build sets names that a release build does not. Code under such a name would be fuzzed and never shipped, or
-shipped and never fuzzed. `fuzz/check_fuzz_only.py` refuses it before any build (verdict ERROR, with file, line, name and
-reason; control c175). Go has had its own check for the `libfuzzer` build tag (control c94).
+shipped and never fuzzed. `fuzz/check_fuzz_only.py` refuses it before any input runs (verdict ERROR, with file, line, name
+and reason; control c175): the fuzz directory and a Rust implementation before the build, a C or C++ implementation after
+the build. Go has had its own check for the `libfuzzer` build tag (control c94).
+
+**In C and C++, only what the build read is judged.** An implementation directory may hold a whole source tree, of which the
+fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: every
+file that the harness's own preprocessing of the kept compile commands read (the expansion below, with `-MD`, in both
+expansions), and every file that CMake read while it configured (its own list, `CMakeFiles/Makefile.cmake`). Nothing that the
+project's build writes decides the set. It is wider than the build where `__has_include` only tests a file. A finding in any
+other file of the implementation directory is not refused; fuzz.json lists it under `fuzz_only.not_compiled`.
+
+Every file counts as read, and `fuzz_only.every_file_read` says why, if the link of the fuzz target has no dependency file
+(the linker's, `link.d`), or if that file names an object, an archive member or another input under the build or
+implementation directory that no kept compile command made (for example an object that a custom command compiles), or if
+CMake's list is missing. The fuzz directory is always read whole.
 
 | Read in | Refused outside comments |
 |---|---|
-| C and C++ implementations; the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer, `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
-| Rust implementations; the Rust binding of the Rust and EVM lanes; `build.rs`; Cargo files | `fuzzing`, `sanitize`, `debug_assertions`, `overflow_checks`, `ub_checks` and `fv_classify` in `cfg`, `cfg!`, `cfg_attr`, `--cfg` and `rustc-cfg=`; `CARGO_CFG_` of one of them; `RUSTFLAGS` |
+| C and C++ implementations; the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer (also spelled `__address_sanitizer__`), `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
+| Rust implementations; the Rust binding of the Rust and EVM lanes; `build.rs`; Cargo files and `.cargo/config` | `fuzzing`, `sanitize`, `debug_assertions`, `overflow_checks`, `ub_checks` and `fv_classify` in `cfg`, `cfg!`, `cfg_attr`, `--cfg` and `rustc-cfg=`; `CARGO_CFG_` of one of them; `RUSTFLAGS` |
+
+**Honest code that this refuses.** Two common patterns are refused, by design:
+- a C or C++ allocator or arena that wraps AddressSanitizer's poisoning in `#if __has_feature(address_sanitizer)` or
+  `#ifdef __SANITIZE_ADDRESS__`;
+- a crate that supports fuzzing with `#[cfg_attr(fuzzing, derive(Arbitrary))]`.
+
+There is no exception for them. Move such code out of the implementation directory (in C and C++, into a file that the fuzz
+build does not compile), or remove it for the campaign.
+
+Which files are read: every C, C++, Rust, TOML and CMake file of the implementation and fuzz directories (in C and C++, of
+the implementation, only those the build read, above). Any other file (a CI workflow, a Makefile, a document) only when a
+file read names it: then by the rules of words in the table, except `RUSTFLAGS`, `--cfg`, `rustc-cfg=` and `CARGO_CFG_`, which
+only Rust sources, TOML files and cargo's configuration hand to the build. `.git` is not read.
 
 - An explicit `cfg(debug_assertions)` is refused because the fuzz build has it on and a release build does not: the
   release would run the other branch. `debug_assert!` is allowed.
@@ -788,12 +814,18 @@ reason; control c175). Go has had its own check for the `libfuzzer` build tag (c
 - Also refused, because the compiler and the check could read the file differently: a `<...>` header name that holds a comment
   mark, a quote or a backslash, and the trigraph `??/`.
 - Also refused in C and C++: a GNU line marker (`# 1 "file"`), which could hide code from the second check. `#line` is allowed.
-- Also refused: code that names a corpus input. The check does not read files that are named by the SHA-1 of their content.
+- Also refused: code that names a corpus input. The check does not read corpus files that are named by the SHA-1 of their
+  content.
 - A file that a C or Rust file names is read by that language's rules too, whatever its suffix.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
-each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers, the coverage and
-the fuzzing names. Any difference in the project's own code is ERROR, after the build and before the campaign.
+each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in
+Rust minus the fuzzing cfgs, in C and C++ minus the harness's own `-D` names. Any difference in the project's own code is
+ERROR, after the build and before the campaign.
+
+The template's unit needs `DIFF_ORACLE_BINDING` to include the binding. On its release side the name points at a one-line
+header of the harness's own, which includes the binding by the very same spelling. The binding and the files it includes keep
+the same `__FILE__` in both expansions, and any line that expands the name, or makes it by token pasting, differs.
 
 | Lane | What is expanded | What is compared |
 |---|---|---|
@@ -803,13 +835,24 @@ the fuzzing names. Any difference in the project's own code is ERROR, after the 
 **What the two checks do not see:**
 - `cfg(debug_assertions)` whose name a macro makes. Both expansions have the fuzz build's debug assertions and overflow checks,
   because otherwise every `debug_assert!` would be a difference;
-- the labels-only classify build: the harness's own macros differ there by design. Only the check of words covers it;
+- the labels-only classify build: the harness's own macros differ there by design, and it is not expanded. A condition that
+  a macro makes from `FV_CLASSIFY_BUILD` is seen by neither check. It reaches only the classify build: it changes the labels,
+  not the verdict. Written out, the check of words refuses it;
+- in the template's unit, `__INCLUDE_LEVEL__` is one deeper on the release side: code that tests the include depth is
+  refused (a false refusal, never a hidden one);
+- in Rust and EVM, the expansion's results are written by cargo's compiler wrapper inside the build, where the
+  implementation's build scripts run too. A build script made to forge them could; like the rest of this section, the check
+  guards against fuzz-only code written in good faith or as a shortcut, not against a hostile build (see "Go runs in the same
+  process" for the same limit);
 - a directive that runs over several lines, if the first pass takes it for a comment;
 - a name of the project's own that its CMakeLists.txt or build.rs defines: review those files with the binding (both can
   be under the signature, see above);
 - a test at run time: a sanitizer's symbol, the program's name, an environment variable, timing. Python, Java, Kotlin
   and JavaScript have only this kind, so there is no such check for them;
 - files outside the implementation and fuzz directories: **dependency crates and headers vendored elsewhere are not read.**
+  Nor are the C and C++ files of the implementation directory that the build did not read (above);
+- in Rust and Go, which files the build read: the check of words judges the whole implementation directory. Point
+  `--impl-dir` at the crate or the package, not at a tree that holds other components;
 
 ## TRON virtual machine (TRON-TVM): a reference executor
 

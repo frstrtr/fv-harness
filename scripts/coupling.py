@@ -142,6 +142,7 @@ def evaluate(data: bytes | None, lang: str, target: str, src: dict, project: str
     if lines is None and not bad:
         res["uncovered"] = everything
         return res
+    bad += [f"{k!r}: a file name with whitespace, which spec/coupling.pins cannot name; rename the file" for k in sorted(files) if spaced(k)]
     want, used = facts or {}, []   # used: facts that differ and unknown keys, after the files in the message
     seen, pinned, pargs, pcache = set(), {}, {}, {}
     for f in lines or []:
@@ -199,7 +200,15 @@ def evaluate(data: bytes | None, lang: str, target: str, src: dict, project: str
     return res
 
 
+def spaced(name: str) -> bool:
+    return any(c.isspace() for c in name)
+
+
 def section(lang: str, target: str, src: dict, project: str, locked: dict, cmake_args: list, facts: dict, cache: dict) -> str:
+    odd = [k for k in sorted(binding_files(src, project, locked)) if spaced(k)]
+    if odd:
+        raise ValueError(f"the fuzz directory holds a file whose name has whitespace, which spec/coupling.pins cannot name: "
+                         f"{odd[0]!r}" + (f" and {len(odd) - 1} more" if len(odd) > 1 else "") + "; rename it")
     out = [f"binding {lang} {target}"]
     out += [f"file {k} {h}" for k, h in sorted(binding_files(src, project, locked).items())]
     out += [f"cmake_arg {n} {v}" for n, v, _ in cmake_pins(cmake_args)]
@@ -223,7 +232,10 @@ def main() -> int:
     src, locked = json.loads(pathlib.Path(a.src).read_text()), locked_files(a.lock) if a.lock else {}
     rest = (a.project, locked, json.loads(a.cmake_args) + [describe(c) for c in a.cmake_arg], json.loads(a.facts), json.loads(a.cache))
     if a.mode == "section":
-        sys.stdout.write(section(a.lang, a.target, src, *rest)); return 0
+        try:
+            sys.stdout.write(section(a.lang, a.target, src, *rest)); return 0
+        except ValueError as e:
+            print(f"coupling.py: {e}", file=sys.stderr); return 2
     print(json.dumps(evaluate(pathlib.Path(a.pins).read_bytes() if a.pins else None, a.lang, a.target, src, *rest), sort_keys=True))
     return 0
 

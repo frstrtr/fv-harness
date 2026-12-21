@@ -24,22 +24,31 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Added
 
-- Code that exists only in the fuzz build is refused before any build, in C, C++ and Rust (`fuzz/check_fuzz_only.py`, control
-  c175): code under a sanitizer test, under `cfg(fuzzing)`, or in the labels-only classify build. Such an implementation
-  could pass the campaign and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**:
-  the fuzz build has it on, a release build does not. `debug_assert!` stays allowed. So is a comment that names such a word,
-  but not one that quotes a whole `#if` line. docs/LANGUAGES.md lists the names and what a check of words cannot see.
+- Code that exists only in the fuzz build is refused before any input runs, in C, C++ and Rust (`fuzz/check_fuzz_only.py`, control
+  c175): before the build, except a C or C++ implementation, which is judged after it by the files the build read (as the
+  harness's own preprocessing of each compile command reads them, and CMake's list). An implementation directory may hold a
+  whole source tree; a finding in a file the build did not read is listed in fuzz.json (`fuzz_only.not_compiled`), not
+  refused. If the link holds an object that no kept compile command made, every file counts as read. Other text files (CI
+  files, Makefiles, documents) are read only when a source names them, and `.git` not at all. Refused: code under a
+  sanitizer test, under `cfg(fuzzing)`, or in the labels-only classify build. Such an implementation could pass the campaign
+  and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**: the fuzz build has it on, a
+  release build does not. `debug_assert!` stays allowed. So is a comment that names such a word, but not one that quotes a
+  whole `#if` line. docs/LANGUAGES.md lists the names and what a check of words cannot see.
+- **Honest code that is now refused:** AddressSanitizer annotations in an allocator or arena under
+  `#if __has_feature(address_sanitizer)` or `__SANITIZE_ADDRESS__`, and `#[cfg_attr(fuzzing, derive(Arbitrary))]`. There is no
+  exception: move such code out of the implementation directory, or remove it for the campaign.
 - The compiler checks the same thing for names that a macro makes (`fuzz/check_expansion.py`, control c177): it expands the
-  project's C, C++ and Rust code as the fuzz build does and as a release build would. A difference is refused before the
-  campaign. A CMake project must not switch off `CMAKE_EXPORT_COMPILE_COMMANDS`.
+  project's C, C++ and Rust code as the fuzz build does, and without the sanitizers, the coverage, Rust's fuzzing cfgs and
+  the harness's own `-D` names (the template's unit includes the binding through a header of the harness's own). A
+  difference is refused before the campaign. A CMake project must not switch off `CMAKE_EXPORT_COMPILE_COMMANDS`.
 - The receipt of an EVM, TRON-TVM or TON-TVM contract says above its title whether the hash of a deployed contract's code
   was given (`deployed_code` in `closure.json`; controls c176 and c146). Without one it says that the result is about the
   code compiled here, not about a contract on a chain. CLOSE does not refuse such a task.
 
 - The spec owner's signature can cover the binding of every language, not only a TON-TVM one. `spec/coupling.pins` in the
   locked project has a section for each binding: every file of the fuzz directory and every `--cmake-arg`
-  (`scripts/coupling_pins.sh` prints it; control c174). A binding that differs from its section is BLOCKED before any build and
-  at CLOSE. Until now a binding that returned the oracle's own answer could close under a signed spec.
+  (`scripts/coupling_pins.sh` prints it; control c174). A binding that differs from its section is BLOCKED before the oracle and
+  fuzzer build (TON-TVM compiles the contract first: its code hash is a pinned fact) and at CLOSE. Until now a binding that returned the oracle's own answer could close under a signed spec.
 - `formal_task.py close|run TASK --unsigned-binding REASON`. **A task whose binding is not signed, or only partly, no longer
   closes without it** (exit 11, the task stays in CLOSE). It is separate from `--reduced-coverage`. A TON-TVM pin file from
   before this version keeps its checks and counts as partly signed: it does not name `CMakeLists.txt` or the named seeds.

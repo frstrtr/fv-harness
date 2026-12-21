@@ -522,7 +522,8 @@ refuses the task (ERROR) when:
   (`scripts/deploy_manifest.sh`);
 - the task's AUDIT or COUPLE ran on a version before this check: run the task again.
 
-AUDIT and COUPLE print a NOTE when CLOSE will refuse, so that no campaign is run for nothing.
+AUDIT and COUPLE print a NOTE at their end when the harness is not clean, which CLOSE will refuse. They do not compare the
+harness with the one AUDIT used, and the campaign has run by then: check the harness before a long campaign.
 
 **Development.** To take a task through all its steps on a harness you are changing, set `FV_DEV_HARNESS='why'` for
 AUDIT, COUPLE and CLOSE. The task records the setting and never ends CLOSED: its CLOSE makes every other check, writes a

@@ -3,8 +3,20 @@
 
 The second half of check_fuzz_only.py, which is a check of words and cannot see a name made by token pasting or passed to
 cfg through a macro argument. Here the compiler expands each source twice: with the command of the configured fuzz build,
-and with that command minus the sanitizers, the coverage and the fuzzing names. Any difference in the project's own code is
-refused. run_fuzz.sh calls it in the build jail, before the campaign starts. Control c177.
+and with that command minus the sanitizers and the coverage (Rust: and the fuzzing cfgs). Any difference in the project's own
+code is refused. run_fuzz.sh calls it in the build jail, before the campaign starts. Control c177.
+In C and C++ the release side also goes without the harness's own -D names (DIFF_ORACLE_BINDING, FV_CLASSES_HEADER,
+FV_CLASSIFY_BUILD; -D and -U, in both spellings). The template's unit (fuzz/diff_oracle_template.cpp, vendored or outside the
+own directories) needs DIFF_ORACLE_BINDING to include the binding: there the release side names a one-line header of the
+harness's own (a shim) that includes the fuzz build's binding by the very same spelling. The binding, and every file it
+includes, has the same __FILE__ in both expansions, while any line that expands the name differs. Only __INCLUDE_LEVEL__ is
+one deeper: code that tests the include depth would differ, a false refusal, never a hidden one. The labels-only classify
+build is not expanded: a condition that a macro makes from FV_CLASSIFY_BUILD reaches only the labels, not the verdict.
+C mode also writes the read set for check_fuzz_only.py (--read-out FILE): every file that its own preprocessing read (clang
+-E -MD, in both expansions; wider than the build, for a __has_include reads nothing), and every file CMake read while it
+configured. Every file counts as read instead ("every_file_read" names why) if the link of the fuzz target (--link-deps, the
+linker's dependency file) has no such file, or names an object, a member of an archive, or another input under the build
+or an --own directory that no kept compile command made (a source compiled by a custom command), or if CMake's list is missing.
 
   check_expansion.py c --commands compile_commands.json --own DIR... [--vendored FILE]...
       Every command whose object the build made, with clang -E. Compared: the lines of files under an --own directory, whatever
@@ -21,12 +33,15 @@ written out; made by a macro, neither check sees it. Not seen either: a test at 
 Prints one line per finding and exits 1 if there is any, 0 if none, 2 if an expansion failed or nothing was compared.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 
 sys.dont_write_bytecode = True   # no __pycache__ in the harness (control c173)
 MARKER = re.compile(rb'# (\d+) "((?:[^"\\]|\\.)*)"((?: \d)*)')
@@ -89,6 +104,38 @@ def plain(args):
     return out
 
 
+HARNESS_NAMES = ("DIFF_ORACLE_BINDING", "FV_CLASSES_HEADER", "FV_CLASSIFY_BUILD")
+SHIMMED = ("DIFF_ORACLE_BINDING", "FV_CLASSES_HEADER")
+TEMPLATE = "diff_oracle_template.cpp"
+
+
+def release_c(args, template, shims):
+    """The release side of a C or C++ command: without sanitizers and coverage, and without the harness's own -D/-U names;
+    in the template's unit (template) the header names in SHIMMED name a shim each, written into the directory shims."""
+    out, i = [], 0
+    while i < len(args):
+        a, i = args[i], i + 1
+        if a in ("-D", "-U") and i < len(args):
+            flag, body, i = a, args[i], i + 1
+        elif a[:2] in ("-D", "-U") and len(a) > 2:
+            flag, body = a[:2], a[2:]
+        else:
+            out.append(a); continue
+        name, value = body.split("=", 1) if "=" in body else (body, None)
+        if name not in HARNESS_NAMES:
+            out += [flag, body]
+        elif template and flag == "-D" and name in SHIMMED and value is not None:
+            if not re.fullmatch(r'"[^"\\\n]+"|<[^>\\\n]+>', value):
+                raise Failed(f"{name} is not a header name: {value[:120]}")
+            shim = os.path.join(shims, f"{name}.{len(os.listdir(shims))}.h")
+            with open(shim, "w", encoding="utf-8") as f:
+                f.write(f"#include {value}\n")
+            out += ["-D", f'{name}="{shim}"']
+        elif template and name not in SHIMMED:
+            out += [flag, body]
+    return without_sanitizers(out)
+
+
 def without_sanitizers(args):
     out = [a for a in args if not re.match(r"-f(?:no-)?sanitize[=-]", a)]
     left = [a for a in out if "-fsanitize" in a]
@@ -122,6 +169,90 @@ def own_lines(text, cwd, main, own, vendored):
     return out
 
 
+def make_words(text):
+    """The words of a Makefile rule as a depfile writes them: a backslash before a line end joins the lines, before a
+    space, a # or a backslash keeps it in the word; $$ is $."""
+    words, cur, i, text = [], "", 0, text.replace("\\\r\n", " ").replace("\\\n", " ")
+    while i < len(text):
+        c = text[i]
+        if c == "\\" and i + 1 < len(text) and text[i + 1] in " #\\":
+            cur += text[i + 1]; i += 2; continue
+        if c == "$" and text[i + 1:i + 2] == "$":
+            cur += "$"; i += 2; continue
+        if c.isspace():
+            if cur:
+                words.append(cur)
+            cur = ""
+        else:
+            cur += c
+        i += 1
+    return words + ([cur] if cur else [])
+
+
+def depfile_paths(path, cwd):
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        words = make_words(f.read())
+    return {os.path.realpath(os.path.join(cwd, w)) for w in words if not w.endswith(":")}
+
+
+def archive_members(path):
+    """(name, sha256 of the content) of each member of a GNU or BSD ar archive; a thin archive's members are
+    (real path, None): their content lies outside the archive."""
+    with open(path, "rb") as f:
+        data = f.read()
+    thin = data.startswith(b"!<thin>\n")
+    if not (thin or data.startswith(b"!<arch>\n")):
+        raise Failed(f"{path}: not an ar archive")
+    out, i, names = [], 8, b""
+    while i + 60 <= len(data):
+        h = data[i:i + 60]; name, size = h[:16].rstrip(b" "), int(h[48:58])
+        special = name in (b"/", b"//", b"/SYM64/", b"__.SYMDEF", b"__.SYMDEF SORTED")
+        i += 60
+        body = data[i:i + size] if special or not thin else b""
+        i += (size + (size & 1)) if special or not thin else 0
+        if name == b"//":
+            names = body
+        if special:
+            continue
+        if name.startswith(b"/") and name[1:].isdigit():
+            k = int(name[1:]); name = names[k:names.index(b"\n", k)]
+        elif name.startswith(b"#1/"):   # BSD: the name leads the content
+            n = int(name[3:]); name, body = body[:n].rstrip(b"\0"), body[n:]
+        name = name.rstrip(b"/").decode("utf-8", "surrogateescape")
+        out.append((os.path.realpath(os.path.join(os.path.dirname(path), name)), None) if thin
+                   else (name, hashlib.sha256(body).hexdigest()))
+    return out
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def all_read_because(link_deps, build, own, made):
+    """Why every file counts as read, or "" if the link holds only what kept compile commands made."""
+    if not link_deps or not os.path.isfile(link_deps):
+        return "the link of the fuzz target has no dependency file"
+    parts = os.path.realpath(link_deps).split(os.sep)
+    if "CMakeFiles" not in parts:
+        return f"{link_deps}: not under a CMakeFiles directory"
+    cwd = os.sep.join(parts[:len(parts) - 1 - parts[::-1].index("CMakeFiles")])   # the directory the link ran in
+    mine = [os.path.realpath(build)] + own
+    made_sums = {sha256(m) for m in made}
+    rel = lambda p: os.path.relpath(p, os.path.realpath(build))
+    for p in sorted(depfile_paths(link_deps, cwd)):
+        if not inside(p, mine) or p in made or p == os.path.realpath(link_deps):
+            continue
+        if p.endswith(".a") and os.path.isfile(p):
+            for name, digest in archive_members(p):
+                if (digest is None and name not in made) or (digest is not None and digest not in made_sums):
+                    return f"{rel(p)}: member {os.path.basename(name)} was made by no kept compile command"
+            continue
+        if os.path.isfile(p):
+            return f"{rel(p)}: an input of the link that no kept compile command made"
+    return ""
+
+
 def c_mode(a):
     own, vendored = [os.path.realpath(d) for d in a.own], {os.path.realpath(v) for v in a.vendored}
     try:
@@ -129,21 +260,60 @@ def c_mode(a):
             commands = json.load(f)
     except (OSError, ValueError) as e:
         raise Failed(f"no list of compile commands from the configured build: {e}") from None
-    found, seen, lines = [], 0, 0
+    found, seen, lines, read, made = [], 0, 0, set(), set()
+    if a.read_out and not a.build:
+        raise Failed("--read-out needs --build")
+    tmp = tempfile.mkdtemp(prefix="read-", dir=os.path.dirname(os.path.abspath(a.read_out))) if a.read_out else None
+    shims = tempfile.mkdtemp(prefix="shim-", dir=os.path.dirname(os.path.abspath(a.commands)))
+    try:
+        return c_compare(a, commands, own, vendored, found, seen, lines, read, made, tmp, shims)
+    finally:
+        shutil.rmtree(shims, ignore_errors=True)
+
+
+def c_compare(a, commands, own, vendored, found, seen, lines, read, made, tmp, shims):
     for c in commands:
         args, cwd, src = c.get("arguments") or shlex.split(c["command"]), c["directory"], c["file"]
-        made = c.get("output") or next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "-o"), None)
-        if not made or not os.path.exists(os.path.join(cwd, made)) or src.endswith(".s"):   # .s is not preprocessed
+        made_ = c.get("output") or next((args[i + 1] for i, x in enumerate(args[:-1]) if x == "-o"), None)
+        if not made_ or not os.path.exists(os.path.join(cwd, made_)):
             continue
+        if src.endswith(".s"):   # .s is not preprocessed; it reads no file
+            made.add(os.path.realpath(os.path.join(cwd, made_))); continue
         fuzz = plain(args)
         try:
-            x, y = (own_lines(run(v + ["-E"], cwd), cwd, src, own, vendored) for v in (fuzz, without_sanitizers(fuzz)))
+            rs = os.path.realpath(os.path.join(cwd, src))
+            release = release_c(fuzz, os.path.basename(src) == TEMPLATE and (rs in vendored or not inside(rs, own)), shims)
+            x, y = (own_lines(run(v + ["-E"], cwd), cwd, src, own, vendored) for v in (fuzz, release))
         except Failed as e:
             raise Failed(f"{os.path.basename(src)}: {e}") from None
+        made.add(os.path.realpath(os.path.join(cwd, made_)))
+        if tmp:
+            for k, v in enumerate((fuzz, release)):
+                d = os.path.join(tmp, f"{seen}.{k}.d")
+                try:
+                    run(v + ["-E", "-o", os.devnull, "-MD", "-MF", d, "-MT", "x"], cwd)
+                    read |= depfile_paths(d, cwd); os.unlink(d)
+                except (Failed, OSError) as e:
+                    raise Failed(f"{os.path.basename(src)}: the files read: {e}") from None
+            read.add(os.path.realpath(os.path.join(cwd, src)))
         seen += 1; lines += len(x)
         found += [f for f in report(x, y) if f not in found]
     if not lines:
         raise Failed(f"no line of the project's own code in {seen} expanded source(s)")
+    if tmp:
+        os.rmdir(tmp)
+        why = all_read_because(a.link_deps, a.build, own, made)
+        try:
+            with open(os.path.join(a.build, "CMakeFiles", "Makefile.cmake"), encoding="utf-8", errors="surrogateescape") as f:
+                m = re.search(r"set\(CMAKE_MAKEFILE_DEPENDS\s(.*?)\)", f.read(), re.S)
+        except OSError:
+            m = None
+        if m:
+            read |= {os.path.realpath(os.path.join(a.build, x)) for x in re.findall(r'"([^"]*)"', m.group(1))}
+        elif not why:
+            why = "no list of the files CMake read"
+        with open(a.read_out, "w", encoding="utf-8") as f:
+            json.dump({"every_file_read": why or None, "read": sorted(read)}, f)
     print("\n".join(found) if found else f"{seen} source(s) expanded twice, {lines} line(s) of the project's own code, no difference")
     return 1 if found else 0
 
@@ -206,6 +376,9 @@ def main():
     ap.add_argument("--out")
     ap.add_argument("--own", action="append", default=[])
     ap.add_argument("--vendored", action="append", default=[])
+    ap.add_argument("--read-out")
+    ap.add_argument("--build")
+    ap.add_argument("--link-deps")
     a = ap.parse_args(argv)
     try:
         return c_mode(a) if a.mode == "c" else rustc_mode(a, command)

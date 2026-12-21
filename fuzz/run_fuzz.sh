@@ -612,12 +612,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -757,24 +757,49 @@ if ! SRC_REC="$(src_json)"; then
 fi
 SRC_JSON_START="$SRC_REC"
 # No code that exists only in the fuzz build (fuzz/check_fuzz_only.py; control c175): a name the fuzz build sets and a
-# release build does not. Read: the implementation (C, C++, Rust) and the fuzz directory, except the corpus and the
-# vendored harness files check_vendored.sh matched above. Go's implementation has its own check (the go lane below).
+# release build does not. Read: the fuzz directory, except the corpus and the vendored harness files check_vendored.sh
+# matched above, and the Rust implementation. A C or C++ implementation is judged after the build, by the files the build
+# read (fuzz_only_read below): its directory may hold a whole source tree, of which the build compiles a part. Go's
+# implementation has its own check (the go lane below).
 case "$lang" in
-  cpp|rust) fonly=("$SRC_IMPL_DIR" "$cmake_dir") ;;
+  rust) fonly=("$SRC_IMPL_DIR" "$cmake_dir") ;;
+  cpp) fonly=("$cmake_dir") ;;
   go|evm) fonly=("$cmake_dir") ;;
   *) fonly=() ;;
 esac
 fvend=()
-if [ ${#fonly[@]} -gt 0 ]; then
-  while IFS= read -r v; do fvend+=(--vendored "$cmake_dir/$v"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
-  fonly=("${fvend[@]}" "${fonly[@]}")
-  fout=$(python3 -I "$HERE/check_fuzz_only.py" --exclude "$corpus" "${fonly[@]}" 2>&1); frc=$?
+fuzz_only() { # fuzz_only [--then FUNCTION] ARGS...: check_fuzz_only.py with the corpus and the vendored files left out;
+  # FUNCTION runs before the result is judged; a finding is ERROR
+  local fout frc then=:
+  [ "${1:-}" != --then ] || { then=$2; shift 2; }
+  fout=$(python3 -I "$HERE/check_fuzz_only.py" --exclude "$corpus" "${fvend[@]}" "$@" 2>&1); frc=$?
+  "$then"
   if [ $frc -ne 0 ]; then
     printf 'fuzz-only code check (exit %s):\n%s\n' "$frc" "$fout" >> "$LOG"
     [ $frc -eq 1 ] || verdict 3 ERROR "fuzz-only code check failed: $(tail -1 <<< "$fout" | cut -c1-300)"
     verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | cut -c1-500)"
   fi
+}
+if [ ${#fonly[@]} -gt 0 ]; then
+  while IFS= read -r v; do fvend+=(--vendored "$cmake_dir/$v"); done < <(jq -r 'keys[]' <<< "$VENDORED_JSON")
+  fuzz_only "${fonly[@]}"
 fi
+# C and C++, after the build: the implementation, judged by the files that the harness's own preprocessing of the kept compile
+# commands read (check_expansion.py --read-out; nothing the project's build writes decides it), and CMake's list of the files
+# it read. An object in the link that no kept compile command made: every file counts as read. Control c175 (r), (s), (t).
+# A finding in a file not read is recorded in fuzz.json (fuzz_only.not_compiled). The expansion runs first and is judged
+# after this check, so that a planted test is named by file, line and name.
+FONLY_JSON=null
+fuzz_only_read() {
+  rm -f "$RUN/fuzz-only-not-compiled.txt"
+  fuzz_only --then fuzz_only_record --read-set "$RUN/fuzz-only-read.json" --if-read "$SRC_IMPL_DIR" --not-read-out "$RUN/fuzz-only-not-compiled.txt" \
+    "$SRC_IMPL_DIR" "$cmake_dir"
+}
+fuzz_only_record() { # the record of fuzz_only_read, also when it refuses
+  [ -e "$RUN/fuzz-only-not-compiled.txt" ] || return 0   # the check failed before it judged anything: its exit says so
+  FONLY_JSON=$(jq -Rsc 'split("\n") | map(select(. != "")) | {every_file_read: (map(select(startswith("# every file counts as read: "))) | .[0] // null | if . then ltrimstr("# every file counts as read: ") else null end), not_compiled: map(select(startswith("#") | not))}' \
+    < "$RUN/fuzz-only-not-compiled.txt") || { FONLY_JSON=null; verdict 3 ERROR "fuzz-only code check: its record of the files not compiled cannot be read"; }
+}
 # The same question put to the compiler (fuzz/check_expansion.py; control c177): the project's own code, expanded as the fuzz
 # build does and as a release build would, must be the same. It runs in the build jail, between the build (which makes the
 # headers it generates) and the campaign. The C and C++ lanes take the commands that CMake configured, copied before the build.
@@ -785,11 +810,9 @@ expansion_refused() { # expansion_refused EXIT TEXT
   verdict 3 ERROR "expansion check: the fuzz build expands the project's own code differently from a release build: $(head -2 <<< "$2" | tr '\n' ';' | cut -c1-500)"
 }
 commands_kept() { cp -- "$RUN/build/compile_commands.json" "$RUN/compile_commands.json" 2> /dev/null || :; }   # none: the check names it
-expansion_c() {
-  local out rc
-  out=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/compile_commands.json" \
-        --own "$SRC_IMPL_DIR" --own "$cmake_dir" --own "$RUN/build" "${fvend[@]}" 2>&1); rc=$?
-  expansion_refused $rc "$out"
+expansion_c() { # expansion_c [ARGS...]: the expansion, its result in EXP_RC and EXP_OUT; expansion_refused judges it
+  EXP_OUT=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/compile_commands.json" \
+        --own "$SRC_IMPL_DIR" --own "$cmake_dir" --own "$RUN/build" "${fvend[@]}" "$@" 2>&1); EXP_RC=$?
 }
 # The binding under the spec owner's signature: spec/coupling.pins in the locked project (scripts/coupling.py; control
 # c174). A section for this binding must name every file of the fuzz directory and every --cmake-arg as they are: a
@@ -820,7 +843,10 @@ case "$lang" in
            && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
-    expansion_c
+    ld=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.d" -print -quit)
+    expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --link-deps "${ld:-$RUN/build/CMakeFiles/$target.dir/link.d}"
+    fuzz_only_read
+    expansion_refused $EXP_RC "$EXP_OUT"
     BIN="$RUN/build/$target"
     # The labels-only classify build is optional: without it (e.g. an older vendored
     # LeanOracle.cmake) the run is simply not classified. It never affects the verdict.
@@ -988,7 +1014,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
            && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
-    expansion_c
+    expansion_c; expansion_refused $EXP_RC "$EXP_OUT"
     BIN="$RUN/build/$target"
     if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \
        && [ -x "$RUN/build/${target}_classify" ]; then
@@ -1062,7 +1088,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
     [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
     [ $brc -eq 0 ] || verdict 3 ERROR "fuzzer build failed (see $LOG)"
-    grep -q "^crate $target: " "$RUN/expansion/compared" 2> /dev/null || expansion_refused 2 "the crate $target was not expanded"
+    grep -q "^crate ${target//-/_}: " "$RUN/expansion/compared" 2> /dev/null || expansion_refused 2 "the crate $target (${target//-/_}) was not expanded"   # cargo names the crate with _
     expansion_refused 0 "$(cat "$RUN/expansion/compared")"
     if [ "$lang" = evm ] && { [ ! -f "$cmake_dir/Cargo.lock" ] || [ "$(sha256sum < "$cmake_dir/Cargo.lock")" != "$lock0" ]; }; then
       verdict 3 ERROR "Cargo.lock is missing or changed during the build: dependencies must be pinned in the committed Cargo.lock"

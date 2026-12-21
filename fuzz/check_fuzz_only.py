@@ -1,32 +1,43 @@
 #!/usr/bin/python3 -I
-"""check_fuzz_only.py [--exclude DIR]... [--vendored FILE]... DIR... -- refuses code that exists only in the fuzz build.
+"""check_fuzz_only.py [--exclude DIR]... [--vendored FILE]... [--read-set FILE --if-read DIR... --not-read-out FILE] DIR...
+    -- refuses code that exists only in the fuzz build.
 
 The fuzz build sets names that a production build does not. Code under such a name is fuzzed and never shipped, or
 shipped and never fuzzed, so the campaign would say nothing about it. run_fuzz.sh runs this before any build of the
-cpp, go, rust and evm lanes, over the implementation (cpp, rust) and the fuzz directory (binding and build files);
-Go implementations have a check of their own (fuzz/go/check_sources.py).
+cpp, go, rust and evm lanes, over the fuzz directory (binding and build files) and the Rust implementation; and for C and
+C++ once more after the build, over the implementation, judged by what the build read (below). Go implementations have a
+check of their own (fuzz/go/check_sources.py).
+
+What the C and C++ build read (--read-set FILE, written by check_expansion.py): every file that the harness's own
+preprocessing of the kept compile commands read (clang -E -MD, outside the project's build code), and every file CMake read
+while it configured. A finding in a file under an --if-read DIR that is not in the set is not refused: it is written to
+--not-read-out ("not compiled"), for the record. An implementation directory may hold a whole source tree, of which the
+build compiles a part. The set says when every file counts as read instead (an object or archive in the link that no kept
+compile command made; no dependency file of the link; no CMake list): then nothing is left out.
 
 Refused, outside comments:
-  C, C++, CMake  __has_feature / __has_extension of a sanitizer, or such a feature's name alone (address_sanitizer, ...);
+  C, C++, CMake  __has_feature / __has_extension of a sanitizer, or such a feature's name alone (address_sanitizer, ...,
+                 also spelled __address_sanitizer__);
                  __SANITIZE_*; FUZZING_BUILD_MODE_*; the harness's own FV_CLASSIFY_BUILD, FV_CLASSES_HEADER and
                  DIFF_ORACLE_BINDING;
   Rust, TOML     fuzzing, sanitize, debug_assertions, overflow_checks, ub_checks and fv_classify in a cfg, cfg! or
-                 cfg_attr condition, in --cfg and in cargo's rustc-cfg=; CARGO_CFG_ of one of them; RUSTFLAGS.
+  (and cargo's   cfg_attr condition, in --cfg and in cargo's rustc-cfg=; CARGO_CFG_ of one of them; RUSTFLAGS. In another
+  .cargo/config) text file only the cfg conditions: the build does not take its flags from such a file.
                  debug_assert! stays allowed. One exception: the declaration rustc-check-cfg=cfg(fv_classify).
 Refused too, because the compiler and this check would read the file differently:
   C, C++         a <...> header name that holds /*, //, a quote or a backslash; the trigraph ??/ (a backslash in C++14);
                  a GNU line marker (# 1 "file"), which could hide code from check_expansion.py (#line stays allowed);
   any file       the name of a corpus file that this check skips: code has no reason to include a corpus input.
 
-Every file is read except: files under --exclude (the corpus) named by the SHA-1 of their content, the rule of
-scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, each by its path); and
-documents (.md, .rst, .adoc) that no file read names. Comments are skipped by the rules of the language that a file's suffix names.
+Every source is read (C, C++, Rust, TOML, CMake files), except: files under --exclude (the corpus) named by the SHA-1 of
+their content, the rule of scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, each by its
+path). Any other file (documents, CI files, Makefiles) is read only when a file read names it; .git is not read. Comments are skipped by the rules of the language that a file's suffix names.
 A file that a C or Rust file names is read by that language's rules as well. In any other file a comment counts as text.
 C and C++ are searched a second time with their comments: a name after #, %: or ??= on the same line is refused there too, so
 a comment may name address_sanitizer but not quote the whole directive.
 
 This is a check of words. It does not see a name made by token pasting or passed through a macro argument (check_expansion.py
-does, except debug_assertions), a name of the project's own that its build files define, or a test at run time (a sanitizer's
+does in C and C++, and in Rust except debug_assertions), a name of the project's own that its build files define, or a test at run time (a sanitizer's
 symbol, the program's name, an environment variable). It does not read files outside the DIRs: dependency crates, headers vendored elsewhere.
 
 Prints one line per finding (path:line: name: why) and exits 1 if there is any, 0 if none, 2 on a usage error or a file
@@ -35,6 +46,7 @@ that cannot be read. Read-only.
 import argparse
 import hashlib
 import importlib.util
+import json
 import os
 import re
 import sys
@@ -47,7 +59,8 @@ _spec.loader.exec_module(srcd)
 
 C_EXT = {".c", ".cc", ".cpp", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp", ".inc"}
 DOC_EXT = {".md", ".rst", ".adoc"}
-SANITIZER = r"(?:address|hwaddress|kernel_address|undefined_behavior|coverage|memory|thread|leak|dataflow)_sanitizer"
+# __has_feature takes each name with or without double underscores around it (__address_sanitizer__).
+SANITIZER = r"(?:__)?(?:address|hwaddress|kernel_address|undefined_behavior|coverage|memory|thread|leak|dataflow)_sanitizer(?:__)?"
 # A name in C, C++ or CMake: not part of a longer name, but directly after CMake's -D too.
 C_NAME = re.compile(r"(?:(?<![A-Za-z0-9_])|(?<=-D))(FUZZING_BUILD_MODE_\w*|__SANITIZE_\w+|" + SANITIZER
                     + r"|FV_CLASSIFY_BUILD|FV_CLASSES_HEADER|DIFF_ORACLE_BINDING)(?![A-Za-z0-9_])")
@@ -198,7 +211,9 @@ def quoted(s):
     return [(n, m.group(1)) for n, x in lines(marked(s)) if (d := re.search(r"#|%:|\?\?=", x)) for m in C_NAME.finditer(x, d.end())]
 
 
-def find_rust(s):
+def find_rust(s, flags=True):
+    """flags: also the compiler's flags (RUSTFLAGS, --cfg, rustc-cfg=, CARGO_CFG_), which only Rust sources, TOML files and
+    cargo's configuration pass to the build; another text file that names them is not read by the build."""
     out = []
     for m in RS_CFG.finditer(s):
         if s[:m.end()].endswith(DECLARED[:-len("fv_classify)")]) and s.startswith("fv_classify)", m.end()):
@@ -214,13 +229,15 @@ def find_rust(s):
                 if c == "," and d == 0:
                     group = group[:k]; break
         out += [(m.end() + x.start(1), x.group(1)) for x in RS_IN_CFG.finditer(group)]
-    out += [(m.start(), next(g for g in m.groups() if g)) for m in RS_ELSEWHERE.finditer(s)]
+    if flags:
+        out += [(m.start(), next(g for g in m.groups() if g)) for m in RS_ELSEWHERE.finditer(s)]
     return out
 
 
 def language(path):
     base, ext = os.path.basename(path), os.path.splitext(path)[1].lower()
-    return "c" if ext in C_EXT else "rust" if ext == ".rs" else "toml" if ext == ".toml" \
+    cargo = os.path.basename(os.path.dirname(path)) == ".cargo" and base in ("config", "config.toml")
+    return "c" if ext in C_EXT else "rust" if ext == ".rs" else "toml" if ext == ".toml" or cargo \
         else "cmake" if base == "CMakeLists.txt" or ext == ".cmake" else "text"
 
 
@@ -237,7 +254,7 @@ def check(s, lang):
     elif lang == "toml":
         code = toml_code(s); hits = find_rust(code)
     else:
-        code = splices(marked(s)); hits = find_c(code) + find_rust(code)
+        code = splices(marked(s)); hits = find_c(code) + find_rust(code, flags=False)
     return odd + [(code.count("\n", 0, i) + 1, name) for i, name in hits]
 
 
@@ -254,12 +271,27 @@ def read(path):
         return fh.read().replace("\r\n", "\n")
 
 
+def read_set(path):
+    """The read set that check_expansion.py wrote (--read-out): the real paths, or None and the reason every file counts."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            r = json.load(f)
+        return (None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return None, f"the read set cannot be read ({e})"
+
+
 def main():
     ap = argparse.ArgumentParser(description="refuses code that exists only in the fuzz build")
     ap.add_argument("--exclude", action="append", default=[])
     ap.add_argument("--vendored", action="append", default=[])
+    ap.add_argument("--read-set")
+    ap.add_argument("--if-read", action="append", default=[])
+    ap.add_argument("--not-read-out")
     ap.add_argument("dirs", nargs="+")
     a = ap.parse_args()
+    built, why_all = read_set(a.read_set) if a.read_set else (None, "")
+    if_read = {os.path.realpath(d) for d in a.if_read}
     ex, vendored = [os.path.realpath(e) for e in a.exclude], {os.path.realpath(v) for v in a.vendored}
     roots = {os.path.realpath(d) for d in a.dirs}
     bad, unread, files, docs, skipped = [], [], [], [], set()   # skipped: the SHA-1 in each name
@@ -269,16 +301,18 @@ def main():
         root = os.path.realpath(root)
         for cur, dirs, names in os.walk(root, onerror=lambda e: unread.append(f"{e.filename}: {e.strerror}")):
             # A DIR inside another one is read once, as itself.
-            dirs[:] = sorted(d for d in dirs if os.path.join(cur, d) not in roots)
+            dirs[:] = sorted(d for d in dirs if os.path.join(cur, d) not in roots and d != ".git")   # .git: not source
             corpus = any(cur == e or cur.startswith(e + os.sep) for e in ex)
             for f in sorted(names):
                 p = os.path.join(cur, f)
-                if p in vendored:
+                if p in vendored or f == ".git":
                     continue
                 if corpus and re.search(r"(?:^|-)[0-9a-f]{40}$", f) and srcd.content_named(f, srcd.file_sha1(p) or ""):
                     skipped.add(f[-40:]); continue
                 (docs if os.path.splitext(f)[1].lower() in DOC_EXT else files).append((root, p))
-    todo, done, found, named = [(r, p, language(p)) for r, p in files], set(), set(), {}   # named: {base name: the files}
+    # Sources first; any other text file (CI files, Makefiles, notes) only when a file read names it.
+    todo, done, found, named = [(r, p, language(p)) for r, p in files if language(p) != "text"], set(), set(), {}   # named: {base name: the files}
+    unread_by_build = set()   # where: files under an --if-read DIR that the build did not read
     for r, p in files + docs:
         named.setdefault(os.path.basename(p), []).append((r, p))
     spaced = [b for b in named if re.search(BREAK, b)]
@@ -292,6 +326,8 @@ def main():
         except OSError as e:
             unread.append(f"{p}: {e.strerror}"); continue
         where = os.path.join(os.path.basename(root), os.path.relpath(p, root))
+        if root in if_read and built is not None and p not in built:
+            unread_by_build.add(where)
         found |= {(where, n, name) for n, name in check(s, lang)}
         # What the text names: an #include or include! can name any file, over line splices too (in Rust with the indentation
         # after them). Each splice becomes as many marks as it has line ends.
@@ -302,9 +338,14 @@ def main():
                 # read by its own rules, and by those of the language that names it (text is searched whole: nothing to add)
                 todo += [(r, q, k) for r, q in named[b]
                          for k in {language(q), lang if lang in ("c", "rust") and language(q) != "text" else language(q)}]
-    bad = [f"{w}:{n}: {name}: {why(name)}" for w, n, name in sorted(found)]
+    bad = [f"{w}:{n}: {name}: {why(name)}" for w, n, name in sorted(found) if w not in unread_by_build]
     if unread:
         print("cannot be read: " + "; ".join(unread[:3]), file=sys.stderr); return 2
+    if a.not_read_out:
+        with open(a.not_read_out, "w", encoding="utf-8") as f:
+            if why_all:
+                f.write(f"# every file counts as read: {why_all}\n")
+            f.writelines(f"{w}:{n}: {name}\n" for w, n, name in sorted(found) if w in unread_by_build)
     print("\n".join(bad), end="\n" if bad else "")
     return 1 if bad else 0
 

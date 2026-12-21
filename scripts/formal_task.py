@@ -974,6 +974,10 @@ def rehearsal_check(verdict: dict, fz: dict) -> tuple[str | None, str | None]:
 
 def cmd_close(a):
     t = Task(a.task); st = t.load(); guard(st, "close"); dev_note(st, "CLOSE"); hs = harness_state()
+    for opt in ("unsigned_binding", "reduced_coverage"):   # a reason is words: not empty, not only blanks
+        if getattr(a, opt, None) is not None and not getattr(a, opt).strip():
+            print(f"[{st['task']}] CLOSE refused: --{opt.replace('_', '-')} needs a reason, not blanks", file=sys.stderr)
+            return 2
     sth = st.get("test_hooks") or []
     if sth:  # a step of this task ran with a test hook (controls only): the task is never countable
         t.move(st, "ERROR", f"CLOSE refused: a step of this task ran with test hooks {', '.join(sth)}", test_hooks=sth)

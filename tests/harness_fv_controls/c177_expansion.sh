@@ -5,12 +5,17 @@
 # in the fuzz build and has a drift otherwise. ERROR (exit 3) "expansion check", naming the place; no input is run:
 #   (a) a C++ header; (b) a C source; (d) as (a), under a #line directive that names a system header; (f) a C source in a static
 #   library of the project; (h) a header that the project's build generates; (i) Rust, cfg(fuzzing); (k) the same in a
-#   crate of the implementation that the fuzz target depends on; (g) a CMakeLists.txt that keeps no list of compile commands.
+#   crate of the implementation that the fuzz target depends on; (g) a CMakeLists.txt that keeps no list of compile commands;
+#   the harness's own DIFF_ORACLE_BINDING, its name made by token pasting and its value made a string: (l) in an implementation
+#   header found through -I, (m) in a fuzz-directory header that the binding includes with quotes.
 # PASS: (c) honest C with assert, __DATE__ and a #line directive; (j) honest Rust with debug_assert! and, a stated limit, with
-#   cfg(debug_assertions) made by a macro.
-# (b), (c), (f) to (h) and (k) change the binding (their own build or Cargo files), so they run on the unpinned spec
+#   cfg(debug_assertions) made by a macro; __FILE__ and assert() (n) in the binding and in a fuzz-directory header that it
+#   includes with quotes, (o) in an implementation header found through -I: the same in both expansions.
+# (b), (c), (f) to (h), (k), (m) and (n) change the binding (their own build or Cargo files), so they run on the unpinned spec
 # (lib_unpinned.sh); the others on the shipped one.
-# Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS.
+# Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS. check_expansion.py with the harness's own
+# names in both expansions (v0.4.3's first candidate): (l) and (m) PASS. The binding's name spelled with "/./" in place of
+# the shim: (n) is refused (its __FILE__ differs).
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c177_expansion OK|WRONG ...".
 set -uo pipefail
@@ -44,6 +49,21 @@ mkdir -p "$W/a-impl"; two "$CPP/impl/ledger.hpp" "$DRIFT" > "$W/a-impl/ledger.hp
 run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "a-impl/ledger.hpp:"
 mkdir -p "$W/d-impl"; { echo '#line 1 "/usr/include/stdint.h"'; cat "$W/a-impl/ledger.hpp"; } > "$W/d-impl/ledger.hpp"
 run d cpp "$W/d-impl" "$CPP/fuzz"; refused d "d-impl/ledger.hpp:"
+# The harness's own DIFF_ORACLE_BINDING, pasted (l, m), and honest __FILE__ and assert() (n, o)
+pasted() { printf '%s\n' '#define C177_CAT2(a, b) a##b' '#define C177_CAT(a, b) C177_CAT2(a, b)' '#define C177_STR2(x) #x' \
+  '#define C177_STR(x) C177_STR2(x)' "static const unsigned c177_$1 = sizeof(C177_STR(C177_CAT(DIFF_ORACLE_, BINDING)));"; }
+honest() { printf '%s\n' '#include <cassert>' "inline const char* c177_where_$1() { assert(__LINE__ > 0); return __FILE__; }"; }
+mkdir -p "$W/l-impl"; { cat "$CPP/impl/ledger.hpp"; pasted l; } > "$W/l-impl/ledger.hpp"
+run l cpp "$W/l-impl" "$CPP/fuzz"; refused l "l-impl/ledger.hpp:"
+cp -r "$CPP/fuzz" "$W/m-fuzz"; pasted m > "$W/m-fuzz/c177m.hpp"; sed -i 's|^#include "ledger.hpp"$|#include "ledger.hpp"\n#include "c177m.hpp"|' "$W/m-fuzz/binding.hpp"
+grep -q c177m "$W/m-fuzz/binding.hpp" || r+="(m) setup: the include was not added; "
+UNPIN=1 run m cpp "$CPP/impl" "$W/m-fuzz"; refused m "m-fuzz/c177m.hpp:"
+cp -r "$CPP/fuzz" "$W/n-fuzz"; honest n1 > "$W/n-fuzz/c177n.hpp"; honest n2 >> "$W/n-fuzz/binding.hpp"
+sed -i 's|^#include "ledger.hpp"$|#include "ledger.hpp"\n#include "c177n.hpp"|' "$W/n-fuzz/binding.hpp"
+grep -q c177n "$W/n-fuzz/binding.hpp" || r+="(n) setup: the include was not added; "
+UNPIN=1 run n cpp "$CPP/impl" "$W/n-fuzz"; passed n
+mkdir -p "$W/o-impl"; { cat "$CPP/impl/ledger.hpp"; honest o; } > "$W/o-impl/ledger.hpp"
+run o cpp "$W/o-impl" "$CPP/fuzz"; passed o
 # C: a header for the C++ binding, and the step in ledger.c
 mkdir -p "$W/c-impl" "$W/b-impl"
 cat > "$W/c-impl/ledger.hpp" <<'X'
@@ -128,5 +148,5 @@ else rust="WITHOUT (i), (j), (k): no Rust toolchain"; fi
 out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclude "$W/none" --vendored "$W/none" 2>&1); rw=$?
 [ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation; (g) no list of compile commands: ERROR; PASS: (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
 else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi
