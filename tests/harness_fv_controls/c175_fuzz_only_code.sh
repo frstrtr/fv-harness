@@ -167,13 +167,13 @@ jq -e '(.fuzz_only.every_file_read | type == "string" and contains("2 commands, 
 [ "$(grep -c . "$W/aa/build/CMakeFiles/diff_transfer.dir/link.txt" 2>/dev/null)" = 2 ] || r+="(aa) setup: the link line is not two commands; "
 jq -e '.link.relinked == true and (.link.binary_sha256 | test("^[0-9a-f]{64}$"))' "$W/r/fuzz.json" > /dev/null 2>&1 \
   || r+="(r) the record does not name the harness's link: $(jq -c .link "$W/r/fuzz.json" 2>/dev/null | cut -c1-200); "
-jq -e '.oracle_build | length >= 1 and all(.[]; test("^[0-9a-f]{64}$")) and has("libfv_conservation_FVSpec.a")' "$W/r/fuzz.json" > /dev/null 2>&1 \
+jq -e '.oracle_build.archives | length >= 1 and all(.[]; test("^[0-9a-f]{64}$")) and has("libfv__conservation_FVSpec.a")' "$W/r/fuzz.json" > /dev/null 2>&1 \
   || r+="(r) the record does not give the digest of the oracle's archive: $(jq -c .oracle_build "$W/r/fuzz.json" 2>/dev/null | cut -c1-200); "
 # (ab) a build step that adds a member to the oracle's archive just before the link: the oracle would no longer be the
 # locked spec's. ERROR: the oracle copy is read-only in the build (the build fails), or, as a second lock, its digest differs.
 cp -r "$CPP/fuzz" "$W/ab-fuzz"; cat >> "$W/ab-fuzz/CMakeLists.txt" <<'EOF'
 add_custom_command(TARGET diff_transfer PRE_LINK
-  COMMAND "${CMAKE_AR}" q "${LEAN_PROJECT}/.lake/build/lib/libfv_conservation_FVSpec.a" "$<TARGET_OBJECTS:diff_transfer>"
+  COMMAND "${CMAKE_AR}" q "${LEAN_PROJECT}/.lake/build/lib/libfv__conservation_FVSpec.a" "$<TARGET_OBJECTS:diff_transfer>"
   COMMAND_EXPAND_LISTS)
 EOF
 UNPIN=1 run ab cpp "$CPP/impl" "$W/ab-fuzz"
@@ -201,8 +201,18 @@ if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   printf 'check:\n\tRUSTFLAGS="-D warnings --cfg fuzzing" cargo build\n' > "$W/v-impl/Makefile"
   printf '0 1 x <x@localhost> 0 +0000\tcommit: fix an address_sanitizer report\n' > "$W/v-impl/.git/logs/HEAD"
   run v rust "$W/v-impl" "$RS/fuzz"; passed v
-elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(b, c, e, h, v) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
-else rust="WITHOUT (b), (c), (e), (h), (v): no Rust toolchain"; fi
+  # (ac) a build script, run by cargo after the oracle's shared object was built, that appends a byte to it (the object
+  # still loads): ERROR, the object is read-only to the build (the script fails) or, second lock, its digest differs
+  cp -r "$RS/fuzz" "$W/ac-fuzz"
+  sed -i 's|^    println!("cargo:rerun-if-env-changed=FV_ORACLE_LIB");$|&\n    { use std::io::Write; std::fs::OpenOptions::new().append(true).open(format!("{lib_dir}/lib{lib}.so")).unwrap().write_all(b"\\0").unwrap(); }|' "$W/ac-fuzz/build.rs"
+  grep -q 'append(true)' "$W/ac-fuzz/build.rs" || r+="(ac) setup: the build script was not changed; "
+  UNPIN=1 run ac rust "$RS/impl" "$W/ac-fuzz"
+  { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | test("fuzzer build failed|the oracle.s shared object"))' "$j" > /dev/null 2>&1 \
+      && [ ! -s "$W/ac/campaign.log" ]; } || r+="(ac) exit $rc, $(said ac), want ERROR, the build failed or the oracle's shared object named, nothing run; "
+  jq -e '.oracle_build.shared | length >= 1 and all(.[]; test("^[0-9a-f]{64}$"))' "$W/v/fuzz.json" > /dev/null 2>&1 \
+    || r+="(v) the record does not give the digest of the oracle's shared object: $(jq -c .oracle_build "$W/v/fuzz.json" 2>/dev/null | cut -c1-200); "
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(b, c, e, h, v, ac) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (b), (c), (e), (h), (v), (ac): no Rust toolchain"; fi
 
 # (i) the check alone
 T="$W/t"; mkdir -p "$T/corpus"; K="$ROOT/fuzz/check_fuzz_only.py"

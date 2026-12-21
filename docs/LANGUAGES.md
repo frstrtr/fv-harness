@@ -6,7 +6,12 @@ library `oracle_shared` for FFI users). The harness builds it itself (`lake buil
 lakefile), from the checked copy of the locked files, before any step of the project runs, and records each archive's
 sha256 (fuzz.json `oracle_build`). From then on the copy is read-only in every jail: the project's configure and build
 cannot change the oracle's sources or its archive, and the archives are checked against their digests again after the
-build and before the harness links a C or C++ target; a difference, or an archive the harness did not build, is ERROR. Any language with a C FFI and a coverage-guided fuzzer can
+build and before the harness links a C or C++ target; a difference, or an archive the harness did not build, is ERROR.
+The shared objects that the oracle's CMake build makes from that archive (rust, evm, python, TRON-TVM, TON-TVM, JVM, JS) are
+recorded the same way right after that build, before any step that runs implementation code (cargo and the build scripts
+it runs), are read-only in every later jail, and are checked before any input runs. TON-TVM's Fift, which runs the
+contract's assembler source, runs before that build in a jail that can write only its own output. While the campaign runs,
+the binaries and wrappers that hold or load the oracle are read-only too. Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.

@@ -61,12 +61,16 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
-- **The oracle could be changed by the project's own build (v0.4.2 and earlier).** The Lean oracle's archive was built by
-  a step of the project's CMake build, with the oracle copy writable: a configure step or a build step of the project
-  could change the spec's sources before Lake ran, or the archive after it, and the campaign would compare the
-  implementation with an oracle that is not the signed one, a wrong PASS. Now the harness builds the archive itself before
-  any step of the project, records its sha256 (fuzz.json `oracle_build`), keeps the copy read-only in every later jail,
-  and checks the digests after the build and before its own link (control c175 (ab)).
+- **The oracle is now out of the project's reach during the build.** Up to v0.4.2 the Lean oracle's archive was built by
+  a step of the project's CMake build, with the oracle copy and the oracle's shared object writable to every later step of
+  the build: a configure or build step, a Rust build script run by cargo, or TON-TVM's Fift assembly of the contract
+  could have changed the oracle the campaign compares against. Under v0.4.2's threat model (the implementation is not
+  adversarial, the binding is trusted) an honest project does not reach this; it matters once the implementation is
+  untrusted, which is where v0.4.3 starts. Now the harness builds the archive itself before any step of the project and
+  records its sha256; it records every shared object the oracle's build makes before any step that runs implementation
+  code (cargo); both are read-only in every later jail, and both digests are checked after the build, before any input
+  runs (fuzz.json `oracle_build`). Fift runs in a jail that can write only its own output. The binaries and wrappers that
+  hold or load the oracle are read-only while the campaign runs (control c175 (ab), (ac)).
 - The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
   controls can run in it; before, they stopped at once for a missing toolchain.
 - `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and

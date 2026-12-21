@@ -616,7 +616,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson orc "${ORACLE_BUILD_JSON:-{\}}" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
@@ -735,8 +735,26 @@ if [ -f "$RUN/oracle_project/lakefile.toml" ] || [ -f "$RUN/oracle_project/lakef
   done < <(oracle_archives)
 fi
 FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$RUN/oracle_project"; export FV_JAIL_RO_LAST
-oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them
+# The shared oracle (lean_oracle_shared: rust, evm, python, TRON-TVM, TON-TVM, JVM, JS): every shared object that the
+# oracle's CMake build made, recorded right after that build and before any step that runs implementation code (cargo and
+# the build scripts it runs), and read-only in every later jail; oracle_unchanged checks it too.
+ORACLE_SO_JSON='{}'
+oracle_so_kept() {
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    ORACLE_SO_JSON=$(jq -c --arg k "${f#"$RUN"/}" --arg s "$(sha256sum < "$f" | cut -d' ' -f1)" '. + {($k): $s}' <<< "$ORACLE_SO_JSON")
+    FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$f"
+  done < <(find "$RUN/build" -name '*.so' -type f 2> /dev/null | LC_ALL=C sort)
+  export FV_JAIL_RO_LAST
+}
+oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them;
+  # every shared object the oracle's build made, as recorded
   local oa k now=()
+  for k in $(jq -r 'keys[]' <<< "$ORACLE_SO_JSON"); do
+    [ "$(sha256sum < "$RUN/$k" 2> /dev/null | cut -d' ' -f1)" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_SO_JSON")" ] \
+      || verdict 3 ERROR "the oracle's shared object $k is not the one its build made (sha256 changed); not coupled"
+  done
   while IFS= read -r oa; do [ -n "$oa" ] && now+=("${oa##*/}"); done < <(oracle_archives)
   for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do
     [ "$(sha256sum < "$RUN/oracle_project/.lake/build/lib/$k" 2> /dev/null | cut -d' ' -f1)" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_BUILD_JSON")" ] \
@@ -1171,8 +1189,10 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     mkdir -p "$RUN/expansion"; unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
     printf '#!/bin/sh\nexec python3 -I -B %q rustc --out %q --own %q --own %q -- "$@"\n' \
       "$HERE/check_expansion.py" "$RUN/expansion" "$impl_dir" "$cmake_dir" > "$RUN/expansion/rustc"; chmod +x "$RUN/expansion/rustc"
-    { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS" \
-      && cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc"; } >> "$LOG" 2>&1; brc=$?
+    { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1 \
+      || verdict 3 ERROR "fuzzer build failed (see $LOG)"
+    oracle_so_kept   # before cargo: the build scripts it runs are the project's code
+    cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc" >> "$LOG" 2>&1; brc=$?
     [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
     [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
     [ $brc -eq 0 ] || verdict 3 ERROR "fuzzer build failed (see $LOG)"
@@ -1206,6 +1226,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    oracle_so_kept
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
     printf '#!/bin/sh\nexec env FV_HARNESS_PY= FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -I %q "$@"\n' \
@@ -1318,6 +1339,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    oracle_so_kept
     BIN="$RUN/fuzz-$target"
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap, and a
     # fresh node store of its own (the outer process's node still holds its store).
@@ -1444,10 +1466,13 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       || verdict 3 ERROR "[ton-tvm] profile must name a config profile in fuzz/ton-tvm/profiles/ (got '$prof')"
     psha=$(sha256sum < "$pb" | cut -d' ' -f1)
     [ "$psha" = "$(jq -r .boc_sha256 "$pm")" ] || verdict 3 ERROR "config profile $prof.boc is not the recorded one: sha256 $psha, recorded $(jq -r .boc_sha256 "$pm")"
-    mkdir -p "$RUN/ton-tvm"
-    printf '"%s" include 2 boc+>B "%s" B>file\n' "$srcf" "$RUN/ton-tvm/code.boc" > "$RUN/ton-tvm/build.fif"
-    if ! capped_off "$th/bin/fift" -I "$th/lib" -s "$RUN/ton-tvm/build.fif" > "$RUN/ton-tvm/fift.log" 2>&1 \
-       || [ ! -s "$RUN/ton-tvm/code.boc" ]; then
+    mkdir -p "$RUN/ton-tvm/fift"
+    # Fift runs the contract's assembler source, which is the project's code: in a jail where only RUN/ton-tvm/fift is
+    # writable (the run directory, the oracle's build among it, is not), before the oracle's shared object is built.
+    printf '"%s" include 2 boc+>B "%s" B>file\n' "$srcf" "$RUN/ton-tvm/fift/code.boc" > "$RUN/ton-tvm/build.fif"
+    if ! FV_JAIL_RO="$FV_JAIL_RO:$RUN/ton-tvm" FV_JAIL_RW="$RUN/ton-tvm/fift" TMPDIR=/tmp \
+           capped_off "$th/bin/fift" -I "$th/lib" -s "$RUN/ton-tvm/build.fif" > "$RUN/ton-tvm/fift.log" 2>&1 \
+       || [ ! -s "$RUN/ton-tvm/fift/code.boc" ] || [ -L "$RUN/ton-tvm/fift/code.boc" ] || ! cp -- "$RUN/ton-tvm/fift/code.boc" "$RUN/ton-tvm/code.boc"; then
       verdict 3 ERROR "code build failed (see $RUN/ton-tvm/fift.log)"
     fi
     chash=$("$py" -B -I -c 'import sys; from pytoniq_core import Cell; print(Cell.one_from_boc(open(sys.argv[1], "rb").read()).hash.hex())' "$RUN/ton-tvm/code.boc")
@@ -1480,6 +1505,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    oracle_so_kept
     BIN="$RUN/fuzz-$target"
     tenv() { printf 'FV_TON_TVM_EMULATOR=%q FV_TON_TVM_CONFIG=%q FV_TON_TVM_CONFIG_HASH=%q FV_TON_TVM_CODE=%q FV_TON_TVM_CODE_HASH=%q FV_TON_TVM_NOW=%q FV_TON_TVM_STATUS=%q' \
       "$emu" "$pb" "$(jq -r .config_cell_hash "$pm")" "$RUN/ton-tvm/code.boc" "$chash" "$tnow" "$1"; }
@@ -1553,6 +1579,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    oracle_so_kept
     J="$RUN/jvm"; [ ! -e "$J" ] || { chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; }
     mkdir -p "$J/impl" "$J/driver" "$J/binding" "$J/home" "$J/cwd" "$J/reproducers"
     # Resolved, as the read-only mounts below: the jail's own working directory is mounted there and entered there.
@@ -1757,6 +1784,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
     so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
+    oracle_so_kept
     capped_off clang -shared -fPIC -O2 -I"$nd/include/node" "$HERE/js/fv_oracle_napi.c" -ldl -o "$J/fv_oracle_napi.node" >> "$LOG" 2>&1 \
       || verdict 3 ERROR "the Node-API bridge did not build (see $LOG)"
     EVM_JSON=$(jq -nc --arg n "$("${nenv[@]}" "$nd/bin/node" --version 2>&1)" --arg nt "$(jq -r .trees.node.sha256 <<< "$ENV_JSON")" \
@@ -1922,6 +1950,9 @@ keep_reproducers() { # a failing input joins the persisted corpus, so replay fai
 # whose wrapper must then say so, else ERROR. JVM and JS run through jvm_run and js_run, which take the jail too.
 # A --remote ssh:NAME:K worker runs on that leased host under its own systemd scope (cgroup caps), not in this jail.
 oracle_unchanged   # after every lane's build, before any input runs
+# From here no step builds: the binaries and wrappers that hold or load the oracle are read-only in every jail (the code
+# under test runs in them, and later processes, replays and the retention start from these files).
+for f in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do [ -f "$f" ] && FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$f"; done; export FV_JAIL_RO_LAST
 CAP_BIN=capped_off; CAP_CLS=capped_off
 if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   for w in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do
