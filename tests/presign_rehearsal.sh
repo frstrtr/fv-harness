@@ -46,7 +46,7 @@ LOCKS=(conservation:fixtures/conservation risk-limit:examples/risk-limit/lean
        wallet-v5r1:examples/wallet-v5r1-ton-tvm/lean highload-v3:examples/highload-v3-ton-tvm/lean)
 # Toolchain trees under FV_ROOT the suite reads (hard-linked); never keys/ or private/. An entry that is a symlink is
 # copied as the link: its target (a sibling under FV_ROOT) must be listed too (tron-tvm -> tvm), else the runner stops.
-LINK_DIRS=(${FV_REHEARSAL_LINK_DIRS:-bin elan src py uv rust evm tron-tvm tvm ton go-1.27.4 jdk-21.0.13.1+2 kotlinc-2.4.21 node-24.22.3 sysroots})
+LINK_DIRS=(${FV_REHEARSAL_LINK_DIRS:-bin elan src py uv rust evm tron-tvm tvm ton go-1.27.4 jdk-21.0.13.1+2 kotlinc-2.4.21 node-24.22.3 npm-cache jazzer-0.30.0 jazzer.js-4.0.0 sysroots})
 SUITE=("$@"); [ ${#SUITE[@]} -gt 0 ] || SUITE=(tests/harness_fv_controls/run_controls.sh tests/state_machine_rehearsal.sh
   "tests/lang_rehearsal.sh cpp rust python evm tron-tvm ton-v1r3 ton-v2r2 ton-v3r2 ton-v4r2 ton-v5r1 ton-hl3"
   tests/harness_fv_controls/run_fuzz_controls.sh tests/harness_fv_controls/run_lang_controls.sh

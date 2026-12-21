@@ -46,6 +46,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
+- The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
+  controls can run in it; before, they stopped at once for a missing toolchain.
 - `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and
   closed the task all the same, and it looked only once, at CLOSE. A gate script edited in place could audit a task, be put
   back, and leave no trace. Now AUDIT and COUPLE record the harness before and after they run, and CLOSE refuses the task

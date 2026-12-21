@@ -159,7 +159,7 @@ if [ "$have_rust" = 1 ] && [ "$have_py" = 1 ] && [ -s "$OUT/c68_gap_rust/run/cla
   ea=$(report_err "$OUT/c68_gap_rust" "$T/a.rs" "$rs_sha"); eb=$(report_err "$OUT/c69_gap_py" "$T/b.py")
   ec=$(report_err "$OUT/c68_gap_rust" "$T/c.rs" "$rs_sha"); ed=$(report_err "$OUT/c69_gap_py" "$T/d.py")
   e0=$(report_err "$OUT/c68_gap_rust" "$rs" "$rs_sha"); e1=$(report_err "$OUT/c69_gap_py" "$OUT/ex69/fuzz/classes.py")
-  campaign c72f_rust_fail rust "$OUT/ex68" impl-drift diff_risk "$LOCK" "$LEAN" --runs 32000 --time 900; rcf72=$?
+  UNPIN=1 campaign c72f_rust_fail rust "$OUT/ex68" impl-drift diff_risk "$LOCK" "$LEAN" --runs 32000 --time 900; rcf72=$?
   jf72="$OUT/c72f_rust_fail/run/fuzz.json"
   X="$OUT/ex72"; copy_example "$P" "$X"
   cat >> "$X/fuzz/classes.py" <<'PYEOF'
@@ -167,7 +167,7 @@ if [ "$have_rust" = 1 ] && [ "$have_py" = 1 ] && [ -s "$OUT/c68_gap_rust/run/cla
 # c72 (e): classes built in a loop have no literal source
 CLASSES = CLASSES + [fv_class(f"q = {v}", (lambda v: lambda before, op, after: op[1] == v)(v)) for v in (7, 8)]
 PYEOF
-  campaign c72e_loop_classes python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000
+  UNPIN=1 campaign c72e_loop_classes python "$X" impl diff_risk "$LOCK" "$LEAN" --runs 2000
   rce=$?; je="$OUT/c72e_loop_classes/run/fuzz.json"
   if [[ "$ea" == *"differ from what ran"*"q at or above 2^32"* ]] && [[ "$eb" == *"differ from what ran"*"q at or above 2^32"* ]] \
      && [[ "$ec" == *"sha256"* ]] && [[ "$ed" == *"sha256"* ]] && [ "$e0" = none ] && [ "$e1" = none ] \
@@ -309,7 +309,7 @@ if [ "$have_py" = 1 ]; then
     if [ -n "$a" ] && [ ! -e "$OUT/ex74r-$a" ]; then   # each distinct reproducer, replayed once as a corpus
       copy_example "$X" "$OUT/ex74r-$a"; rm -rf "${OUT:?}/ex74r-$a/fuzz/corpus"; mkdir -p "$OUT/ex74r-$a/fuzz/corpus"
       cp "$OUT/c74_$k/run/artifacts/$a" "$OUT/ex74r-$a/fuzz/corpus/"
-      FV_NO_CLASSIFY=1 campaign "c74r_$k" python "$OUT/ex74r-$a" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?
+      FV_NO_CLASSIFY=1 UNPIN=1 campaign "c74r_$k" python "$OUT/ex74r-$a" impl-c74 diff_risk "$LOCK" "$LEAN" --runs 1; rc=$?
       [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch") and (contains("retention") | not)' "$OUT/c74r_$k/run/fuzz.json" > /dev/null \
         || bad+="run $k: the reproducer replayed: exit=$rc [$(jq -r .detail "$OUT/c74r_$k/run/fuzz.json" 2>/dev/null | cut -c1-120)]; "
     fi
