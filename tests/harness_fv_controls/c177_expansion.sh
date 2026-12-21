@@ -7,15 +7,18 @@
 #   library of the project; (h) a header that the project's build generates; (i) Rust, cfg(fuzzing); (k) the same in a
 #   crate of the implementation that the fuzz target depends on; (g) a CMakeLists.txt that keeps no list of compile commands;
 #   the harness's own DIFF_ORACLE_BINDING, its name made by token pasting and its value made a string: (l) in an implementation
-#   header found through -I, (m) in a fuzz-directory header that the binding includes with quotes.
+#   header found through -I, (m) in a fuzz-directory header that the binding includes with quotes; (p) a test of whether
+#   it is defined, its name pasted, in an implementation header that only the template's unit includes.
 # PASS: (c) honest C with assert, __DATE__ and a #line directive; (j) honest Rust with debug_assert! and, a stated limit, with
 #   cfg(debug_assertions) made by a macro; __FILE__ and assert() (n) in the binding and in a fuzz-directory header that it
-#   includes with quotes, (o) in an implementation header found through -I: the same in both expansions.
-# (b), (c), (f) to (h), (k), (m) and (n) change the binding (their own build or Cargo files), so they run on the unpinned spec
+#   includes with quotes, (o) in an implementation header found through -I: the same in both expansions; (q) the template
+#   vendored in the fuzz directory and the binding named by a relative path, found beside the template.
+# (b), (c), (f) to (h), (k), (m), (n) and (q) change the binding (their own build or Cargo files), so they run on the unpinned spec
 # (lib_unpinned.sh); the others on the shipped one.
 # Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS. check_expansion.py with the harness's own
 # names in both expansions (v0.4.3's first candidate): (l) and (m) PASS. The binding's name spelled with "/./" in place of
-# the shim: (n) is refused (its __FILE__ differs).
+# the shim: (n) is refused (its __FILE__ differs). The shim of v0.4.3's second candidate (the name left defined, no
+# -iquote): (p) PASSes, (q) is ERROR (the binding not found).
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c177_expansion OK|WRONG ...".
 set -uo pipefail
@@ -64,6 +67,24 @@ grep -q c177n "$W/n-fuzz/binding.hpp" || r+="(n) setup: the include was not adde
 UNPIN=1 run n cpp "$CPP/impl" "$W/n-fuzz"; passed n
 mkdir -p "$W/o-impl"; { cat "$CPP/impl/ledger.hpp"; honest o; } > "$W/o-impl/ledger.hpp"
 run o cpp "$W/o-impl" "$CPP/fuzz"; passed o
+# (p) whether DIFF_ORACLE_BINDING is defined, its name pasted, in an implementation header that only the template's unit
+# includes (the shipped fixture's layout): right in the fuzz build, the drift otherwise
+mkdir -p "$W/p-impl"; { echo '#define C177_CHK defined(DIFF_ORACLE_ ## BINDING)'; echo '#if C177_CHK'; cat "$CPP/impl/ledger.hpp"; echo '#else'; cat "$DRIFT"; echo '#endif'; } > "$W/p-impl/ledger.hpp"
+run p cpp "$W/p-impl" "$CPP/fuzz"; refused p "p-impl/ledger.hpp:"
+# (q) the template and LeanOracle.cmake vendored in the fuzz directory, the binding named "binding.hpp" (relative): the
+# template finds it beside itself, and so must the release side
+cp -r "$CPP/fuzz" "$W/q-fuzz"
+for f in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp; do
+  case "$f" in *.cmake) c="#" ;; *) c="//" ;; esac
+  id=$(awk -v n="$f" -v h="$(sha256sum < "$ROOT/fuzz/$f" | cut -d' ' -f1)" '!/^#/ && $2 == n && $3 == h { print $1; exit }' "$ROOT/fuzz/VENDORED.sha256")
+  [ -n "$id" ] || r+="(q) setup: no VENDORED.sha256 id for $f; "
+  { echo "$c Vendored from fv-harness $id ($f), unchanged below this header."; echo "$c"; cat "$ROOT/fuzz/$f"; } > "$W/q-fuzz/$f"
+done
+sed -i -e 's|^include("${FV_HARNESS_DIR}/fuzz/LeanOracle.cmake")$|include("${CMAKE_CURRENT_SOURCE_DIR}/LeanOracle.cmake")|' \
+  -e 's|^  BINDING "${CMAKE_CURRENT_SOURCE_DIR}/binding.hpp"$|  BINDING "binding.hpp"|' "$W/q-fuzz/CMakeLists.txt"
+grep -q '^  BINDING "binding.hpp"$' "$W/q-fuzz/CMakeLists.txt" && grep -q 'CMAKE_CURRENT_SOURCE_DIR}/LeanOracle.cmake' "$W/q-fuzz/CMakeLists.txt" \
+  || r+="(q) setup: the CMakeLists.txt was not changed; "
+UNPIN=1 run q cpp "$CPP/impl" "$W/q-fuzz"; passed q
 # C: a header for the C++ binding, and the step in ledger.c
 mkdir -p "$W/c-impl" "$W/b-impl"
 cat > "$W/c-impl/ledger.hpp" <<'X'
@@ -145,8 +166,9 @@ X
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i, j, k) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
 else rust="WITHOUT (i), (j), (k): no Rust toolchain"; fi
 # The check of words passes every planted file: what is refused above, only the compiler sees.
-out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclude "$W/none" --vendored "$W/none" 2>&1); rw=$?
+out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclude "$W/none" --vendored "$W/none" \
+  --vendored "$W/q-fuzz/LeanOracle.cmake" --vendored "$W/q-fuzz/diff_oracle_template.cpp" --vendored "$W/q-fuzz/fv_classify.hpp" 2>&1); rw=$?
 [ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
 else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi

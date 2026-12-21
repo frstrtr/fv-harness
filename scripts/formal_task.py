@@ -1298,7 +1298,8 @@ def cmd_close(a):
                     "con_leche_compare": grab("con_leche_compare", r"^con-leche: (accepted|theorem)")},
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
-                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "jvm", "js", "env")},
+                                        "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "jvm", "js", "env",
+                                        "fuzz_only", "link")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
@@ -1371,6 +1372,7 @@ def cmd_close(a):
                                                       and k not in ("contract_coverage",))[:2000]]
     md += [f"- vendored {k}: harness {v.get('cited_commit')}, body sha256 {v.get('body_sha256')}, match={v.get('match')}"
            for k, v in (fz.get("vendored") or {}).items()]
+    md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link"))
     ec = fz.get("classes") or {}
     md += ["", "## Edge-case coverage (labels only; never part of the verdict)"]
     if not ec:
@@ -1706,6 +1708,22 @@ def step_escape_hook(task: str):
         finally:
             os._exit(0)
     os.waitpid(pid, 0)
+
+
+def fuzz_only_md(fo, link):
+    """closure.md's lines for what the fuzz-only code check did not judge (C and C++: files the build did not read) and for
+    the binary the campaign ran (the harness's own link, or the build's)."""
+    out = []
+    if link:
+        out += [f"- fuzz binary sha256 `{link.get('binary_sha256')}`, "
+                + ("linked by the harness" if link.get("relinked") else f"the build's own: {link.get('why')}")]
+    if not fo:
+        return out
+    if fo.get("every_file_read"):
+        return out + [f"- fuzz-only code check: every implementation file judged ({fo['every_file_read']})"]
+    nc = fo.get("not_compiled") or []
+    return out + ([f"- fuzz-only code check: {len(nc)} finding(s) in files the build did not read, NOT JUDGED: "
+                   + "; ".join(nc)[:2000]] if nc else ["- fuzz-only code check: no finding in a file the build did not read"])
 
 
 def unmutated_md(sites) -> list:

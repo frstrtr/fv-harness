@@ -518,7 +518,11 @@ FV_JAIL_RO=$(fv_jail_abs "$FV_HARNESS_DIR" "$HERE" "$proj" "$cmake_dir" "$(fv_ja
   "$(fv_jail_real "${FV_SOLC:-$FV_ROOT/evm/solc-${FV_SOLC_VERSION:-}}")" \
   "$(fv_jail_real "${FV_TRON_SOLC:-${FV_TRON_TVM_HOME:-$FV_ROOT/tron-tvm}/tron-solc-${FV_TRON_SOLC_VERSION:-}}")" \
   "$(fv_jail_if "$FV_ROOT/py")" "${JPY[@]}" "$(fv_jail_if "${FV_BUILD_SYSROOT:-}")" "$(fv_jail_if "${FV_TEST_HOOK_TOOL_DIR:-}")")
-export FV_JAIL_RO FV_JAIL_RW
+# RUN/kept: what the configure step wrote and later steps read (the compile commands, CMake's list of the files it read,
+# the fuzz target's link line), copied there outside the jail; read-only in every jail, so the build cannot change it.
+rm -rf -- "${RUN:?}/kept" "$RUN/link"; mkdir -- "$RUN/kept" || verdict 3 ERROR "cannot make $RUN/kept"
+FV_JAIL_RO_LAST="$RUN/kept"
+export FV_JAIL_RO FV_JAIL_RW FV_JAIL_RO_LAST
 ENV_JSON=$(jq -c --arg t "$TMPDIR" '.tmpdir = $t' <<< "$ENV_JSON")
 # The CPUs: the set this run inherited and the set it uses (FV_CPUSET must lie within the inherited one).
 ENV_JSON=$(jq -c --arg i "$FV_CPUSET_INHERITED" --arg u "$FV_CPUSET" '.cpuset = {inherited: $i, used: $u}' <<< "$ENV_JSON")
@@ -612,12 +616,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -785,8 +789,10 @@ if [ ${#fonly[@]} -gt 0 ]; then
   fuzz_only "${fonly[@]}"
 fi
 # C and C++, after the build: the implementation, judged by the files that the harness's own preprocessing of the kept compile
-# commands read (check_expansion.py --read-out; nothing the project's build writes decides it), and CMake's list of the files
-# it read. An object in the link that no kept compile command made: every file counts as read. Control c175 (r), (s), (t).
+# commands read (check_expansion.py --read-out), every kept command's source (by the C rules, whatever its suffix), and
+# CMake's list of the files it read; the lists are kept where the build cannot write (RUN/kept). Every file counts as read if
+# the harness's own link (relink, below) took an input from the run or the project's directories that no kept compile
+# command made, or if the harness could not link the target. Control c175 (r), (s), (u), (w) to (aa).
 # A finding in a file not read is recorded in fuzz.json (fuzz_only.not_compiled). The expansion runs first and is judged
 # after this check, so that a planted test is named by file, line and name.
 FONLY_JSON=null
@@ -809,9 +815,46 @@ expansion_refused() { # expansion_refused EXIT TEXT
   [ "$1" -eq 1 ] || verdict 3 ERROR "expansion check failed: $(tail -1 <<< "$2" | cut -c1-300)"
   verdict 3 ERROR "expansion check: the fuzz build expands the project's own code differently from a release build: $(head -2 <<< "$2" | tr '\n' ';' | cut -c1-500)"
 }
-commands_kept() { cp -- "$RUN/build/compile_commands.json" "$RUN/compile_commands.json" 2> /dev/null || :; }   # none: the check names it
+kept() { # kept FILE NAME: FILE (written by the configure step) to RUN/kept/NAME, if it is a regular file under the build
+  local b; b=$(realpath -e -- "$RUN/build")
+  [ -f "$1" ] && [ ! -L "$1" ] && [[ "$(realpath -e -- "$1")" == "$b/"* ]] && cp -- "$1" "$RUN/kept/$2"
+}
+commands_kept() { # after the configure step, outside the jail; a list that is missing: the check that reads it names it
+  kept "$RUN/build/compile_commands.json" compile_commands.json; kept "$RUN/build/CMakeFiles/Makefile.cmake" Makefile.cmake
+  [ "$lang" = cpp ] || return 0
+  local l n; l=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.txt" -type f); n=$(grep -c . <<< "$l")
+  printf '%s' "$n" > "$RUN/kept/link-count"   # several: relink refuses (its output is not this group's log)
+  [ "$n" -eq 1 ] && kept "$l" link.txt && printf '%s' "${l%/CMakeFiles/*}" > "$RUN/kept/link-dir"
+  return 0
+}
+# The fuzz target, linked by the harness: the link line CMake configured (RUN/kept/link.txt, one command), with the harness's
+# own output and dependency file, in a jail of its own after the build (no process of the build is left: each jail is a
+# pid namespace that ends with its command), where RUN is read-only but for RUN/link. Every binary the verdict reads is this
+# one; the build's own is used only when the link line is not one command (LINK_WHY; then every file counts as read).
+LINK_JSON=null; LINK_WHY=""; LINK_DIR=""
+relink() {
+  local n out rc
+  n=$(cat -- "$RUN/kept/link-count" 2> /dev/null)
+  [ "${n:-0}" -le 1 ] || verdict 3 ERROR "the configured build has $n link lines of $target (CMakeFiles/$target.dir/link.txt)"
+  n=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.d" | grep -c .)
+  [ "$n" -le 1 ] || verdict 3 ERROR "the build left $n link dependency files of $target (CMakeFiles/$target.dir/link.d)"
+  mkdir -- "$RUN/link" "$RUN/link/tmp" || verdict 3 ERROR "cannot make $RUN/link"
+  if [ -f "$RUN/kept/link.txt" ] && [ -f "$RUN/kept/link-dir" ]; then
+    LINK_DIR=$(cat -- "$RUN/kept/link-dir")
+    out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_expansion.py" link \
+          --link-txt "$RUN/kept/link.txt" --link-dir "$LINK_DIR" --out "$RUN/link/$target" --link-deps "$RUN/link/link.d" 2>> "$LOG"); rc=$?
+  else
+    out="the configured build has no link line of $target (CMakeFiles/$target.dir/link.txt)"; rc=3
+  fi
+  case $rc in
+    0) BIN="$RUN/link/$target"; LINK_JSON=$(jq -nc --arg s "$(sha256sum < "$BIN" | cut -d' ' -f1)" '{relinked: true, binary_sha256: $s}') ;;
+    3) LINK_WHY="$out"; BIN="$RUN/build/$target"
+       LINK_JSON=$(jq -nc --arg w "$out" --arg s "$(sha256sum < "$BIN" 2>/dev/null | cut -d' ' -f1)" '{relinked: false, why: $w, binary_sha256: $s}') ;;
+    *) verdict 3 ERROR "the harness's link of $target failed (see $LOG)" ;;
+  esac
+}
 expansion_c() { # expansion_c [ARGS...]: the expansion, its result in EXP_RC and EXP_OUT; expansion_refused judges it
-  EXP_OUT=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/compile_commands.json" \
+  EXP_OUT=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/kept/compile_commands.json" \
         --own "$SRC_IMPL_DIR" --own "$cmake_dir" --own "$RUN/build" "${fvend[@]}" "$@" 2>&1); EXP_RC=$?
 }
 # The binding under the spec owner's signature: spec/coupling.pins in the locked project (scripts/coupling.py; control
@@ -843,11 +886,14 @@ case "$lang" in
            && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
-    ld=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.d" -print -quit)
-    expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --link-deps "${ld:-$RUN/build/CMakeFiles/$target.dir/link.d}"
+    relink
+    wr=(); IFS=: read -r -a jw <<< "$FV_JAIL_RW"; for w in "${jw[@]}"; do wr+=(--writable "$w"); done
+    oa=$(find "$RUN/oracle_project/.lake/build/lib" -maxdepth 1 -name 'lib*.a' -type f 2> /dev/null)
+    [ "$(grep -c . <<< "$oa")" -eq 1 ] || oa=""   # none or several: each counts as an input no kept command made
+    expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --cmake-list "$RUN/kept/Makefile.cmake" \
+      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" ${oa:+--oracle-archive "$oa"}
     fuzz_only_read
     expansion_refused $EXP_RC "$EXP_OUT"
-    BIN="$RUN/build/$target"
     # The labels-only classify build is optional: without it (e.g. an older vendored
     # LeanOracle.cmake) the run is simply not classified. It never affects the verdict.
     if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \

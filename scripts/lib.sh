@@ -46,7 +46,7 @@ capped() {
 # /home, /root, /run, /var and /tmp masked (no host Unix socket under /run or /var: a read-only bind does not stop
 # connect(), and a container daemon's socket is control of the host); a fresh /dev (its /dev/shm private) and /proc.
 # Bound back: the colon-separated paths of FV_JAIL_RO read-only, then those of FV_JAIL_RW writable (a writable path
-# inside a read-only one stays writable), each at its resolved path and, when it was reached through a link under a
+# inside a read-only one stays writable), then those of FV_JAIL_RO_LAST read-only (inside a writable one), each at its resolved path and, when it was reached through a link under a
 # masked tree, at that path too. A path that does not exist is an error (offjail_args returns 1 and names it on stderr;
 # capped_off then runs nothing, exit 125): run_fuzz.sh lists only paths that exist. HOME, when it lies under /home or /root, is an
 # empty directory of the jail. (v0.4.2; before: --dev-bind / / --unshare-net, the whole file system shared.)
@@ -57,6 +57,7 @@ offjail_args() {
   case "${HOME:-}" in /home/?*|/root/?*) OFFJ+=(--dir "$HOME") ;; esac
   for p in ${FV_JAIL_RO:-}; do offjail_bind --ro-bind "$p" || return 1; done
   for p in ${FV_JAIL_RW:-}; do offjail_bind --bind "$p" || return 1; done
+  for p in ${FV_JAIL_RO_LAST:-}; do offjail_bind --ro-bind "$p" || return 1; done   # read-only inside a writable one
 }
 offjail_bind() { # offjail_bind --bind|--ro-bind PATH (an absolute path)
   local r; case "$2" in /*) ;; *) echo "the fuzz jail: $2 is not an absolute path" >&2; return 1 ;; esac

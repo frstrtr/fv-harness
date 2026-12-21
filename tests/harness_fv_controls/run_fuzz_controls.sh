@@ -478,9 +478,10 @@ D142="$OUT/c142_seed_replay"; rm -rf "$D142"; mkdir -p "$D142"; cp -r "$CPP/corp
 NR142=(); setarch "$(uname -m)" -R true 2> /dev/null && NR142=(setarch "$(uname -m)" -R)
 rp142() { # rp142 RUN SEED RUNS NAME [CORPUS]: replays into $D142/NAME
   local r="$1" sd="$2" n="$3" nm="$4" c="${5:-$D142/corpus}"; local d="$D142/$nm"; mkdir -p "$d/new" "$d/art" "$d/tmp"
+  local b="$r/link/diff_transfer"; [ -x "$b" ] || b="$r/build/diff_transfer"   # the harness's own link (v0.4.3), else the build's
   local lim; lim=$(jq -r '.limits | "-timeout=\(.timeout_s) -rss_limit_mb=\(.rss_limit_mb) -malloc_limit_mb=\(.malloc_limit_mb) -report_slow_units=\(.report_slow_units_s)"' "$r/fuzz.json")
   (cd "$d" && env TMPDIR="$d/tmp" LSAN_OPTIONS="detect_leaks=1" UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1" \
-     FV_FUZZ_ARTIFACT_DIR="$d/art" "${NR142[@]}" "$r/build/diff_transfer" $lim -seed="$sd" -runs="$n" -print_final_stats=1 \
+     FV_FUZZ_ARTIFACT_DIR="$d/art" "${NR142[@]}" "$b" $lim -seed="$sd" -runs="$n" -print_final_stats=1 \
      -artifact_prefix="$d/art/" "$d/new" "$c" > "$d/log" 2>&1); }
 seed142() { # seed142 RUN: "" when fuzz.json .seed, the batch line and libFuzzer's "INFO: Seed:" agree on a seed in range
   local s; s=$(jq -r '.seed // empty' "$1/fuzz.json" 2>/dev/null)

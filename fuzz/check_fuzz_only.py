@@ -31,7 +31,8 @@ Refused too, because the compiler and this check would read the file differently
 
 Every source is read (C, C++, Rust, TOML, CMake files), except: files under --exclude (the corpus) named by the SHA-1 of
 their content, the rule of scripts/source_digests.py; the harness files check_vendored.sh matched (--vendored, each by its
-path). Any other file (documents, CI files, Makefiles) is read only when a file read names it; .git is not read. Comments are skipped by the rules of the language that a file's suffix names.
+path). Any other file (documents, CI files, Makefiles, anything under a .git directory) is read only when a file read names
+it. With --read-set, the sources of the kept compile commands are read by the C rules as well, whatever their suffix. Comments are skipped by the rules of the language that a file's suffix names.
 A file that a C or Rust file names is read by that language's rules as well. In any other file a comment counts as text.
 C and C++ are searched a second time with their comments: a name after #, %: or ??= on the same line is refused there too, so
 a comment may name address_sanitizer but not quote the whole directive.
@@ -272,13 +273,15 @@ def read(path):
 
 
 def read_set(path):
-    """The read set that check_expansion.py wrote (--read-out): the real paths, or None and the reason every file counts."""
+    """The read set that check_expansion.py wrote (--read-out): the real paths (or None, and the reason every file counts),
+    and the sources of the kept compile commands, which are judged by the C rules whatever their suffix."""
     try:
         with open(path, encoding="utf-8") as f:
             r = json.load(f)
-        return (None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")
+        c = set(r["sources"])
+        return ((None, r["every_file_read"]) if r["every_file_read"] else (set(r["read"]), "")) + (c,)
     except (OSError, ValueError, KeyError, TypeError) as e:
-        return None, f"the read set cannot be read ({e})"
+        return None, f"the read set cannot be read ({e})", set()
 
 
 def main():
@@ -290,30 +293,35 @@ def main():
     ap.add_argument("--not-read-out")
     ap.add_argument("dirs", nargs="+")
     a = ap.parse_args()
-    built, why_all = read_set(a.read_set) if a.read_set else (None, "")
+    built, why_all, as_c = read_set(a.read_set) if a.read_set else (None, "", set())
     if_read = {os.path.realpath(d) for d in a.if_read}
     ex, vendored = [os.path.realpath(e) for e in a.exclude], {os.path.realpath(v) for v in a.vendored}
     roots = {os.path.realpath(d) for d in a.dirs}
     bad, unread, files, docs, skipped = [], [], [], [], set()   # skipped: the SHA-1 in each name
+    git = []   # files under a directory named .git (and .git files): read only when a file read names them
     for root in a.dirs:
         if not os.path.isdir(root):
             print(f"{root}: not a directory", file=sys.stderr); return 2
         root = os.path.realpath(root)
         for cur, dirs, names in os.walk(root, onerror=lambda e: unread.append(f"{e.filename}: {e.strerror}")):
             # A DIR inside another one is read once, as itself.
-            dirs[:] = sorted(d for d in dirs if os.path.join(cur, d) not in roots and d != ".git")   # .git: not source
+            dirs[:] = sorted(d for d in dirs if os.path.join(cur, d) not in roots)
             corpus = any(cur == e or cur.startswith(e + os.sep) for e in ex)
+            in_git = ".git" in os.path.relpath(cur, root).split(os.sep)
             for f in sorted(names):
                 p = os.path.join(cur, f)
-                if p in vendored or f == ".git":
+                if p in vendored:
                     continue
+                if in_git or f == ".git":
+                    git.append((root, p)); continue
                 if corpus and re.search(r"(?:^|-)[0-9a-f]{40}$", f) and srcd.content_named(f, srcd.file_sha1(p) or ""):
                     skipped.add(f[-40:]); continue
                 (docs if os.path.splitext(f)[1].lower() in DOC_EXT else files).append((root, p))
     # Sources first; any other text file (CI files, Makefiles, notes) only when a file read names it.
     todo, done, found, named = [(r, p, language(p)) for r, p in files if language(p) != "text"], set(), set(), {}   # named: {base name: the files}
+    todo += [(r, p, "c") for r, p in files + docs + git if p in as_c]   # a kept compile command's source, whatever its suffix
     unread_by_build = set()   # where: files under an --if-read DIR that the build did not read
-    for r, p in files + docs:
+    for r, p in files + docs + git:
         named.setdefault(os.path.basename(p), []).append((r, p))
     spaced = [b for b in named if re.search(BREAK, b)]
     while todo:

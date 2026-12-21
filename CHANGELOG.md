@@ -27,9 +27,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - Code that exists only in the fuzz build is refused before any input runs, in C, C++ and Rust (`fuzz/check_fuzz_only.py`, control
   c175): before the build, except a C or C++ implementation, which is judged after it by the files the build read (as the
   harness's own preprocessing of each compile command reads them, and CMake's list). An implementation directory may hold a
-  whole source tree; a finding in a file the build did not read is listed in fuzz.json (`fuzz_only.not_compiled`), not
-  refused. If the link holds an object that no kept compile command made, every file counts as read. Other text files (CI
-  files, Makefiles, documents) are read only when a source names them, and `.git` not at all. Refused: code under a
+  whole source tree; a finding in a file the build did not read is listed in fuzz.json (`fuzz_only.not_compiled`) and in
+  the receipt, not refused. Every kept compile command's source is read and judged by the C rules, whatever its suffix. The
+  lists the configure step writes are kept where the build cannot write, and the harness links the fuzz target itself, with
+  its own dependency file; the campaign runs that binary. If that link took, from the run directory or the project's
+  directories, an object or other input that no kept compile command made (the oracle's archive aside), or if the harness
+  cannot link the target, every file counts as read. More than one link line or `link.d` of the target is ERROR. Not seen:
+  an object that a later build step overwrites (see docs/LANGUAGES.md). Other text files (CI files, Makefiles, documents,
+  files under `.git`) are read only when a source names them. Refused: code under a
   sanitizer test, under `cfg(fuzzing)`, or in the labels-only classify build. Such an implementation could pass the campaign
   and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**: the fuzz build has it on, a
   release build does not. `debug_assert!` stays allowed. So is a comment that names such a word, but not one that quotes a
@@ -39,7 +44,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   exception: move such code out of the implementation directory, or remove it for the campaign.
 - The compiler checks the same thing for names that a macro makes (`fuzz/check_expansion.py`, control c177): it expands the
   project's C, C++ and Rust code as the fuzz build does, and without the sanitizers, the coverage, Rust's fuzzing cfgs and
-  the harness's own `-D` names (the template's unit includes the binding through a header of the harness's own). A
+  the harness's own `-D` names (the template's unit includes the binding through a header of the harness's own, with the
+  name undefined). A
   difference is refused before the campaign. A CMake project must not switch off `CMAKE_EXPORT_COMPILE_COMMANDS`.
 - The receipt of an EVM, TRON-TVM or TON-TVM contract says above its title whether the hash of a deployed contract's code
   was given (`deployed_code` in `closure.json`; controls c176 and c146). Without one it says that the result is about the

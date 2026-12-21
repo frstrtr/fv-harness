@@ -19,7 +19,11 @@
 #   a custom command of the fuzz directory compiles and links: then every file counts as read, and fuzz.json names that object
 #   under fuzz_only.every_file_read ((u) runs on the unpinned spec: its fuzz directory is changed). PASS: (v) a Rust
 #   implementation directory with a CI workflow and a Makefile that set RUSTFLAGS, and a .git directory whose log names
-#   address_sanitizer: files the build does not read.
+#   address_sanitizer: files the build does not read. What the build controls hides no compiled file (each red on
+#   v0.4.3's second candidate, where the link's own dependency file was read): refused, (w) a .s file compiled as C++ that
+#   holds a sanitizer test; with every file counted as read: (x) an object written to the run's TMPDIR, (y) a POST_BUILD
+#   command that rewrites the build's link.d after the link (the harness links the target itself and reads its own file),
+#   (aa) a link line of two commands; ERROR: (z) a second link.d. (r) also checks that the record names the harness's link.
 # The check alone: (i) a table of files with the expected lines (splices, strings, nested comments, raw names, a document
 #   named by an #include, a corpus header, a corpus file with a wrong SHA-1 in its name; header names through __has_include and
 #   a macro; a trigraph; GNU line markers; a directive quoted in a comment, refused, and the bare name, which passes; files read by another language's rules); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
@@ -30,7 +34,9 @@
 # named by path: (p) is refused, (q) PASSes. Before the C++
 # implementation was judged by what the build read: (r) is refused. Without that check after the build: (s) PASSes, and
 # (a) is refused by the expansion check instead. Without the check of the link's inputs: (u) PASSes. With every text file read by every rule, .git
-# included, as v0.4.3's first candidate did: (v) is refused. Without the __x__ spelling: (i) misses c11.hpp.
+# included, as v0.4.3's first candidate did: (v) is refused. Without the __x__ spelling: (i) misses c11.hpp. With .git never
+# read (v0.4.3's second candidate): (i) misses .git/c13.h. On the second candidate: (w), (x), (y), (aa) PASS and (z) is
+# not ERROR.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
 set -uo pipefail
@@ -110,6 +116,55 @@ EOF
 UNPIN=1 run u cpp "$W/u-impl" "$W/u-fuzz"; built_refused u "u-impl/other/test/asan_only.hpp:1: address_sanitizer: "
 jq -e '.fuzz_only.every_file_read | type == "string" and contains("c175u.o")' "$j" > /dev/null 2>&1 \
   || r+="(u) the record does not name the object of the custom command: $(jq -c .fuzz_only "$j" 2>/dev/null | cut -c1-200); "
+# What the build controls hides no compiled file (UNPIN: each changes the fuzz directory). (w) a .s file compiled as C++
+# (LANGUAGE CXX: CMake adds -x c++) with a sanitizer test: refused, named. The rest, with u-impl's c175u.c or r-impl: every
+# file counts as read, so asan_only.hpp is refused: (x) an object written to the run's TMPDIR (writable in the build jail);
+# (y) as (u), with a POST_BUILD command that rewrites the build's link.d to name no input: the harness's own link is read;
+# (aa) a link line of two commands: the harness does not link, the reason is named. (z) a second link.d planted by the
+# configure step: ERROR.
+cp -r "$W/r-impl" "$W/w-impl"; printf '#if __has_feature(address_sanitizer)
+int c175w_sanitized = 1;
+#endif
+int c175w(void) { return 0; }
+' > "$W/w-impl/other/test/c175w.s"
+cp -r "$CPP/fuzz" "$W/w-fuzz"; cat >> "$W/w-fuzz/CMakeLists.txt" <<'EOF'
+set_source_files_properties("${IMPL_DIR}/other/test/c175w.s" PROPERTIES LANGUAGE CXX)
+target_sources(diff_transfer PRIVATE "${IMPL_DIR}/other/test/c175w.s")
+EOF
+UNPIN=1 run w cpp "$W/w-impl" "$W/w-fuzz"; built_refused w "w-impl/other/test/c175w.s:1: address_sanitizer: "
+grep -qs -- '-x c++' "$W/w/kept/compile_commands.json" "$W/w/compile_commands.json" || r+="(w) setup: no -x c++ in the compile commands; "
+cp -r "$CPP/fuzz" "$W/x-fuzz"; cat >> "$W/x-fuzz/CMakeLists.txt" <<'EOF'
+if(NOT DEFINED ENV{TMPDIR})
+  message(FATAL_ERROR "c175 (x): no TMPDIR")
+endif()
+add_custom_command(OUTPUT "$ENV{TMPDIR}/c175x.o"
+  COMMAND "${CMAKE_CXX_COMPILER}" -x c -c "${IMPL_DIR}/other/test/c175u.c" -o "$ENV{TMPDIR}/c175x.o"
+  DEPENDS "${IMPL_DIR}/other/test/c175u.c")
+target_sources(diff_transfer PRIVATE "$ENV{TMPDIR}/c175x.o")
+EOF
+UNPIN=1 run x cpp "$W/u-impl" "$W/x-fuzz"; built_refused x "u-impl/other/test/asan_only.hpp:1: address_sanitizer: "
+jq -e '.fuzz_only.every_file_read | type == "string" and contains("c175x.o")' "$j" > /dev/null 2>&1 \
+  || r+="(x) the record does not name the object outside the build: $(jq -c .fuzz_only "$j" 2>/dev/null | cut -c1-200); "
+cp -r "$W/u-fuzz" "$W/y-fuzz"; cat >> "$W/y-fuzz/CMakeLists.txt" <<'EOF'
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/c175y-link.d" "diff_transfer:\n")
+add_custom_command(TARGET diff_transfer POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_BINARY_DIR}/c175y-link.d" "${CMAKE_CURRENT_BINARY_DIR}/CMakeFiles/diff_transfer.dir/link.d")
+EOF
+UNPIN=1 run y cpp "$W/u-impl" "$W/y-fuzz"; built_refused y "u-impl/other/test/asan_only.hpp:1: address_sanitizer: "
+jq -e '.fuzz_only.every_file_read | type == "string" and contains("c175u.o")' "$j" > /dev/null 2>&1 \
+  || r+="(y) the record does not name the object of the custom command: $(jq -c .fuzz_only "$j" 2>/dev/null | cut -c1-200); "
+[ "$(cat "$W/y/build/CMakeFiles/diff_transfer.dir/link.d" 2>/dev/null)" = "diff_transfer:" ] || r+="(y) setup: the build's link.d was not rewritten; "
+cp -r "$CPP/fuzz" "$W/z-fuzz"; echo 'file(WRITE "${CMAKE_BINARY_DIR}/aa/CMakeFiles/diff_transfer.dir/link.d" "diff_transfer:\n")' >> "$W/z-fuzz/CMakeLists.txt"
+UNPIN=1 run z cpp "$W/r-impl" "$W/z-fuzz"
+{ [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("2 link dependency files of diff_transfer"))' "$j" > /dev/null 2>&1; } \
+  || r+="(z) exit $rc, $(said z), want ERROR naming 2 link dependency files; "
+cp -r "$CPP/fuzz" "$W/aa-fuzz"; echo 'set(CMAKE_CXX_LINK_EXECUTABLE "${CMAKE_CXX_LINK_EXECUTABLE}" "\"${CMAKE_COMMAND}\" -E true")' >> "$W/aa-fuzz/CMakeLists.txt"
+UNPIN=1 run aa cpp "$W/r-impl" "$W/aa-fuzz"; built_refused aa "r-impl/other/test/asan_only.hpp:1: address_sanitizer: "
+jq -e '(.fuzz_only.every_file_read | type == "string" and contains("2 commands, not one")) and .link.relinked == false' "$j" > /dev/null 2>&1 \
+  || r+="(aa) the record does not say the link line is two commands: $(jq -c '[.fuzz_only, .link]' "$j" 2>/dev/null | cut -c1-200); "
+[ "$(grep -c . "$W/aa/build/CMakeFiles/diff_transfer.dir/link.txt" 2>/dev/null)" = 2 ] || r+="(aa) setup: the link line is not two commands; "
+jq -e '.link.relinked == true and (.link.binary_sha256 | test("^[0-9a-f]{64}$"))' "$W/r/fuzz.json" > /dev/null 2>&1 \
+  || r+="(r) the record does not name the harness's link: $(jq -c .link "$W/r/fuzz.json" 2>/dev/null | cut -c1-200); "
 cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"
 run k go "$ROOT/examples/risk-limit-go/impl" "$W/k-fuzz"; refused k "k-fuzz/binding.hpp:$(line "$W/k-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
 cp -r "$ROOT/examples/risk-limit-evm/fuzz" "$W/l-fuzz"; printf '\n#[cfg(fv_classify)]\npub const C175_ONLY_HERE: u8 = 1;\n' >> "$W/l-fuzz/fuzz_targets/diff_risk.rs"
@@ -161,6 +216,8 @@ printf '// x\r#if __SANITIZE_E__\nbool b = f(a < 3 /* c */ && c > 2); // <x//y>\
 printf '// #if __has_feature(address_sanitizer)\n// __has_feature(address_sanitizer)\n/* #\n%%: if __SANITIZE_I__\n?\\\n?=if __SANITIZE_J__ */\n' > "$T/c9.hpp"
 printf '#if __has_feature(__address_sanitizer__) || __has_feature(__thread_sanitizer__)\n#endif\n' > "$T/c11.hpp"
 printf '#line 5 "x.y"\n# 7 "/usr/include/x.h" 1 3\n/*\n # 1 thing\n*/\nconst char* s = R"(\n# 1 "x.h" 1\n)";\n' > "$T/c10.hpp"
+mkdir -p "$T/.git/logs"; printf 'include!(".git/c13.h");\n' > "$T/c13.rs"; printf '#[cfg(fuzzing)] mod y {}\n' > "$T/.git/c13.h"   # .git: read when named
+printf 'commit: fix an address_sanitizer report\n' > "$T/.git/logs/HEAD"   # not named: not read
 printf '#include "c6.cmake"\n#include "c\\\n6.rs"\n#include "c6.txt"\n#include "corpus/%s\\\n%s"\n' "${SK:0:9}" "${SK:9}" > "$T/c6.hpp"
 printf '#if __SANITIZE_F__\n' > "$T/c6.cmake"; printf '#if __SANITIZE_G__\n' > "$T/c6.rs"; printf '#if __SANIT\\\nIZE_H__\n' > "$T/c6.txt"; cp "$T/c6.cmake" "$T/c7.cmake"
 printf 'include!("c8.h"); include!("corpus/\\\n   w2-crash-%s");\n' "$SK" > "$T/c8.rs"; printf '#[cfg(fuzzing)] mod x {}\n' > "$T/c8.h"
@@ -185,12 +242,12 @@ want="t/CMakeLists.txt:2:FV_CLASSIFY_BUILD t/CMakeLists.txt:4:DIFF_ORACLE_BINDIN
 HN="a<...>namewithacommentmark,aquoteorabackslash"
 want+="t/c1.hpp:2:$HN t/c1.hpp:3:__SANITIZE_A__ t/c2.hpp:1:$HN t/c2.hpp:1:__SANITIZE_B__ t/c3.hpp:2:$HN t/c3.hpp:3:__SANITIZE_C__ t/c4.hpp:1:??/ t/c4.hpp:2:__SANITIZE_D__ t/c9.hpp:1:address_sanitizer t/c9.hpp:4:__SANITIZE_I__ t/c9.hpp:5:__SANITIZE_J__ t/c5.hpp:2:__SANITIZE_E__ "
 want+="t/c10.hpp:2:alinemarker(#1\"file\") t/c10.hpp:7:alinemarker(#1\"file\") t/c11.hpp:1:__address_sanitizer__ t/c11.hpp:1:__thread_sanitizer__ "
-want+="t/c6.hpp:5:corpusfile$SK t/c6.cmake:1:__SANITIZE_F__ t/c6.rs:1:__SANITIZE_G__ t/c6.txt:1:__SANITIZE_H__ t/c8.rs:1:corpusfile$SK t/c8.h:1:fuzzing "
+want+="t/c6.hpp:5:corpusfile$SK t/c6.cmake:1:__SANITIZE_F__ t/c6.rs:1:__SANITIZE_G__ t/c6.txt:1:__SANITIZE_H__ t/c8.rs:1:corpusfile$SK t/c8.h:1:fuzzing t/.git/c13.h:1:fuzzing "
 want=$(tr ' ' '\n' <<< "$want" | grep . | LC_ALL=C sort | tr '\n' ' ')
 [ "$got" = "$want" ] || r+="(i) not as expected: $(comm -3 <(tr ' ' '\n' <<< "$got" | LC_ALL=C sort) <(tr ' ' '\n' <<< "$want" | LC_ALL=C sort) | tr -s '\t\n' ' ' | cut -c1-300); "
 # (j) the shipped sources
 dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
 out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
+  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
 else echo "c175_fuzz_only_code WRONG ${r% } (see $W)"; exit 1; fi

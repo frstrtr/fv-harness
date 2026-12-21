@@ -777,16 +777,29 @@ and reason; control c175): the fuzz directory and a Rust implementation before t
 the build. Go has had its own check for the `libfuzzer` build tag (control c94).
 
 **In C and C++, only what the build read is judged.** An implementation directory may hold a whole source tree, of which the
-fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: every
-file that the harness's own preprocessing of the kept compile commands read (the expansion below, with `-MD`, in both
-expansions), and every file that CMake read while it configured (its own list, `CMakeFiles/Makefile.cmake`). Nothing that the
-project's build writes decides the set. It is wider than the build where `__has_include` only tests a file. A finding in any
-other file of the implementation directory is not refused; fuzz.json lists it under `fuzz_only.not_compiled`.
+fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: the source of
+every kept compile command, whatever its suffix, and judged by the C rules (a `.s` file compiled as C or C++ through `-x`
+is expanded like any other; a real assembly file is listed and judged too); every file that the harness's own preprocessing
+of those commands read (the expansion below, with `-MD`, in both expansions); and every file that CMake read while it
+configured (its own list, `CMakeFiles/Makefile.cmake`). It is wider than the build where `__has_include` only tests a file.
+A finding in any other file of the implementation directory is not refused; fuzz.json lists it under
+`fuzz_only.not_compiled`, and the receipt (closure.json and a line of closure.md) carries it.
 
-Every file counts as read, and `fuzz_only.every_file_read` says why, if the link of the fuzz target has no dependency file
-(the linker's, `link.d`), or if that file names an object, an archive member or another input under the build or
-implementation directory that no kept compile command made (for example an object that a custom command compiles), or if
-CMake's list is missing. The fuzz directory is always read whole.
+The lists that the configure step writes (the compile commands, CMake's list and the fuzz target's link line,
+`CMakeFiles/<target>.dir/link.txt`) are copied, outside the build jail, right after the configure step into the run's
+`kept/` directory, which every later jail binds read-only: the build cannot change them. **The harness links the fuzz target
+itself**: after the build, in a jail of its own (no process of the build is left, and the run directory is read-only but for
+its `link/` directory), it runs the kept link line with its own output and its own linker dependency file. That binary is the
+one the campaign, the replays and the retention run (fuzz.json `link`: `relinked`, `binary_sha256`); the labels-only classify
+binary stays as built. More than one link line, or more than one `link.d`, of the fuzz target is ERROR.
+
+Every file counts as read, and `fuzz_only.every_file_read` says why, if the harness cannot link the target (the link line is
+not one plain command, or the configured build has none; the build's own binary then runs, and fuzz.json says so), or if
+its link took, from the run directory (all of it writable during the build), the corpus or the implementation, fuzz and
+build directories, an object, an archive member or any other file that no kept compile command made (for example an object
+that a custom command compiles, wherever it writes it), except the oracle's archive under the oracle project's `.lake`; or
+if CMake's list is missing. Files outside those directories (the toolchain, the sysroot, the Lean runtime, the directories a
+CMake definition names) are not the project's own. The fuzz directory is always read whole.
 
 | Read in | Refused outside comments |
 |---|---|
@@ -804,7 +817,8 @@ build does not compile), or remove it for the campaign.
 Which files are read: every C, C++, Rust, TOML and CMake file of the implementation and fuzz directories (in C and C++, of
 the implementation, only those the build read, above). Any other file (a CI workflow, a Makefile, a document) only when a
 file read names it: then by the rules of words in the table, except `RUSTFLAGS`, `--cfg`, `rustc-cfg=` and `CARGO_CFG_`, which
-only Rust sources, TOML files and cargo's configuration hand to the build. `.git` is not read.
+only Rust sources, TOML files and cargo's configuration hand to the build. A file under a `.git` directory is read only when
+a file read names it, like any other file that is not a source.
 
 - An explicit `cfg(debug_assertions)` is refused because the fuzz build has it on and a release build does not: the
   release would run the other branch. `debug_assert!` is allowed.
@@ -823,9 +837,12 @@ each source is expanded twice: as the fuzz build does, and with the same command
 Rust minus the fuzzing cfgs, in C and C++ minus the harness's own `-D` names. Any difference in the project's own code is
 ERROR, after the build and before the campaign.
 
-The template's unit needs `DIFF_ORACLE_BINDING` to include the binding. On its release side the name points at a one-line
-header of the harness's own, which includes the binding by the very same spelling. The binding and the files it includes keep
-the same `__FILE__` in both expansions, and any line that expands the name, or makes it by token pasting, differs.
+The template's unit needs `DIFF_ORACLE_BINDING` to include the binding. On its release side the name points at a two-line
+header of the harness's own, which undefines the name and then includes the binding by the very same spelling (the
+template's directory is searched for a quoted name, as it is from the template). The binding and the files it includes keep
+the same `__FILE__` in both expansions and see the name undefined, as a release build would: any line that expands the name,
+makes it by token pasting, or tests whether it is defined, differs. A template that uses the name after the include fails to
+expand on the release side, which is ERROR.
 
 | Lane | What is expanded | What is compared |
 |---|---|---|
@@ -838,6 +855,9 @@ the same `__FILE__` in both expansions, and any line that expands the name, or m
 - the labels-only classify build: the harness's own macros differ there by design, and it is not expanded. A condition that
   a macro makes from `FV_CLASSIFY_BUILD` is seen by neither check. It reaches only the classify build: it changes the labels,
   not the verdict. Written out, the check of words refuses it;
+- in C and C++, an object that a later build step overwrites after its kept compile command made it: it counts as made by its
+  path, while its content may come from a source that is not read. The objects and the oracle's archive are taken as the
+  build left them. (Planned: the harness compiles every kept command itself and links only its own objects.);
 - in the template's unit, `__INCLUDE_LEVEL__` is one deeper on the release side: code that tests the include depth is
   refused (a false refusal, never a hidden one);
 - in Rust and EVM, the expansion's results are written by cargo's compiler wrapper inside the build, where the
