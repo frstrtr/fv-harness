@@ -261,10 +261,10 @@ def all_read_because(a, own, made):
         return "the harness's link of the fuzz target wrote no dependency file"
     mine = [os.path.realpath(d) for d in a.writable] + [os.path.realpath(a.build)] + own
     made_sums = {sha256(m) for m in made}
-    oracle = os.path.realpath(a.oracle_archive) if a.oracle_archive else None
+    oracle = {os.path.realpath(o) for o in a.oracle_archive}   # checked against their digests by run_fuzz.sh first
     rel = lambda p: next((os.path.join(os.path.basename(d), os.path.relpath(p, d)) for d in mine if inside(p, [d])), p)
     for p in sorted(depfile_paths(a.link_deps, a.link_dir)):
-        if not inside(p, mine) or p in made or p == oracle:
+        if not inside(p, mine) or p in made or p in oracle:
             continue
         if p.endswith(".a") and os.path.isfile(p):
             for name, digest in archive_members(p):
@@ -448,7 +448,7 @@ def main():
     ap.add_argument("--link-txt")
     ap.add_argument("--cmake-list")
     ap.add_argument("--writable", action="append", default=[])
-    ap.add_argument("--oracle-archive")
+    ap.add_argument("--oracle-archive", action="append", default=[])
     a = ap.parse_args(argv)
     try:
         if a.mode == "link":

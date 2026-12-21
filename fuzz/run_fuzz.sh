@@ -616,12 +616,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson orc "${ORACLE_BUILD_JSON:-{\}}" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -703,6 +703,48 @@ mkdir -p "$RUN/oracle_project"
 (cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
 (cd "$RUN/oracle_project" && sha256sum --check --quiet --strict "$lockc") >> "$LOG" 2>&1 \
   || verdict 2 BLOCKED "the oracle copy differs from the lock it was checked against; oracle not built"
+# The oracle, built by the harness from the checked copy before any step of the project runs (control c175 (ab)): every
+# lean_lib of the lakefile as a static archive (lake build NAME:static, in a jail where only the copy is writable; a library
+# whose sources are not in the copy, such as the solution, simply fails), each archive's sha256 recorded (fuzz.json
+# oracle_build). From here the copy is read-only in every jail (FV_JAIL_RO_LAST): the project's configure and build, and
+# the lake step that LeanOracle.cmake runs if it finds the archive out of date, cannot change the oracle; the archives are
+# checked against their digests again after the build (oracle_unchanged) and by the harness's link.
+ORACLE_BUILD_JSON='{}'
+oracle_libs() { python3 -I - "$RUN/oracle_project" <<'PYL'
+import os, re, sys, tomllib
+d = sys.argv[1]
+if os.path.isfile(os.path.join(d, "lakefile.toml")):
+    with open(os.path.join(d, "lakefile.toml"), "rb") as f:
+        names = [l.get("name") for l in tomllib.load(f).get("lean_lib", [])]
+else:
+    with open(os.path.join(d, "lakefile.lean"), encoding="utf-8") as f:
+        names = [a or b for a, b in re.findall(r"^\s*lean_lib\s+(?:\u00ab([^\u00bb]+)\u00bb|([A-Za-z_][\w.]*))", f.read(), re.M)]
+print("\n".join(n for n in names if isinstance(n, str) and re.fullmatch(r"[A-Za-z_][\w.]*", n)))
+PYL
+}
+oracle_archives() { find "$RUN/oracle_project/.lake/build/lib" -maxdepth 1 -name 'lib*.a' -type f 2> /dev/null | LC_ALL=C sort; }
+if [ -f "$RUN/oracle_project/lakefile.toml" ] || [ -f "$RUN/oracle_project/lakefile.lean" ]; then
+  olibs=$(oracle_libs) || verdict 3 ERROR "the oracle's lakefile cannot be read for its libraries"
+  for ol in $olibs; do
+    (cd "$RUN/oracle_project" && FV_JAIL_RW="$RUN/oracle_project" TMPDIR=/tmp capped_off "$LEAN_TC/bin/lake" build "$ol:static") >> "$LOG" 2>&1 \
+      || echo "-- the harness's oracle build: $ol:static not built (see above)" >> "$LOG"
+  done
+  while IFS= read -r oa; do
+    [ -n "$oa" ] || continue
+    ORACLE_BUILD_JSON=$(jq -c --arg k "${oa##*/}" --arg s "$(sha256sum < "$oa" | cut -d' ' -f1)" '. + {($k): $s}' <<< "$ORACLE_BUILD_JSON")
+  done < <(oracle_archives)
+fi
+FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$RUN/oracle_project"; export FV_JAIL_RO_LAST
+oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them
+  local oa k now=()
+  while IFS= read -r oa; do [ -n "$oa" ] && now+=("${oa##*/}"); done < <(oracle_archives)
+  for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do
+    [ "$(sha256sum < "$RUN/oracle_project/.lake/build/lib/$k" 2> /dev/null | cut -d' ' -f1)" = "$(jq -r --arg k "$k" '.[$k]' <<< "$ORACLE_BUILD_JSON")" ] \
+      || verdict 3 ERROR "the oracle's archive $k is not the one the harness built from the locked spec (sha256 changed); not coupled"
+  done
+  [ "${#now[@]}" -eq "$(jq length <<< "$ORACLE_BUILD_JSON")" ] \
+    || verdict 3 ERROR "the oracle's build directory holds an archive the harness did not build: ${now[*]}; not coupled"
+}
 
 # 2. Build.
 cfg=(-S "$cmake_dir" -B "$RUN/build" -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang
@@ -838,6 +880,7 @@ relink() {
   [ "${n:-0}" -le 1 ] || verdict 3 ERROR "the configured build has $n link lines of $target (CMakeFiles/$target.dir/link.txt)"
   n=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.d" | grep -c .)
   [ "$n" -le 1 ] || verdict 3 ERROR "the build left $n link dependency files of $target (CMakeFiles/$target.dir/link.d)"
+  oracle_unchanged   # the link takes the oracle's archive only as the harness built it
   mkdir -- "$RUN/link" "$RUN/link/tmp" || verdict 3 ERROR "cannot make $RUN/link"
   if [ -f "$RUN/kept/link.txt" ] && [ -f "$RUN/kept/link-dir" ]; then
     LINK_DIR=$(cat -- "$RUN/kept/link-dir")
@@ -888,10 +931,9 @@ case "$lang" in
     fi
     relink
     wr=(); IFS=: read -r -a jw <<< "$FV_JAIL_RW"; for w in "${jw[@]}"; do wr+=(--writable "$w"); done
-    oa=$(find "$RUN/oracle_project/.lake/build/lib" -maxdepth 1 -name 'lib*.a' -type f 2> /dev/null)
-    [ "$(grep -c . <<< "$oa")" -eq 1 ] || oa=""   # none or several: each counts as an input no kept command made
+    oa=(); for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do oa+=(--oracle-archive "$RUN/oracle_project/.lake/build/lib/$k"); done
     expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --cmake-list "$RUN/kept/Makefile.cmake" \
-      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" ${oa:+--oracle-archive "$oa"}
+      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" "${oa[@]}"
     fuzz_only_read
     expansion_refused $EXP_RC "$EXP_OUT"
     # The labels-only classify build is optional: without it (e.g. an older vendored
@@ -1879,6 +1921,7 @@ keep_reproducers() { # a failing input joins the persisted corpus, so replay fai
 # jail itself (TRON-TVM, TON-TVM: its bwrap call takes offjail_q; nested namespaces are not allowed on every host),
 # whose wrapper must then say so, else ERROR. JVM and JS run through jvm_run and js_run, which take the jail too.
 # A --remote ssh:NAME:K worker runs on that leased host under its own systemd scope (cgroup caps), not in this jail.
+oracle_unchanged   # after every lane's build, before any input runs
 CAP_BIN=capped_off; CAP_CLS=capped_off
 if [ "$lang" = tron-tvm ] || [ "$lang" = ton-tvm ]; then
   for w in "$BIN" ${BIN_CLS:+"$BIN_CLS"}; do

@@ -2,7 +2,11 @@
 
 The Lean oracle is exported from the signed specification as **C ABI functions** (`@[export]`). It
 is built from the locked files only, as a static library (`lean_oracle_library`, plus a shared
-library `oracle_shared` for FFI users). Any language with a C FFI and a coverage-guided fuzzer can
+library `oracle_shared` for FFI users). The harness builds it itself (`lake build NAME:static` for every `lean_lib` of the
+lakefile), from the checked copy of the locked files, before any step of the project runs, and records each archive's
+sha256 (fuzz.json `oracle_build`). From then on the copy is read-only in every jail: the project's configure and build
+cannot change the oracle's sources or its archive, and the archives are checked against their digests again after the
+build and before the harness links a C or C++ target; a difference, or an archive the harness did not build, is ERROR. Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.
@@ -803,7 +807,7 @@ CMake definition names) are not the project's own. The fuzz directory is always 
 
 | Read in | Refused outside comments |
 |---|---|
-| C and C++ implementations; the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer (also spelled `__address_sanitizer__`), `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
+| C and C++ implementations (the files the build read, below); Go implementations (the whole directory: Go has no read set, so none is trusted); the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer (also spelled `__address_sanitizer__`), `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
 | Rust implementations; the Rust binding of the Rust and EVM lanes; `build.rs`; Cargo files and `.cargo/config` | `fuzzing`, `sanitize`, `debug_assertions`, `overflow_checks`, `ub_checks` and `fv_classify` in `cfg`, `cfg!`, `cfg_attr`, `--cfg` and `rustc-cfg=`; `CARGO_CFG_` of one of them; `RUSTFLAGS` |
 
 **Honest code that this refuses.** Two common patterns are refused, by design:

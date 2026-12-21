@@ -61,6 +61,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
+- **The oracle could be changed by the project's own build (v0.4.2 and earlier).** The Lean oracle's archive was built by
+  a step of the project's CMake build, with the oracle copy writable: a configure step or a build step of the project
+  could change the spec's sources before Lake ran, or the archive after it, and the campaign would compare the
+  implementation with an oracle that is not the signed one, a wrong PASS. Now the harness builds the archive itself before
+  any step of the project, records its sha256 (fuzz.json `oracle_build`), keeps the copy read-only in every later jail,
+  and checks the digests after the build and before its own link (control c175 (ab)).
 - The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
   controls can run in it; before, they stopped at once for a missing toolchain.
 - `formal_task.py close` recorded a harness with changed files ("DIRTY", or "cleanliness UNKNOWN") in the closure and

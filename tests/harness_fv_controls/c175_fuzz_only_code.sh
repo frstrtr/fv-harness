@@ -23,7 +23,9 @@
 #   v0.4.3's second candidate, where the link's own dependency file was read): refused, (w) a .s file compiled as C++ that
 #   holds a sanitizer test; with every file counted as read: (x) an object written to the run's TMPDIR, (y) a POST_BUILD
 #   command that rewrites the build's link.d after the link (the harness links the target itself and reads its own file),
-#   (aa) a link line of two commands; ERROR: (z) a second link.d. (r) also checks that the record names the harness's link.
+#   (aa) a link line of two commands; ERROR: (z) a second link.d, (ab) a build step that adds a member to the oracle's
+#   archive (the oracle copy is read-only in the build; second lock, its digest). (r) also checks that the record names
+#   the harness's link and the digest of the oracle's archive, which the harness builds before any step of the project.
 # The check alone: (i) a table of files with the expected lines (splices, strings, nested comments, raw names, a document
 #   named by an #include, a corpus header, a corpus file with a wrong SHA-1 in its name; header names through __has_include and
 #   a macro; a trigraph; GNU line markers; a directive quoted in a comment, refused, and the bare name, which passes; files read by another language's rules); (j) nothing refused in the shipped C++, Go, Rust and EVM examples and fixtures.
@@ -35,8 +37,8 @@
 # implementation was judged by what the build read: (r) is refused. Without that check after the build: (s) PASSes, and
 # (a) is refused by the expansion check instead. Without the check of the link's inputs: (u) PASSes. With every text file read by every rule, .git
 # included, as v0.4.3's first candidate did: (v) is refused. Without the __x__ spelling: (i) misses c11.hpp. With .git never
-# read (v0.4.3's second candidate): (i) misses .git/c13.h. On the second candidate: (w), (x), (y), (aa) PASS and (z) is
-# not ERROR.
+# read (v0.4.3's second candidate): (i) misses .git/c13.h. On the second candidate: (w), (x), (y), (aa), (ab) PASS and
+# (z) is not ERROR. Without the read-only oracle copy: (ab) is ERROR by the digest; without both: (ab) PASSes.
 # The Rust cases need the Rust toolchain; without it they are left out, which the line says, or WRONG if FV_REQUIRE_LANGS
 # names rust. Prints one line "c175_fuzz_only_code OK|WRONG ...".
 set -uo pipefail
@@ -165,6 +167,18 @@ jq -e '(.fuzz_only.every_file_read | type == "string" and contains("2 commands, 
 [ "$(grep -c . "$W/aa/build/CMakeFiles/diff_transfer.dir/link.txt" 2>/dev/null)" = 2 ] || r+="(aa) setup: the link line is not two commands; "
 jq -e '.link.relinked == true and (.link.binary_sha256 | test("^[0-9a-f]{64}$"))' "$W/r/fuzz.json" > /dev/null 2>&1 \
   || r+="(r) the record does not name the harness's link: $(jq -c .link "$W/r/fuzz.json" 2>/dev/null | cut -c1-200); "
+jq -e '.oracle_build | length >= 1 and all(.[]; test("^[0-9a-f]{64}$")) and has("libfv_conservation_FVSpec.a")' "$W/r/fuzz.json" > /dev/null 2>&1 \
+  || r+="(r) the record does not give the digest of the oracle's archive: $(jq -c .oracle_build "$W/r/fuzz.json" 2>/dev/null | cut -c1-200); "
+# (ab) a build step that adds a member to the oracle's archive just before the link: the oracle would no longer be the
+# locked spec's. ERROR: the oracle copy is read-only in the build (the build fails), or, as a second lock, its digest differs.
+cp -r "$CPP/fuzz" "$W/ab-fuzz"; cat >> "$W/ab-fuzz/CMakeLists.txt" <<'EOF'
+add_custom_command(TARGET diff_transfer PRE_LINK
+  COMMAND "${CMAKE_AR}" q "${LEAN_PROJECT}/.lake/build/lib/libfv_conservation_FVSpec.a" "$<TARGET_OBJECTS:diff_transfer>"
+  COMMAND_EXPAND_LISTS)
+EOF
+UNPIN=1 run ab cpp "$CPP/impl" "$W/ab-fuzz"
+{ [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | test("fuzzer build failed|the oracle.s archive"))' "$j" > /dev/null 2>&1 \
+    && [ ! -s "$W/ab/campaign.log" ]; } || r+="(ab) exit $rc, $(said ab), want ERROR, the build failed or the oracle's archive named, nothing run; "
 cp -r "$ROOT/examples/risk-limit-go/fuzz" "$W/k-fuzz"; printf '\n#ifdef FV_CLASSIFY_BUILD\nstatic const int c175_only_here = 1;\n#endif\n' >> "$W/k-fuzz/binding.hpp"
 run k go "$ROOT/examples/risk-limit-go/impl" "$W/k-fuzz"; refused k "k-fuzz/binding.hpp:$(line "$W/k-fuzz/binding.hpp" '#ifdef FV_CLASSIFY_BUILD'): FV_CLASSIFY_BUILD: "
 cp -r "$ROOT/examples/risk-limit-evm/fuzz" "$W/l-fuzz"; printf '\n#[cfg(fv_classify)]\npub const C175_ONLY_HERE: u8 = 1;\n' >> "$W/l-fuzz/fuzz_targets/diff_risk.rs"
@@ -249,5 +263,5 @@ want=$(tr ' ' '\n' <<< "$want" | grep . | LC_ALL=C sort | tr '\n' ' ')
 dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
 out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
+  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d and (ab) a build step that writes the oracle's archive: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
 else echo "c175_fuzz_only_code WRONG ${r% } (see $W)"; exit 1; fi
