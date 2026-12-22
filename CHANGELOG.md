@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.2 | this release (the signed tag carries its date) | |
+| v0.4.3 | this release (the signed tag carries its date) | |
+| v0.4.2 | 2026-12-20 | |
 | v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
 | v0.4.0 | 2026-12-06 | |
 | v0.3.5 | 2026-12-03 | |
@@ -20,7 +21,10 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
-## Changes in v0.4.3 (not released)
+## Changes in v0.4.3
+
+The dependency audit and the check on Lean's own parser, both announced for v0.4.3 in the v0.4.2 notes, are not in this
+release.
 
 ### Added
 
@@ -101,10 +105,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - The nine example specs sign their bindings: each carries `spec/coupling.pins`, with a section for every binding of it
   (conservation: C++; risk-limit: C++, Go, Rust, Python, EVM, Java/Kotlin and JavaScript; token-faucet: TRON-TVM; the six
-  TON-TVM wallets: every file of the fuzz directory, their earlier pins kept with the same values). **Their locks are
-  unsigned until the release**, which signs them; until then the controls run as the pre-sign rehearsal. A control that runs
-  a changed binding on purpose runs it on a copy of the spec without the pin file, signed by a key the control makes and
-  shreds, and marked by a test hook, so that CLOSE refuses the run (`tests/harness_fv_controls/lib_unpinned.sh`).
+  TON-TVM wallets: every file of the fuzz directory, their earlier pins kept with the same values). Their locks
+  changed with this and are signed again, with the same fixture-only key as in v0.4.2. A control that runs a changed
+  binding on purpose runs it on a copy of the spec without the pin file, signed by a key the control makes and shreds,
+  and marked by a test hook, so that CLOSE refuses the run (`tests/harness_fv_controls/lib_unpinned.sh`).
 - A signer pin added to `config/signer_pins.txt` must be committed (or deployed) before the first task.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 - `FV_DEV_HARNESS=REASON` takes a task through its steps on a changed harness. Such a task ends in the new state

@@ -19,6 +19,45 @@ The pipeline:
   or a TRON-TVM or TON-TVM contract) and the proved model side by side, compares them after every step, and reports
   the first input where they differ. This is testing, not proof.
 
+## Planted-code checks (v0.4.3)
+
+A fuzz campaign speaks only for the code it ran. From v0.4.3 the harness refuses a campaign, before any input runs,
+that would run code present only in the fuzz build, an oracle or fuzz binary other than the ones it made itself, or a
+binding the spec owner did not sign:
+
+- **Fuzz-only code.** Code that exists only in the fuzz build: under a sanitizer test, under `cfg(fuzzing)` or an
+  explicit `cfg(debug_assertions)`, or in the labels-only classify build, in C, C++ and Rust (control c175). In C and C++
+  a check of words judges every file the build read; in Rust and Go it judges the whole implementation directory. The
+  compiler then expands the project's C, C++ and Rust code twice, as the fuzz build does and without the sanitizers, the
+  coverage and Rust's fuzzing cfgs, and refuses a difference (control c177). Honest code that is now refused:
+  AddressSanitizer annotations under `#if __has_feature(address_sanitizer)` and `#[cfg_attr(fuzzing, derive(Arbitrary))]`;
+  move such code out of the implementation directory.
+- **A swapped oracle or fuzz binary.** The harness builds the Lean oracle itself, from a fresh copy of the locked files,
+  before any step of the project, and links the C and C++ fuzz target itself. The oracle's files and the fuzz binary are
+  read-only to every later step, and locked by digest: checked after the build, before any input runs, and the binary
+  again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
+  line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
+  binary, and every file counts as read (fuzz.json `link.relinked` false).
+- **An unsigned binding.** The spec owner's signature covers the binding of every language: `spec/coupling.pins` in the
+  locked project pins every file of the fuzz directory and every `--cmake-arg` (control c174). A binding that differs
+  from its section is BLOCKED before the oracle and fuzzer build, and at CLOSE. A task whose binding is not signed, or
+  only partly, no longer closes without `--unsigned-binding REASON`.
+
+The receipt of an EVM, TRON-TVM or TON-TVM contract says above its title whether the hash of a deployed contract's code
+was given. Without one, the result is about the code compiled here, not about a contract on a chain (controls c176,
+c146).
+
+Limits, as `CHANGELOG.md` states them for v0.4.3:
+- Code of the implementation that is linked into the fuzz process or runs inside it is not defended against. Where the
+  build itself makes the fuzz binary (Rust and EVM, and C and C++ when the harness falls back to the build's own), that
+  build's steps run around it and are not defended against either.
+- An object that a later build step overwrites after its kept compile command is not seen.
+- In Rust and Go, which files the build read: the check of words judges the whole implementation directory. Point
+  `--impl-dir` at the crate or the package.
+- The fuzz-only checks (the check of words and the two expansions) catch such code written in good faith or as a
+  shortcut, not code written to evade them. `docs/LANGUAGES.md` lists what they cannot see. The oracle and fuzz-binary
+  locks hold against the project's build steps, within the first limit above.
+
 ## What it checks, and what it does not
 
 - **The proofs.** For a signed specification, the gate accepts a solution only if every checker above accepts its
@@ -34,6 +73,8 @@ The pipeline:
   listed in the CHANGELOG.
 - **The code.** The fuzzer shows agreement on every input it ran, guided by coverage and by boundary values.
   "The implementation equals the model" is therefore evidence, not a theorem.
+- **The build (v0.4.3).** The campaign is refused if the build has fuzz-only code, if its oracle or fuzz binary is not
+  the one the harness made and locked, or if its binding is not signed. See "Planted-code checks" above.
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against
   deliberately broken inputs: each control must reach the verdict the broken input calls for. One full
   run of the suite on a gate host is published with each release (`tests/harness_fv_controls/evidence/`),
@@ -42,9 +83,11 @@ The pipeline:
   as drafts and never count toward a closure.
 - **Not checked.** Whether the signed specification says what you meant: that is the owner's review. Code outside
   the routines a specification covers. Side effects of the implementation: the fuzzer compares results, so code that
-  computes the right value and also does something else can pass; a check for such code is planned. And the trust
-  model has limits, stated in "Signed SPEC_LOCK and the residual
-  risk" below: the gate and the provers share one OS user in the reference deployment.
+  computes the right value and also does something else can pass; a check for such code is planned. Code of the
+  implementation that is linked into the fuzz process or runs inside it; an object that a later build step overwrites
+  after its kept compile command; in Rust and Go, which files the build read (the whole implementation directory is
+  judged). And the trust model has limits, stated in "Signed SPEC_LOCK and the residual risk" below: the gate and the
+  provers share one OS user in the reference deployment.
 - **On first use.** While mapping an upstream project's functions to the statements of a
   specification, we found a signed overflow in Dash Core's superblock payment total, by reading the
   code during that mapping, not with the fuzzer. The Dash Core developers confirmed it and fixed it in
@@ -101,7 +144,20 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.2
+## Latest release: v0.4.3
+
+- Planted-code checks: fuzz-only code, a swapped oracle or fuzz binary, and an unsigned binding are refused before any
+  input runs (controls c174, c175, c177; "Planted-code checks" above). The receipt of a contract says whether the hash of
+  its deployed code was given (control c176).
+- Fixed: up to v0.4.2, the project's build steps could change the oracle's files that the campaign compares against.
+  Under v0.4.2's threat model (the implementation is not adversarial, the binding is trusted) an honest project does not
+  reach this (`CHANGELOG.md`, v0.4.3 "Fixed").
+- CLOSE refuses a task unless the harness was clean, and the same commit and files, before and after AUDIT and COUPLE
+  and at CLOSE (control c173).
+- The nine example specs sign their bindings (`spec/coupling.pins`), and their locks are signed again. Tasks whose
+  AUDIT or COUPLE ran on an earlier version cannot be closed: run them again (`CHANGELOG.md`, "Changed").
+
+### v0.4.2
 
 - New language packs: Go, Java/Kotlin and JavaScript (CommonJS) (`examples/risk-limit-go`, `examples/risk-limit-jvm`,
   `examples/risk-limit-js`).
@@ -345,7 +401,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.2
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.3
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 
@@ -430,8 +486,8 @@ tasks, runs and solutions) can be read in both jails. The gate's builds have no 
 can still use up the host's CPU or memory. It can change what the build produces for the spec itself: its statements
 and the checks run on them. Build-time code in a solution that the lint misses also runs in the jail. The comparator
 and the kernels judge what it produced. The signer must read the whole spec text before signing; the lints help with
-that reading but do not replace it. A gatekeeper on Lean's own parser is planned as the first item of v0.4.3: it would
-allow only listed syntax kinds, and a parse error would be a refusal.
+that reading but do not replace it. A gatekeeper on Lean's own parser is planned: it would allow only listed syntax kinds,
+and a parse error would be a refusal.
 
 ## Oracle bridge and differential fuzzer (Module 5)
 
