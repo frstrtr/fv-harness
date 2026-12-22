@@ -7,6 +7,7 @@
 # git tree id of its archive) and the change made to it. A counted line is the runner's one line per red: "OK
 # red-NAME bit" when the control gave WRONG exactly on the cases expected, "ERROR red-NAME did not bite" when it did
 # not. Run directories are under FV_ROOT/runs. Lines are trimmed; "..." marks a cut.
+# The commit ids are the recorded ones; README.md, "Commit names in the v0.4.3 files", gives the released commit for each.
 
 ## c172_fuzz_jail (changed: the scan judges a line without the binary lock's own hash)
 # 546d48f with one line added to fuzz/run_fuzz.sh after `[ -n "$BIN_SHA" ] || [ ! -f "$BIN" ] || bin_locked`:

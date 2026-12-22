@@ -85,6 +85,27 @@ compiled file in the harness, which c173 now refuses); and the language blocks, 
 purpose now run on a copy of the spec without the pin file. `red-v043.txt` gives, for each, the red that shows it fails on the code before its fix, or says that there
 is none.
 
+## Commit names in the v0.4.3 files
+
+The v0.4.3 runs were made, and the files above and `red-v043.txt` written, on the commits as they were before the author
+address of the release's commits was changed. Each released commit has the same tree as the one it replaces, so the runs
+were on the same files. The files keep the recorded ids. This list gives the released commit for each:
+
+| recorded as | released commit |
+|---|---|
+| 5930aec | f944aa2 |
+| e243f4f | 1d4c820 |
+| d472d8b | 11f0a02 |
+| 59e9998 | 1553a3d |
+| f4a675f | 57bf449 |
+| 448e558 | ca70e1f |
+| 4b45e69 | 92ab266 |
+| 1c2a6bb | e8a6b43 |
+| 979faa9 | 7c8d80e |
+| 546d48f | f8cdf8a |
+| 5fa60a7 | e532dfa |
+| d06f3dd | 1beb1ca |
+
 ## The v0.4.2 run
 
 v0.4.2's `summary.txt`, `classes-check.txt`, `rehearsal.log` and `lang_rehearsal.log` are those of commit 4d72568
