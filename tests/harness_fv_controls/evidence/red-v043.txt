@@ -69,6 +69,10 @@
 ## c175_fuzz_only_code (new)
 # d472d8b with 59e9998's control, the same run as for c174 above; WRONG on exactly (p) and (q):
   c175_fuzz_only_code WRONG (p) exit 3, ERROR [fuzz-only code check: 11 name(s) that only the fuzz build sets, or sets differently from a release build: p-proj/fuzz/LeanOracle.cmake:151: ], want PASS; (q) exit 0, PASS [no mismatch], want ERROR naming q-impl/fv_classify.hpp:1: address_sanitizer: ; (see FV_ROOT/runs/v043-packa.cb/a6/out-red/c175.kycI)
+# 448e558 (the second candidate) with the release's control (the same file as 979faa9's), run on 2026-12-22 for this
+# file: (w), (x), (y), (z), (aa) and (ab) as the control's header says, and with them every case that needs later code:
+# (ac) to (ah), (i), (r) and (v) (the run's line names (w) to (ab); the control's WRONG line also has the others):
+  OK red-r448w-c175 bit (WRONG as intended): c175_fuzz_only_code(aa): exit 0, PASS [no mismatch], want ERROR naming r-impl/other/test/asan_only.hpp:1: address_sanitizer: , after the build | c175_fuzz_only_code(ab): exit 0, PASS [no mismatch], want ERROR, the oracle's archive named or its write refused (read-only file system), nothing run | c175_fuzz_only_code(w): exit 0, PASS [no mismatch], want ERROR naming w-impl/oth ...
 # 448e558, fuzz/check_expansion.py: the reason why every file counts as read set to "" (case (u)):
   OK red-u bit (WRONG as intended): c175_fuzz_only_code(u): exit 0, PASS [no mismatch], want ERROR naming u-impl/other/test/asan_only.hpp:1: address_sanitizer: , after the build (output FV_ROOT/runs/red-u.SS2P)
 # 979faa9, the same patch (red-ux: on this commit it also opens (aa), (x) and (y), which share that reason):
@@ -85,9 +89,9 @@
   OK red-r1c2-c175 bit (WRONG as intended): c175_fuzz_only_code(ag): exit 0, PASS [no mismatch], want ERROR naming ag-impl/c175ag.s:6: a line marker, after the build | c175_fuzz_only_code(i): the assembly source ("assembled": ["FV_ROOT/runs/v043-packa.cb/cf9-out-r1c2/c175/c175.UrOQ/ta/fast.s"], "preprocessed": ["/ho (output FV_ROOT/runs/red-r1c2-c175.6nfI)
 # 979faa9, fuzz/check_fuzz_only.py: assembly sources no longer judged by what preprocessing read (case (i)):
   OK red-r1 bit (WRONG as intended): c175_fuzz_only_code(i): the assembly source ("assembled": ["FV_ROOT/runs/v043-packa.cb/pfa-out-r1/c175.IzD1/ta/fast.s"], "preprocessed": ["<home> (output FV_ROOT/runs/red-r1.QsWo)
-# No red is given here for its other cases ((a) to (h), (j) to (o), (r), (s), (v), (w), (z) and (ah)). They were run
-# during development and are not kept here; most ran on working trees before their commit. (ah) is an honest case that
-# must pass.
+# No red is given here for its other cases ((a) to (h), (j) to (o) and (s)). They were run during development and are
+# not kept here; most ran on working trees before their commit. (ah) is an honest case that must pass: above it is WRONG
+# only because the second candidate does not list assembled sources.
 
 ## c176_deployed_code (new)
 # No clean red: its red (2026-12-20) ran on a working tree before e243f4f was committed.
