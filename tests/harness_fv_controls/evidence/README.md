@@ -1,5 +1,94 @@
 # Evidence: the control runs on the release code
 
+The v0.4.3 evidence is one full control suite run on d06f3dd, the commit that signs the nine example locks, made in two
+parts at the same time, and the rehearsals of the same commit. Each file is kept as it was printed, except for the
+substitutions named below. Every run was on one gate host (Ubuntu), on a clean deployment (`git archive` and its
+`DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each run's
+harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Runs were on 2 reserved
+cores, 14-15 or 8-9, as named below. No rehearsal hook was set, and no lock was signed by a rehearsal key: every run
+used the nine locks as signed for this release.
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from two runs: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its call of the TON-TVM controls: 177 controls | d06f3dd | 2026-12-22 14:03:52 to 21:54:37, cores 14-15 |
+| | (2) `tests/harness_fv_controls/run_ton_controls.sh`: the 15 TON-TVM controls | d06f3dd | 2026-12-22 15:08:05 to 22:05:29, cores 8-9 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same two runs, (1) first | d06f3dd's script | 2026-12-22, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | d06f3dd | 2026-12-22 13:41:05 to 13:43:06, cores 8-9 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | d06f3dd | 2026-12-22 13:43:06 to 15:02:35, cores 8-9 |
+| `red-v043.txt` | the controls added or changed in this release, run against the code before their fix or with the check patched out | named in the file | 2026-12-20 to 2026-12-22 |
+
+**Result: 192 controls, each OK, none skipped**: 177 from (1) and 15 from (2), each id once. They are v0.4.2's 187
+and five new ones: c173_harness_record, c174_signed_binding, c175_fuzz_only_code, c176_deployed_code and
+c177_expansion; none of v0.4.2's is gone. c114 found nothing new in the harness root or the caller's directory. The
+controls ran with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and
+`DBUS_SESSION_BUS_ADDRESS` set, so no language control could SKIP. The state-machine rehearsal passed every step (20
+OK). In `lang_rehearsal.log` every language reached CLOSED, with the closure naming its language and implementation,
+and every language but the TON-TVM wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (18
+OK).
+
+**The two parts.** The suite's script ran in (1) with two changes, made by the runner outside the deployment: the block
+that calls the TON-TVM controls left out (10 lines, with its comment and its `collect` line), and `ROOT` set to the
+deployment. No other control reads that block's output. (2) is that call on its own; its 15 lines are in
+`summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the detail, in
+columns), at the place where that block stands in the script. The state-machine and language rehearsals are from a
+short job on the same commit before the suite, on cores 8-9; on cores 14-15 that job first checked each of the nine
+locks with `scripts/spec_lock.sh check` (each a good signature by the pinned fixture-only key, and every trusted file
+matching its signed lock) and then ran the controls that read the signed locks (c1, c5d, c114, c119, c121, c122, c125,
+c132, c143, c146, c173, c174, c176, and c1_fuzz, c90, c108 and c140 of the fuzz block): all OK. The same controls are
+in `summary.txt`. The first attempt of that job on cores 14-15 stopped at its own lock step, with no control run:
+the job script expected two spaces in the `SIGNER` line, where `spec_lock.sh` prints one. All nine checks had
+passed; the script was corrected and the job run again.
+
+**The verdict lines.** In (1), 152 of the 177 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (32 files); the other 25 are the controls that `run_controls.sh`
+runs itself and reports directly: c1, c2, c3a, c3b, c3c, c4a, c4b, c5a, c5b, c5c, c5d, c20, c31, c114, c115, c117,
+c118, c119, c121, c122, c125, c126, c127, c135 and c136. In (2), the 15 lines are `run_ton_controls.sh`'s own output.
+
+`classes-check.txt` (191 OK, 341 NO): every PASS record has a complete classification except the controls whose
+subject is a classification or retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a),
+(b), c108, which reads reduced coverage from such a record, c120 (a), c123 (b)-(d) and c124's first run, as in
+v0.4.2; c111, whose `classes.py` raises on purpose), c94 (a2) and c150 (a)-(e), whose subject is the Go toolchain pin
+or the caller's Go settings, run with `FV_NO_CLASSIFY=1`, a case of c175 whose build has no classify
+target, and the fuzz records that c115 (f), c119, c121, c122, c125, c132, c146, c165, c173 and c176 write by
+hand (no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
+controls' own refusals and reds.
+
+**The commits.** The suite and the rehearsals ran on d06f3dd. The release head differs from it only in this directory.
+
+**How the runs were made.** Each run was started by a queue on the gate host, a runner script outside this repository
+that deploys the commit and starts the suite from `env -i` with an allow-list. The queue starts each job with SIGHUP,
+SIGINT and SIGQUIT at their default action (`env --default-signal`); the job's own shell ignores SIGQUIT, as bash does,
+so its start lines read `SigIgn:0000000000000004`, and passes the default on to the commands it starts. The controls
+that send or rely on these signals (c40, c66, c67, c137, c145, c147, c149, c155) check their own start and print ERROR
+if one of them is ignored; each is OK. An unrelated build ran on other physical cores of the host during part of the
+run.
+
+**What is changed in the files.** In `summary.txt` and `red-v043.txt` the gate host's FV_ROOT is written as `FV_ROOT`
+and the home directory as `<home>`. In `summary.txt` the number of sockets that c171 counts on the host under `/run`
+and `/var` is written as `<n>`, the id of the host's docker group (c171, c172) as `<gid>`, and the user id in the
+runtime directory of c141 as `<uid>`. Nothing else is changed.
+
+## Controls added and changed in v0.4.3
+
+New: c173 (CLOSE closes only on one clean harness, the same at AUDIT, COUPLE and CLOSE), c174 (the spec owner's
+signature over the binding), c175 (code that exists only in the fuzz build, and the oracle's files and the fuzz binary
+locked once made), c176 (the receipt says whether a deployed code hash was given) and c177 (names that macros make,
+expanded as the fuzz build does and as a release build does). Changed: c172 (the jail's scan judges a line without the
+binary lock's own hash); c146 (the TON-TVM pins as a section of the signed coupling pins, and the receipt's line);
+c119, c121, c122 and c132, whose hand-written campaign records carry the signed pins' digest, with c122 (i) and c174
+(r) for an ignored corpus file under signed and unsigned pins; c143 (its task closes with a reason where its binding
+is not signed); c154 (the run's `kept` directory, empty); c50, c129, c145 and c147 (their Python runs leave no
+compiled file in the harness, which c173 now refuses); and the language blocks, whose cases that change a binding on
+purpose now run on a copy of the spec without the pin file. `red-v043.txt` gives, for each, the red that shows it fails on the code before its fix, or says that there
+is none.
+
+## The v0.4.2 run
+
+v0.4.2's `summary.txt`, `classes-check.txt`, `rehearsal.log` and `lang_rehearsal.log` are those of commit 4d72568
+(v0.4.2) of this history. `stopcheck.txt`, `two-workers.txt`, `retained-set.txt` and the other files named below are
+kept here as v0.4.2 left them; v0.4.3 did not run them again. v0.4.2's description follows.
+
 The v0.4.2 evidence is several runs, each kept as it was printed: one full control suite run on 4a861d3, made in two
 parts at the same time, a re-run of one control group on 847c38b, and the rehearsals, the specification check and the
 two-worker campaigns named below. Every run was on one gate host (Ubuntu), on a clean deployment (`git archive` and its

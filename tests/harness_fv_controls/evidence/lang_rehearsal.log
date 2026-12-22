@@ -1,4 +1,4 @@
-RUN 20261218T182500-2903157 harness {"commit":"e6bc8d7b480c1f04b873eb6d79ca4873af21e75c","dirty":false,"changed":[],"extra":["config/hosts.env"]}
+RUN 20261222T134306-2131242 harness {"commit":"d06f3dd","dirty":false,"changed":[],"unlisted":[],"extra":["config/hosts.env"]}
 OK    cpp: CLOSED, closure fuzz.lang cpp, impl 1 file(s) from cpp/impl
 OK    cpp: drift (cpp/impl-buggy) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    go: CLOSED, closure fuzz.lang go, impl 2 file(s) from impl, go pins recorded
@@ -17,6 +17,3 @@ OK    js: CLOSED, closure fuzz.lang js, impl 1 file(s) from impl, js pins record
 OK    js: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    ton-v3r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
 OK    ton-v4r2: CLOSED, closure fuzz.lang ton-tvm, impl 1 file(s) from contract, ton-tvm pins recorded
-RUN 20261219T071413-1807516 harness {"commit":"4a861d3082433caf9c1dae4b9ec581e2979c8f05","dirty":false,"changed":[],"extra":["config/hosts.env"]}
-OK    jvm: CLOSED, closure fuzz.lang jvm, impl 1 file(s) from impl, closure fuzz.jvm: JDK and Jazzer trees, impl classes c13fbd4c545b
-OK    jvm: drift (impl-drift) -> CPP_BUGFIX: oracle/implementation mismatch
