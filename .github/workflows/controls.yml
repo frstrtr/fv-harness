@@ -17,8 +17,8 @@ jobs:
     # The hosted job runs for a public repository only.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 240   # measured 2026-12-19: the hosted job on e661179 (v0.4.2) took 3 h 07 min, the suite
-                           # 2 h 56 min of it; a hosted job may run 360 min
+    timeout-minutes: 350   # measured 2026-12-23: the hosted job on 8d61aa3 (v0.4.3) was cut at 240 min, 3 h 50 min into
+                           # the suite, with 179 of the 192 controls done; a hosted job may run 360 min
     defaults:
       run:
         shell: bash

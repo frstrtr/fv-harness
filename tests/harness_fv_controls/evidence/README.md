@@ -54,8 +54,8 @@ purpose, and the fuzz records that c115 (f), c119, c121, c122, c125, c132, c146,
 hand (no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
 controls' own refusals and reds.
 
-**The commits.** The suite and the rehearsals ran on d06f3dd. The release head differs from it only in this directory
-and in one sentence of `README.md`.
+**The commits.** The suite and the rehearsals ran on d06f3dd. The release head differs from it only in this directory,
+in one sentence of `README.md` and in the time limit of the hosted CI job (`.github/workflows/controls.yml`).
 
 **How the runs were made.** Each run was started by a queue on the gate host, a runner script outside this repository
 that deploys the commit and starts the suite from `env -i` with an allow-list. The queue starts each job with SIGHUP,
