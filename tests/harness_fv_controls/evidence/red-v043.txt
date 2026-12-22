@@ -1,8 +1,9 @@
 # v0.4.3 reds: the controls added or changed in this release, run against the code before their fix or with the
 # check patched out, on the gate host, cores 14-15 or 8-9, 2026-12-20 to 2026-12-22. WRONG is the expected result
-# here. Most of these runs were pre-sign rehearsals: the example locks were signed then by a one-time key, before the
-# release signature. A red shows only that the control fails on such code; nothing is
-# closed on these runs, and none counts toward a closure. Each red is named by the commit its tree is (checked by the
+# here. Most of these runs used a copy of the tree whose example locks were signed with a one-time key, which only that
+# copy's signer pins trusted, before the release signature. They did not run under the pre-sign rehearsal's hook, so a
+# task that closed there reads CLOSED, not REHEARSED. A red shows only that the control fails on such code; none of
+# these runs counts toward a closure. Each red is named by the commit its tree is (checked by the
 # git tree id of its archive) and the change made to it. A counted line is the runner's one line per red: "OK
 # red-NAME bit" when the control gave WRONG exactly on the cases expected, "ERROR red-NAME did not bite" when it did
 # not. Run directories are under FV_ROOT/runs. Lines are trimmed; "..." marks a cut.
@@ -16,7 +17,7 @@
 # 546d48f, fuzz/run_fuzz.sh: `  "${JAIL_GIVEN[@]}" \` replaced by `  \` (the jail no longer binds what it was given):
   OK red-jx bit (WRONG as intended): c172_fuzz_jail(g): local: exit 3, verdict ERROR [fuzzer build failed (see FV_ROOT/runs/v043-packa.cb/pfa-out-jx/c172.mV0J/g-local/run/fuzz.log)] | c172_fuzz_jail(j): ../impl: exit 3 [ERROR fuzzer build failed (see FV_ROOT/runs/v043-packa.cb/pfa-out-jx/c172.mV0J/j-cpp/run/fuzz.log)] (output FV_ROOT/runs/red-jx.Wv8b)
   OK red-jx strict: WRONG entries within must/may: (g) local: exit 3, verdict ERROR [fuzzer build failed (see /home; (g) remote: exit 3, verdict ERROR [fuzzer build failed (see /hom; (i) a link planted in the local worker's out/: exit 3, verdict E; (j) ../impl: exit 3 [ERROR fuzzer build failed (see <home>/; (j) ../contract (evm): exit 3 [ERROR contract compilation failed
-# Miss, 979faa9 (red-j2, the same patch): it bit, but case (e) was WRONG too, on the binary lock's own `sha256sum
+# Miss, 979faa9 (red-j2, the same patch): it bit, but case (e) was WRONG too, on the binary lock's own `sha256sum <
 # "$BIN"` line, which the scan took for running the binary. That was a fault of the scan; 546d48f fixed it (case (e4)),
 # and red-jx above is the same red on 546d48f, WRONG only where expected:
   ERROR red-j2 strict DEVIATION: other WRONG ['(e) 7 finding(s): [(e4) 561: runs the code under test outside the jail: [ "$(sha256sum < "$BIN" 2> /dev/null | cut -d\' \' -f1']; missing []; WRONG entries: (e) 7 finding(s): [(e4) 561: runs the code under test outside th; (g) local: exit 3, verdict ERROR [fuzzer build failed (see /home; (g) remote: exit 3, verdict ERROR [fuzzer build failed (see /hom; (i) a link planted i ...
@@ -49,18 +50,25 @@
   c173_harness_record WRONG (j) close: exit 0, state CLOSED, closure written [closure bundle written: FV_ROOT/runs/v043-rec.K4o3/out-mut2-status-only/c173.roiD/root/tasks/c1] (want a refusal: before AUDIT, the harness differs from commit .*scripts/gate_inner.sh); (see FV_ROOT/runs/v043-rec.K4o3/out-mut2-status-only/c173.roiD)
 #   unknown-ok: a harness that cannot be compared with a commit counts as clean ((h), (i))
   c173_harness_record WRONG (h) close: exit 3, state ERROR, closure none [CLOSE refused: the harness changed (during CLOSE)] (want a refusal: could not be compared with a commit .*no DEPLOYED_MANIFEST); (i) close: exit 3, state ERROR, closure none [CLOSE refused: the harness changed (during CLOSE)] (want a refusal: could not be compared with a commit .*neither a deployment nor a git checkout); (see FV_ROOT/runs/v043-re ...
+# No red is given here for (w), which was added later, with d472d8b.
 
 ## c174_signed_binding (new)
+# d472d8b with 59e9998's tests/harness_fv_controls/c174_signed_binding.sh and c175_fuzz_only_code.sh (the same bytes as
+# 59e9998's), run directly, not through the counting runner; the control's own WRONG line, on exactly the cases that
+# 59e9998 added, (o) to (q) here and (p), (q) for c175 below:
+  c174_signed_binding WRONG (o) the fuzz directory inside the implementation directory, signed: exit 3, state BLOCKED [error: 'close' is not legal in state BLOCKED (legal from ['CLOSE'])]; (p) the same, not signed: close without a reason: exit 0, state CLOSED [[c174-F25x-p] CLOSE -> CLOSED: closure bundle written: FV_ROOT/tasks/c174-F25x-p/closure.json]; (q) the layouts give none:true:true:false signed:false:false:false ...
 # 979faa9, three refusals made no-ops: in scripts/coupling.py a file name with whitespace (`bad += [] and [...]`)
 # and an odd line (`if False:`), in scripts/formal_task.py a blank reason (`if False:`); cases (q2), (g), (h):
   OK red-m45x bit (WRONG as intended): c174_signed_binding(g): close with a blank reason: exit 0, state CLOSED [[c174-QrTT-g] CLOSE -> CLOSED: closure bundle written: FV_ROOT/tasks/c174-Qr | c174_signed_binding(h): close with a blank reason: exit 0, state CLOSED [[c174-QrTT-h] CLOSE -> CLOSED: closure bundle written: FV_ROOT/tasks/c174-Qr | c174_signed_binding(q2): a file name with whitespace: section exit 0 [], check  ...
 # 5fa60a7, scripts/formal_task.py: `bad_tree = tree_mismatch(...)` replaced by `bad_tree = None` (the tree-record check
 # patched out); case (r), an unsigned binding with a file git ignores, must be refused:
   OK red-ytr3 bit (WRONG as intended): c174_signed_binding(r): an unsigned binding with a file git ignores: exit 0, state CLOSED [[c174-MXM6-r] CLOSE -> CLOSED: closure bundle written: <home>/fv-har (output FV_ROOT/runs/red-ytr3.XQ4D)
-# No clean red for its other cases ((a) to (f), (i) to (q) other than (q2)). Their reds (2026-12-20) ran on working
-# trees before d472d8b was committed, not on a commit of this history.
+# No red is given here for its other cases ((a) to (f), (i) to (n)). They were run during development and are not kept
+# here; most ran on working trees before their commit.
 
 ## c175_fuzz_only_code (new)
+# d472d8b with 59e9998's control, the same run as for c174 above; WRONG on exactly (p) and (q):
+  c175_fuzz_only_code WRONG (p) exit 3, ERROR [fuzz-only code check: 11 name(s) that only the fuzz build sets, or sets differently from a release build: p-proj/fuzz/LeanOracle.cmake:151: ], want PASS; (q) exit 0, PASS [no mismatch], want ERROR naming q-impl/fv_classify.hpp:1: address_sanitizer: ; (see FV_ROOT/runs/v043-packa.cb/a6/out-red/c175.kycI)
 # 448e558, fuzz/check_expansion.py: the reason why every file counts as read set to "" (case (u)):
   OK red-u bit (WRONG as intended): c175_fuzz_only_code(u): exit 0, PASS [no mismatch], want ERROR naming u-impl/other/test/asan_only.hpp:1: address_sanitizer: , after the build (output FV_ROOT/runs/red-u.SS2P)
 # 979faa9, the same patch (red-ux: on this commit it also opens (aa), (x) and (y), which share that reason):
@@ -77,8 +85,9 @@
   OK red-r1c2-c175 bit (WRONG as intended): c175_fuzz_only_code(ag): exit 0, PASS [no mismatch], want ERROR naming ag-impl/c175ag.s:6: a line marker, after the build | c175_fuzz_only_code(i): the assembly source ("assembled": ["FV_ROOT/runs/v043-packa.cb/cf9-out-r1c2/c175/c175.UrOQ/ta/fast.s"], "preprocessed": ["/ho (output FV_ROOT/runs/red-r1c2-c175.6nfI)
 # 979faa9, fuzz/check_fuzz_only.py: assembly sources no longer judged by what preprocessing read (case (i)):
   OK red-r1 bit (WRONG as intended): c175_fuzz_only_code(i): the assembly source ("assembled": ["FV_ROOT/runs/v043-packa.cb/pfa-out-r1/c175.IzD1/ta/fast.s"], "preprocessed": ["<home> (output FV_ROOT/runs/red-r1.QsWo)
-# No clean red for its other cases ((a) to (h), (j) to (s), (v), (w) and (z)): their reds ran on working trees before
-# e243f4f, defc093, 59e9998 and 448e558 were committed, not on commits of this history.
+# No red is given here for its other cases ((a) to (h), (j) to (o), (r), (s), (v), (w), (z) and (ah)). They were run
+# during development and are not kept here; most ran on working trees before their commit. (ah) is an honest case that
+# must pass.
 
 ## c176_deployed_code (new)
 # No clean red: its red (2026-12-20) ran on a working tree before e243f4f was committed.
@@ -108,6 +117,7 @@
   OK red-go bit (WRONG as intended): c92c_go_exit(a): exit=0 PASS [no mismatch], want the retention replay's short count; rest: (c) exit 3, ERROR [the regression replay exited 0 before running e (output FV_ROOT/runs/red-go.qXB8)
   OK red-js bit (WRONG as intended): c106_js_pins(c): exit=0 [no mismatch]; (output FV_ROOT/runs/red-js.LtCT)
   OK red-jvm bit (WRONG as intended): c100_jvm_pins(c): exit=0 [no mismatch]; (output FV_ROOT/runs/red-jvm.iqsx)
+# No red was run for the other moved cases, nor for the changes to c108, c116, c124 and c125.
 # Miss, 979faa9 (red-cls): fuzz/classify_report.py with the classification replay's error dropped did not make c75
 # WRONG. Not run again.
   ERROR red-cls did not bite: c75_py_classify_isolation is OK, expected WRONG (output FV_ROOT/runs/red-cls.hzsC)

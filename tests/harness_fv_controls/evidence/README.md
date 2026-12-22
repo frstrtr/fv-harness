@@ -32,8 +32,8 @@ that calls the TON-TVM controls left out (10 lines, with its comment and its `co
 deployment. No other control reads that block's output. (2) is that call on its own; its 15 lines are in
 `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the detail, in
 columns), at the place where that block stands in the script. The state-machine and language rehearsals are from a
-short job on the same commit before the suite, on cores 8-9; on cores 14-15 that job first checked each of the nine
-locks with `scripts/spec_lock.sh check` (each a good signature by the pinned fixture-only key, and every trusted file
+short job on the same commit started before the suite, on cores 8-9; on cores 14-15 that job first checked each of the
+nine locks with `scripts/spec_lock.sh check` (each a good signature by the pinned fixture-only key, and every trusted file
 matching its signed lock) and then ran the controls that read the signed locks (c1, c5d, c114, c119, c121, c122, c125,
 c132, c143, c146, c173, c174, c176, and c1_fuzz, c90, c108 and c140 of the fuzz block): all OK. The same controls are
 in `summary.txt`. The first attempt of that job on cores 14-15 stopped at its own lock step, with no control run:
@@ -49,12 +49,13 @@ c118, c119, c121, c122, c125, c126, c127, c135 and c136. In (2), the 15 lines ar
 subject is a classification or retention error or a skipped classification (c72 (e), c75 (b), (e), (f), c90 (a),
 (b), c108, which reads reduced coverage from such a record, c120 (a), c123 (b)-(d) and c124's first run, as in
 v0.4.2; c111, whose `classes.py` raises on purpose), c94 (a2) and c150 (a)-(e), whose subject is the Go toolchain pin
-or the caller's Go settings, run with `FV_NO_CLASSIFY=1`, a case of c175 whose build has no classify
-target, and the fuzz records that c115 (f), c119, c121, c122, c125, c132, c146, c165, c173 and c176 write by
+or the caller's Go settings, run with `FV_NO_CLASSIFY=1`, case (ad) of c175, whose classify build fails on
+purpose, and the fuzz records that c115 (f), c119, c121, c122, c125, c132, c146, c165, c173 and c176 write by
 hand (no classes) to test CLOSE and the rehearsal. The other NO lines are ERROR, FAIL, BLOCKED or DRAFT records of the
 controls' own refusals and reds.
 
-**The commits.** The suite and the rehearsals ran on d06f3dd. The release head differs from it only in this directory.
+**The commits.** The suite and the rehearsals ran on d06f3dd. The release head differs from it only in this directory
+and in one sentence of `README.md`.
 
 **How the runs were made.** Each run was started by a queue on the gate host, a runner script outside this repository
 that deploys the commit and starts the suite from `env -i` with an allow-list. The queue starts each job with SIGHUP,
@@ -67,7 +68,8 @@ run.
 **What is changed in the files.** In `summary.txt` and `red-v043.txt` the gate host's FV_ROOT is written as `FV_ROOT`
 and the home directory as `<home>`. In `summary.txt` the number of sockets that c171 counts on the host under `/run`
 and `/var` is written as `<n>`, the id of the host's docker group (c171, c172) as `<gid>`, and the user id in the
-runtime directory of c141 as `<uid>`. Nothing else is changed.
+runtime directory of c141 as `<uid>`. Nothing else is changed in the other files; `red-v043.txt` is a selection of
+printed lines, trimmed, with notes.
 
 ## Controls added and changed in v0.4.3
 
@@ -76,8 +78,8 @@ signature over the binding), c175 (code that exists only in the fuzz build, and 
 locked once made), c176 (the receipt says whether a deployed code hash was given) and c177 (names that macros make,
 expanded as the fuzz build does and as a release build does). Changed: c172 (the jail's scan judges a line without the
 binary lock's own hash); c146 (the TON-TVM pins as a section of the signed coupling pins, and the receipt's line);
-c119, c121, c122 and c132, whose hand-written campaign records carry the signed pins' digest, with c122 (i) and c174
-(r) for an ignored corpus file under signed and unsigned pins; c143 (its task closes with a reason where its binding
+c119, c121, c122, c125 and c132, whose hand-written campaign records carry the signed pins' digest, with c122 (i) and
+c174 (r) for an ignored corpus file under signed and unsigned pins; c143 (its task closes with a reason where its binding
 is not signed); c154 (the run's `kept` directory, empty); c50, c129, c145 and c147 (their Python runs leave no
 compiled file in the harness, which c173 now refuses); and the language blocks, whose cases that change a binding on
 purpose now run on a copy of the spec without the pin file. `red-v043.txt` gives, for each, the red that shows it fails on the code before its fix, or says that there

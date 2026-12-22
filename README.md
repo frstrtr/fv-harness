@@ -83,7 +83,8 @@ Limits (`CHANGELOG.md` and `docs/LANGUAGES.md` give the details):
 - **The harness itself.** An acceptance control suite checks the gate and the fuzzer against
   deliberately broken inputs: each control must reach the verdict the broken input calls for. One full
   run of the suite on a gate host is published with each release (`tests/harness_fv_controls/evidence/`),
-  together with runs of the newer controls against the code before their fix, where they fail.
+  together with runs in which newer controls fail as they should: on the code before their fix, or with the check
+  removed. The release's red file names the controls and cases that have no such run.
 - **Drafts.** `fuzz/run_fuzz.sh --draft` exercises an unsigned specification. Its results are stamped
   as drafts and never count toward a closure.
 - **Not checked.** Whether the signed specification says what you meant: that is the owner's review. Code outside
