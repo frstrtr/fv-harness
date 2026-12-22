@@ -453,8 +453,12 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   - a direct gate run takes its tools (sha256sum, ssh-keygen, git, python3, jq, sudo) from the caller's PATH; every bash
     script of the gate is `bash -p` (no BASH_ENV or exported functions; TMOUT, FUNCNEST and POSIXLY_CORRECT unset), and
     formal_task runs the gate with the system PATH;
-  - a content-named corpus file read as code (`#include "corpus/<sha1>"`, `runpy.run_path`) builds or runs code the
-    closed commit does not hold, and still closes; content-named corpus files are bound by SHA-1, up to collisions.
+  - a content-named corpus file read as code builds or runs code the closed commit does not hold, and still closes.
+    Since v0.4.3 the fuzz-only check refuses, before any input runs, a C, C++, Rust, TOML or CMake file that spells such
+    a name (`#include "corpus/<sha1>"`; control c175 (o)). It reads the implementation in C, C++ and Rust, and the fuzz
+    directory in the C, C++, Rust, Go and EVM lanes. Still open: the Python, TRON-TVM, TON-TVM, Java, Kotlin and
+    JavaScript lanes, CMake files included (`runpy.run_path`), and a name that a macro or a build script makes.
+    Content-named corpus files are bound by SHA-1, up to collisions.
 
   The compiler, cmake and system libraries come from the system PATH and /usr; their versions are recorded, their
   ownership is not checked.
@@ -500,7 +504,7 @@ and a parse error would be a refusal.
 Pure state-transition functions are exported from **`spec/challenge/`** with `@[export]`. They
 take and return 64-bit values and reduce outputs mod 2^64, matching C++ unsigned arithmetic.
 `fuzz/run_fuzz.sh` checks the spec project against its lock, copies only the locked files, and
-lets CMake build the Lean library's static facet from that copy. So the oracle never sees
+builds the Lean library's static facet from that copy itself, before any step of the project. So the oracle never sees
 `spec/solution/`.
 
 `lean_oracle_library()` links that library with `libleanshared` and generates `fv_oracle_init()`.
@@ -519,7 +523,8 @@ What `run_fuzz.sh` does:
   its "Vendored from fv-harness <commit>" header names (`fuzz/check_vendored.sh`,
   `fuzz/VENDORED.sha256`); otherwise COUPLE FAILs before anything is built. Both hashes go into
   `fuzz.json` and the closure bundle. Control `c8_vendored_tamper` covers it. The project's own
-  `binding.hpp` and `CMakeLists.txt` remain agent-side: review them like any other test code.
+  `binding.hpp` and `CMakeLists.txt` are agent-side unless the spec owner signs them (`spec/coupling.pins`): review them
+  like any other test code.
 - Applies per-project limits from `fv.toml` (`timeout`, `rss_limit_mb`, `malloc_limit_mb`, `report_slow_units`). Leaks, hangs and unbounded growth FAIL with their own detail (`LEAK`, `HANG`, `OOM`); see `docs/DESIGN-NOTES.md` §6.
 - Replays the persisted corpus first (regression).
 - After the campaign, classifies the corpus for the reviewer (labels only, never part of the
