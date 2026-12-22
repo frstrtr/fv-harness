@@ -23,8 +23,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ## Changes in v0.4.3
 
-The dependency audit and the check on Lean's own parser, both announced for v0.4.3 in the v0.4.2 notes, are not in this
-release.
+Three items that the v0.4.2 notes announced for v0.4.3 are not in this release: the dependency audit, the check on
+Lean's own parser, and tying each unmutated `&&` or `||` site of the spec mutation to its own occurrence. The limitation
+behind the last one is therefore still open: a hostile spec can hide such a site from the list (README, "spec_mutation";
+control c169 (p8)).
 
 ### Added
 
@@ -48,6 +50,8 @@ release.
   and behave differently when shipped. **An explicit `cfg(debug_assertions)` is refused too**: the fuzz build has it on, a
   release build does not. `debug_assert!` stays allowed. So is a comment that names such a word, but not one that quotes a
   whole `#if` line. docs/LANGUAGES.md lists the names and what a check of words cannot see.
+  This check and the expansion below catch such code written in good faith or as a shortcut, not code written to evade
+  them.
 - **Honest code that is now refused:** AddressSanitizer annotations in an allocator or arena under
   `#if __has_feature(address_sanitizer)` or `__SANITIZE_ADDRESS__`, and `#[cfg_attr(fuzzing, derive(Arbitrary))]`. There is no
   exception: move such code out of the implementation directory, or remove it for the campaign.
@@ -62,15 +66,15 @@ release.
 
 - The spec owner's signature can cover the binding of every language, not only a TON-TVM one. `spec/coupling.pins` in the
   locked project has a section for each binding: every file of the fuzz directory and every `--cmake-arg`
-  (`scripts/coupling_pins.sh` prints it; control c174). A binding that differs from its section is BLOCKED before the oracle and
-  fuzzer build (TON-TVM compiles the contract first: its code hash is a pinned fact) and at CLOSE. Until now a binding that returned the oracle's own answer could close under a signed spec.
+  (`scripts/coupling_pins.sh` prints it; control c174). A binding that differs from its section is BLOCKED before the project's
+  build (TON-TVM compiles the contract first: its code hash is a pinned fact) and at CLOSE. Until now a binding that returned the oracle's own answer could close under a signed spec.
 - `formal_task.py close|run TASK --unsigned-binding REASON`. **A task whose binding is not signed, or only partly, no longer
   closes without it** (exit 11, the task stays in CLOSE). It is separate from `--reduced-coverage`. A TON-TVM pin file from
   before this version keeps its checks and counts as partly signed: it does not name `CMakeLists.txt` or the named seeds.
 
 ### Fixed
 
-- **The project's build steps can no longer change the oracle's files.** Up to v0.4.2 the Lean oracle's archive was built
+- **The project's build steps can no longer change the oracle's files once they are made.** Up to v0.4.2 the Lean oracle's archive was built
   by a step of the project's CMake build, with the oracle copy and the oracle's shared object writable to every later step
   of the build: a configure or build step, a Rust build script run by cargo, or TON-TVM's Fift assembly of the contract
   could have changed the oracle the campaign compares against. Under v0.4.2's threat model (the implementation is not
@@ -82,8 +86,9 @@ release.
   linked; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is checked before
   any input runs and again at the verdict (fuzz.json `binary_sha256`). What this covers is the files: once the fuzz binary
   is made, no later step of the project can change it, or the oracle's files, unseen. Where the build itself makes the
-  binary (Rust and EVM, and C and C++ when the harness falls back to the build's own), that build's steps run around it
-  and, like code of the implementation that is linked into the fuzz process or runs inside it, are not defended against (see "Threat model of
+  binary (Rust, EVM and Go, and C and C++ when the harness falls back to the build's own), that build's steps run around
+  it; Go's binary is locked only after the classify build. The steps of the CMake build that makes the oracle's shared
+  object (every lane but C, C++ and Go) run around that object in the same way. These steps, like code of the implementation that is linked into the fuzz process or runs inside it, are not defended against (see "Threat model of
   the coupling" in docs/LANGUAGES.md; control c175 (ab), (ac), (ad)).
 - The pre-sign rehearsal now links the Jazzer, Jazzer.js and npm cache trees as well, so the Java/Kotlin and JavaScript
   controls can run in it; before, they stopped at once for a missing toolchain.

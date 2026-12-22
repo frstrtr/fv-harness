@@ -68,7 +68,7 @@
 #   line): PASS, all 7 mutants KILLED. (p8) The documented limitation of v0.4.2: `theorem pickT (a b c) : (a && b && c) = (a && b && c)`,
 #   `def pick (a b c r : Bool) (_ : r = r) : Bool := r`, and p8 with `have _h : ∃ b, b = (x && y && z)` beside `if pick
 #   x y z _ (pickT x y z) then ...`: the two counts agree, PASS; the and/or Lean fills in is neither mutated nor listed
-#   (its lines printed as info; v0.4.3's probes locate each unmutated site).
+#   (its lines printed as info; probes that locate each unmutated site are planned).
 # Red: v0.4.1 (c0780fb) and v0.4.0 (0e1a3e1), red-v042.txt: (a)-(c) KILLED, (d)-(i), (k)-(z2), (s1), (ao), (du) PASS, (hd) 2 sites, (tp) copied, (pd) CONFIG. Prints one
 # line "c169_stmt_model_defs OK|WRONG|ERROR ...".
 set -uo pipefail
@@ -297,8 +297,8 @@ regen ia; seal ia
 # (p8) the documented limitation of v0.4.2 (README, CHANGELOG): an unmutated && or || site is counted, not located. An
 # && chain in a have type (two unmutated sites, which Lean does not count) beside an and/or that unification fills in
 # from a theorem's statement (pickT; two that Lean counts and the text does not): the counts agree, the gate PASSes and
-# the filled-in and/or is neither mutated nor listed. Needs a hostile spec; the probes of v0.4.3 close it. The lines are
-# printed as info.
+# the filled-in and/or is neither mutated nor listed. Needs a hostile spec; still open in v0.4.3. The lines are printed
+# as info.
 variant p8; model "$W/p8/project" '["p8"]' "$(printf 'theorem pickT (a b c : Bool) : (a && b && c) = (a && b && c) := rfl\n\ndef pick (a b c r : Bool) (_ : r = r) : Bool := r\n\ndef p8 (x y z : Bool) (n : Nat) : Nat :=\n  have _h : ∃ b : Bool, b = (x && y && z) := ⟨_, rfl⟩\n  if pick x y z _ (pickT x y z) then n + 1 else n')"
 thm "$W/p8/project" p8_s "p8_s : p8 true true true 0 = 1" "decide"
 kill2 "$W/p8/project" p8 "%M true true true 0 = 1" "by decide"

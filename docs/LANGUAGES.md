@@ -15,9 +15,10 @@ contract's assembler source, runs before that build in a jail that can write onl
 C++: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
 checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
 while the campaign runs. All of this is about files: once the fuzz binary is made, no later step of the project can change
-it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C and C++ when the harness
+it, or the oracle's files, unseen. Where the build itself makes the binary (Rust, EVM and Go, and C and C++ when the harness
 falls back to the build's own), that build's steps run around it and, like code linked into the process, can choose what
-it calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
+it calls; Go's binary is locked only after the classify build. The steps of the CMake build that makes the shared objects
+run around them in the same way (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.
@@ -735,7 +736,7 @@ function, by comparing the wrong fields, or, in Python or JavaScript, by monkeyp
 The implementation under test is assumed non-adversarial as well: in C++, Rust, Python, Java/Kotlin and JavaScript it
 runs inside the fuzzer's process, next to the harness's loop; a Solidity contract runs in the in-process EVM there too
 (a TRON-TVM or TON-TVM contract runs on the reference executor instead, as a separate process or a library). What the
-harness does defend is the oracle's files and the fuzz binary against the project's build steps (above). Code linked
+harness does defend is the oracle's files and the fuzz binary, once each is made, against the project's later build steps (above). Code linked
 into the fuzz process can still choose which code the oracle's names reach: its own definitions of those names, a
 `--wrap` or `--defsym` from a library's usage requirements, a linker or response file of its own, or a change to memory
 at run time. No check of the link closes that; only an oracle in a separate process would.
@@ -776,7 +777,7 @@ Corpus files named by the hash of their content are left out, since the campaign
 | The locked `spec/coupling.pins` | COUPLE | CLOSE |
 |---|---|---|
 | has a section for this binding, and all of it matches | runs | closes; `closure.json` `binding_signature.state` is `signed` |
-| has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before the oracle and fuzzer build (TON-TVM compiles the contract first: its code hash is one of the pinned facts) | BLOCKED, whatever reason is given |
+| has a section that differs: a file or a `--cmake-arg` changed, added or missing | BLOCKED before the project's build (TON-TVM compiles the contract first: its code hash is one of the pinned facts) | BLOCKED, whatever reason is given |
 | has no section for this binding, or the spec has no such file | runs | exit 11, the task stays in CLOSE; `--unsigned-binding REASON` closes it. No reason is needed if the spec lock itself lists every file of the fuzz directory |
 | is a TON-TVM file from before v0.4.3, without sections | its pins are checked as before | the same exit 11; the message names the files it does not cover |
 
@@ -793,7 +794,8 @@ section; the binding then counts as partly signed.
 A fuzz build sets names that a release build does not. Code under such a name would be fuzzed and never shipped, or
 shipped and never fuzzed. `fuzz/check_fuzz_only.py` refuses it before any input runs (verdict ERROR, with file, line, name
 and reason; control c175): the fuzz directory and a Rust implementation before the build, a C or C++ implementation after
-the build. Go has had its own check for the `libfuzzer` build tag (control c94).
+the build. Go has had its own check for the `libfuzzer` build tag (control c94). This check and the expansion below catch such code
+written in good faith or as a shortcut, not code written to evade them.
 
 **In C and C++, only what the build read is judged.** An implementation directory may hold a whole source tree, of which the
 fuzz build compiles a part; a sanitizer test in another component's tests is no reason to refuse the run. "Read" means: the source of
@@ -828,8 +830,11 @@ CMake definition names) are not the project's own. The fuzz directory is always 
 
 | Read in | Refused outside comments |
 |---|---|
-| C and C++ implementations (the files the build read, below); Go implementations (the whole directory: Go has no read set, so none is trusted); the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer (also spelled `__address_sanitizer__`), `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
+| C and C++ implementations (the files the build read, below); the C++ binding of the C++ and Go lanes; CMake files | `__has_feature` of a sanitizer (also spelled `__address_sanitizer__`), `__SANITIZE_*`, `FUZZING_BUILD_MODE_*`, and the harness's own `FV_CLASSIFY_BUILD`, `FV_CLASSES_HEADER`, `DIFF_ORACLE_BINDING` |
 | Rust implementations; the Rust binding of the Rust and EVM lanes; `build.rs`; Cargo files and `.cargo/config` | `fuzzing`, `sanitize`, `debug_assertions`, `overflow_checks`, `ub_checks` and `fv_classify` in `cfg`, `cfg!`, `cfg_attr`, `--cfg` and `rustc-cfg=`; `CARGO_CFG_` of one of them; `RUSTFLAGS` |
+
+A Go implementation is not read by this check. `fuzz/go/check_sources.py` reads its whole directory before the build and
+refuses C, C++ and assembly sources, C code in a cgo preamble, and a build constraint that names `libfuzzer` (control c94).
 
 **Honest code that this refuses.** Two common patterns are refused, by design:
 - a C or C++ allocator or arena that wraps AddressSanitizer's poisoning in `#if __has_feature(address_sanitizer)` or
@@ -896,8 +901,8 @@ expand on the release side, which is ERROR.
   and JavaScript have only this kind, so there is no such check for them;
 - files outside the implementation and fuzz directories: **dependency crates and headers vendored elsewhere are not read.**
   Nor are the C and C++ files of the implementation directory that the build did not read (above);
-- in Rust and Go, which files the build read: the check of words judges the whole implementation directory. Point
-  `--impl-dir` at the crate or the package, not at a tree that holds other components;
+- in Rust, which files the build read: the check of words judges the whole implementation directory. Point
+  `--impl-dir` at the crate, not at a tree that holds other components.
 
 ## TRON virtual machine (TRON-TVM): a reference executor
 
