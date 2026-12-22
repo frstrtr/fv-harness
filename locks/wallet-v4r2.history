@@ -1,4 +1,4 @@
 # Lock history for examples/wallet-v4r2-ton-tvm/lean (example; real projects are locked by their human owner)
 2026-12-04  528d2122a4923c1480daefcb5c60d4304598bdbc5ecb6c37938c66319c563286  initial lock (spec as of 49c7e87), signed with the FIXTURE-ONLY key
 2026-12-05  3781690ae5456419f5d5bdc4c44dbd2c65d06d5a4ee03f02f7ea614c0589cc9d  re-signed (spec as of 580cbdf: Model.lean comment, Mutants.lean line numbers, coupling pins of binding.py and classes.py), signed with the FIXTURE-ONLY key
-2026-12-21  6f815241f2115da3bcc5667478f5740607312f5c4fba91916bcff3fc491718b6  re-lock: spec/coupling.pins now names every file of the fuzz directory (scripts/coupling_pins.sh; the earlier pins kept with the same values); UNSIGNED until the release signature
+2026-12-21  6f815241f2115da3bcc5667478f5740607312f5c4fba91916bcff3fc491718b6  re-lock: spec/coupling.pins now names every file of the fuzz directory (scripts/coupling_pins.sh; the earlier pins kept with the same values); UNSIGNED until the release signature; signed for v0.4.3 with the FIXTURE-ONLY key
