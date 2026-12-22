@@ -36,9 +36,9 @@ P="$W/project"; cp -r "$C1/project" "$P" && rm -rf "${P:?}/.lake" && cp -r "$ROO
 gitc() { git -C "$1" -c user.name=c173 -c user.email=c173@localhost -c core.hooksPath=/dev/null -c commit.gpgsign=false "${@:2}"; }
 gitc "$P" init -q && gitc "$P" add -A && gitc "$P" commit -qm c173 || fail_setup "the project's repository"
 python3 -I -B "$ROOT/scripts/source_digests.py" --impl-dir "$W/impl" --binding-dir "$W/fuzz" --exclude "$W/fuzz/corpus" > "$W/src.json" || fail_setup "the source record"
-jq -n --arg d "$LD" --slurpfile s "$W/src.json" '{lang: "cpp", verdict: "PASS", lock_digest: $d, source_digests: $s[0],
+jq -n --arg d "$LD" --slurpfile s "$W/src.json" --arg ps "$(sha256sum < "$P/spec/coupling.pins" 2> /dev/null | cut -d' ' -f1)" '{lang: "cpp", verdict: "PASS", lock_digest: $d, source_digests: $s[0],
   corpus: ($s[0].binding_dir + "/corpus"), env: {overrides: []}, classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}},
-  rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$W/fuzz.json" || fail_setup "the campaign record"
+  rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null), binding_signature: (if $ps == "" then null else {file_sha256: $ps} end)}' > "$W/fuzz.json" || fail_setup "the campaign record"
 
 # The base harness: the directories formal_task.py needs, the two stand-ins, no manifest yet.
 B="$W/base"; mkdir -p "$B"

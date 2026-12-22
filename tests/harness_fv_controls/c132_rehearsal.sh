@@ -55,9 +55,10 @@ records() { # records KEY GATE_ID COUPLE_ID SIGNER_FP: W/KEY/audit (c1's run, re
   mkdir -p "$W/$1"; cp -r "$C1/run" "$W/$1/audit"
   jq --arg g "$2" --arg f "$4" '.rehearsal = (if $g == "" then null else $g end) | .spec_lock_signer.fingerprint = $f' \
     "$C1/run/verdict.json" > "$W/$1/audit/verdict.json"
-  mkdir -p "$W/$1/couple"; jq -n --arg d "$LD" --argjson src "$SRC" --arg c "$3" \
+  mkdir -p "$W/$1/couple"; jq -n --arg d "$LD" --argjson src "$SRC" --arg c "$3" --arg ps "$(sha256sum < "$P/spec/coupling.pins" 2> /dev/null | cut -d' ' -f1)" \
     '{lang: "cpp", verdict: "PASS", lock_digest: $d, source_digests: $src, corpus: ($src.binding_dir + "/corpus"), env: {overrides: []},
-      classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}, rehearsal: (if $c == "" then null else $c end)}' \
+      classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}}, rehearsal: (if $c == "" then null else $c end),
+      binding_signature: (if $ps == "" then null else {file_sha256: $ps} end)}' \
     > "$W/$1/couple/fuzz.json"; }
 HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
 ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding

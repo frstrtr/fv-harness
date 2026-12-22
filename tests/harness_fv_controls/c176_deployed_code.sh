@@ -26,9 +26,9 @@ A=$(printf 'a%.0s' $(seq 64)); B=$(printf 'b%.0s' $(seq 64))
 ub() { grep -qs "^binding $2 $3\$" "$1/spec/coupling.pins" || echo "--unsigned-binding=$4"; }   # ub PROJECT LANG TARGET REASON: needed until the lock signs this binding
 close() { # close KEY LANG EXPECTED_HASH : compiled hash A
   local t="$ID$1" d="$W/$1"; TASKS+=("$t"); mkdir -p "$d" "$FV_ROOT/tasks/$t"
-  jq -n --arg l "$2" --arg e "$3" --arg g "$A" --arg d "$LD" --slurpfile s "$W/src.json" '{lang: $l, verdict: "PASS", lock_digest: $d,
+  jq -n --arg l "$2" --arg e "$3" --arg g "$A" --arg d "$LD" --slurpfile s "$W/src.json" --arg ps "$(sha256sum < "$P/spec/coupling.pins" 2> /dev/null | cut -d' ' -f1)" '{lang: $l, verdict: "PASS", lock_digest: $d,
     source_digests: $s[0], corpus: ($s[0].binding_dir + "/corpus"), env: {overrides: []}, classes: {inputs: 10, retention: {complete: true, runs: 200000, retained: []}},
-    rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}
+    rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null), binding_signature: (if $ps == "" then null else {file_sha256: $ps} end)}
     + ({runtime_sha256: $g, expect_runtime_sha256: $e} as $c | if $l == "evm" then {evm: $c} elif $l == "cpp" then {} else {tron_tvm: ($c + {java_tron_commit: "c176",
        chain_profile: {sha256: $g}, driver_config: "c176", classpath_manifest_sha256: $g, jdk_tree_sha256: $g, processes: {with_transactions: 1}})} end)' > "$d/fuzz.json"
   jq -n --arg t "$t" --arg p "$P" --arg l "$L" --arg d "$LD" --arg a "$C1/run" --arg c "$d" --arg w "$W" --arg g "$2" --argjson h "$H" '{harness: $h, task: $t, state: "CLOSE",

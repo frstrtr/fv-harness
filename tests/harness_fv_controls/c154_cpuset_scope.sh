@@ -53,7 +53,8 @@ g=$(under env FV_CPUSET=0-1 timeout 120 "$H/fuzz/run_fuzz.sh" --lean-project "$H
   --cmake-dir "$H/fixtures/conservation_cpp/fuzz" --target diff_transfer --runs 10 --no-merge --out "$W/fz" 2>&1); grc=$?
 [ $grc = 3 ] && grep -q 'CONFIG FAIL' <<< "$g" && [ ! -s "$W/taskset.log" ] \
   && [ "$(jq -c '[.verdict, .exit, (.detail | test("^CONFIG FAIL: FV_CPUSET 0-1 reaches CPUs")), .env.cpuset.inherited, .env.cpuset.used]' "$W/fz/fuzz.json" 2>/dev/null)" = "[\"ERROR\",3,true,\"$C\",\"0-1\"]" ] \
-  && [ -z "$(find "$W/fz" -mindepth 1 -maxdepth 1 ! -name fuzz.json ! -name tmp ! -name '*.lock' | head -1)" ] \
+  && [ -z "$(find "$W/fz" -mindepth 1 -maxdepth 1 ! -name fuzz.json ! -name tmp ! -name '*.lock' ! -name kept | head -1)" ] \
+  && [ -z "$(find "$W/fz/kept" -mindepth 1 2> /dev/null | head -1)" ] \
   || why+="(g) run_fuzz.sh with FV_CPUSET=0-1 under CPU $C: exit $grc [$(tail -2 <<< "$g" | tr '\n' ' ' | cut -c1-200)] fuzz.json [$(jq -c '{verdict, exit, detail, c: .env.cpuset}' "$W/fz/fuzz.json" 2>&1 | cut -c1-200)] in the run directory [$(ls "$W/fz" 2>/dev/null | tr '\n' ' ')]; "
 for v in "$C-" 1-0 x "$C:1" 0-10:2 0-4000000000 "0-$(nproc --all)"; do
   h=$(under env FV_CPUSET="$v" timeout 10 bash -c ". '$H/scripts/lib.sh'; capped true; echo \"rc=\$?\"" 2>&1); hrc=$?

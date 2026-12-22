@@ -280,10 +280,11 @@ src119() { # src119 IMPL FUZZ: run_fuzz.sh's source record (scripts/source_diges
   python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$1" --binding-dir "$2" --exclude "$2/corpus"; }
 SRC119=$(src119 "$D119/impl" "$D119/fuzz")
 CLS119='{"inputs": 10, "retention": {"complete": true, "runs": 200000, "retained": []}}'
+PS119=$(sha256sum < "$P119/spec/coupling.pins" 2> /dev/null | cut -d' ' -f1)   # the signed pins a campaign checked (empty: none)
 mk119couple() { # mk119couple DIR LOCK_DIGEST [CLASSES] [SOURCE_RECORD]
-  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "${4:-$SRC119}" --argjson cls "${3:-$CLS119}" \
+  mkdir -p "$1"; jq -n --arg d "$2" --argjson src "${4:-$SRC119}" --argjson cls "${3:-$CLS119}" --arg ps "$PS119" \
     '{lang: "cpp", verdict: "PASS", lock_digest: $d, classes: $cls, source_digests: $src, corpus: ($src.binding_dir + "/corpus"),
-      env: {overrides: []}, rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null)}' > "$1/fuzz.json"; }   # as a campaign records it
+      env: {overrides: []}, rehearsal: ($ENV.FV_TEST_HOOK_REHEARSAL_KEY // null), binding_signature: (if $ps == "" then null else {file_sha256: $ps} end)}' > "$1/fuzz.json"; }   # as a campaign records it
 mk119couple "$D119/couple" "$L119"; mk119couple "$D119/couple-other" "$(printf 'f%.0s' $(seq 64))"; mk119couple "$D119/couple-reduced" "$L119" '{}'
 cp -r "$OUT/c1_clean/run" "$D119/nomanifest"; rm -f "$D119/nomanifest/solution.manifest"
 HREC=$(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{before: ., after: .} | {audit: ., couple: .}')   # the harness record AUDIT and COUPLE leave (c173)
