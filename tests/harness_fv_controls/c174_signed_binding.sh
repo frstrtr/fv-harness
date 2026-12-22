@@ -16,7 +16,10 @@
 #   Not signed: (g) only another language has a section, (h) no pin file: exit 11, the task stays in CLOSE; then closed
 #     with --unsigned-binding REASON (a reason of blanks only: exit 2, still in CLOSE), the reason in closure.json and at the
 #     head of closure.md; (i) reduced coverage as
-#     well: each reason alone leaves the task in CLOSE, both close it, with a line for each.
+#     well: each reason alone leaves the task in CLOSE, both close it, with a line for each. (r) The project, impl/ and fuzz/ in one
+#     repository whose .gitignore names fuzz/corpus/x.h, a header the binding could include, and no pins: with --unsigned-binding
+#     REASON, CLOSE still refuses the recorded tree (exit 3, ERROR), which leaves out a checked file (on the signed pins the same
+#     file is BLOCKED earlier: control c122 (i)).
 #   The fuzz directory inside the implementation directory, through the full path: (o) with its section, CLOSED as signed;
 #     (p) without pins, exit 11, then closed with a reason. (q) The comparison alone, without pins: the two directories beside
 #     each other, the one inside the other both ways, the same, an empty fuzz directory, one that the lock lists (signed).
@@ -74,9 +77,9 @@ bash "$H/scripts/deploy_manifest.sh" c174 > /dev/null || setup "the copy's manif
 [ ! -f "$ROOT/config/hosts.env" ] || cp "$ROOT/config/hosts.env" "$H/config/hosts.env"
 
 FT=(python3 -I "$H/scripts/formal_task.py")
-new() { # new KEY SPEC BINDING [IMPL_DIR] : a task of its own, gated (state COUPLE); sets T, TD
+new() { # new KEY SPEC BINDING [IMPL_DIR] [PROJECT] : a task of its own, gated (state COUPLE); sets T, TD
   local im="${4:-$W/$3/impl}"; K="$1"; T="$ID$1"; TD="$FV_ROOT/tasks/$T"; TASKS+=("$T")
-  "${FT[@]}" init "$T" --project "$W/spec-$2" --lock "$W/c174-$2.sha256" --cmake-dir "$W/$3/fuzz" --impl-dir "$im" \
+  "${FT[@]}" init "$T" --project "${5:-$W/spec-$2}" --lock "$W/c174-$2.sha256" --cmake-dir "$W/$3/fuzz" --impl-dir "$im" \
     --target diff_transfer --fuzz-runs 2000 > "$W/$K.out" 2>&1 || setup "($K) init: $(tail -1 "$W/$K.out" | cut -c1-120)"
   "${FT[@]}" spec-lock "$T" >> "$W/$K.out" 2>&1; [ "$(st)" = DECOMPOSE ] || setup "($K) the signed lock: $(tail -1 "$W/$K.out" | cut -c1-160)"
   # The proof is c1's and the gate a stand-in: the steps between are not this control's subject.
@@ -166,10 +169,20 @@ step close "$T" --unsigned-binding "c174: one"; a1="$rc:$S"; step close "$T" --r
 step close "$T" --unsigned-binding "c174: one" --reduced-coverage "c174: two"
 if [ "$a1 $a2" = "11:CLOSE 11:CLOSE" ] && is 0 "$CLOSED_STATE" && jq -e '.unsigned_binding.reason == "c174: one" and .reduced_coverage.reason == "c174: two"' "$TD/closure.json" > /dev/null \
    && [ "$(sed '/^# Closure report/,$d' "$TD/closure.md" | grep -cE '^(BINDING NOT SIGNED: c174: one|REDUCED COVERAGE: c174: two)')" = 2 ]; then ok; else say "both gaps (one reason: $a1, $a2)"; fi
+mkdir "$W/r" && cp -r "$W/spec-none" "$W/r/lean" && rm -rf "$W/r/lean/.git" && cp -r "$FX/impl" "$FX/fuzz" "$W/r/" && printf 'fuzz/corpus/x.h\n' > "$W/r/.gitignore" \
+  && echo '#define FV_C174 1' > "$W/r/fuzz/corpus/x.h" && (cd "$W/r" && git init -q && git add -A && git -c user.name=c174 -c user.email=c174@localhost -c commit.gpgsign=false commit -qm c174) \
+  && [ -z "$(git -C "$W/r" ls-files fuzz/corpus/x.h)" ] || setup "the layout of (r)"
+new r none r "" "$W/r/lean"
+jq --argjson s "$(python3 -I "$ROOT/scripts/source_digests.py" --impl-dir "$W/r/impl" --binding-dir "$W/r/fuzz" --exclude "$W/r/fuzz/corpus")" \
+  '.source_digests = $s | .corpus = $s.binding_dir + "/corpus" | .impl_dir = $s.impl_dir' "$W/task-h/couple-1/fuzz.json" > "$W/r.json" 2>/dev/null \
+  && jq -e '.source_digests.binding | has("corpus/x.h")' "$W/r.json" > /dev/null || setup "(r) the campaign record"
+forge "$W/r.json"; step close "$T" --unsigned-binding "c174: a reason"
+if is 3 ERROR && [ ! -e "$TD/closure.json" ] && grep -q 'CLOSE refused: the recorded tree differs from the checked files (fuzz/corpus/x.h)' "$W/$K.out"; then ok
+else say "an unsigned binding with a file git ignores"; fi
 K=m; "$H/scripts/coupling_pins.sh" --lang cpp --target diff_transfer --fuzz-dir "$FX/fuzz" 2> "$W/m.err" | grep -v '^#' > "$W/m.section"
 [ "$(LC_ALL=C sort "$W/m.section")" = "$(section cpp | LC_ALL=C sort)" ] && ok || r+="(m) coupling_pins.sh prints another section [$(head -1 "$W/m.err" | cut -c1-100)]; "
 [ "$(real_pins)" = "$pins0" ] || r+="the real pins or allowed signers changed; "
 [ -z "$(find "$W" -name 'key' -o -name 'key.pub')" ] || r+="key material left; "
 if [ -z "$r" ]; then
-  echo "c174_signed_binding OK $(wc -w <<< "$done_") cases: (a) the binding as signed: $CLOSED_STATE without a reason; BLOCKED before any build: (b) impl_step returning the oracle's answer, (c) CMakeLists.txt, (d) fv.toml, (e) a file added, (f) removed, (j) a --cmake-arg not signed, with another value, not given, (l) a malformed pin file; (k) another binding at CLOSE: BLOCKED with a reason too; (g) another language's section, (h) no pins: exit 11, then $CLOSED_STATE with --unsigned-binding, said at the head of closure.md; (i) two gaps need both reasons; (m) the printed section; (n) a signed --cmake-arg; the fuzz directory inside the implementation directory: (o) signed, $CLOSED_STATE, (p) not signed, exit 11 without a reason; (q) six layouts; key shredded"
+  echo "c174_signed_binding OK $(wc -w <<< "$done_") cases: (a) the binding as signed: $CLOSED_STATE without a reason; BLOCKED before any build: (b) impl_step returning the oracle's answer, (c) CMakeLists.txt, (d) fv.toml, (e) a file added, (f) removed, (j) a --cmake-arg not signed, with another value, not given, (l) a malformed pin file; (k) another binding at CLOSE: BLOCKED with a reason too; (g) another language's section, (h) no pins: exit 11, then $CLOSED_STATE with --unsigned-binding, said at the head of closure.md; (i) two gaps need both reasons; (r) an unsigned binding with a file git ignores: ERROR; (m) the printed section; (n) a signed --cmake-arg; the fuzz directory inside the implementation directory: (o) signed, $CLOSED_STATE, (p) not signed, exit 11 without a reason; (q) six layouts; key shredded"
 else echo "c174_signed_binding WRONG ${r% } (cases as wanted: ${done_:-none}; see $W)"; exit 1; fi

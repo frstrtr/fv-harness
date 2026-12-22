@@ -434,8 +434,9 @@ fi
 # repository: (a) an extension module git ignores in impl/ (it would load before the tracked ledger source) and (b) a
 # .pyc under impl/__pycache__/ that git ignores: each refused; (f) a project file git ignores: refused. A corpus file
 # not named by its content (corpus/x.h a binding could include) is in the source record: (c) edited after COUPLE:
-# refused; (h) ignored by git: refused. (d) An input named by its content's SHA-1, added after the commit as libFuzzer
-# adds them: CLOSED. (e) A project outside git whose .source-commit is a symbolic link: refused.
+# refused; (i) ignored by git, under the signed pins: BLOCKED there, a binding other than the signed one (on an unsigned
+# binding the same file reaches the tree check: control c174 (r)). (d) An input named by its content's SHA-1, added after
+# the commit as libFuzzer adds them: CLOSED. (e) A project outside git whose .source-commit is a symbolic link: refused.
 r122=""; D122="$OUT/c122"; rm -rf "$D122"; mkdir -p "$D122"
 refused122() { # refused122 KEY RC WANT_RC PATTERN
   { [ "$2" -eq "$3" ] && grep -q -- "$4" "$D119/$1.out"; } || r122+="($1) exit=$2 [$(tail -1 "$D119/$1.out" | cut -c1-110)]; "; }
@@ -455,9 +456,9 @@ jq -e '.source_digests.binding | has("corpus/x.h")' "$D122/c/couple/fuzz.json" >
 echo '#define FV_C122 2' > "$D122/c/fuzz/corpus/x.h"
 P119X="$D122/c/lean" I119X="$D122/c/impl" F119X="$D122/c/fuzz" close119 122c "$OUT/c1_clean/run" "$L119" "$D122/c/couple"
 refused122 122c $? 3 "CLOSE refused: the implementation or binding differs from the one the campaign fuzzed: binding/corpus/x.h"
-mk122 h 'fuzz/corpus/x.h'; echo '#define FV_C122 1' > "$D122/h/fuzz/corpus/x.h"; couple121 "$D122/h" "$D122/h"
-P119X="$D122/h/lean" I119X="$D122/h/impl" F119X="$D122/h/fuzz" close119 122h "$OUT/c1_clean/run" "$L119" "$D122/h/couple"
-refused122 122h $? 3 'CLOSE refused: the recorded tree differs from the checked files (fuzz/corpus/x.h)'
+mk122 i 'fuzz/corpus/x.h'; echo '#define FV_C122 1' > "$D122/i/fuzz/corpus/x.h"; couple121 "$D122/i" "$D122/i"
+P119X="$D122/i/lean" I119X="$D122/i/impl" F119X="$D122/i/fuzz" close119 122i "$OUT/c1_clean/run" "$L119" "$D122/i/couple"
+refused122 122i $? 11 'CLOSE refused: the fuzzed binding differs from its signed coupling pins'
 mk122 d ''; printf 'c122 input' > "$D122/d/fuzz/corpus/$(printf 'c122 input' | sha1sum | cut -c1-40)"
 couple121 "$D122/d" "$D122/d"
 P119X="$D122/d/lean" I119X="$D122/d/impl" F119X="$D122/d/fuzz" close119 122d "$OUT/c1_clean/run" "$L119" "$D122/d/couple"; rd122=$?
@@ -467,7 +468,7 @@ ln -s "$D122/elsewhere/.source-commit" "$D122/e/.source-commit"; couple121 "$D12
 P119X="$D122/e/lean" I119X="$D122/e/impl" F119X="$D122/e/fuzz" close119 122e "$OUT/c1_clean/run" "$L119" "$D122/e/couple"
 refused122 122e $? 3 'CLOSE refused: .*\.source-commit is a symbolic link'
 if [ -z "$r122" ]; then
-  report c122_close_whole_tree OK "CLOSE refuses (a) an ignored extension module and (b) an ignored .pyc in impl/, (f) an ignored project file, a corpus header (c) edited after COUPLE or (h) ignored by git, (e) a linked .source-commit; (d) a content-named corpus input added after the commit: CLOSED"
+  report c122_close_whole_tree OK "CLOSE refuses (a) an ignored extension module and (b) an ignored .pyc in impl/, (f) an ignored project file, a corpus header (c) edited after COUPLE or (i) ignored by git under the signed pins (BLOCKED), (e) a linked .source-commit; (d) a content-named corpus input added after the commit: CLOSED"
 else
   report c122_close_whole_tree WRONG "$r122"
 fi
