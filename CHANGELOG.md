@@ -50,7 +50,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - the new stage `spec_code` (`prover/FvCodeCheck.lean`) reads every module that Lake compiles from the locked tree, the
     oracle's included: whatever could be a csimp theorem (`@f = @g` between two constants, tagged or not, since a `local`
     tag leaves no trace) must rest on the permitted axioms only. A finding is a FAIL. To check your own specs signed
-    under an earlier version, run the gate again. A locked `.lean` file whose name is not plain ASCII is refused now.
+    under an earlier version, run the gate again. A compiled module whose path has a
+    part with anything but letters, digits, `_` and `'` is refused now.
   - the spec lint refuses the word `csimp` for now. A fast version with a full proof may be allowed later.
 - A definition or an instance of the spec could rest on an axiom of its own or on a `sorry` and be compiled into the
   oracle with no finding (v0.4.3 and earlier). `spec_code` now holds every constant of the locked modules but the listed
