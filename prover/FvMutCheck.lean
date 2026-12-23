@@ -37,7 +37,7 @@ them from the generator's own output (ARGS.json `sites`), never from the elabora
   elaborator, macro_rules, elab_rules, nor an initializer (`customSyntax`, read from the environment).
   SPEC-MUT-CONFIG otherwise. The guard reads the declarations that the built modules hold. What the spec's code
   does while it is built is not its matter: the gate's spec lint (scripts/spec_lint.py) refuses code that runs at
-  build time, and the kernel replay (scripts/gate_inner.sh, `spec_replay`) checks every accepted proof again.
+  build time, and the kernel replay (scripts/spec_stages.sh, `spec_replay`) checks every accepted proof again.
 - An operator kind (a comparison, a Boolean operator, +, -, min, max, a dropped + 1 or - 1): the model function must
   hold exactly as many occurrences of the operator as the text has sites of the kind, and the mutants take the
   occurrences one to one: each mutant's change at an occurrence (`markSites`), no two mutants of the kind at the

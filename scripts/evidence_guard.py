@@ -17,7 +17,8 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
     with "DEVELOPMENT RUN — NOT COUNTABLE";
   - a draft spec check (scripts/spec_check.sh: no lock, no signature): a file under a directory named
     draft-spec-check.* (its run directory), a line that starts with "DRAFT SPEC CHECK — NOT COUNTABLE" (the first line
-    of each of its logs and of its output), or its JSON files (a "development" object as above).
+    of each of its logs and of its output) or "DRAFT-SPEC-CHECK " (the output's last line), or its JSON files (a
+    "development" object as above).
 The last line of output says how many files were checked and how many entries were passed over (links and what is
 not a regular file, each named in a "SKIPPED" line).
 Exit 0: nothing found, and at least one file checked under every PATH; 1: refused (each finding printed; a file that
@@ -31,7 +32,7 @@ import re
 import pathlib
 import sys
 
-MARKS = ("DEVELOPMENT RUN — NOT COUNTABLE", "DRAFT SPEC CHECK — NOT COUNTABLE", "REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
+MARKS = ("DEVELOPMENT RUN — NOT COUNTABLE", "DRAFT SPEC CHECK — NOT COUNTABLE", "DRAFT-SPEC-CHECK ", "REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
 PRINCIPAL = re.compile(r"^\s*rehearsal-[A-Za-z0-9._-]+@fv-harness\s")
 
 
@@ -39,7 +40,7 @@ def check_file(p: pathlib.Path) -> list[str]:
     found = []
     if any(part.startswith("presign-rehearsal.") for part in p.parts):
         found.append("inside a pre-sign rehearsal root")
-    if any(part.startswith("draft-spec-check.") for part in p.parts):
+    if any(part.startswith("draft-spec-check.") for part in pathlib.Path(os.path.abspath(p)).parts):
         found.append("inside a draft spec check's run")
     try:
         data = p.read_bytes()

@@ -9,6 +9,56 @@ spec_lint() {
   python3 -I -B "$HERE/spec_lint.py" "$RUN/trusted"
 }
 
+# The gate's own rule on the Lake configuration (why, and where it stands: gate_inner.sh). Status 1 with a line per finding.
+lake_config_rule() {
+  python3 -I -B - "$RUN/trusted" <<'PY_END'
+import json, os, sys, tomllib
+root, bad = sys.argv[1], []
+for d, dirs, files in os.walk(root):
+    for f in files:
+        if f == "lakefile.lean": bad.append(f"{os.path.relpath(os.path.join(d, f), root)}: a lakefile.lean (Lake elaborates it)")
+try:
+    with open(os.path.join(root, "lakefile.toml"), "rb") as fh: cfg = tomllib.load(fh)
+    if "require" in cfg: bad.append("lakefile.toml: a `require` (Lake fetches it with the network)")
+except (OSError, ValueError) as e:
+    bad.append(f"lakefile.toml: missing or not TOML ({type(e).__name__})")
+mp = os.path.join(root, "lake-manifest.json")
+if os.path.exists(mp):
+    try:
+        pk = json.load(open(mp)).get("packages")
+        if pk != []: bad.append(f"lake-manifest.json: packages is {json.dumps(pk)[:80]}, not []")
+    except (OSError, ValueError, AttributeError) as e:
+        bad.append(f"lake-manifest.json: not a JSON object ({type(e).__name__})")
+for b in bad: print(f"LAKE-CONFIG {b}")
+if bad: sys.exit(1)
+print("LAKE-CONFIG the locked tree: lakefile.toml, no lakefile.lean, no require, no manifest packages")
+PY_END
+}
+
+# Export targets, mirroring Lake's own comparator (Lake/CLI/Check.lean @ v4.36.0: builtinTargets,
+# theorem names, permitted axioms, primitiveTargets, definition names) so that
+# `lake comparator --*-from-export` sees the same environment Lake's own export would produce.
+export_names() { # sets names, from cfg
+  LAKE_PRIMITIVES="Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land
+    Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String
+    String.mk Char optParam autoParam semiOutParam outParam"
+  mapfile -t names < <(
+    jq -e '.permitted_axioms | index("Quot.sound")' "$cfg" > /dev/null && printf '%s\n' Quot Quot.mk Quot.lift Quot.ind
+    json_names "$cfg" theorem_names
+    json_names "$cfg" permitted_axioms
+    printf '%s\n' $LAKE_PRIMITIVES
+    json_names "$cfg" definition_names)
+}
+build_export() { # build_export TREE MODULE OUT.ndjson
+  local tree="$1" mod="$2" outf="$3" lp
+  mkdir -p "$tree/.lake"
+  sbx --ro "$tree" --rw "$tree/.lake" --chdir "$tree" -- "$LAKE" build "$mod" || return 1
+  lp=$(sbx --ro "$tree" --chdir "$tree" -- "$LAKE" env printenv LEAN_PATH) || return 1
+  sbx --ro "$tree" --chdir "$tree" --env LEAN_PATH "$lp" -- \
+    "$LEAN_TC/bin/leanexport" "$mod" -- "${names[@]}" > "$outf" || return 1
+  [ -s "$outf" ]
+}
+
 # Names the spec methods pass to their checkers and parse back from their output: plain dotted Lean identifiers only
 # (no «», spaces, quotes or line ends), so a name can neither change a checker's input nor hide from the FAIL patterns.
 # The patterns end with \z, the end of the string: "$" also matches before a final newline, so "a\n" passed before.
@@ -341,38 +391,45 @@ spec_code_stage() {
   mkdir -p "$SC"
   (   # a subshell, as for spec_sat
     spec_lint || exit 3
-    bad=$(plain_names "$cfg" '.theorem_names, .permitted_axioms')
+    bad=$(plain_names "$cfg" '.theorem_names, .permitted_axioms, .challenge_module')
     [ -z "$bad" ] || { echo "SPEC-CODE-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
     # the libraries but the solution's ("@/NAME": of this package), and the modules each must yield (its roots)
     python3 -I -B - "$RUN/trusted/lakefile.toml" "$FV_SOLUTION_REL" "$SC" <<'PY_END' || exit 4
 import pathlib, re, sys, tomllib
 name = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
-libs, roots = [], []
+libs, roots, dirs = [], [], []
 for lib in tomllib.load(open(sys.argv[1], "rb")).get("lean_lib", []):
     if pathlib.PurePosixPath(lib.get("srcDir", ".")).is_relative_to(sys.argv[2]): continue
     r = lib.get("roots", [lib.get("name")])
     if not all(isinstance(x, str) and name.fullmatch(x) for x in [lib.get("name"), *r]):
         print(f"SPEC-CODE-CONFIG the library {str(lib.get('name'))[:60]!r}: its name and roots must be plain module names"); sys.exit(1)
-    libs.append("@/" + lib["name"]); roots += [] if "globs" in lib else r   # with globs, Lake builds what they name
+    libs.append("@/" + lib["name"]); dirs.append(str(pathlib.PurePosixPath(lib.get("srcDir", ".")))); roots += [] if "globs" in lib else r   # with globs, Lake builds what they name
 if not libs: print("SPEC-CODE-CONFIG lakefile.toml has no library but the solution's"); sys.exit(1)
 out = pathlib.Path(sys.argv[3])
 (out / "libs.txt").write_text("".join(x + "\n" for x in libs)); (out / "roots.txt").write_text("".join(x + "\n" for x in roots))
+(out / "dirs.txt").write_text("".join(x + "\n" for x in dict.fromkeys(dirs)))
 PY_END
     mapfile -t libs < "$SC/libs.txt"
     sbx --ro "$RUN/trusted" --rw "$RUN/trusted/.lake" --chdir "$RUN/trusted" -- "$LAKE" build "${libs[@]}" > "$SC/build.log" 2>&1 \
       || { grep -A3 'error' "$SC/build.log" | head -20; echo "SPEC-CODE-BUILD the libraries do not build (spec_code/build.log)"; exit 3; }
-    # what was compiled: the modules the checker reads
+    # what was compiled: the modules the checker reads. A file whose path is not its module's name (`X.Y.olean` of a
+    # module «X.Y») would be read as another module: refused.
+    odd=$(cd "$RUN/trusted/.lake/build/lib/lean" && LC_ALL=C find . -regextype posix-extended -name '*.olean' ! -regex "\./([A-Za-z_][A-Za-z0-9_']*/)*[A-Za-z_][A-Za-z0-9_']*\.olean" -printf '%P\n' | head -5 | paste -sd' ')
+    [ -z "$odd" ] || { echo "SPEC-CODE-CONFIG a compiled module without a plain name: $odd"; exit 4; }
     (cd "$RUN/trusted/.lake/build/lib/lean" && find . -name '*.olean' -printf '%P\n') | sed 's|\.olean$||; s|/|.|g' | LC_ALL=C sort > "$SC/modules.txt"
     miss=$(LC_ALL=C sort -u "$SC/roots.txt" | comm -23 - "$SC/modules.txt" | paste -sd' ')
     [ -z "$miss" ] || { echo "SPEC-CODE-BUILD no compiled module for the root(s) $miss"; exit 3; }
     (cd "$RUN/trusted" && find . -path ./.lake -prune -o -path "./$FV_SOLUTION_REL" -prune -o -name '*.lean' -printf '%P\n') | LC_ALL=C sort | while IFS= read -r f; do
-      m=${f%.lean}; m=${m//\//.}; c=0
-      while :; do grep -qxF -- "$m" "$SC/modules.txt" && { c=1; break; }; [ "$m" != "${m#*.}" ] || break; m=${m#*.}; done   # below its srcDir
+      c=0
+      while IFS= read -r d; do   # below a library's srcDir, under the name of a compiled module
+        m=$f; [ "$d" = . ] || { [[ "$f" == "$d"/* ]] || continue; m=${f#"$d"/}; }
+        m=${m%.lean}; grep -qxF -- "${m//\//.}" "$SC/modules.txt" && { c=1; break; }
+      done < "$SC/dirs.txt"
       [ $c = 1 ] || echo "SPEC-CODE-UNBUILT $f"
     done
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvCodeCheck.lean" "$SC/FvCodeCheck.lean"
-    jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), listed: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
+    jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), challenge: .challenge_module, listed: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
     sbx --ro "$RUN/trusted" --ro "$SC" --chdir "$SC" --env FV_CHALLENGE_PATH "$lp" -- \
       "$LEAN_TC/bin/lean" --run FvCodeCheck.lean "$SC/args.json"
   ) > "$RUN/stages/spec_code.log" 2>&1

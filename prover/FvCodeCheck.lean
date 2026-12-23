@@ -13,6 +13,8 @@ So every module of the locked tree is imported here, each on its own, and of eac
   must be safe and rest on permitted axioms only, tagged or not. A listed theorem is exempt from this second rule: its
   proof is the solution's, which the gate judges.
 - SORRY: every theorem but the listed ones is free of `sorryAx`.
+A listed theorem is the one that the Challenge has under that name, in the module that declares it there: a module that
+the Challenge does not import can declare the same name for another statement, and is exempt from nothing.
 
 Output, parsed by the gate:
   SPEC-CODE <module> CSIMP <name> <why>
@@ -31,6 +33,7 @@ namespace FvCodeCheck
 
 structure Args where
   modules : List String
+  challenge : String
   listed : List String
   permitted : List String
   deriving FromJson
@@ -102,10 +105,15 @@ def run (path : String) : IO UInt32 := do
   let some root := bin.parent | throw <| IO.userError "no toolchain directory"
   initSearchPath root sp
   let set (l : List String) : NameSet := l.foldl (fun s x => s.insert x.toName) {}
+  -- the module that declares each listed theorem, as the Challenge has it
+  let chal ← importModules #[{ module := a.challenge.toName }] {}
+  let home := a.listed.filterMap fun x => do
+    let i ← chal.getModuleIdxFor? x.toName
+    return (chal.header.moduleNames[i.toNat]!, x)
   for x in a.modules do
     let m := x.toName
     let env ← importModules #[{ module := m }] {}
-    let some lines := checkModule env m (set a.listed) (set a.permitted) | throw <| IO.userError s!"{m} is not in its own import"
+    let some lines := checkModule env m (set ((home.filter (·.1 == m)).map (·.2))) (set a.permitted) | throw <| IO.userError s!"{m} is not in its own import"
     for l in lines do IO.println l
   IO.println s!"SPEC-CODE-DONE {a.modules.length}"
   return 0

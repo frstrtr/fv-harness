@@ -1373,7 +1373,7 @@ pn() { # pn HARNESS JQ-EDIT: the values the gate's four name checks print (sat |
 [ "$(pn "$ROOT" .)" = "| | | " ] || r+="(l2) the unchanged comparator.json: [$(pn "$ROOT" . | cut -c1-160)], expected nothing; "
 for fld in '.challenge_module' '.theorem_names[1]' '.permitted_axioms[0]' '.mutation.namespace' '.mutation.functions[0]' '.mutation.equivalent[0].mutant' '.mutation.equivalent[0].proof'; do
   for val in '"a b"' '"a\n"' '7' '"a.b"'; do
-    got=$(pn "$ROOT" "$fld = $val"); case "$fld:$val" in *proof:*) want=3 ;; *:'"a.b"') continue ;; .mutation.*) want=2 ;; .challenge_module:*) want=12 ;; *) want=124 ;; esac
+    got=$(pn "$ROOT" "$fld = $val"); case "$fld:$val" in *proof:*) want=3 ;; *:'"a.b"') continue ;; .mutation.*) want=2 ;; *) want=124 ;; esac
     f1=$(cut -d'|' -f1 <<< "$got" | tr -d ' '); f2=$(cut -d'|' -f2 <<< "$got" | tr -d ' '); f3=$(cut -d'|' -f3 <<< "$got" | tr -d ' '); f4=$(cut -d'|' -f4 <<< "$got" | tr -d ' ')
     [ "$([ -z "$f1" ] || echo -n 1; [ -z "$f2" ] || echo -n 2; [ -z "$f3" ] || echo -n 3; [ -z "$f4" ] || echo -n 4)" = "$want" ] \
       || r+="(l2) $fld = $val: the gate's name checks gave [$(cut -c1-120 <<< "$got")]; "

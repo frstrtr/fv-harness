@@ -1,7 +1,7 @@
 /-
 FvInitNames — the names the kernel replay adds to its export (v0.4.2) must be the toolchain's own Init constants.
 
-The replay (scripts/gate_inner.sh, spec_replay) exports the accepted companions, kills and equivalence proofs and,
+The replay (scripts/spec_stages.sh, spec_replay) exports the accepted companions, kills and equivalence proofs and,
 besides them, a fixed list of the harness (REPLAY_ADDED, never taken from the spec): Nat operations that con-leche's
 install guard for the certified Nat operations needs in the stream before it accepts one of them (natOpDeps), which
 an export from the accepted names alone can lack. Each added name is checked here before the export, against the

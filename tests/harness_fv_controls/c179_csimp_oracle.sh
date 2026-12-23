@@ -10,12 +10,14 @@
 #   local; (h) an unsafe def that is its own proof, local; (i) in the oracle's module, which the Challenge does not
 #   import; (j) a listed theorem of the Challenge, @[csimp] by sorry; (k) no csimp, a helper theorem by sorry: SORRY;
 #   (l) a proved csimp (feeOfFast with feeOf's own body): PASS, 1 csimp counted; (m) the fixture: PASS, with a .lean file
-#   that no library reaches listed as SPEC-CODE-UNBUILT;
+#   that no library reaches listed as SPEC-CODE-UNBUILT, also one whose path ends like a compiled module's;
+#   (q) in the oracle's module a theorem by sorry under the name of a listed theorem of the Challenge: SORRY; (s) the
+#   same with (a)'s statement and `attribute [local csimp]`: CSIMP; (t) a module «X.Y» beside X/Y: refused by name;
 #   through the gate, signed with an ephemeral key: (n) the fixture: PASS; (o) case (a) without the lint's csimp rule:
 #   exit 1, spec_code FAIL and no other stage; (p) case (a): exit 3, the spec lint's csimp finding, nothing built.
 # Reds, on copies of the harness: (r1) no rule on the statement's shape: (f)-(h) PASS; (r2) no read of the csimp table:
 # (j) PASS; (r3) no sorry rule: (k) PASS; (r4) only the Challenge's module and its imports read: (i) PASS; (r5) a gate
-# that does not count the stage: (o) exits 0. Prints one line "c179_csimp_oracle OK|WRONG|ERROR ...".
+# that does not count the stage: (o) exits 0; (r6) a listed name exempt in every module: (q), (s) PASS. Prints one line "c179_csimp_oracle OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${1:?usage: c179_csimp_oracle.sh OUTDIR}"
@@ -58,7 +60,11 @@ v j; edit "$W/j/project/$CH/Challenge.lean" end - "$FAST"$'\n'"@[csimp] theorem 
 jq '.theorem_names += ["FV.fee_fast"]' "$W/j/project/comparator.json" > "$W/j/c.json" && mv "$W/j/c.json" "$W/j/project/comparator.json" || err "listing (j)"
 model k 'theorem fee_le (x bps : Nat) : feeOf x bps ≤ x := by sorry'
 model l "def feeOfFast (x bps : Nat) : Nat := x * min bps 10000 / 10000"$'\n'"@[csimp] theorem $TH := by funext x bps; rfl"
-v m; echo 'def stray : Nat := 0' > "$W/m/project/$CH/Stray.lean"
+v m; echo 'def stray : Nat := 0' > "$W/m/project/$CH/Stray.lean"; mkdir -p "$W/m/project/old/FVSpec"; echo 'def stray : Nat := 0' > "$W/m/project/old/FVSpec/Oracle.lean"
+v q; edit "$W/q/project/$O" end - "theorem transfer_conserves : (1 : Nat) = 2 := by sorry"
+v s; edit "$W/s/project/$O" end - "$FAST"$'\n'"theorem transfer_conserves : @feeOf = @feeOfFast := by sorry"$'\n'"attribute [local csimp] transfer_conserves"
+v t; mkdir "$W/t/project/$CH/FVSpec/X"; echo 'def xy : Nat := 0' > "$W/t/project/$CH/FVSpec/X/Y.lean"; echo 'theorem hid : (1 : Nat) = 2 := by sorry' > "$W/t/project/$CH/FVSpec/X.Y.lean"
+sed -i '1i import FVSpec.X.Y\nimport FVSpec.«X.Y»' "$W/t/project/$O"
 
 red() { # red NAME FILE OLD NEW: a copy of the harness (without its tests) with the one occurrence of OLD in FILE replaced
   mkdir "$W/$1" && (cd "$ROOT" && tar --exclude=./tests --exclude=./examples --exclude=./fuzz -cf - .) | (cd "$W/$1" && tar -xf -) \
@@ -75,6 +81,7 @@ red r1 prover/FvCodeCheck.lean 'if csimpShape ci.type && ' 'if false && csimpSha
 red r2 prover/FvCodeCheck.lean '  for n in entries do' '  for n in (#[] : Array Name) do'
 red r3 prover/FvCodeCheck.lean 'if (axiomsOf env thms).contains ``sorryAx then' 'if false then'
 red r4 scripts/spec_stages.sh ' | LC_ALL=C sort > "$SC/modules.txt"' " | grep -vx 'FVSpec\\|FVSpec.Oracle' | LC_ALL=C sort > \"\$SC/modules.txt\"; sed -i '/^FVSpec\$/d' \"\$SC/roots.txt\""
+red r6 prover/FvCodeCheck.lean '((home.filter (·.1 == m)).map (·.2))' '(home.map (·.2))'
 red r5 scripts/verify_proof.sh 'if any FAIL spec_sat spec_mutation spec_code; then' 'if any FAIL spec_sat spec_mutation; then'
 sed -i 's/"\${AUDIT\[@\]}" spec_code; do/"${AUDIT[@]}"; do/' "$W/r5/scripts/verify_proof.sh"
 python3 -I - "$W/r5/scripts/spec_lint.py" "$CS" "$NOLINT" <<'PY' || err "the red r5's lint"
@@ -92,8 +99,8 @@ stage() { # stage HARNESS VARIANT TAG
     LAKE="$LEAN_TC/bin/lake"; PATH="$LEAN_TC/bin:/usr/bin:/bin"; cfg="$RUN/trusted/comparator.json"; chal_mod=Challenge
     check_trees() { :; }; spec_lint() { :; }; spec_code_stage' _ "$1" > "$r/out.txt" 2>&1; }
 export -f stage; export W
-{ for x in a b c d e f g h i j k l m; do echo "$ROOT $x run"; done
-  for x in f g h; do echo "$W/r1 $x r1"; done; echo "$W/r2 j r2"; echo "$W/r3 k r3"; echo "$W/r4 i r4"; } > "$W/jobs.txt"
+{ for x in a b c d e f g h i j k l m q s t; do echo "$ROOT $x run"; done
+  for x in f g h; do echo "$W/r1 $x r1"; done; echo "$W/r2 j r2"; echo "$W/r3 k r3"; echo "$W/r4 i r4"; echo "$W/r6 q r6"; echo "$W/r6 s r6"; } > "$W/jobs.txt"
 xargs -P 2 -L 1 bash -c 'stage "$@"' _ < "$W/jobs.txt"
 st() { cat "$W/$1/${2:-run}/stages/spec_code.status" 2>/dev/null || echo MISSING; }
 has() { grep -qE "$2" "$W/$1/${3:-run}/stages/spec_code.log" 2>/dev/null; }
@@ -108,7 +115,11 @@ want i FAIL '^SPEC-CODE FVSpec.Oracle CSIMP FV.fee_fast rests on \[sorryAx\]$'
 want j FAIL '^SPEC-CODE Challenge CSIMP FV.fee_fast rests on \[sorryAx\]$'
 want k FAIL '^SPEC-CODE FVSpec.Ledger SORRY FV.fee_le$'
 want l PASS '^SPEC-CODE FVSpec.Ledger OK [0-9]+ theorem\(s\), 1 csimp$'
-want m PASS '^SPEC-CODE-UNBUILT spec/challenge/Stray.lean$'
+want m PASS '^SPEC-CODE-UNBUILT spec/challenge/Stray.lean$'; want m PASS '^SPEC-CODE-UNBUILT old/FVSpec/Oracle.lean$'
+want q FAIL '^SPEC-CODE FVSpec.Oracle SORRY FV.transfer_conserves$'
+want s FAIL '^SPEC-CODE FVSpec.Oracle CSIMP FV.transfer_conserves rests on \[sorryAx\]$'
+want t FAIL '^SPEC-CODE-CONFIG a compiled module without a plain name: FVSpec/X.Y.olean$'
+for x in q s; do want $x PASS '^SPEC-CODE-DONE ' r6; done
 for x in f g h; do want $x PASS '^SPEC-CODE-DONE ' r1; done
 want j PASS '^SPEC-CODE-DONE ' r2; want k PASS '^SPEC-CODE-DONE ' r3; want i PASS '^SPEC-CODE-DONE ' r4
 
@@ -133,7 +144,7 @@ notpass() { jq -r '.stages | to_entries | map(select(.value != "PASS") | .key + 
 [ "$(x o r5)" = 0 ] || why+="(red r5) a gate that does not count the stage exits $(x o r5), expected 0; "
 
 if [ -z "$why" ]; then
-  echo "c179_csimp_oracle OK (a)-(e) csimp by sorry, tagged at the theorem, after transfer, by attribute, scoped, local, (f) by an axiom, (g) a def, (h) an unsafe def, (i) in the oracle's module, (j) on a listed theorem: FAIL CSIMP; (k) a helper by sorry: FAIL SORRY; (l) a proved csimp: PASS; (m) the fixture: PASS, a stray file listed; the gate: (n) PASS, (o) exit 1 by spec_code alone, (p) exit 3 by the lint; reds (r1)-(r5) pass what they no longer check"
+  echo "c179_csimp_oracle OK (a)-(e) csimp by sorry, tagged at the theorem, after transfer, by attribute, scoped, local, (f) by an axiom, (g) a def, (h) an unsafe def, (i) in the oracle's module, (j) on a listed theorem: FAIL CSIMP; (k) a helper by sorry: FAIL SORRY; (l) a proved csimp: PASS; (m) the fixture: PASS, stray files listed; (q), (s) a listed name taken by another module: FAIL; (t) a module «X.Y»: refused; the gate: (n) PASS, (o) exit 1 by spec_code alone, (p) exit 3 by the lint; reds (r1)-(r6) pass what they no longer check"
 else
   echo "c179_csimp_oracle WRONG $why"; exit 1
 fi

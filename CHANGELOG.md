@@ -29,12 +29,15 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - `scripts/spec_check.sh` runs the gate's spec stages (`spec_sat`, `spec_mutation`, `spec_code`) on a draft spec that has no lock
   yet, so that its author sees before the signature whether every mutant is ruled out and every companion holds. It takes no
   lock and gives no verdict: its first line says so, it exits 20 to 23 (never one of the gate's 0 to 3), it writes no
-  `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178).
+  `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178). It runs in the
+  gate's environment (no setting of the caller's shell, the C locale) and under the gate's own conditions before the
+  stages (the toolchain's pinned digest, the axiom list, the lint, the Lake rule, the export of the challenge), and it
+  prints the digest that `spec_lock.sh lock` gives for the same files, to compare before signing.
 
 ### Changed
 
-- The code of `spec_sat` and `spec_mutation` is in a file of its own, `scripts/spec_stages.sh`, moved line for line. Their
-  checks and their output are the same.
+- The code of `spec_sat` and `spec_mutation`, the gate's rule on the Lake configuration and the export of a module are in
+  a file of their own, `scripts/spec_stages.sh`, moved line for line. Their checks and their output are the same.
 - A verdict has one more stage, `spec_code` (below), and needs it to PASS.
 
 ### Fixed

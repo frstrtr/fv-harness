@@ -140,28 +140,7 @@ fi
 # anywhere, the lakefile no `require`, and the manifest (when there is one) an empty packages list. Checked here,
 # after the spec lint (whose stricter key rule reads the same files first) and before the first lake invocation, also
 # when the lint is gone: stage config ERROR, both spec stages ERROR with these lines, every other stage SKIP.
-if ! python3 -I -B - "$RUN/trusted" > "$RUN/stages/config.log" 2>&1 <<'PY_END'
-import json, os, sys, tomllib
-root, bad = sys.argv[1], []
-for d, dirs, files in os.walk(root):
-    for f in files:
-        if f == "lakefile.lean": bad.append(f"{os.path.relpath(os.path.join(d, f), root)}: a lakefile.lean (Lake elaborates it)")
-try:
-    with open(os.path.join(root, "lakefile.toml"), "rb") as fh: cfg = tomllib.load(fh)
-    if "require" in cfg: bad.append("lakefile.toml: a `require` (Lake fetches it with the network)")
-except (OSError, ValueError) as e:
-    bad.append(f"lakefile.toml: missing or not TOML ({type(e).__name__})")
-mp = os.path.join(root, "lake-manifest.json")
-if os.path.exists(mp):
-    try:
-        pk = json.load(open(mp)).get("packages")
-        if pk != []: bad.append(f"lake-manifest.json: packages is {json.dumps(pk)[:80]}, not []")
-    except (OSError, ValueError, AttributeError) as e:
-        bad.append(f"lake-manifest.json: not a JSON object ({type(e).__name__})")
-for b in bad: print(f"LAKE-CONFIG {b}")
-if bad: sys.exit(1)
-print("LAKE-CONFIG the locked tree: lakefile.toml, no lakefile.lean, no require, no manifest packages")
-PY_END
+if ! lake_config_rule > "$RUN/stages/config.log" 2>&1
 then
   stage_set config ERROR
   for s in spec_sat spec_mutation spec_code; do cp "$RUN/stages/config.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
@@ -172,18 +151,7 @@ fi
 
 chal_mod=$(jq -r .challenge_module "$cfg")
 sol_mod=$(jq -r .solution_module "$cfg")
-# Export targets, mirroring Lake's own comparator (Lake/CLI/Check.lean @ v4.36.0: builtinTargets,
-# theorem names, permitted axioms, primitiveTargets, definition names) so that
-# `lake comparator --*-from-export` sees the same environment Lake's own export would produce.
-LAKE_PRIMITIVES="Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land
-  Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String
-  String.mk Char optParam autoParam semiOutParam outParam"
-mapfile -t names < <(
-  jq -e '.permitted_axioms | index("Quot.sound")' "$cfg" > /dev/null && printf '%s\n' Quot Quot.mk Quot.lift Quot.ind
-  json_names "$cfg" theorem_names
-  json_names "$cfg" permitted_axioms
-  printf '%s\n' $LAKE_PRIMITIVES
-  json_names "$cfg" definition_names)
+export_names   # sets names
 
 # ---- comparator_native ------------------------------------------------------------------------
 check_trees comparator_native native:0
@@ -200,15 +168,6 @@ stage_set comparator_native "$(comparator_status $rc "$RUN/stages/comparator_nat
 disk_ok "after comparator_native"
 
 # ---- export: sandboxed builds and inert exports ---------------------------------------------
-build_export() { # build_export TREE MODULE OUT.ndjson
-  local tree="$1" mod="$2" outf="$3" lp
-  mkdir -p "$tree/.lake"
-  sbx --ro "$tree" --rw "$tree/.lake" --chdir "$tree" -- "$LAKE" build "$mod" || return 1
-  lp=$(sbx --ro "$tree" --chdir "$tree" -- "$LAKE" env printenv LEAN_PATH) || return 1
-  sbx --ro "$tree" --chdir "$tree" --env LEAN_PATH "$lp" -- \
-    "$LEAN_TC/bin/leanexport" "$mod" -- "${names[@]}" > "$outf" || return 1
-  [ -s "$outf" ]
-}
 check_trees export trusted:0 full:0
 {
   echo "== challenge ($chal_mod) from the solution-free tree"
