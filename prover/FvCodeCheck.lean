@@ -15,9 +15,10 @@ So every module of the locked tree is imported here, each on its own, and of eac
 - SORRY, AXIOM: every constant but the listed theorems, of whatever kind, rests on permitted axioms only. A definition
   or an instance over an axiom or a `sorry` is compiled into the oracle as well, and no other stage reads it. A constant
   may rest on a listed theorem, whose proof is the solution's (`@[simp]` on one makes such a constant). A name of
-  definition_names, which the Challenge leaves open for the solution, is exempt itself; what rests on it is not.
+  definition_names, which the Challenge leaves open for the solution, is exempt itself, unless it is exported: the
+  oracle would run the Challenge's body, and the theorems speak about the solution's. What rests on it is not exempt.
 - EXPORT: every C name that a declaration is exported under (`@[export c]`), for the gate to compare with the names
-  that the fuzzer's other parts define. A constant `main` counts as exported under that name: Lean compiles it so.
+  that the fuzzer's other parts define. A definition `main` counts as exported under that name: Lean compiles it so.
 - OPAQUE, information only: a constant whose compiled code the kernel does not see (`opaque`, `partial`, `unsafe`). The
   oracle runs it, and no theorem can say what it returns.
 A listed theorem is the one that the Challenge has under that name, in the module that declares it there: a module that
@@ -102,7 +103,8 @@ def checkModule (env : Environment) (m : Name) (listed open_ leaves permitted : 
   for ci in own do
     if csimpShape ci.type && !seen.contains ci.name && !listed.contains ci.name then
       if let some w := why ci.name then out := out.push s!"SPEC-CODE {m} CSIMP {ci.name} {w}"
-  let names := (own.map (·.name)).filter fun n => !listed.contains n && !open_.contains n
+  let exported : NameSet := (exportAttr.ext.getModuleEntries env i).foldl (fun s (n, _) => s.insert n) {}
+  let names := (own.map (·.name)).filter fun n => !listed.contains n && !(open_.contains n && !exported.contains n)
   -- all together first: one walk over what they share
   unless (axiomsOf env names leaves).all permitted.contains do
     for n in names do
@@ -112,7 +114,7 @@ def checkModule (env : Environment) (m : Name) (listed open_ leaves permitted : 
   let word := if out.isEmpty then "OK" else "FINDINGS"
   for (n, c) in exportAttr.ext.getModuleEntries env i do
     out := out.push s!"SPEC-CODE {m} EXPORT {c} {n}"
-  if own.any (·.name == `main) then out := out.push s!"SPEC-CODE {m} EXPORT main main"
+  if own.any fun | .defnInfo v => v.name == `main | .opaqueInfo v => v.name == `main | _ => false then out := out.push s!"SPEC-CODE {m} EXPORT main main"
   for ci in own do
     -- but not Lean's own unsafe twin of a definition that the kernel has (`f._unsafe_rec` of a recursive f, `f._impl`).
     -- That it is Lean's own and not the author's is known from the spec lint alone, which refuses these names in the text.

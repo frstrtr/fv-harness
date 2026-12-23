@@ -382,7 +382,8 @@ fi
 # A csimp theorem makes the compiler call another function than the one the proofs speak about; one proved by sorry, or
 # taken as an axiom, makes the fuzzer compare the implementation with a function nothing is proved about. So every
 # module that Lake compiles from the locked tree is read (prover/FvCodeCheck.lean), the oracle's too, which no Challenge
-# imports: every csimp theorem, and every constant but the listed theorems, rests on permitted axioms only.
+# imports: every csimp theorem, and every constant but the listed theorems and the open definitions (definition_names) that
+# are not exported, rests on permitted axioms only, or on a listed theorem.
 # Not opt-in: it asks nothing of comparator.json that a lock could lack. A .lean file that no library reaches is listed
 # (SPEC-CODE-UNBUILT): Lake compiles it into nothing.
 # linked_names: the names that the libraries linked beside the oracle define, one per line: Lean's shared libraries, and

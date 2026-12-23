@@ -50,22 +50,23 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - the new stage `spec_code` (`prover/FvCodeCheck.lean`) reads every module that Lake compiles from the locked tree, the
     oracle's included: whatever could be a csimp theorem (`@f = @g` between two constants, tagged or not, since a `local`
     tag leaves no trace) must rest on the permitted axioms only. A finding is a FAIL. To check your own specs signed
-    under an earlier version, run the gate again.
+    under an earlier version, run the gate again. A locked `.lean` file whose name is not plain ASCII is refused now.
   - the spec lint refuses the word `csimp` for now. A fast version with a full proof may be allowed later.
 - A definition or an instance of the spec could rest on an axiom of its own or on a `sorry` and be compiled into the
   oracle with no finding (v0.4.3 and earlier). `spec_code` now holds every constant of the locked modules but the listed
   theorems to the permitted axioms, and lists the `opaque` and `partial` ones for the signer (information only). A
-  constant may rest on a listed theorem. A name of `definition_names` may be open itself, nothing that rests on it may.
+  constant may rest on a listed theorem. A name of `definition_names` may be open itself, but not if it
+  is exported, and nothing that rests on it may be.
 - An exported C name could be one that another part of the fuzzer defines (`@[export memcpy]`), and one of the two would
   run in place of the other (v0.4.3 and earlier). The spec lint refuses the reserved names (the Lean, C and C++ runtimes'
   prefixes, libFuzzer's and the harness's own), and `spec_code`, which reads the names from the compiled modules, also
   each one that Lean's shared libraries or the host's libc, libm, libstdc++ or libgcc define (found through `clang++`, on
   any architecture; one not found is an ERROR). Open, for the next version: the names are not compared with the C names of
   the implementation. If both define one, the linker may take the oracle's for both, and the oracle would be compared with
-  itself. A binding cannot call two C functions of one name, so its author meets this at once; a C++ implementation in a
-  namespace has no such names.
+  itself. The signer should look for an exported name that is not the oracle's own; a C++ implementation in a namespace has
+  no such names.
 - The compiler looks up a constant named `f._unsafe_rec` for its own copy of `f`. No spec that defines one built here (16
-  forms tried: Lean stops with an error in each), but no rule of ours said so. The spec lint now refuses `_unsafe_rec`,
+  forms tried: Lean stops with an error in each), but our rule covered the model file only (`spec_mutate.py`). The spec lint now refuses `_unsafe_rec`,
   `_impl` and `_override` as a part of a name.
 
 ## Changes in v0.4.3
