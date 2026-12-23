@@ -12,6 +12,8 @@ comments:
   initialize builtin_initialize
   set_option debug.*  skipKernelTC
   implemented_by extern unsafe
+  csimp                            it makes the compiled oracle run another function than the one the proofs speak about
+                                   (the gate's stage spec_code checks what such a theorem rests on; refused here for now)
   computed_field                   a field computed by the author's function under a type, with no `def` the
                                    mutation generator reads: its logic would be neither mutated nor listed
   syntax macro macro_rules elab elab_rules notation infix infixl infixr prefix postfix declare_syntax_cat
@@ -43,6 +45,7 @@ WORDS = ["run_cmd", "run_elab", "run_meta", "initialize", "builtin_initialize", 
 RULES = [(re.compile(r"(?<![\w.'])import\s+(?:all\s+)?(?:Lean|Lake)"), "import of the compiler's own modules (Lean*, Lake*)"),
          (re.compile(r"#eval|#exit"), "#eval or #exit"),
          (re.compile(r"set_option\s+debug\."), "set_option debug.*"),
+         (re.compile(r"(?<![\w'])csimp(?![\w'])"), "csimp (the compiled oracle would run another function than the proofs speak about; a fast version with a full proof may be allowed later)"),
          (re.compile(r"(?<![\w'])doc\.verso"), "the option doc.verso* (Lean elaborates the code blocks of doc comments)"),
          (re.compile(r"(?:@\[|attribute\s*\[)[^\]]*?(?<![\w.'])(init|builtin_init|command_elab|term_elab|tactic|delab|builtin_\w+)(?![\w'])"),
           "an attribute that registers code Lean runs while it elaborates or loads (init, *_elab, tactic, delab, builtin_*)"),

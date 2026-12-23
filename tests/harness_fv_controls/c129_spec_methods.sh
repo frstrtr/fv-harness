@@ -1360,21 +1360,22 @@ if [ $redok = 1 ]; then
     || r+="(red j) a checker that does not require proofs: exit=$x, expected PASS EQUIV; "
 fi
 # (l2) the gate's name checks, called as the gate calls them
-pn() { # pn HARNESS JQ-EDIT: the values the gate's three name checks print for the control spec's comparator.json after JQ-EDIT
-  local g="$1/scripts/spec_stages.sh" f="$W/pn.json" e1 e2 e3
+pn() { # pn HARNESS JQ-EDIT: the values the gate's four name checks print (sat | mutation | proofs | code) for the control spec's comparator.json after JQ-EDIT
+  local g="$1/scripts/spec_stages.sh" f="$W/pn.json" e1 e2 e3 e4
   jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "c130 (l2) a placeholder", "proof": "equiv_x"}]' "$SP/comparator.json" | jq "$2" > "$f" || { echo "jq failed"; return; }
-  e1=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*permitted_axioms\)')\$/\1/p" "$g"); e2=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*mutation.namespace.*\)')\$/\1/p" "$g")
+  e1=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(\.challenge_module, .*permitted_axioms\)')\$/\1/p" "$g"); e2=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*mutation.namespace.*\)')\$/\1/p" "$g")
   e3=$(sed -n "s/^    bad=\$(not_matching \"\$cfg\" \"\$PLAIN_ID\" '\(.*\)')\$/\1/p" "$g")
-  [ -n "$e1" ] && [ -n "$e2" ] && [ -n "$e3" ] || { echo "the gate's name checks were not found"; return; }
+  e4=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(\.theorem_names, .*\)')\$/\1/p" "$g")
+  [ "$(grep -c '^    bad=\$(' "$g")" = 4 ] && [ -n "$e1" ] && [ -n "$e2" ] && [ -n "$e3" ] && [ -n "$e4" ] || { echo "the gate's name checks were not found"; return; }
   ( eval "$(sed -n '/^PLAIN_NAME=/p; /^PLAIN_ID=/p; /^not_matching() {/,/^}/p; /^plain_names() {/p' "$g")"
-    plain_names "$f" "$e1"; echo "|"; plain_names "$f" "$e2"; echo "|"; not_matching "$f" "$PLAIN_ID" "$e3" ) | tr '\n' ' '
+    plain_names "$f" "$e1"; echo "|"; plain_names "$f" "$e2"; echo "|"; not_matching "$f" "$PLAIN_ID" "$e3"; echo "|"; plain_names "$f" "$e4" ) | tr '\n' ' '
 }
-[ "$(pn "$ROOT" .)" = "| | " ] || r+="(l2) the unchanged comparator.json: [$(pn "$ROOT" . | cut -c1-160)], expected nothing; "
+[ "$(pn "$ROOT" .)" = "| | | " ] || r+="(l2) the unchanged comparator.json: [$(pn "$ROOT" . | cut -c1-160)], expected nothing; "
 for fld in '.challenge_module' '.theorem_names[1]' '.permitted_axioms[0]' '.mutation.namespace' '.mutation.functions[0]' '.mutation.equivalent[0].mutant' '.mutation.equivalent[0].proof'; do
   for val in '"a b"' '"a\n"' '7' '"a.b"'; do
-    got=$(pn "$ROOT" "$fld = $val"); case "$fld:$val" in *proof:*) want=3 ;; *:'"a.b"') continue ;; .mutation.*) want=2 ;; *) want=12 ;; esac
-    f1=$(cut -d'|' -f1 <<< "$got" | tr -d ' '); f2=$(cut -d'|' -f2 <<< "$got" | tr -d ' '); f3=$(cut -d'|' -f3 <<< "$got" | tr -d ' ')
-    case $want in 12) [ -n "$f1" ] && [ -n "$f2" ] && [ -z "$f3" ] ;; 2) [ -z "$f1" ] && [ -n "$f2" ] && [ -z "$f3" ] ;; 3) [ -z "$f1" ] && [ -z "$f2" ] && [ -n "$f3" ] ;; esac \
+    got=$(pn "$ROOT" "$fld = $val"); case "$fld:$val" in *proof:*) want=3 ;; *:'"a.b"') continue ;; .mutation.*) want=2 ;; .challenge_module:*) want=12 ;; *) want=124 ;; esac
+    f1=$(cut -d'|' -f1 <<< "$got" | tr -d ' '); f2=$(cut -d'|' -f2 <<< "$got" | tr -d ' '); f3=$(cut -d'|' -f3 <<< "$got" | tr -d ' '); f4=$(cut -d'|' -f4 <<< "$got" | tr -d ' ')
+    [ "$([ -z "$f1" ] || echo -n 1; [ -z "$f2" ] || echo -n 2; [ -z "$f3" ] || echo -n 3; [ -z "$f4" ] || echo -n 4)" = "$want" ] \
       || r+="(l2) $fld = $val: the gate's name checks gave [$(cut -c1-120 <<< "$got")]; "
   done
 done

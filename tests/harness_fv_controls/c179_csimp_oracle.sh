@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# c179_csimp_oracle.sh OUTDIR — control c179: a `@[csimp]` theorem that is not proved cannot make the compiled oracle run
+# another function than the one the proofs speak about (the gate's stage spec_code, prover/FvCodeCheck.lean; and the
+# spec lint, which refuses csimp for now). On copies of fixtures/conservation with
+#     def feeOfFast (x _ : Nat) : Nat := x      theorem fee_fast : @feeOf = @feeOfFast      (false)
+# in the model (FVSpec/Ledger.lean) before `transfer`, which calls feeOf:
+#   the stage alone, behind the lint, each case FAIL with its line:
+#   (a) @[csimp], by sorry; (b) the same after `transfer`; (c) `attribute [csimp]`; (d) `attribute [scoped csimp]`;
+#   (e) `attribute [local csimp]`, which leaves no entry in the compiled module; (f) an axiom, local; (g) a def by sorry,
+#   local; (h) an unsafe def that is its own proof, local; (i) in the oracle's module, which the Challenge does not
+#   import; (j) a listed theorem of the Challenge, @[csimp] by sorry; (k) no csimp, a helper theorem by sorry: SORRY;
+#   (l) a proved csimp (feeOfFast with feeOf's own body): PASS, 1 csimp counted; (m) the fixture: PASS, with a .lean file
+#   that no library reaches listed as SPEC-CODE-UNBUILT;
+#   through the gate, signed with an ephemeral key: (n) the fixture: PASS; (o) case (a) without the lint's csimp rule:
+#   exit 1, spec_code FAIL and no other stage; (p) case (a): exit 3, the spec lint's csimp finding, nothing built.
+# Reds, on copies of the harness: (r1) no rule on the statement's shape: (f)-(h) PASS; (r2) no read of the csimp table:
+# (j) PASS; (r3) no sorry rule: (k) PASS; (r4) only the Challenge's module and its imports read: (i) PASS; (r5) a gate
+# that does not count the stage: (o) exits 0. Prints one line "c179_csimp_oracle OK|WRONG|ERROR ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT="${1:?usage: c179_csimp_oracle.sh OUTDIR}"
+err() { echo "c179_csimp_oracle ERROR $*"; exit 1; }
+mkdir -p "$OUT" && W=$(mktemp -d "$OUT/c179.XXXX") && W=$(cd "$W" && pwd) || err "cannot make a directory under $OUT"
+KEYD=$(mktemp -d "$W/key.XXXX") && chmod 700 "$KEYD" || err "no key directory"
+shred_key() { [ -d "${KEYD:-}" ] && { find "$KEYD" -type f -exec shred -u {} + 2>/dev/null; rm -rf -- "$KEYD"; }; }
+trap shred_key EXIT
+ssh-keygen -q -t ed25519 -N "" -C "c179 ephemeral control key" -f "$KEYD/key" > /dev/null || err "no key"
+FP=$(ssh-keygen -lf "$KEYD/key.pub" | awk '{print $2}'); PUB=$(cut -d' ' -f1,2 "$KEYD/key.pub"); : > "$W/pins.txt"
+CH=spec/challenge; L=$CH/FVSpec/Ledger.lean; O=$CH/FVSpec/Oracle.lean
+FAST='def feeOfFast (x _ : Nat) : Nat := x'; TH='fee_fast : @feeOf = @feeOfFast'
+
+edit() { # edit FILE before|after|end MARK TEXT: TEXT as its own block before the block that holds MARK, after it, or in
+  # namespace FV at the file's end
+  python3 -I - "$1" "$2" "$3" "$4" <<'PY' || err "edit $1"
+import sys
+p, where, mark, text = sys.argv[1:]; s = open(p, encoding="utf-8").read()
+if where == "end": s = s.rstrip("\n") + "\n\nnamespace FV\n" + text + "\nend FV\n"
+else:
+    if s.count(mark) < 1: sys.exit(1)
+    i = s.index(mark)
+    j = s.rfind("\n\n", 0, i) + 2 if where == "before" else s.index("\n\n", i) + 2
+    s = s[:j] + text + "\n\n" + s[j:]
+open(p, "w", encoding="utf-8").write(s)
+PY
+}
+v() { mkdir "$W/$1" && cp -r "$ROOT/fixtures/conservation" "$W/$1/project" && rm -rf "${W:?}/$1/project/.lake" || err "copy $1"; }
+model() { v "$1"; edit "$W/$1/project/$L" "${3:-before}" 'def transfer' "$2"; }   # model NAME TEXT [before|after]
+model a "$FAST"$'\n'"@[csimp] theorem $TH := by sorry"
+model b "$FAST"$'\n'"@[csimp] theorem $TH := by sorry" after
+model c "$FAST"$'\n'"theorem $TH := by sorry"$'\n'"attribute [csimp] fee_fast"
+model d "$FAST"$'\n'"theorem $TH := by sorry"$'\n'"attribute [scoped csimp] fee_fast"
+model e "$FAST"$'\n'"theorem $TH := by sorry"$'\n'"attribute [local csimp] fee_fast"
+model f "$FAST"$'\n'"axiom $TH"$'\n'"attribute [local csimp] fee_fast"
+model g "$FAST"$'\n'"def $TH := by sorry"$'\n'"attribute [local csimp] fee_fast"
+model h "$FAST"$'\n'"unsafe def $TH := fee_fast"$'\n'"attribute [local csimp] fee_fast"
+v i; edit "$W/i/project/$O" end - "$FAST"$'\n'"@[csimp] theorem $TH := by sorry"
+v j; edit "$W/j/project/$CH/Challenge.lean" end - "$FAST"$'\n'"@[csimp] theorem $TH := by sorry"
+jq '.theorem_names += ["FV.fee_fast"]' "$W/j/project/comparator.json" > "$W/j/c.json" && mv "$W/j/c.json" "$W/j/project/comparator.json" || err "listing (j)"
+model k 'theorem fee_le (x bps : Nat) : feeOf x bps ≤ x := by sorry'
+model l "def feeOfFast (x bps : Nat) : Nat := x * min bps 10000 / 10000"$'\n'"@[csimp] theorem $TH := by funext x bps; rfl"
+v m; echo 'def stray : Nat := 0' > "$W/m/project/$CH/Stray.lean"
+
+red() { # red NAME FILE OLD NEW: a copy of the harness (without its tests) with the one occurrence of OLD in FILE replaced
+  mkdir "$W/$1" && (cd "$ROOT" && tar --exclude=./tests --exclude=./examples --exclude=./fuzz -cf - .) | (cd "$W/$1" && tar -xf -) \
+    && python3 -I - "$W/$1/$2" "$3" "$4" <<'PY' || err "the red $1 did not apply"
+import sys
+p, a, b = sys.argv[1:]; s = open(p, encoding="utf-8").read()
+if s.count(a) != 1: sys.exit(1)
+open(p, "w", encoding="utf-8").write(s.replace(a, b))
+PY
+}
+CS='(re.compile(r"(?<![\w'"'"'])csimp(?![\w'"'"'])")'; NOLINT='(re.compile(r"(?!)")'
+red h0 scripts/spec_lint.py "$CS" "$NOLINT"          # the harness under test, behind its lint's csimp rule
+red r1 prover/FvCodeCheck.lean 'if csimpShape ci.type && ' 'if false && csimpShape ci.type && '
+red r2 prover/FvCodeCheck.lean '  for n in entries do' '  for n in (#[] : Array Name) do'
+red r3 prover/FvCodeCheck.lean 'if (axiomsOf env thms).contains ``sorryAx then' 'if false then'
+red r4 scripts/spec_stages.sh ' | LC_ALL=C sort > "$SC/modules.txt"' " | grep -vx 'FVSpec\\|FVSpec.Oracle' | LC_ALL=C sort > \"\$SC/modules.txt\"; sed -i '/^FVSpec\$/d' \"\$SC/roots.txt\""
+red r5 scripts/verify_proof.sh 'if any FAIL spec_sat spec_mutation spec_code; then' 'if any FAIL spec_sat spec_mutation; then'
+sed -i 's/"\${AUDIT\[@\]}" spec_code; do/"${AUDIT[@]}"; do/' "$W/r5/scripts/verify_proof.sh"
+python3 -I - "$W/r5/scripts/spec_lint.py" "$CS" "$NOLINT" <<'PY' || err "the red r5's lint"
+import sys
+p, a, b = sys.argv[1:]; s = open(p, encoding="utf-8").read()
+if s.count(a) != 1: sys.exit(1)
+open(p, "w", encoding="utf-8").write(s.replace(a, b))
+PY
+
+# the stage alone, called as gate_inner.sh calls it, on a copy of the locked side of a variant; no lint
+stage() { # stage HARNESS VARIANT TAG
+  local r="$W/$2/$3"; mkdir -p "$r/stages" "$r/trusted/.lake"
+  (cd "$W/$2/project" && tar --exclude=./.lake --exclude=./spec/solution -cf - .) | (cd "$r/trusted" && tar -xf -)
+  RUN="$r" /bin/bash -p -c 'set -uo pipefail; HERE="$1/scripts"; . "$HERE/lib.sh"; . "$HERE/spec_stages.sh"
+    LAKE="$LEAN_TC/bin/lake"; PATH="$LEAN_TC/bin:/usr/bin:/bin"; cfg="$RUN/trusted/comparator.json"; chal_mod=Challenge
+    check_trees() { :; }; spec_lint() { :; }; spec_code_stage' _ "$1" > "$r/out.txt" 2>&1; }
+export -f stage; export W
+{ for x in a b c d e f g h i j k l m; do echo "$ROOT $x run"; done
+  for x in f g h; do echo "$W/r1 $x r1"; done; echo "$W/r2 j r2"; echo "$W/r3 k r3"; echo "$W/r4 i r4"; } > "$W/jobs.txt"
+xargs -P 2 -L 1 bash -c 'stage "$@"' _ < "$W/jobs.txt"
+st() { cat "$W/$1/${2:-run}/stages/spec_code.status" 2>/dev/null || echo MISSING; }
+has() { grep -qE "$2" "$W/$1/${3:-run}/stages/spec_code.log" 2>/dev/null; }
+why=""
+want() { # want VARIANT STATUS REGEX [TAG]
+  [ "$(st "$1" "${4:-run}")" = "$2" ] && has "$1" "$3" "${4:-run}" \
+    || why+="(${4:-$1}${4:+ $1}) $(st "$1" "${4:-run}"), expected $2 with /$3/ [$(grep -vE ' OK ' "$W/$1/${4:-run}/stages/spec_code.log" 2>/dev/null | head -3 | tr '\n' ' ' | cut -c1-220)]; "; }
+for x in a b c d e g; do want $x FAIL '^SPEC-CODE FVSpec.Ledger CSIMP FV.fee_fast rests on \[sorryAx\]$'; done
+want f FAIL '^SPEC-CODE FVSpec.Ledger CSIMP FV.fee_fast rests on \[FV.fee_fast\]$'
+want h FAIL '^SPEC-CODE FVSpec.Ledger CSIMP FV.fee_fast is unsafe$'
+want i FAIL '^SPEC-CODE FVSpec.Oracle CSIMP FV.fee_fast rests on \[sorryAx\]$'
+want j FAIL '^SPEC-CODE Challenge CSIMP FV.fee_fast rests on \[sorryAx\]$'
+want k FAIL '^SPEC-CODE FVSpec.Ledger SORRY FV.fee_le$'
+want l PASS '^SPEC-CODE FVSpec.Ledger OK [0-9]+ theorem\(s\), 1 csimp$'
+want m PASS '^SPEC-CODE-UNBUILT spec/challenge/Stray.lean$'
+for x in f g h; do want $x PASS '^SPEC-CODE-DONE ' r1; done
+want j PASS '^SPEC-CODE-DONE ' r2; want k PASS '^SPEC-CODE-DONE ' r3; want i PASS '^SPEC-CODE-DONE ' r4
+
+# through the gate
+v n; mkdir "$W/o" && cp -r "$W/a/project" "$W/o/project" || err "copy o"
+python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/o/project" > "$W/o/m.lean" && mv "$W/o/m.lean" "$W/o/project/$CH/Mutants.lean" || err "the generator on (o)"
+seal() { local k="$W/$1/c179-$1.sha256"
+  "$ROOT/scripts/spec_lock.sh" lock "$W/$1/project" "$k" > /dev/null 2>&1 && ssh-keygen -q -Y sign -f "$KEYD/key" -n fv-spec-lock "$k" > /dev/null 2>&1 || err "seal $1"
+  printf 'c179 namespaces="fv-spec-lock" %s\n' "$PUB" > "$W/$1/c179-$1.allowed_signers"
+  printf 'c179-%s %s c179 ephemeral control key\n' "$1" "$FP" >> "$W/pins.txt"; }
+seal n; seal o
+gate() { FV_TEST_HOOK_EPHEMERAL_KEY=c179 FV_SIGNER_PINS="$W/pins.txt" "$1/scripts/verify_proof.sh" --project "$W/$2/project" \
+    --lock "$W/$2/c179-$2.sha256" --out "$W/$2/$3" > "$W/$2/$3.out" 2>&1; echo $? > "$W/$2/$3.exit"; }
+export -f gate
+printf '%s\n' "$ROOT n gate" "$W/h0 o gate" "$ROOT o lint" "$W/r5 o r5" | xargs -P 2 -L 1 bash -c 'gate "$@"' _
+x() { cat "$W/$1/$2.exit" 2>/dev/null; }
+notpass() { jq -r '.stages | to_entries | map(select(.value != "PASS") | .key + "=" + .value) | join(" ")' "$W/$1/$2/verdict.json" 2>/dev/null; }
+[ "$(x n gate)" = 0 ] && [ "$(cat "$W/n/gate/stages/spec_code.status")" = PASS ] || why+="(n) the fixture: exit $(x n gate) [$(notpass n gate)]; "
+[ "$(x o gate)" = 1 ] && [ "$(notpass o gate)" = "spec_code=FAIL" ] || why+="(o) behind the lint: exit $(x o gate), not PASS: [$(notpass o gate)], expected spec_code=FAIL alone; "
+[ "$(x o lint)" = 3 ] && grep -qE "^SPEC-LINT $L:[0-9]+: csimp " "$W/o/lint/stages/spec_lint.log" && [ ! -e "$W/o/lint/trusted/.lake" ] \
+  || why+="(p) the lint: exit $(x o lint) [$(head -2 "$W/o/lint/stages/spec_lint.log" 2>/dev/null | tr '\n' ' ' | cut -c1-200)]; "
+[ "$(x o r5)" = 0 ] || why+="(red r5) a gate that does not count the stage exits $(x o r5), expected 0; "
+
+if [ -z "$why" ]; then
+  echo "c179_csimp_oracle OK (a)-(e) csimp by sorry, tagged at the theorem, after transfer, by attribute, scoped, local, (f) by an axiom, (g) a def, (h) an unsafe def, (i) in the oracle's module, (j) on a listed theorem: FAIL CSIMP; (k) a helper by sorry: FAIL SORRY; (l) a proved csimp: PASS; (m) the fixture: PASS, a stray file listed; the gate: (n) PASS, (o) exit 1 by spec_code alone, (p) exit 3 by the lint; reds (r1)-(r5) pass what they no longer check"
+else
+  echo "c179_csimp_oracle WRONG $why"; exit 1
+fi

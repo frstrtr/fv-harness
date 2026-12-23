@@ -1,9 +1,9 @@
-# The two spec stages of the audit (spec_sat, spec_mutation) and what they need. Sourced after lib.sh, not executed.
+# The three spec stages of the audit (spec_sat, spec_mutation, spec_code) and what they need. Sourced after lib.sh, not executed.
 # shellcheck shell=bash
 # The caller sets HERE (this directory), RUN (its run directory: trusted/ the solution-free tree, stages/ and exports/),
 # LAKE, cfg (RUN/trusted/comparator.json) and chal_mod (its challenge_module), and defines check_trees, which each stage
 # calls before it reads a tree and which ends the run when the tree is not the one the caller staged.
-# The bodies of the two stage functions stand unindented, as the top-level code of gate_inner.sh they were.
+# The bodies of the first two stage functions stand unindented, as the top-level code of gate_inner.sh they were.
 
 spec_lint() {
   python3 -I -B "$HERE/spec_lint.py" "$RUN/trusted"
@@ -326,4 +326,63 @@ else
   echo "SKIP: comparator.json has no spec_methods [\"mutation\"] with a mutation section (a lock before v0.4.0): statements not checked against model mutants" > "$RUN/stages/spec_mutation.log"
   stage_set spec_mutation SKIP
 fi
+}
+
+# ---- spec_code: what the compiled model (the fuzz oracle) may rest on ----------------------------------------------
+# A csimp theorem makes the compiler call another function than the one the proofs speak about; one proved by sorry, or
+# taken as an axiom, makes the fuzzer compare the implementation with a function nothing is proved about. So every
+# module that Lake compiles from the locked tree is read (prover/FvCodeCheck.lean), the oracle's too, which no Challenge
+# imports: every csimp theorem rests on permitted axioms only, and every theorem but the listed ones is free of sorryAx.
+# Not opt-in: it asks nothing of comparator.json that a lock could lack. A .lean file that no library reaches is listed
+# (SPEC-CODE-UNBUILT): Lake compiles it into nothing.
+spec_code_stage() {
+  local SC="$RUN/spec_code" rc n
+  check_trees spec_code trusted:1
+  mkdir -p "$SC"
+  (   # a subshell, as for spec_sat
+    spec_lint || exit 3
+    bad=$(plain_names "$cfg" '.theorem_names, .permitted_axioms')
+    [ -z "$bad" ] || { echo "SPEC-CODE-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
+    # the libraries but the solution's ("@/NAME": of this package), and the modules each must yield (its roots)
+    python3 -I -B - "$RUN/trusted/lakefile.toml" "$FV_SOLUTION_REL" "$SC" <<'PY_END' || exit 4
+import pathlib, re, sys, tomllib
+name = re.compile(r"[A-Za-z_][A-Za-z0-9_']*(\.[A-Za-z_][A-Za-z0-9_']*)*")
+libs, roots = [], []
+for lib in tomllib.load(open(sys.argv[1], "rb")).get("lean_lib", []):
+    if pathlib.PurePosixPath(lib.get("srcDir", ".")).is_relative_to(sys.argv[2]): continue
+    r = lib.get("roots", [lib.get("name")])
+    if not all(isinstance(x, str) and name.fullmatch(x) for x in [lib.get("name"), *r]):
+        print(f"SPEC-CODE-CONFIG the library {str(lib.get('name'))[:60]!r}: its name and roots must be plain module names"); sys.exit(1)
+    libs.append("@/" + lib["name"]); roots += [] if "globs" in lib else r   # with globs, Lake builds what they name
+if not libs: print("SPEC-CODE-CONFIG lakefile.toml has no library but the solution's"); sys.exit(1)
+out = pathlib.Path(sys.argv[3])
+(out / "libs.txt").write_text("".join(x + "\n" for x in libs)); (out / "roots.txt").write_text("".join(x + "\n" for x in roots))
+PY_END
+    mapfile -t libs < "$SC/libs.txt"
+    sbx --ro "$RUN/trusted" --rw "$RUN/trusted/.lake" --chdir "$RUN/trusted" -- "$LAKE" build "${libs[@]}" > "$SC/build.log" 2>&1 \
+      || { grep -A3 'error' "$SC/build.log" | head -20; echo "SPEC-CODE-BUILD the libraries do not build (spec_code/build.log)"; exit 3; }
+    # what was compiled: the modules the checker reads
+    (cd "$RUN/trusted/.lake/build/lib/lean" && find . -name '*.olean' -printf '%P\n') | sed 's|\.olean$||; s|/|.|g' | LC_ALL=C sort > "$SC/modules.txt"
+    miss=$(LC_ALL=C sort -u "$SC/roots.txt" | comm -23 - "$SC/modules.txt" | paste -sd' ')
+    [ -z "$miss" ] || { echo "SPEC-CODE-BUILD no compiled module for the root(s) $miss"; exit 3; }
+    (cd "$RUN/trusted" && find . -path ./.lake -prune -o -path "./$FV_SOLUTION_REL" -prune -o -name '*.lean' -printf '%P\n') | LC_ALL=C sort | while IFS= read -r f; do
+      m=${f%.lean}; m=${m//\//.}; c=0
+      while :; do grep -qxF -- "$m" "$SC/modules.txt" && { c=1; break; }; [ "$m" != "${m#*.}" ] || break; m=${m#*.}; done   # below its srcDir
+      [ $c = 1 ] || echo "SPEC-CODE-UNBUILT $f"
+    done
+    lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
+    cp "$HERE/../prover/FvCodeCheck.lean" "$SC/FvCodeCheck.lean"
+    jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), listed: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
+    sbx --ro "$RUN/trusted" --ro "$SC" --chdir "$SC" --env FV_CHALLENGE_PATH "$lp" -- \
+      "$LEAN_TC/bin/lean" --run FvCodeCheck.lean "$SC/args.json"
+  ) > "$RUN/stages/spec_code.log" 2>&1
+  rc=$?
+  n=$(grep -c . "$SC/modules.txt" 2>/dev/null)
+  if [ $rc -eq 4 ]; then stage_set spec_code FAIL
+  elif [ $rc -ne 0 ] || ! grep -qx "SPEC-CODE-DONE $n" "$RUN/stages/spec_code.log"; then stage_set spec_code ERROR
+  # one status line per compiled module, no more and no fewer
+  elif ! cmp -s "$SC/modules.txt" <(awk '$1 == "SPEC-CODE" && ($3 == "OK" || $3 == "FINDINGS") { print $2 }' "$RUN/stages/spec_code.log" | LC_ALL=C sort); then
+    echo "SPEC-CODE-COUNT the status lines are not one per compiled module" >> "$RUN/stages/spec_code.log"; stage_set spec_code ERROR
+  elif grep -qE '^SPEC-CODE [^ ]+ (CSIMP|SORRY|FINDINGS) ' "$RUN/stages/spec_code.log"; then stage_set spec_code FAIL
+  else stage_set spec_code PASS; fi
 }

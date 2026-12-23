@@ -1,12 +1,12 @@
 #!/bin/bash -p
 # bash -p (no BASH_ENV, ENV, SHELLOPTS or exported functions); TMOUT, FUNCNEST and POSIXLY_CORRECT unset, posix mode off.
 unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
-# spec_check.sh — the gate's two spec stages (spec_sat, spec_mutation) on a draft spec that has no lock yet.
+# spec_check.sh — the gate's three spec stages (spec_sat, spec_mutation, spec_code) on a draft spec that has no lock yet.
 #
 #   spec_check.sh --project DIR --out DIR
 #
-# For the author of a spec, before the signature: do the kills and the companions of this draft hold, by the gate's own
-# checkers? It takes no lock and no signature, judges no solution and gives no verdict: only verify_proof.sh does, on a
+# For the author of a spec, before the signature: do the kills and the companions of this draft hold, and does its
+# compiled code rest on nothing unproved, by the gate's own checkers? It takes no lock and no signature, judges no solution and gives no verdict: only verify_proof.sh does, on a
 # signed lock. It is not a stage of the gate, and nothing in the gate calls it.
 #
 # It runs scripts/spec_stages.sh, the code the gate runs, on a copy of the project's spec side (every file but .lake,
@@ -18,7 +18,7 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # under a directory named draft-spec-check.*.
 #
 # Exit, never one of the gate's (0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR):
-#   20  both stages passed on this draft
+#   20  all three stages passed on this draft
 #   21  a stage failed: its lines name the theorem or the mutant
 #   22  refused before anything was built: usage, a file the lock would refuse, no spec_methods ["sat", "mutation"],
 #       another axiom list than the harness's, or a finding of the spec lint
@@ -41,10 +41,10 @@ finish() { # finish EXIT RESULT WHY: mark the run's files, write spec_check.json
       jq -c '. + {development: {countable: false, kind: "draft spec check"}}' "$RUN/spec_mutation.json" > "$RUN/m.json" \
         && mv -f "$RUN/m.json" "$RUN/spec_mutation.json" || rm -f -- "$RUN/spec_mutation.json"
     fi
-    jq -n --arg r "$2" --arg w "$3" --arg sat "$(stage_get spec_sat)" --arg mut "$(stage_get spec_mutation)" \
+    jq -n --arg r "$2" --arg w "$3" --arg sat "$(stage_get spec_sat)" --arg mut "$(stage_get spec_mutation)" --arg code "$(stage_get spec_code)" \
       --arg files "$(sha256sum < "$RUN/draft.manifest" 2>/dev/null | cut -d' ' -f1)" \
       '{development: {countable: false, kind: "draft spec check"}, result: $r, why: $w,
-        stages: {spec_sat: $sat, spec_mutation: $mut}, draft_manifest_sha256: $files}' > "$RUN/spec_check.json"
+        stages: {spec_sat: $sat, spec_mutation: $mut, spec_code: $code}, draft_manifest_sha256: $files}' > "$RUN/spec_check.json"
     echo "run $RUN" >&3
   fi
   echo "DRAFT-SPEC-CHECK $2${3:+: $3}" >&3
@@ -115,14 +115,14 @@ if ! sbx --ro "$RUN/trusted" --rw "$RUN/trusted/.lake" --chdir "$RUN/trusted" --
   grep -A4 'error' "$RUN/stages/build.log" | head -40; finish 23 ERROR "the draft does not build (stages/build.log)"
 fi
 
-# ---- the two stages ------------------------------------------------------------------------------------------------
+# ---- the three stages ----------------------------------------------------------------------------------------------
 spec_sat_stage
 spec_mutation_stage
-sat=$(stage_get spec_sat); mut=$(stage_get spec_mutation)
-grep -hE '^SPEC-' "$RUN/stages/spec_sat.log" "$RUN/stages/spec_mutation.log"
-echo "spec_sat $sat; spec_mutation $mut"
-case "$sat $mut" in
-  "PASS PASS") finish 20 PASSED "both stages passed on this draft" ;;
-  *ERROR*|*SKIP*|*MISSING*) finish 23 ERROR "spec_sat $sat, spec_mutation $mut (stages/*.log)" ;;
-  *) finish 21 FAILED "spec_sat $sat, spec_mutation $mut" ;;
+spec_code_stage
+grep -hE '^SPEC-' "$RUN/stages/spec_sat.log" "$RUN/stages/spec_mutation.log" "$RUN/stages/spec_code.log"
+all="spec_sat $(stage_get spec_sat), spec_mutation $(stage_get spec_mutation), spec_code $(stage_get spec_code)"
+case "$all" in
+  "spec_sat PASS, spec_mutation PASS, spec_code PASS") finish 20 PASSED "all three stages passed on this draft" ;;
+  *ERROR*|*SKIP*|*MISSING*) finish 23 ERROR "$all (stages/*.log)" ;;
+  *) finish 21 FAILED "$all" ;;
 esac

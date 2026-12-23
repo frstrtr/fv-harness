@@ -33,6 +33,7 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #   con_leche         bundled con-leche on the solution export   (exit 0 and "accepted N" required)
 #   con_ron           bundled con-ron on the solution export     (exit 0 and "accepted N" required)
 #   con_leche_compare con-leche master --compare challenge solution
+#   spec_sat, spec_mutation, spec_code   the spec's own checks, on the solution-free tree (scripts/spec_stages.sh)
 #
 # The project is never built in place: the gate copies the lock, the locked files (through the store) and
 # spec/solution (once) into RUNDIR and builds only there. Residual: a writer running as the gate's own user can edit
@@ -292,7 +293,7 @@ if [ "$(stage_get lint)" = FAIL ] && [ "${FV_TEST_HOOK_LINT_BUILD:-}" != 1 ]; th
   for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
   echo "the solution lint FAILed: nothing of the solution is built (lint.log)" > "$RUN/stages/build.log"
   if ! python3 -I -B "$HERE/spec_lint.py" "$STORE" > "$RUN/stages/spec_lint.log" 2>&1; then
-    for s in spec_sat spec_mutation; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+    for s in spec_sat spec_mutation spec_code; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
     : > "$RUN/stages/spec_lint.refused"; cat "$RUN/stages/spec_lint.log"; finish 3 ERROR
   fi
   cat "$RUN/stages/lint.log"; finish 1 FAIL
@@ -370,9 +371,9 @@ if [ "$(stage_get netns)" != PASS ]; then finish 3 ERROR; fi
 # lint FAIL without the build hook ends the run earlier, after the same spec lint: ERROR there too).
 if [ -e "$RUN/stages/spec_lint.refused" ]; then cat "$RUN/stages/spec_lint.log" 2>/dev/null; finish 3 ERROR; fi
 if any FAIL "${AUDIT[@]}"; then finish 1 FAIL; fi
-if any FAIL spec_sat spec_mutation; then finish 1 FAIL; fi
+if any FAIL spec_sat spec_mutation spec_code; then finish 1 FAIL; fi
 for s in spec_sat spec_mutation; do   # PASS, or SKIP for a lock before v0.4.0 (recorded; CLOSE refuses it)
   case "$(stage_get "$s")" in PASS|SKIP) ;; *) finish 3 ERROR ;; esac
 done
-for s in "${AUDIT[@]}"; do [ "$(stage_get "$s")" = PASS ] || finish 3 ERROR; done
+for s in "${AUDIT[@]}" spec_code; do [ "$(stage_get "$s")" = PASS ] || finish 3 ERROR; done
 finish 0 PASS

@@ -6,7 +6,7 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib.sh"
-. "$HERE/spec_stages.sh"   # spec_lint, spec_sat_stage, spec_mutation_stage and their helpers
+. "$HERE/spec_stages.sh"   # spec_lint, the three spec stages and their helpers
 [ -n "${RUN:-}" ] && [ -d "$RUN/full" ] || die "RUN not prepared"
 
 LAKE="$LEAN_TC/bin/lake"
@@ -125,7 +125,7 @@ stage_set config PASS
 # ("SPEC-LINT <file>:<line>: <what>") as their log, every other stage is SKIP "not run: spec lint refused", and
 # verify_proof.sh gives ERROR, exit 3 (stages/spec_lint.refused). The spec stages run the lint again (a second layer).
 if ! spec_lint > "$RUN/stages/spec_lint.log" 2>&1; then
-  for s in spec_sat spec_mutation; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+  for s in spec_sat spec_mutation spec_code; do cp "$RUN/stages/spec_lint.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
   for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
     echo "not run: spec lint refused" > "$RUN/stages/$s.log"; stage_set "$s" SKIP; done
   : > "$RUN/stages/spec_lint.refused"
@@ -164,7 +164,7 @@ print("LAKE-CONFIG the locked tree: lakefile.toml, no lakefile.lean, no require,
 PY_END
 then
   stage_set config ERROR
-  for s in spec_sat spec_mutation; do cp "$RUN/stages/config.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
+  for s in spec_sat spec_mutation spec_code; do cp "$RUN/stages/config.log" "$RUN/stages/$s.log"; stage_set "$s" ERROR; done
   for s in comparator_native export comparator_export con_leche con_ron con_leche_compare; do
     echo "not run: the Lake configuration refused (config.log)" > "$RUN/stages/$s.log"; stage_set "$s" SKIP; done
   exit 0
@@ -224,15 +224,16 @@ else stage_set export ERROR; fi                     # the trusted challenge does
 disk_ok "after export"
 
 if [ "$(stage_get export)" != PASS ]; then
-  for s in spec_sat spec_mutation comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
+  for s in spec_sat spec_mutation spec_code comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" SKIP; done
   [ "$(stage_get export)" = FAIL ] && for s in comparator_export con_leche con_ron con_leche_compare; do stage_set "$s" FAIL; done
   exit 0
 fi
 C="$RUN/exports/challenge.ndjson"; S="$RUN/exports/solution.ndjson"
 
-# spec_sat, then spec_mutation (scripts/spec_stages.sh)
+# spec_sat, spec_mutation, then spec_code (scripts/spec_stages.sh)
 spec_sat_stage
 spec_mutation_stage
+spec_code_stage
 
 # ---- comparator_export ------------------------------------------------------------------------
 check_trees comparator_export trusted:1

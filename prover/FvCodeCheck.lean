@@ -1,0 +1,118 @@
+/-
+FvCodeCheck — what the spec's compiled code may rest on (the gate's stage spec_code).
+
+The fuzz oracle is the compiled model, and the proofs speak about the model's definitions. A `@[csimp]` theorem
+`@f = @g` makes the compiler call `g` where the source says `f`, in every definition compiled after it. If its proof is
+a `sorry` or an axiom, the oracle runs a function that the proofs say nothing about, and no other stage reads that
+theorem: it need not be listed, and it can stand in a module that the Challenge does not import (the oracle's own).
+
+So every module of the locked tree is imported here, each on its own, and of each module's own declarations:
+- CSIMP: every entry of Lean's csimp table must name a theorem that rests on permitted axioms only. The attribute can
+  also be `local`, which leaves no entry in the compiled module; so every declaration, of whatever kind, whose type has
+  the one shape Lean accepts for csimp (`@f = @g` between two constants: Lean.Compiler.CSimp, isConstantReplacement?)
+  must be safe and rest on permitted axioms only, tagged or not. A listed theorem is exempt from this second rule: its
+  proof is the solution's, which the gate judges.
+- SORRY: every theorem but the listed ones is free of `sorryAx`.
+
+Output, parsed by the gate:
+  SPEC-CODE <module> CSIMP <name> <why>
+  SPEC-CODE <module> SORRY <name>
+  SPEC-CODE <module> OK|FINDINGS <theorems> theorem(s), <entries> csimp
+and a last line "SPEC-CODE-DONE <modules>". Any CSIMP or SORRY line is a FAIL.
+
+Run as `lean --run FvCodeCheck.lean ARGS.json`: as for FvSpecCheck, the checker is elaborated against the toolchain
+alone and imports the spec's modules at run time (FV_CHALLENGE_PATH), so nothing of the spec runs here.
+-/
+import Lean
+
+open Lean
+
+namespace FvCodeCheck
+
+structure Args where
+  modules : List String
+  listed : List String
+  permitted : List String
+  deriving FromJson
+
+/-- The axioms that `ns` rest on, all together: one walk over the types and values as imported. (`Lean.collectAxioms`
+can answer from lists stored beside the compiled modules, `exportedAxiomsExt`; those are the spec's build output.) -/
+def axiomsOf (env : Environment) (ns : Array Name) : Array Name := Id.run do
+  let mut todo := ns
+  let mut seen : NameSet := {}
+  let mut axs : Array Name := #[]
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n then continue
+    seen := seen.insert n
+    let some ci := env.find? n | continue
+    todo := todo ++ ci.type.getUsedConstants
+    match ci with
+    | .axiomInfo _ => axs := axs.push n
+    | .inductInfo v => todo := todo ++ v.ctors
+    | _ => if let some v := ci.value? (allowOpaque := true) then todo := todo ++ v.getUsedConstants
+  return axs
+
+/-- `@f = @g` between two constants: what Lean's csimp attribute accepts, a little wider (its condition on the
+universe parameters is left out). -/
+def csimpShape (ty : Expr) : Bool :=
+  match ty.eq? with
+  | some (_, .const .., .const ..) => true
+  | _ => false
+
+def checkModule (env : Environment) (m : Name) (listed permitted : NameSet) : Option (Array String) := do
+  let i ← env.getModuleIdx? m
+  let own := env.header.moduleData[i.toNat]!.constants
+  let mut out : Array String := #[]
+  -- why a constant may not stand behind a csimp rewrite, if it may not
+  let why (n : Name) : Option String :=
+    match env.find? n with
+    | none => some "is no constant"
+    | some ci =>
+      if ci.isUnsafe then some "is unsafe" else
+      let bad := (axiomsOf env #[n]).filter (!permitted.contains ·)
+      if bad.isEmpty then none else some s!"rests on {bad.toList}"
+  let entries := (Compiler.CSimp.ext.ext.getModuleEntries env i).map fun
+    | .global e => e.thmName
+    | .scoped _ e => e.thmName
+  let mut seen : NameSet := {}
+  for n in entries do
+    seen := seen.insert n
+    unless env.find? n matches some (.thmInfo _) do
+      out := out.push s!"SPEC-CODE {m} CSIMP {n} is not a theorem"; continue
+    if let some w := why n then out := out.push s!"SPEC-CODE {m} CSIMP {n} {w}"
+  for ci in own do
+    if csimpShape ci.type && !seen.contains ci.name && !listed.contains ci.name then
+      if let some w := why ci.name then out := out.push s!"SPEC-CODE {m} CSIMP {ci.name} {w}"
+  let thms := own.filterMap fun
+    | .thmInfo t => if listed.contains t.name then none else some t.name
+    | _ => none
+  -- all together first: one walk over what they share
+  if (axiomsOf env thms).contains ``sorryAx then
+    for t in thms do
+      if (axiomsOf env #[t]).contains ``sorryAx then out := out.push s!"SPEC-CODE {m} SORRY {t}"
+  let word := if out.isEmpty then "OK" else "FINDINGS"
+  return out.push s!"SPEC-CODE {m} {word} {thms.size} theorem(s), {entries.size} csimp"
+
+def run (path : String) : IO UInt32 := do
+  let a : Args ← IO.ofExcept ((Json.parse (← IO.FS.readFile path)).bind fromJson?)
+  let sp := ((← IO.getEnv "FV_CHALLENGE_PATH").getD "").splitOn ":" |>.filter (· != "") |>.map System.FilePath.mk
+  let some bin := (← IO.appPath).parent | throw <| IO.userError "no toolchain directory"
+  let some root := bin.parent | throw <| IO.userError "no toolchain directory"
+  initSearchPath root sp
+  let set (l : List String) : NameSet := l.foldl (fun s x => s.insert x.toName) {}
+  for x in a.modules do
+    let m := x.toName
+    let env ← importModules #[{ module := m }] {}
+    let some lines := checkModule env m (set a.listed) (set a.permitted) | throw <| IO.userError s!"{m} is not in its own import"
+    for l in lines do IO.println l
+  IO.println s!"SPEC-CODE-DONE {a.modules.length}"
+  return 0
+
+end FvCodeCheck
+
+def main (args : List String) : IO UInt32 := do
+  match args with
+  | [p] => FvCodeCheck.run p
+  | _ => IO.eprintln "usage: lean --run FvCodeCheck.lean ARGS.json"; return 2

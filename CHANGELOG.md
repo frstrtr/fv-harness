@@ -26,15 +26,29 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Added
 
-- `scripts/spec_check.sh` runs the gate's two spec stages, `spec_sat` and `spec_mutation`, on a draft spec that has no lock
+- `scripts/spec_check.sh` runs the gate's spec stages (`spec_sat`, `spec_mutation`, `spec_code`) on a draft spec that has no lock
   yet, so that its author sees before the signature whether every mutant is ruled out and every companion holds. It takes no
   lock and gives no verdict: its first line says so, it exits 20 to 23 (never one of the gate's 0 to 3), it writes no
   `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178).
 
 ### Changed
 
-- The code of the two spec stages is in a file of its own, `scripts/spec_stages.sh`, moved line for line. The gate's checks
-  and its output are the same.
+- The code of `spec_sat` and `spec_mutation` is in a file of its own, `scripts/spec_stages.sh`, moved line for line. Their
+  checks and their output are the same.
+- A verdict has one more stage, `spec_code` (below), and needs it to PASS.
+
+### Fixed
+
+- An unproved `@[csimp]` theorem in a spec could make the fuzz oracle run another function than the one the proofs speak
+  about (v0.4.3 and earlier). `@[csimp] theorem h : @f = @g := by sorry` makes Lean compile `g` where the model calls
+  `f`; no stage read that `sorry`, so the proofs were about `f` and the fuzzer compared the implementation with `g`. Only
+  the spec's author can write it, and it stands in the locked files the signer reads; none of the shipped specs has a
+  `csimp`. Two checks now (control c179):
+  - the new stage `spec_code` (`prover/FvCodeCheck.lean`) reads every module that Lake compiles from the locked tree, the
+    oracle's included: whatever could be a csimp theorem (`@f = @g` between two constants, tagged or not, since a `local`
+    tag leaves no trace) must rest on the permitted axioms only, and every theorem but the listed ones must be free of
+    `sorryAx`. A finding is a FAIL. To check your own specs signed under an earlier version, run the gate again.
+  - the spec lint refuses the word `csimp` for now. A fast version with a full proof may be allowed later.
 
 ## Changes in v0.4.3
 

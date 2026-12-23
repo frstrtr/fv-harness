@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# c178_spec_check.sh OUTDIR C1DIR — control c178: scripts/spec_check.sh, the gate's two spec stages on a draft spec with
+# c178_spec_check.sh OUTDIR C1DIR — control c178: scripts/spec_check.sh, the gate's three spec stages on a draft spec with
 # no lock, gives the gate's lines and nothing that can be taken for the gate's result. C1DIR is run_controls.sh's
 # c1_clean (the clean conservation fixture through the gate). On copies of fixtures/conservation:
 #   (a) the fixture itself, with no lock anywhere near it and a spec/solution that does not parse: exit 20, the first
-#       line of the output the DRAFT line, the project unchanged, no verdict.json; its SPEC-SAT and SPEC-MUT lines and
+#       line of the output the DRAFT line, the project unchanged, no verdict.json; its SPEC-SAT, SPEC-MUT and SPEC-CODE lines and
 #       the counts in spec_mutation.json are those of C1DIR's gate run;
 #   (b) one kill renamed: exit 21, that mutant SURVIVES;
 #   (c) refused before anything is built (exit 22, no .lake in the copy): an #eval in the model; sorryAx among
@@ -76,8 +76,8 @@ check_a() { # check_a EXIT TAG: what is wrong with a run on (a), nothing if all 
   [ -n "$r" ] && [ -d "$r" ] || { echo -n "no run directory; "; return; }
   head -1 "$W/a/$2.txt" | grep -q '^DRAFT SPEC CHECK — NOT COUNTABLE' || echo -n "the first line is not the DRAFT line; "
   [ ! -e "$r/verdict.json" ] || echo -n "a verdict.json; "
-  for s in spec_sat spec_mutation; do
-    cmp -s <(grep '^SPEC-[SM]' "$C1/run/stages/$s.log") <(grep '^SPEC-[SM]' "$r/stages/$s.log") || echo -n "$s: other lines than the gate's; "
+  for s in spec_sat spec_mutation spec_code; do
+    cmp -s <(grep '^SPEC-[SMC]' "$C1/run/stages/$s.log") <(grep '^SPEC-[SMC]' "$r/stages/$s.log") || echo -n "$s: other lines than the gate's; "
   done
   [ "$(jq -cS . "$C1/run/spec_mutation.json")" = "$(jq -cS 'del(.development)' "$r/spec_mutation.json")" ] || echo -n "other mutation counts than the gate's; "
 }

@@ -912,6 +912,10 @@ collect c176 "$OUT/c176.out" $rc176 c176_deployed_code
 # refused as evidence (tests/harness_fv_controls/c178_spec_check.sh).
 "$ROOT/tests/harness_fv_controls/c178_spec_check.sh" "$OUT/c178" "$OUT/c1_clean" > "$OUT/c178.out" 2>&1; rc178=$?
 collect c178 "$OUT/c178.out" $rc178 c178_spec_check
+# Control 179: an unproved csimp theorem cannot make the oracle run another function than the one proved about (stage
+# spec_code, and the spec lint; tests/harness_fv_controls/c179_csimp_oracle.sh).
+"$ROOT/tests/harness_fv_controls/c179_csimp_oracle.sh" "$OUT/c179" > "$OUT/c179.out" 2>&1; rc179=$?
+collect c179 "$OUT/c179.out" $rc179 c179_csimp_oracle
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
