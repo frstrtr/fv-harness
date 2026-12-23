@@ -965,7 +965,7 @@ names_apart() {
   if [ -z "$LINK_WHY" ]; then a+=(--link-deps "$RUN/link/link.d" --trace "$RUN/link/trace.txt")
   else a+=(--tree "$RUN/build" --tree "$SRC_IMPL_DIR" --tree "$cmake_dir"); fi
   out=$(FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare "${OARGS[@]}" --lean "$LEAN_TC" \
-        --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --json "$RUN/link/names.json" 2>&1); rc=$?
+        --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --sysroot "${FV_BUILD_SYSROOT:-}" --json "$RUN/link/names.json" 2>&1); rc=$?
   printf 'C name check (exit %s):\n%s\n' "$rc" "$out" >> "$LOG"
   [ $rc -ne 1 ] || verdict 3 ERROR "C name check: the oracle and the rest of the fuzz binary share a C name, or the link line could make them: $(head -2 <<< "$out" | tr '\n' ';' | cut -c1-500)"
   [ $rc -eq 0 ] && CNAMES_JSON=$(jq -ce 'select(.files_compared > 0)' "$RUN/link/names.json" 2> /dev/null) \

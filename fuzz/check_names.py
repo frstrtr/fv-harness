@@ -7,7 +7,7 @@ the campaign then compares a function with itself. Called by run_fuzz.sh after i
   check_names.py exports --oracle-archive A...
       the exported C names of the archives, one per line (not the names Lean makes itself), for the link's --trace-symbol
   check_names.py compare --oracle-archive A... --lean DIR --binary BIN [--link-txt F --link-dir D]
-                 [--link-deps F --trace F | --tree DIR...] [--commands F] --json OUT
+                 [--link-deps F --trace F | --tree DIR...] [--commands F] [--sysroot DIR] --json OUT
 
 compare reads, in five ways that do not rest on one another:
   1. the link line: an option that lets two definitions pass or that renames a symbol is refused;
@@ -208,7 +208,7 @@ def compare(a):
     else:
         files = {os.path.realpath(os.path.join(d, x)) for t in a.tree for d, _, xs in os.walk(t) for x in xs
                  if os.path.isfile(os.path.join(d, x))}
-    read = 0
+    read, system = 0, ("/usr/", "/lib", *([os.path.realpath(a.sysroot) + os.sep] if a.sysroot else []))
     for f in sorted((files | {os.path.realpath(x) for x in loaded(binary)}) - own - {binary}):
         if f.startswith(lean):
             continue
@@ -217,7 +217,7 @@ def compare(a):
         except OSError as e:
             raise Failed(f"{f}, an input of the link, cannot be read: {e.strerror}") from None
         if k is None:
-            if a.link_deps and f not in lists and not f.startswith(("/usr/", "/lib")):   # the system's libc.so is such a script
+            if a.link_deps and f not in lists and not f.startswith(system):   # the system's libc.so is such a script
                 found.append(f"{f}, an input of the link, is no object code: a linker script can define symbols")
             continue
         got = names(f); read += 1
@@ -263,7 +263,7 @@ def main():
     ap.add_argument("mode", choices=["exports", "compare"])
     ap.add_argument("--oracle-archive", action="append", default=[])
     ap.add_argument("--tree", action="append", default=[])
-    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--json"):
+    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json"):
         ap.add_argument(x)
     a = ap.parse_args()
     try:
