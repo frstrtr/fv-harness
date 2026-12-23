@@ -386,7 +386,15 @@ def link_mode(a):
             i += 1; continue
         out.append(w); i += 1
     out += ["-o", a.out, "-Xlinker", f"--dependency-file={a.link_deps}"]
-    p = subprocess.run(out, cwd=a.link_dir, stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr)
+    if a.trace_names:   # where the linker meets a definition of each of these names: read by check_names.py
+        with open(a.trace_names, encoding="utf-8") as f:
+            out += [w for n in f.read().split() for w in ("-Xlinker", f"--trace-symbol={n}")]
+    p = subprocess.run(out, cwd=a.link_dir, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       text=True, errors="surrogateescape")
+    if a.trace_out:
+        with open(a.trace_out, "w", encoding="utf-8", errors="surrogateescape") as f:
+            f.write(p.stdout)
+    sys.stderr.write(p.stdout.encode("utf-8", "replace").decode())
     if p.returncode or not os.path.isfile(a.out) or not os.path.isfile(a.link_deps):
         print(f"the configured link line fails where the harness links it (exit {p.returncode}"
               f"{'' if p.returncode else ', no output or no dependency file'})"); return 3
@@ -457,6 +465,8 @@ def main():
     ap.add_argument("--link-dir")
     ap.add_argument("--link-why", default="")
     ap.add_argument("--link-txt")
+    ap.add_argument("--trace-names")
+    ap.add_argument("--trace-out")
     ap.add_argument("--cmake-list")
     ap.add_argument("--writable", action="append", default=[])
     ap.add_argument("--oracle-archive", action="append", default=[])

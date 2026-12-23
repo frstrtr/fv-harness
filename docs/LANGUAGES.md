@@ -11,13 +11,13 @@ The shared objects that the oracle's CMake build makes from that archive (rust, 
 recorded the same way right after that build, before any step that runs implementation code (cargo and the build scripts
 it runs), are read-only in every later jail, and are checked before any input runs; a versioned object's links are recorded
 by their targets and read again, and the object the binding names must be one regular file. TON-TVM's Fift, which runs the
-contract's assembler source, runs before that build in a jail that can write only its own output. The fuzz binary (C and
-C++: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
+contract's assembler source, runs before that build in a jail that can write only its own output. The fuzz binary (C, C++
+and Go: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
 checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
 while the campaign runs. All of this is about files: once the fuzz binary is made, no later step of the project can change
-it, or the oracle's files, unseen. Where the build itself makes the binary (Rust, EVM and Go, and C and C++ when the harness
+it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C, C++ and Go when the harness
 falls back to the build's own), that build's steps run around it and, like code linked into the process, can choose what
-it calls; Go's binary is locked only after the classify build. The steps of the CMake build that makes the shared objects
+it calls. The steps of the CMake build that makes the shared objects
 run around them in the same way (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
@@ -861,6 +861,24 @@ a file read names it, like any other file that is not a source.
 - Also refused: code that names a corpus input. The check does not read corpus files that are named by the SHA-1 of their
   content.
 - A file that a C or Rust file names is read by that language's rules too, whatever its suffix.
+
+**No C name on both sides** (`fuzz/check_names.py`, control c180; the cpp and go lanes). The oracle and the implementation are
+called as C functions of one program. If both define one name, the build can succeed and use one function for both calls, and
+the campaign would compare it with itself. After the harness's link and before any input runs, each of these is ERROR:
+- a name that the oracle's archives define (as `nm` lists them, weak ones included) and another file of the link too: the
+  linker's own list of its inputs, and every library the loader maps with the binary. Lean's own files are left out: the
+  gate's stage `spec_code` compares the exports with them;
+- an exported name that the linker meets anywhere but in the oracle's archives (`--trace-symbol`);
+- an exported name that a C or C++ source of the link defines, itself or in a header, read from the compiler's output before
+  any optimisation: an inline function that is put into its callers leaves no name in the object;
+- on the link line, what renames or defines a symbol or lets two definitions pass: `--wrap`, `--defsym`, `-z muldefs`,
+  `--allow-multiple-definition`, a linker script, `--just-symbols`; also options read from a file, `-flto` and a linker given
+  by its path.
+
+What cannot be read is ERROR too. fuzz.json `c_names` records how much was compared. If the harness could not link the
+target, every object, archive and library under the build, implementation and fuzz directories is compared instead. Not
+seen: a library that the implementation opens while it runs (`dlopen`). A C++ function that is not declared `extern "C"` has
+no C name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

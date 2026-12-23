@@ -623,12 +623,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson cnm "${CNAMES_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, c_names:$cnm, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -901,7 +901,7 @@ kept() { # kept FILE NAME: FILE (written by the configure step) to RUN/kept/NAME
 }
 commands_kept() { # after the configure step, outside the jail; a list that is missing: the check that reads it names it
   kept "$RUN/build/compile_commands.json" compile_commands.json; kept "$RUN/build/CMakeFiles/Makefile.cmake" Makefile.cmake
-  [ "$lang" = cpp ] || return 0
+  case "$lang" in cpp|go) ;; *) return 0 ;; esac
   local l n; l=$(find "$RUN/build" -path "*/CMakeFiles/$target.dir/link.txt" -type f); n=$(grep -c . <<< "$l")
   printf '%s' "$n" > "$RUN/kept/link-count"   # several: relink refuses (its output is not this group's log)
   [ "$n" -eq 1 ] && kept "$l" link.txt && printf '%s' "${l%/CMakeFiles/*}" > "$RUN/kept/link-dir"
@@ -936,10 +936,14 @@ relink() {
   [ "$n" -le 1 ] || verdict 3 ERROR "the build left $n link dependency files of $target (CMakeFiles/$target.dir/link.d)"
   oracle_unchanged   # the link takes the oracle's archive only as the harness built it
   mkdir -- "$RUN/link" "$RUN/link/tmp" || verdict 3 ERROR "cannot make $RUN/link"
+  oracle_archive_args
+  capped_off python3 -I -B "$HERE/check_names.py" exports "${OARGS[@]}" > "$RUN/kept/exports.txt" 2>> "$LOG" \
+    || verdict 3 ERROR "C name check failed: the oracle's exported names cannot be read (see $LOG)"
   if [ -f "$RUN/kept/link.txt" ] && [ -f "$RUN/kept/link-dir" ]; then
     LINK_DIR=$(cat -- "$RUN/kept/link-dir")
     out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_expansion.py" link \
-          --link-txt "$RUN/kept/link.txt" --link-dir "$LINK_DIR" --out "$RUN/link/$target" --link-deps "$RUN/link/link.d" 2>> "$LOG"); rc=$?
+          --link-txt "$RUN/kept/link.txt" --link-dir "$LINK_DIR" --out "$RUN/link/$target" --link-deps "$RUN/link/link.d" \
+          --trace-names "$RUN/kept/exports.txt" --trace-out "$RUN/link/trace.txt" 2>> "$LOG"); rc=$?
   else
     out="the configured build has no link line of $target (CMakeFiles/$target.dir/link.txt)"; rc=3
   fi
@@ -949,6 +953,23 @@ relink() {
        LINK_JSON=$(jq -nc --arg w "$out" --arg s "$(sha256sum < "$BIN" 2>/dev/null | cut -d' ' -f1)" '{relinked: false, why: $w, binary_sha256: $s}') ;;
     *) verdict 3 ERROR "the harness's link of $target failed (see $LOG)" ;;
   esac
+}
+oracle_archive_args() { local k; OARGS=(); for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do OARGS+=(--oracle-archive "$RUN/oracle_project/.lake/build/lib/$k"); done; }
+# No C name of the oracle is also one of anything else in the binary (fuzz/check_names.py; control c180): one function would
+# serve both calls, and the campaign would compare it with itself. Before any input runs; fuzz.json records it (c_names).
+CNAMES_JSON=null
+names_apart() {
+  local a=() out rc
+  oracle_archive_args
+  [ ! -f "$RUN/kept/link.txt" ] || a+=(--link-txt "$RUN/kept/link.txt" --link-dir "$(cat -- "$RUN/kept/link-dir")")
+  if [ -z "$LINK_WHY" ]; then a+=(--link-deps "$RUN/link/link.d" --trace "$RUN/link/trace.txt")
+  else a+=(--tree "$RUN/build" --tree "$SRC_IMPL_DIR" --tree "$cmake_dir"); fi
+  out=$(FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare "${OARGS[@]}" --lean "$LEAN_TC" \
+        --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --json "$RUN/link/names.json" 2>&1); rc=$?
+  printf 'C name check (exit %s):\n%s\n' "$rc" "$out" >> "$LOG"
+  [ $rc -ne 1 ] || verdict 3 ERROR "C name check: the oracle and the rest of the fuzz binary share a C name, or the link line could make them: $(head -2 <<< "$out" | tr '\n' ';' | cut -c1-500)"
+  [ $rc -eq 0 ] && CNAMES_JSON=$(jq -ce 'select(.files_compared > 0)' "$RUN/link/names.json" 2> /dev/null) \
+    || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: $(tail -1 <<< "$out" | cut -c1-300)"; }
 }
 expansion_c() { # expansion_c [ARGS...]: the expansion, its result in EXP_RC and EXP_OUT; expansion_refused judges it
   EXP_OUT=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/kept/compile_commands.json" \
@@ -987,11 +1008,12 @@ case "$lang" in
     relink
     bin_locked   # before the classify build: no later step of the project can replace what the campaign runs
     wr=(); IFS=: read -r -a jw <<< "$FV_JAIL_RW"; for w in "${jw[@]}"; do wr+=(--writable "$w"); done
-    oa=(); for k in $(jq -r 'keys[]' <<< "$ORACLE_BUILD_JSON"); do oa+=(--oracle-archive "$RUN/oracle_project/.lake/build/lib/$k"); done
+    oracle_archive_args
     expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --cmake-list "$RUN/kept/Makefile.cmake" \
-      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" "${oa[@]}"
+      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" "${OARGS[@]}"
     fuzz_only_read
     expansion_refused $EXP_RC "$EXP_OUT"
+    names_apart
     # The labels-only classify build is optional: without it (e.g. an older vendored
     # LeanOracle.cmake) the run is simply not classified. It never affects the verdict.
     if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \
@@ -1158,8 +1180,11 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
            && capped_off cmake --build "$RUN/build" --target "$target" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "fuzzer build failed (see $LOG)"
     fi
+    configured_unchanged
+    relink   # as for cpp: the binary is the harness's own link
+    bin_locked
     expansion_c; expansion_refused $EXP_RC "$EXP_OUT"
-    BIN="$RUN/build/$target"
+    names_apart
     if capped_off cmake --build "$RUN/build" --target "${target}_classify" -j "$FV_JOBS" >> "$RUN/build-classify.log" 2>&1 \
        && [ -x "$RUN/build/${target}_classify" ]; then
       BIN_CLS="$RUN/build/${target}_classify"

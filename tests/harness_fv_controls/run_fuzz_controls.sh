@@ -148,6 +148,8 @@
 #   c177_expansion  the same with names made by macros, which a check of words cannot see: the compiler expands the project's
 #                 code as the fuzz build and as a release build do, and a difference is ERROR before the campaign
 #                 (tests/harness_fv_controls/c177_expansion.sh).
+#   c180_same_name  an implementation that defines a C name of the oracle, in a form that builds without an error, is ERROR
+#                 before the campaign, which would compare one function with itself (tests/harness_fv_controls/c180_same_name.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -957,6 +959,9 @@ grep -E '^c175_fuzz_only_code ' "$OUT/c175.out" || { echo "c175_fuzz_only_code W
 # Control 177: the same with names made by macros (tests/harness_fv_controls/c177_expansion.sh).
 "$ROOT/tests/harness_fv_controls/c177_expansion.sh" "${OUT:?}/c177" > "$OUT/c177.out" 2>&1 || fails=1
 grep -E '^c177_expansion ' "$OUT/c177.out" || { echo "c177_expansion WRONG no verdict line (see $OUT/c177.out)"; fails=1; }
+# Control 180: one C name on both sides (tests/harness_fv_controls/c180_same_name.sh).
+"$ROOT/tests/harness_fv_controls/c180_same_name.sh" "${OUT:?}/c180" > "$OUT/c180.out" 2>&1 || fails=1
+grep -E '^c180_same_name ' "$OUT/c180.out" || { echo "c180_same_name WRONG no verdict line (see $OUT/c180.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that

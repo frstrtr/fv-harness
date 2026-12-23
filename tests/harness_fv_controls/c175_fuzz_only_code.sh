@@ -187,17 +187,23 @@ UNPIN=1 run ab cpp "$CPP/impl" "$W/ab-fuzz"
   || r+="(ab) exit $rc, $(said ab), want ERROR, the oracle's archive named or its write refused (read-only file system), nothing run; "
 # (ad) a step of the classify build (after the harness's link) that appends a byte to the binary the harness linked: the
 # binary is read-only from its link on (the write is refused, the campaign runs the harness's binary) or, second lock, its
-# digest differs (ERROR). Wrong: a PASS whose binary is not the recorded one.
-cp -r "$CPP/fuzz" "$W/ad-fuzz"; cat >> "$W/ad-fuzz/CMakeLists.txt" <<'EOF'
-add_custom_target(c175ad COMMAND sh -c "[ ! -d '${CMAKE_BINARY_DIR}/../link' ] || printf 'x' >> '${CMAKE_BINARY_DIR}/../link/diff_transfer'" VERBATIM)
-add_dependencies(diff_transfer_classify c175ad)
+# digest differs (ERROR). Wrong: a PASS whose binary is not the recorded one. (ad-go): the same in the Go lane.
+locked() { # locked KEY LANG IMPL FUZZ TARGET
+  cp -r "$4" "$W/$1-fuzz"; cat >> "$W/$1-fuzz/CMakeLists.txt" <<EOF
+add_custom_target(c175ad COMMAND sh -c "[ ! -d '\${CMAKE_BINARY_DIR}/../link' ] || printf 'x' >> '\${CMAKE_BINARY_DIR}/../link/$5'" VERBATIM)
+add_dependencies($5_classify c175ad)
 EOF
-UNPIN=1 run ad cpp "$CPP/impl" "$W/ad-fuzz"
-if [ $rc -eq 3 ]; then jq -e '.detail | test("the fuzz binary .* is not the one the build made")' "$j" > /dev/null 2>&1 || r+="(ad) exit 3, $(said ad), want the fuzz binary named; "
-elif [ $rc -eq 0 ]; then
-  { [ "$(sha256sum < "$W/ad/link/diff_transfer" | cut -d' ' -f1)" = "$(jq -r .link.binary_sha256 "$j")" ] && grep -q 'Read-only file system' "$W/ad/build-classify.log"; } \
-    || r+="(ad) PASS, but the binary is not the recorded one or its write was not refused; "
-else r+="(ad) exit $rc, $(said ad), want ERROR naming the fuzz binary, or PASS with the write refused; "; fi
+  UNPIN=1 run "$1" "$2" "$3" "$W/$1-fuzz"
+  if [ $rc -eq 3 ]; then jq -e '.detail | test("the fuzz binary .* is not the one the build made")' "$j" > /dev/null 2>&1 || r+="($1) exit 3, $(said "$1"), want the fuzz binary named; "
+  elif [ $rc -eq 0 ]; then
+    { [ "$(sha256sum < "$W/$1/link/$5" | cut -d' ' -f1)" = "$(jq -r .link.binary_sha256 "$j")" ] && grep -q 'Read-only file system' "$W/$1/build-classify.log"; } \
+      || r+="($1) PASS, but the binary is not the recorded one or its write was not refused; "
+  else r+="($1) exit $rc, $(said "$1"), want ERROR naming the fuzz binary, or PASS with the write refused; "; fi; }
+locked ad cpp "$CPP/impl" "$CPP/fuzz" diff_transfer
+gh="${FV_GO_HOME:-$FV_ROOT/go-$FV_GO_VERSION}"; go="with (ad-go)"   # the same in the Go lane, whose binary the harness links too
+if [ -x "$gh/bin/go" ]; then locked ad-go go "$ROOT/examples/risk-limit-go/impl" "$ROOT/examples/risk-limit-go/fuzz" diff_risk
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" go "* ]]; then r+="(ad-go) no Go toolchain, but FV_REQUIRE_LANGS names go; "
+else go="WITHOUT (ad-go): no Go toolchain"; fi
 # (ae) a configure dependency dated in the future (regeneration switched on, should the harness ever suppress it): the build
 # configures again and compiles with a definition the kept commands lack. ERROR, the build re-configured.
 cp -r "$CPP/fuzz" "$W/ae-fuzz"; cat >> "$W/ae-fuzz/CMakeLists.txt" <<'EOF'
@@ -370,5 +376,5 @@ done
 dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
 out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d and (ab) a build step that writes the oracle's archive: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust)"
+  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d and (ab) a build step that writes the oracle's archive: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust, $go)"
 else echo "c175_fuzz_only_code WRONG ${r% } (see $W)"; exit 1; fi
