@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.3 | this release (the signed tag carries its date) | |
+| v0.4.4 | in preparation | |
+| v0.4.3 | the signed tag carries its date | |
 | v0.4.2 | 2026-12-20 | |
 | v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
 | v0.4.0 | 2026-12-06 | |
@@ -20,6 +21,20 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.4.4 (in preparation)
+
+### Added
+
+- `scripts/spec_check.sh` runs the gate's two spec stages, `spec_sat` and `spec_mutation`, on a draft spec that has no lock
+  yet, so that its author sees before the signature whether every mutant is ruled out and every companion holds. It takes no
+  lock and gives no verdict: its first line says so, it exits 20 to 23 (never one of the gate's 0 to 3), it writes no
+  `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178).
+
+### Changed
+
+- The code of the two spec stages is in a file of its own, `scripts/spec_stages.sh`, moved line for line. The gate's checks
+  and its output are the same.
 
 ## Changes in v0.4.3
 

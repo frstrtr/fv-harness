@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""evidence_guard.py PATH... — refuse pre-sign rehearsal and development-run material in evidence, a PR body or a release copy.
+"""evidence_guard.py PATH... — refuse pre-sign rehearsal, development-run and draft-check material in evidence, a PR body or a release copy.
 
 Nothing from the pre-sign rehearsal (tests/presign_rehearsal.sh: locks signed by a one-time key) is countable, so
 nothing from it may be kept as evidence: every evidence copy, PR body and release copy is checked with this first.
@@ -14,7 +14,10 @@ Each PATH is a file or a directory (walked; links are not followed). Refused, wi
     locks copied elsewhere;
   - a development run's bundle (formal_task.py under FV_DEV_HARNESS): a JSON document with a "development" object that
     says "countable": false, a state.json in state NOT_COUNTABLE or with a "dev_harness" record, or a line that starts
-    with "DEVELOPMENT RUN — NOT COUNTABLE".
+    with "DEVELOPMENT RUN — NOT COUNTABLE";
+  - a draft spec check (scripts/spec_check.sh: no lock, no signature): a file under a directory named
+    draft-spec-check.* (its run directory), a line that starts with "DRAFT SPEC CHECK — NOT COUNTABLE" (the first line
+    of each of its logs and of its output), or its JSON files (a "development" object as above).
 The last line of output says how many files were checked and how many entries were passed over (links and what is
 not a regular file, each named in a "SKIPPED" line).
 Exit 0: nothing found, and at least one file checked under every PATH; 1: refused (each finding printed; a file that
@@ -28,7 +31,7 @@ import re
 import pathlib
 import sys
 
-MARKS = ("DEVELOPMENT RUN — NOT COUNTABLE", "REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
+MARKS = ("DEVELOPMENT RUN — NOT COUNTABLE", "DRAFT SPEC CHECK — NOT COUNTABLE", "REHEARSAL — NOT COUNTABLE", "PRESIGN-REHEARSAL ", "# PRE-SIGN REHEARSAL")
 PRINCIPAL = re.compile(r"^\s*rehearsal-[A-Za-z0-9._-]+@fv-harness\s")
 
 
@@ -36,6 +39,8 @@ def check_file(p: pathlib.Path) -> list[str]:
     found = []
     if any(part.startswith("presign-rehearsal.") for part in p.parts):
         found.append("inside a pre-sign rehearsal root")
+    if any(part.startswith("draft-spec-check.") for part in p.parts):
+        found.append("inside a draft spec check's run")
     try:
         data = p.read_bytes()
     except OSError as e:
@@ -103,7 +108,7 @@ def main(argv: list[str]) -> int:
             empty.append(a)
     print(f"evidence_guard: {checked} file(s) checked, {skipped} passed over (links, not regular files)")
     if bad:
-        print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal or development-run material is never evidence")
+        print(f"evidence_guard: {bad} finding(s): pre-sign rehearsal, development-run or draft-check material is never evidence")
         return 1
     if empty:
         print(f"evidence_guard: no file was checked under: {' '.join(empty)}", file=sys.stderr)

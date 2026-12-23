@@ -257,7 +257,8 @@ before this repository's single root commit.
 | `config/pins.env` | Toolchain and checker pins, CPU caps, axiom policy |
 | `scripts/verify_proof.sh` | The gate (Module 4). Exit 0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR |
 | `scripts/gate_inner.sh` | Audit stages; runs inside a fresh network namespace |
-| `scripts/spec_stages.sh` | The two spec stages of the audit (spec_sat, spec_mutation) and their helpers; sourced by `gate_inner.sh` |
+| `scripts/spec_stages.sh` | The two spec stages of the audit (spec_sat, spec_mutation) and their helpers; sourced by `gate_inner.sh` and `spec_check.sh` |
+| `scripts/spec_check.sh` | The same two stages on a draft spec with no lock, for its author; never a verdict (exit 20 to 23, no `verdict.json`), and refused as evidence |
 | `scripts/spec_lock.sh` | SPEC_LOCK: SHA-256 manifest of every trusted file |
 | `scripts/solution_lint.sh` | Policy lint over `spec/solution/` (defence in depth) |
 | `scripts/synth_sandbox.sh` | bwrap jail for synthesis-side tools: only `spec/solution/` and `.lake/` writable |
@@ -570,6 +571,7 @@ Notes from bring-up on Lean 4.36:
 ## Usage (on the gate host)
 
 ```sh
+scripts/spec_check.sh --project PROJECT --out DIR         # spec author, on a draft: do the kills and companions hold?
 scripts/spec_lock.sh lock PROJECT locks/NAME.sha256     # spec author, at SPEC_LOCK
 scripts/verify_proof.sh --project PROJECT --lock locks/NAME.sha256 [--out RUNDIR]
 tests/harness_fv_controls/run_controls.sh [OUTDIR]       # acceptance controls

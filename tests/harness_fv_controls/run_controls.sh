@@ -908,6 +908,10 @@ collect c174 "$OUT/c174.out" $rc174 c174_signed_binding
 # (tests/harness_fv_controls/c176_deployed_code.sh; TON-TVM: control c146).
 "$ROOT/tests/harness_fv_controls/c176_deployed_code.sh" "$OUT/c176" "$OUT/c1_clean" > "$OUT/c176.out" 2>&1; rc176=$?
 collect c176 "$OUT/c176.out" $rc176 c176_deployed_code
+# Control 178: spec_check.sh, the spec stages on a draft with no lock: the gate's lines, never its exit codes, and
+# refused as evidence (tests/harness_fv_controls/c178_spec_check.sh).
+"$ROOT/tests/harness_fv_controls/c178_spec_check.sh" "$OUT/c178" "$OUT/c1_clean" > "$OUT/c178.out" 2>&1; rc178=$?
+collect c178 "$OUT/c178.out" $rc178 c178_spec_check
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
