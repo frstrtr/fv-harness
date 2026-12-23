@@ -49,6 +49,9 @@ A signature on an unchanged spec stays valid. Run the gate again on each signed 
 - a theorem, definition or instance that holds a `sorry` or rests on an axiom of the spec's own (`SORRY`, `AXIOM`),
   unless it is a listed theorem or a definition left open for the solution (`definition_names`) that is not exported:
   prove it, remove it, or list it in `theorem_names` if the solution is to prove it;
+- a type that derives `TypeName` (`AXIOM ... rests on [lcProof]`): Lean implements it with an unsafe definition that rests
+  on `lcProof`. Remove it. No other handler that works without an import is refused (`BEq`, `ReflBEq`, `LawfulBEq`,
+  `DecidableEq`, `Hashable`, `Inhabited`, `Nonempty`, `Ord` and `Repr`, tried on 17 forms of types);
 - the word `csimp` (`SPEC-LINT`): remove the attribute;
 - an exported C name that is reserved (`SPEC-LINT`) or that a system library defines (`EXPORT-TAKEN`): rename it in the
   spec and in the binding;
@@ -87,9 +90,11 @@ and `nm` on its host; until now only the fuzzer did.
   prefixes, libFuzzer's and the harness's own), and `spec_code`, which reads the names from the compiled modules, also
   each one that Lean's shared libraries or the host's libc, libm, libstdc++ or libgcc define (found through `clang++`, on
   any architecture; one not found is an ERROR). Open, for the next version: the names are not compared with the C names of
-  the implementation. If both define one, the linker may take the oracle's for both, and the oracle would be compared with
-  itself. The signer should look for an exported name that is not the oracle's own (`spec_code` lists the exports in the
-  same places); a C++ function that is not declared `extern "C"` has no such name.
+  the implementation. If both define one, the build can succeed and use one function for both calls (seen with inline and
+  weak functions, static libraries and shared libraries), and the campaign would compare a function with itself. Give the
+  spec's exports a prefix of their own, such as `fv_`. The signer should look for an exported name that is not the
+  oracle's own (`spec_code` lists the exports in the same places); a C++ function that is not declared `extern "C"` has
+  no such name.
 - The compiler looks up a constant named `f._unsafe_rec` for its own copy of `f`. No spec that defines one built here (16
   forms tried: Lean stops with an error in each), but only the model file was checked for it (`spec_mutate.py`). The
   spec lint now refuses `_unsafe_rec`, `_impl` and `_override` as one part of a dotted name (`f._impl`).

@@ -182,7 +182,7 @@ case_variants() { # case_variants CONTROL CASE -> the variants the case reads
     c129:a|c130:a|c130:z9) echo a ;; c129:k) echo "sun sun2" ;; c129:l) echo "$LINTED hjb lkm" ;; c129:m|c129:n) echo nkc ;;
     c130:z0) echo "ng et hm mst mlt mpx mpn sok" ;; c130:z1) echo mst ;; c130:z2) echo "mpx mpn" ;; c130:z3) echo mlt ;;
     c130:z4) echo usp ;; c130:z5) echo rlo ;; c130:z6) echo nin ;; c130:z7) echo nkk ;; c130:z8) echo nev ;; c130:za) echo nii ;;
-    c130:zb) echo rty ;; c130:zc) echo rbx ;; c130:zd) echo drv ;; c130:ze) echo dof ;; c130:zf) echo dio ;; c130:zg) echo cfd ;;
+    c130:zb) echo rty ;; c130:zc) echo rbx ;; c130:zd) echo drv ;; c130:zh) echo dty ;; c130:ze) echo dof ;; c130:zf) echo dio ;; c130:zg) echo cfd ;;
     *) echo "?" ;;
   esac; }
 SEL="${FV_C129_CASES:-}"; SELV=" cb cc ga gac gar gb gc gd gdu ge1 ge2 gf glo gsr gg gh "; SELBAD=""   # c133 and c134 read these variants
@@ -840,9 +840,8 @@ ins "$W/rbx/project/$MODEL" 'structure Cha where
 
 /-- a definition of the spec under a name Lean uses -/ def Cha.brecOn.x (n : Nat) : Nat := n'
 # (zd) derived instances: an enum, a structure with a field default, a recursive and a parameterized inductive, each with
-# every deriving handler a spec can use without imports (measured on 4.36: TypeName does not elaborate for the
-# parameterized one). Lean makes definitions without a declaration range under the types (Ec.ofNat for the enum's
-# DecidableEq, ctorIdx, _sizeOf_<n>, Sd.on._default) and under the instances (a derived Inhabited's default): Lean's,
+# every deriving handler a spec can use without imports but TypeName (zh). Lean makes definitions without a
+# declaration range under the types (Ec.ofNat for the enum's DecidableEq, ctorIdx, _sizeOf_<n>, Sd.on._default) and under the instances (a derived Inhabited's default): Lean's,
 # PASS, no CONFIG. Red: through HRZ, a copy with v0.4.2's two arms before this rule (a name without a range under a
 # type accepted only by a list or as a `_` part, under an instance only as Lean's compiler form): CONFIG SM.Ec.ofNat.
 variant drv
@@ -850,23 +849,31 @@ ins "$W/drv/project/$MODEL" 'inductive Ec where
   | red
   | green
   | blue
-  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr, TypeName
+  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr
 
 structure Sd where
   v : Nat
   on : Bool := true
-  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr, TypeName
+  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr
 
 inductive Rd where
   | leaf
   | node : Rd → Rd → Rd
-  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr, TypeName
+  deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr
 
 inductive Pd (α : Type) where
   | none
   | some : α → Pd α
   deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr'
 regen drv
+# (zh) TypeName, the one handler of Init's left out of (zd): Lean implements the instance with an unsafe definition that
+# rests on lcProof, which the kernel never sees. spec_code refuses it, and nothing else in the gate does (v0.4.3 accepted it).
+variant dty
+ins "$W/dty/project/$MODEL" 'inductive Et where
+  | a
+  | b
+  deriving TypeName'
+regen dty
 # (ze) a definition of the spec's own under an enum, named as Lean names the DecidableEq's helper (Fz.ofNat; the enum
 # derives Repr only), and (zf) one under an instance, named as a derived Inhabited's (instIz.default), each read by no
 # generator (through HUR, as (zc)): each has a declaration range outside its parent's, so it is judged, SPEC-MUT-CONFIG.
@@ -1119,7 +1126,7 @@ if s.count(a) == 1 and s.count(b) == 1:
     s = s.replace(b, "        | some a, some b => rangeWithin a b\n        | none, _ => leanForm || (match u with | .str _ x => " + gen + ".contains x || x.startsWith \"_\" | _ => false)   -- c130 (zd) red: v0.4.2's type arm\n")
 open(p, "w").write(s)
 PY
-for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl lkm rty rbx drv dof dio cfd; do seal "$n"; done
+for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx et hm hjb shd nm mfo hj noimp hlp hli hls ga gb gc gd gf glo gsr gh cb cc gar gac ge1 ge2 gg mst mlt usp sok mpx mpn sun sun2 nq ete hw rlo nin nii nkc nkk nev lkl lkm rty rbx drv dty dof dio cfd; do seal "$n"; done
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no working probe timeout' "$HPN/config/pins.env" || { redok=0; redwhy+="$LINENO "; }
@@ -1380,7 +1387,7 @@ for fld in '.challenge_module' '.theorem_names[1]' '.permitted_axioms[0]' '.muta
   done
 done
 if [ $redok = 1 ]; then
-  nlp=0; for fld in '.theorem_names[1]' '.mutation.functions[0]' '.mutation.equivalent[0].proof'; do [ "$(pn "$HNL" "$fld = \"a\\n\"")" = "| | " ] && nlp=$((nlp + 1)); done
+  nlp=0; for fld in '.theorem_names[1]' '.mutation.functions[0]' '.mutation.equivalent[0].proof'; do [ "$(pn "$HNL" "$fld = \"a\\n\"")" = "| | | " ] && nlp=$((nlp + 1)); done
   [ $nlp = 3 ] || r+="(red l2) with \$ for the end of the string, a final newline passed in $nlp of 3 fields (want 3); "
   x=$(gate a "$HCT" linedropped); [ "$(st a spec_sat linedropped)" = ERROR ] && grep -q '^SPEC-SAT-COUNT ' <<< "$(lg a spec_sat linedropped)" \
     && [ "$(st a spec_mutation linedropped)" = ERROR ] && grep -q '^SPEC-MUT-COUNT ' <<< "$(lg a spec_mutation linedropped)" \
@@ -1496,6 +1503,9 @@ x=$(gate rbx "$HUR"); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Cha.brecOn.
 # Lean's under an enum, under an instance: CONFIG not read
 x=$(gate drv); [ "$x" = 0 ] && [ "$(st drv spec_mutation)" = PASS ] && ! grep -q 'SPEC-MUT-CONFIG' <<< "$(lg drv spec_mutation)" \
   || r+="(zd) derived instances: exit=$x spec_mutation=$(st drv spec_mutation) [$(lg drv spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
+x=$(gate dty); [ "$x" = 1 ] && [ "$(jq -r '[.stages | to_entries[] | select(.value != "PASS") | "\(.key) \(.value)"] | join(",")' "$W/dty/run/verdict.json" 2>/dev/null)" = "spec_code FAIL" ] \
+  && [ "$(lg dty spec_code | grep -cE '^SPEC-CODE SM\.Model AXIOM ')" = 1 ] && grep -qE '^SPEC-CODE SM\.Model AXIOM SM\.instImpl\S* rests on \[lcProof\]$' <<< "$(lg dty spec_code)" \
+  || r+="(zh) deriving TypeName: exit=$x spec_code=$(st dty spec_code) [$(lg dty spec_code | grep -m2 AXIOM | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate drv "$HRZ" zdr); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Ec.ofNat is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed' <<< "$(lg drv spec_mutation zdr)" \
   || r+="(red zd) derived instances through v0.4.2's arms: exit=$x [$(lg drv spec_mutation zdr | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate cfd "$ROOT" lint); [ "$x" = 3 ] && grep -qE '^SPEC-LINT [^ ]*SM/Model\.lean:[0-9]+: computed_field$' <<< "$(lg cfd spec_mutation lint)" \
@@ -1644,7 +1654,7 @@ if [ $redok = 1 ]; then
     || r+="(red z8) no lint, a built file rewritten: exit=$x [$(mline nev 'hk_mut[0-9]+')], expected PASS, the one-zero mutant KILLED; "
 fi
 [ $redok = 1 ] || r+="(red) a red patch did not apply: the reds of c130 were not run; "
-finish c130_spec_mutation c130 "$r" "(z6) behind the lint, a macro registered by an initializer: CONFIG for its import of the compiler, (za) and for the initializer alone (red: neither looked for: PASS, a false KILLED); (z7) an unchecked kill: KILLED by the checker, ERROR by the kernel replay (red: no replay: PASS); (z8) red only: a built file rewritten by #eval passes without the lint, which alone closes it; (z9) a replay list one name short: ERROR; (a) PASS, score 3 of 3 killed, the three kills replayed by both kernels; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing (behind the lint), links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved onto another mutant's site: the second of the two BADCOPY, stage FAIL, (z5) two min sites in one structure instance with the fields out of the declaration's order: every mutant KILLED, (z3) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z4) an operator that is no site of the text: SPEC-MUT-CONFIG SITES, stage FAIL; reds: (z0)+(z1) PASS two KILLED without the guard and with an occurrence shared, (z5) two BADCOPY under the k-th occurrence rule, (z3) four KILLED, (z4a) ERROR SITES with the site table off, (z4b) no ERROR with the count off too, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard (one changed line, its diff printed above), and what of them needs no macro through the gate itself: (q2) a BEq instance of higher priority: three BADCOPY, (s2) eta: three SURVIVES and BADCOPY for the recursive structure, (w2) Fin 5 and BitVec 64: four SURVIVES, the spec's own LT: BADCOPY; (zb) recursive, nested and mutual types: PASS; (zc) an unread definition under Cha.brecOn: CONFIG not read; (zd) an enum, a structure, a recursive and a parameterized inductive with every deriving handler a spec can use: PASS, and through v0.4.2's arms before the rule: CONFIG Ec.ofNat; (ze), (zf) an unread definition named as Lean's under an enum (Fz.ofNat), under an instance (instIz.default): CONFIG not read; (zg) a computed field: SPEC-LINT computed_field, the gate ERROR"
+finish c130_spec_mutation c130 "$r" "(z6) behind the lint, a macro registered by an initializer: CONFIG for its import of the compiler, (za) and for the initializer alone (red: neither looked for: PASS, a false KILLED); (z7) an unchecked kill: KILLED by the checker, ERROR by the kernel replay (red: no replay: PASS); (z8) red only: a built file rewritten by #eval passes without the lint, which alone closes it; (z9) a replay list one name short: ERROR; (a) PASS, score 3 of 3 killed, the three kills replayed by both kernels; (b) a kill removed: FAIL SURVIVES; (c) a kill about the unmutated model: FAIL WRONGTYPE; (d) a mutant dropped: FAIL, not the generator's output; (e) an equivalence without a reason: FAIL, with one: PASS EQUIV; red: (b), (d) PASS without the stage; (f) longer literals (+ 10, - 1000, + 1_000, + 1#8, + 1.5) are not the literal 1, red: without the rule they are; (g) no site in a match-arm pattern (\`| n + 1 =>\` at a line start, after with, after fun), and a pipeline line or a comment starting with a bar masks nothing; red: without the pattern mask the patterns are sites; (h) an equivalence with a proof of \`∀ n, mutant n = original n\`: PASS, EQUIV PROVED; (i) a proof with a hypothesis: FAIL EQUIVBAD; (t) an inline instance at the changed operator, (u) one put together from toolchain functions, (v) a literal with another OfNat instance: BADCOPY MUTANT, red: a checker taking any toolchain term reads (t) and (u) KILLED; (w) Fin 5 and BitVec 64 not BADCOPY, a swap to the spec's own instance BADCOPY; (x) toolchain-named modules first on the search path: SPEC-MUT-CONFIG, no verdict, reds: search path kept, reference unchecked, a later import refused; (y) own = not the toolchain's: buildDir changes nothing (behind the lint), links and a lib/lean-evil directory are outside, reds: resolved path alone, string prefix; a budget of one constant: BADCOPY BUDGET; (l2) the gate's name checks refuse a space, a final newline and a non-string in each of seven fields; (l3) a status line missing for one name: ERROR; (m2) the generator refuses an absolute, dotted or linked model file; (j) proofs required, none given: FAIL EQUIVUNPROVED; red: a checker accepting equivalences on their reason passes (i), one not requiring proofs passes (j); (h2) an unsafe def as the proof: EQUIVBAD, not a theorem; (h3) a proof by sorry: EQUIVBAD, axioms; (h4) a proof that does not exist: EQUIVBAD; (b2) an unsafe def as a kill: NOTHEOREM; (k) a spec module named FvMutCheck: three SURVIVES; (l) a name with a space: CONFIG in both stages; (m) a model file outside the tree: CONFIG; (n) a mutant elaborated with the spec's own instance: BADCOPY MUTANT, red: without the mutant check it is KILLED; (o) a challenge without the Mutants import: SPEC-MUT-CONFIG naming both, red: all NOMUTANT; (p) an inline instance as a mutant's only difference: BADCOPY MUTANT, red: KILLED without the mutant check; (q) a swapped BEq instance is a second difference: BADCOPY MUTANT, red: KILLED when every instance is passed over; (r) a matcher entry for a model function changes no verdict (no red: Lean's lookup ignores a name that is not match_<n>; a checker registering every entry reads the same lines); (s) structure eta: the dropped field update is not BADCOPY, an extra field, a projection of another term and a recursive structure are, each with its red; (z0) custom syntax in an own module the mutation module imports (7 variants: macros, a notation): FAIL SPEC-MUT-CONFIG, no mutant judged; a notation only the Challenge imports: PASS; behind the guard (a gate without it): (z1) a change moved onto another mutant's site: the second of the two BADCOPY, stage FAIL, (z5) two min sites in one structure instance with the fields out of the declaration's order: every mutant KILLED, (z3) two literal mutants with one change: BADCOPY, (z2) data named like an auxiliary proof (macro and notation form): BADCOPY; (z4) an operator that is no site of the text: SPEC-MUT-CONFIG SITES, stage FAIL; reds: (z0)+(z1) PASS two KILLED without the guard and with an occurrence shared, (z5) two BADCOPY under the k-th occurrence rule, (z3) four KILLED, (z4a) ERROR SITES with the site table off, (z4b) no ERROR with the count off too, (z2) KILLED with proofs taken by name; (p)-(w) are read through the gate without the guard (one changed line, its diff printed above), and what of them needs no macro through the gate itself: (q2) a BEq instance of higher priority: three BADCOPY, (s2) eta: three SURVIVES and BADCOPY for the recursive structure, (w2) Fin 5 and BitVec 64: four SURVIVES, the spec's own LT: BADCOPY; (zb) recursive, nested and mutual types: PASS; (zc) an unread definition under Cha.brecOn: CONFIG not read; (zd) an enum, a structure, a recursive and a parameterized inductive with every deriving handler a spec can use but TypeName: PASS, and through v0.4.2's arms before the rule: CONFIG Ec.ofNat; (zh) deriving TypeName: spec_code FAIL, its instance rests on lcProof, every other stage PASS; (ze), (zf) an unread definition named as Lean's under an enum (Fz.ofNat), under an instance (instIz.default): CONFIG not read; (zg) a computed field: SPEC-LINT computed_field, the gate ERROR"
 
 # c133: global substitution
 r=""

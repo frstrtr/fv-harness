@@ -157,8 +157,9 @@ your project".
   is refused as evidence (control c178).
 - Refused now, by a new stage `spec_code` on every spec and by the spec lint: a `sorry` or an axiom of the spec's own behind
   anything but a listed theorem or a definition left open for the solution, the attribute `csimp`, and an exported C name
-  that is reserved or that a system library defines (control c179). Run the gate again on specs signed under an earlier
-  version (`CHANGELOG.md`, "Upgrading from v0.4.3").
+  that is reserved or that a system library defines (control c179). A spec that derives `TypeName` is refused too: Lean
+  implements it with an unsafe definition that rests on `lcProof` (control c130). Run the gate again on specs signed under
+  an earlier version (`CHANGELOG.md`, "Upgrading from v0.4.3").
 - Fixed: up to v0.4.3, an unproved `@[csimp]` theorem in a spec could make the fuzz oracle run another function than the
   one the proofs speak about. Only the spec's author can write one, in the locked files that the signer reads; none of the
   shipped specs has one (`CHANGELOG.md`, v0.4.4 "Fixed").
@@ -460,9 +461,11 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   A task whose binding the owner has not signed closes only with a recorded reason (`docs/LANGUAGES.md`). The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
-  - the C names that a spec exports are not compared with the implementation's own: if both define one C function name,
-    the linker may take the oracle's for both, and the campaign would compare the oracle with itself (planned for the next
-    version). A C++ function that is not declared `extern "C"` has no such name;
+  - the C names that a spec exports are not compared with the implementation's own. If both define one C function name,
+    the build can succeed and use one function for both calls, and the campaign would then compare a function with itself
+    and PASS. It can happen with an inline or weak function, with a static library and with shared libraries; only some
+    cases are a link error. Until the next version compares the names, give every export of the spec a prefix that the
+    implementation does not use, such as `fv_`. A C++ function that is not declared `extern "C"` has no such name;
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
     code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);
