@@ -383,7 +383,7 @@ end FvMutCheck
 LEAN
 # (l) a listed theorem whose name is not a plain identifier (a space inside «»).
 # (l2) the gate's own name checks (not_matching, PLAIN_NAME, PLAIN_ID and the two lists of fields, read from
-# gate_inner.sh), on a comparator.json with one value changed at a time: challenge_module, a theorem name, a permitted
+# spec_stages.sh), on a comparator.json with one value changed at a time: challenge_module, a theorem name, a permitted
 # axiom, mutation.namespace, a mutation function, an equivalence's mutant, each as "a b", as "a\n" (a final newline) and
 # as a number, are named as not plain; an equivalence's proof as "a.b" (dotted), "a\n" and a number likewise; the
 # unchanged file gives nothing. Red: with "$" for the end of the string (f1a6ed0) the values with a final newline pass.
@@ -964,19 +964,19 @@ HLN="$W/h-no-lint"; HLM="$W/h-no-import-check"; HLR="$W/h-no-replay"; HLI2="$W/h
 HNA="$W/h-replay-no-added-names"; HAX="$W/h-replay-adds-a-spec-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
 for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
-sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/gate_inner.sh"
-sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/gate_inner.sh"
+sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/spec_stages.sh"
+sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/spec_stages.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
 sed -i 's/^FV_SAT_PROBE_TIMEOUT=900$/FV_SAT_PROBE_TIMEOUT=15   # c129 (j): a short probe timeout/' "$HPT/config/pins.env"
 sed -i 's/^FV_SAT_PROBE_TIMEOUT=900$/FV_SAT_PROBE_TIMEOUT=100000   # c129 red: no working probe timeout/' "$HPN/config/pins.env"
-python3 -I -B - "$HPX/scripts/gate_inner.sh" <<'PY'
+python3 -I -B - "$HPX/scripts/spec_stages.sh" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 a = '    else\n      probe_why=$(jq -r'
 b = '    elif false; then   # c129 red: any probe output accepted\n      probe_why=$(jq -r'
 if s.count(a) == 1: open(p, "w").write(s.replace(a, b))
 PY
 for h in "$HG" "$HGC"; do sed -i 's/^        cl = callers(src, allf, fn)$/        cl = []   # c133 red: no callers/' "$h/scripts/spec_mutate.py"; done
-python3 -I -B - "$HC/scripts/gate_inner.sh" <<'PY'
+python3 -I -B - "$HC/scripts/spec_stages.sh" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read()
 a = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; exit 4'
 b = 'echo "SPEC-MUT-CONFIG model function $f has $n mutation site(s) but is not in mutation.functions"; : c134 red'
@@ -1016,11 +1016,11 @@ sed -i 's|^def reachBudget : Nat := 200000$|def reachBudget : Nat := 1   -- c133
 sed -i 's/^    let base := ofExpr ci.type ++ (val.map ofExpr).getD \[\]$/    let base := (val.map ofExpr).getD []   -- c133 red: types not read/' "$HVO/prover/FvMutCheck.lean"
 sed -i 's/^        IO.println line$/        if !(line.splitOn " ").contains "SM.bump_mut2" then IO.println line   -- c130 red: one status line not printed/' "$HCT/prover/FvMutCheck.lean"
 sed -i 's/^    IO.println line$/    if !(line.splitOn " ").contains "SM.bump_grows" then IO.println line   -- c129 red: one status line not printed/' "$HCT/prover/FvSpecCheck.lean"
-sed -i 's/^\(PLAIN_NAME=.*\)\\\\z"$/\1\\$"   # c130 red: $ for the end/; s/^\(PLAIN_ID=.*\)\\\\z"\(.*\)$/\1\\$"   # c130 red: $ for the end/' "$HNL/scripts/gate_inner.sh"
+sed -i 's/^\(PLAIN_NAME=.*\)\\\\z"$/\1\\$"   # c130 red: $ for the end/; s/^\(PLAIN_ID=.*\)\\\\z"\(.*\)$/\1\\$"   # c130 red: $ for the end/' "$HNL/scripts/spec_stages.sh"
 # Every copy is without the spec lint (many of the variants hold what it refuses); HDN and HLL keep it. HLL has the
 # lint where it first was, in the spec stages only, after the builds.
 sed -i 's/^if ! spec_lint > "\$RUN\/stages\/spec_lint.log" 2>&1; then$/if false; then   # c129 red: the lint only in the spec stages/' "$HLL/scripts/gate_inner.sh"
-for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || sed -i 's/^  python3 -I -B "\$HERE\/spec_lint.py" "\$RUN\/trusted"$/  :   # c129: no spec lint/' "$h/scripts/gate_inner.sh"; done
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || sed -i 's/^  python3 -I -B "\$HERE\/spec_lint.py" "\$RUN\/trusted"$/  :   # c129: no spec lint/' "$h/scripts/spec_stages.sh"; done
 # HLM, and the two reds behind it: no refusal of an own module that imports the compiler.
 # The checker-alone cases of c130 (x), (y) and the red of (r) read nx's run, whose model imports Lean (it needs
 # run_cmd): they are behind the import refusal too, so their red copies lack its line as HLM does, and ckrun and
@@ -1029,13 +1029,13 @@ for h in "$HLM" "$HLR" "$HLI2" "$HSP" "$HPC" "$HRP" "$HSX" "$HLI" "$HMX"; do
   sed -i 's/^        if compilerImport then$/        if false then   -- c129 red: compiler imports not looked for/' "$h/prover/FvMutCheck.lean" "$h/prover/FvSpecCheck.lean"
 done
 # (red k) is behind the replay as well: the replay refuses a companion that is no theorem of the export.
-sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HNT/scripts/gate_inner.sh"
-sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HLR/scripts/gate_inner.sh"
+sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HNT/scripts/spec_stages.sh"
+sed -i 's/^spec_replay() {$/spec_replay() {\n  echo "SPEC-REPLAY OK (c129 red: no replay)"; return 0/' "$HLR/scripts/spec_stages.sh"
 sed -i 's/^  if inits > 0 then$/  if false then   -- c130 red: initializers not looked for/' "$HLI2/prover/FvMutCheck.lean"
-sed -i 's/^    spec_replay spec_mutation "\$SM\/replay.txt"/    sed -i 1d "$SM\/replay.txt"   # c130 red: a name dropped\n    spec_replay spec_mutation "$SM\/replay.txt"/' "$HDN/scripts/gate_inner.sh"
+sed -i 's/^    spec_replay spec_mutation "\$SM\/replay.txt"/    sed -i 1d "$SM\/replay.txt"   # c130 red: a name dropped\n    spec_replay spec_mutation "$SM\/replay.txt"/' "$HDN/scripts/spec_stages.sh"
 # c133 (red p): the replay without its added names; (q): a spec constant among them (the wiring of the Init check).
-sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED=""   # c133 red: no added names/' "$HNA/scripts/gate_inner.sh"
-sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod SM.bump"   # c133 (q): a spec constant among the added names/' "$HAX/scripts/gate_inner.sh"
+sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED=""   # c133 red: no added names/' "$HNA/scripts/spec_stages.sh"
+sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod"$/REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mod SM.bump"   # c133 (q): a spec constant among the added names/' "$HAX/scripts/spec_stages.sh"
 # The syntax guard is ahead of every check on the mutants, so the variants whose hijack is a macro (ng, et, hm, mst,
 # mlt, mpx, mpn) read SPEC-MUT-CONFIG through the gate itself ((z0)). The checks behind the guard are still controlled:
 # through HNG, the gate without the guard alone, and their reds through copies that lack the guard as well. The eta
@@ -1045,10 +1045,10 @@ for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do
 done
 # HNG must be the harness under test with the guard's one line changed and nothing else: its diff is printed here
 # (lines "info ...", not result lines), with both files' sha256.
-ldiff=$(diff -u "$ROOT/scripts/gate_inner.sh" "$HLN/scripts/gate_inner.sh" | tail -n +3); lother=$(diff -rq -x logs "$ROOT" "$HLN" 2>&1 | grep -v '/scripts/gate_inner.sh differ$' | head -5)
+ldiff=$(diff -u "$ROOT/scripts/spec_stages.sh" "$HLN/scripts/spec_stages.sh" | tail -n +3); lother=$(diff -rq -x logs "$ROOT" "$HLN" 2>&1 | grep -v '/scripts/spec_stages.sh differ$' | head -5)
 lwhy=""; { [ "$(grep -c '^@@' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^-' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^+' <<< "$ldiff")" = 1 ] && [ -z "$lother" ]; } \
   || lwhy="(l) the gate copy without the lint is not the harness with that one line changed: $(grep -c '^@@' <<< "$ldiff") hunk(s) [$(tr '\n' ' ' <<< "$lother" | cut -c1-200)]; "
-echo "info c129 the gate copy without the spec lint (HLN): scripts/gate_inner.sh sha256 $(sha256sum < "$HLN/scripts/gate_inner.sh" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/scripts/gate_inner.sh" | cut -c1-64); every other file equal: $([ -z "$lother" ] && echo yes || echo NO); the diff:"
+echo "info c129 the gate copy without the spec lint (HLN): scripts/spec_stages.sh sha256 $(sha256sum < "$HLN/scripts/spec_stages.sh" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/scripts/spec_stages.sh" | cut -c1-64); every other file equal: $([ -z "$lother" ] && echo yes || echo NO); the diff:"
 sed 's/^/info | /' <<< "$ldiff"
 # HNG against HLN (both without the lint):
 gdiff=$(diff -u "$HLN/prover/FvMutCheck.lean" "$HNG/prover/FvMutCheck.lean" | tail -n +3); gother=$(diff -rq -x logs "$HLN" "$HNG" 2>&1 | grep -v '/prover/FvMutCheck.lean differ$' | head -5)
@@ -1067,7 +1067,7 @@ sed -i 's/^        if occ == 0 then return some s!"MUTANT {mt} has its {pid} cha
 sed -i 's/^        if ← proofConst n then prf := prf.insert n$/        prf := prf.insert n   -- c130 red: a proof by its name alone/' "$HPN2/prover/FvMutCheck.lean"
 sed -i 's/^    unless isThm do return s!"SPEC-SAT {n} NOTHEOREM {satN}{tr}"$/    -- c129 red: any constant taken for the companion/' "$HNT/prover/FvSpecCheck.lean"
 redwhy=""; redok=1; grep -q 'c130 red: one status line not printed' "$HCT/prover/FvMutCheck.lean" && grep -q 'c129 red: one status line not printed' "$HCT/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }
-[ "$(grep -c 'c130 red: \$ for the end' "$HNL/scripts/gate_inner.sh")" = 2 ] || { redok=0; redwhy+="$LINENO "; }
+[ "$(grep -c 'c130 red: \$ for the end' "$HNL/scripts/spec_stages.sh")" = 2 ] || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c133 red: types not read' "$HVO/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: judged by the resolved path alone' "$HRP/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: string prefix' "$HSX/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c133: a budget of one constant' "$HBG/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: any toolchain term taken as the instance' "$HTI/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the search path kept' "$HSP/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: an import after the reference import' "$HLI/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: the reference environment unchecked' "$HPC/prover/FvMutCheck.lean" && grep -q '^    unless true do$' "$HPC/prover/FvMutCheck.lean" && grep -q '^  unless true do$' "$HPC/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
@@ -1084,14 +1084,14 @@ for h in "$HTA" "$HTB"; do grep -q 'c130 red: no site table' "$h/prover/FvMutChe
 grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c130 red: literal places not compared' "$HNO/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: a proof by its name alone' "$HPN2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 red: any constant taken for the companion' "$HNT/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }
-for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || grep -q 'c129: no spec lint' "$h/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; done
+for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || grep -q 'c129: no spec lint' "$h/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }; done
 grep -q 'c129 red: the lint only in the spec stages' "$HLL/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
 for h in "$HLM" "$HLR" "$HLI2" "$HSP" "$HPC" "$HRP" "$HSX" "$HLI" "$HMX"; do grep -q 'c129 red: compiler imports not looked for' "$h/prover/FvMutCheck.lean" && grep -q 'c129 red: compiler imports not looked for' "$h/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
-grep -q 'c129 red: no replay' "$HLR/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no replay' "$HNT/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: initializers not looked for' "$HLI2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c130 red: a name dropped' "$HDN/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c129 red: no replay' "$HLR/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no replay' "$HNT/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: initializers not looked for' "$HLI2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c130 red: a name dropped' "$HDN/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }
 mkdir -p "$W/in-red"; sed 's/^  unless m.getRoot == `Init do return .*$/  -- c133 red: the module'"'"'s root not checked/; s/^  unless ← inToolchain lib rootR (← findOLean m) do$/  unless true do   -- c133 red: the module'"'"'s file not checked/' "$ROOT/prover/FvInitNames.lean" > "$W/in-red/FvInitNames.lean"
 [ "$(grep -c 'c133 red: the module.s \(root\|file\) not checked' "$W/in-red/FvInitNames.lean")" = 2 ] || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c133 red: no added names' "$HNA/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c133 (q): a spec constant among the added names' "$HAX/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c133 red: no added names' "$HNA/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c133 (q): a spec constant among the added names' "$HAX/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }
 # Variants whose mutants come from a red generator, sealed with that output (the gate compares the file with its own
 # generator's output, so each is gated through the harness that made it).
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
@@ -1123,13 +1123,13 @@ for n in a b c d e f g pfg phg mb mc md me mf eqp eqh eqr equ eqs eqm ku ng nx e
 shred_key; trap - EXIT
 grep -q 'c129 red: runtime exceptions not caught' "$HT/prover/FvSatProbe.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 (j): a short probe timeout' "$HPT/config/pins.env" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c129 red: no working probe timeout' "$HPN/config/pins.env" || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c129 red: any probe output accepted' "$HPX/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
-for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; [ "$(grep -c ': c134 red' "$HC/scripts/gate_inner.sh")" = 3 ] || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c129 red: spec_sat removed' "$HS/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c129 red: any probe output accepted' "$HPX/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }
+for h in "$HG" "$HGC"; do grep -q 'c133 red: no callers' "$h/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c133 red: no copy check' "$HG/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; [ "$(grep -c ': c134 red' "$HC/scripts/spec_stages.sh")" = 3 ] || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c129 red: spec_sat removed' "$HS/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }
 # HRZ: patched (both arms), or a tree from before the rule whose checker has v0.4.2's arms already (a red run on it)
 { [ "$(grep -c 'c130 (zd) red: v0.4.2' "$HRZ/prover/FvMutCheck.lean")" = 2 ] \
   || { ! grep -q 'sameModule q' "$HRZ/prover/FvMutCheck.lean" && grep -q '| none, _ => leanForm || genName$' "$HRZ/prover/FvMutCheck.lean"; }; } || { redok=0; redwhy+="$LINENO "; }
-grep -q "c130 (zc): v0.4.1's head" "$HUR/scripts/spec_mutate.py" && grep -q 'c130 (zc): unread defs not refused' "$HUR/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/gate_inner.sh" || { redok=0; redwhy+="$LINENO "; }
+grep -q "c130 (zc): v0.4.1's head" "$HUR/scripts/spec_mutate.py" && grep -q 'c130 (zc): unread defs not refused' "$HUR/scripts/spec_mutate.py" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: spec_mutation removed' "$HM/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }
 # A red patch that did not apply is a setup failure of this control: ERROR for every control of this file, never WRONG.
 if [ $redok != 1 ]; then
   for c in c129_spec_sat c130_spec_mutation c133_spec_mutation_global c134_spec_mutation_coverage; do
@@ -1361,7 +1361,7 @@ if [ $redok = 1 ]; then
 fi
 # (l2) the gate's name checks, called as the gate calls them
 pn() { # pn HARNESS JQ-EDIT: the values the gate's three name checks print for the control spec's comparator.json after JQ-EDIT
-  local g="$1/scripts/gate_inner.sh" f="$W/pn.json" e1 e2 e3
+  local g="$1/scripts/spec_stages.sh" f="$W/pn.json" e1 e2 e3
   jq '.mutation.equivalent = [{"mutant": "bump_mut1", "reason": "c130 (l2) a placeholder", "proof": "equiv_x"}]' "$SP/comparator.json" | jq "$2" > "$f" || { echo "jq failed"; return; }
   e1=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*permitted_axioms\)')\$/\1/p" "$g"); e2=$(sed -n "s/^    bad=\$(plain_names \"\$cfg\" '\(.*mutation.namespace.*\)')\$/\1/p" "$g")
   e3=$(sed -n "s/^    bad=\$(not_matching \"\$cfg\" \"\$PLAIN_ID\" '\(.*\)')\$/\1/p" "$g")

@@ -257,6 +257,7 @@ before this repository's single root commit.
 | `config/pins.env` | Toolchain and checker pins, CPU caps, axiom policy |
 | `scripts/verify_proof.sh` | The gate (Module 4). Exit 0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR |
 | `scripts/gate_inner.sh` | Audit stages; runs inside a fresh network namespace |
+| `scripts/spec_stages.sh` | The two spec stages of the audit (spec_sat, spec_mutation) and their helpers; sourced by `gate_inner.sh` |
 | `scripts/spec_lock.sh` | SPEC_LOCK: SHA-256 manifest of every trusted file |
 | `scripts/solution_lint.sh` | Policy lint over `spec/solution/` (defence in depth) |
 | `scripts/synth_sandbox.sh` | bwrap jail for synthesis-side tools: only `spec/solution/` and `.lake/` writable |
