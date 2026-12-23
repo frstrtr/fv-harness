@@ -12,15 +12,23 @@ So every module of the locked tree is imported here, each on its own, and of eac
   the one shape Lean accepts for csimp (`@f = @g` between two constants: Lean.Compiler.CSimp, isConstantReplacement?)
   must be safe and rest on permitted axioms only, tagged or not. A listed theorem is exempt from this second rule: its
   proof is the solution's, which the gate judges.
-- SORRY: every theorem but the listed ones is free of `sorryAx`.
+- SORRY, AXIOM: every constant but the listed theorems, of whatever kind, rests on permitted axioms only. A definition
+  or an instance over an axiom or a `sorry` is compiled into the oracle as well, and no other stage reads it.
+- EXPORT: every C name that a declaration is exported under (`@[export c]`), for the gate to compare with the names
+  that the fuzzer's other parts define.
+- OPAQUE, information only: a constant whose compiled code the kernel does not see (`opaque`, `partial`, `unsafe`). The
+  oracle runs it, and no theorem can say what it returns.
 A listed theorem is the one that the Challenge has under that name, in the module that declares it there: a module that
 the Challenge does not import can declare the same name for another statement, and is exempt from nothing.
 
 Output, parsed by the gate:
   SPEC-CODE <module> CSIMP <name> <why>
   SPEC-CODE <module> SORRY <name>
-  SPEC-CODE <module> OK|FINDINGS <theorems> theorem(s), <entries> csimp
-and a last line "SPEC-CODE-DONE <modules>". Any CSIMP or SORRY line is a FAIL.
+  SPEC-CODE <module> AXIOM <name> rests on <axioms>
+  SPEC-CODE <module> EXPORT <C name> <name>
+  SPEC-CODE <module> OPAQUE <name>
+  SPEC-CODE <module> OK|FINDINGS <constants> constant(s), <theorems> theorem(s), <entries> csimp
+and a last line "SPEC-CODE-DONE <modules>". Any CSIMP, SORRY or AXIOM line is a FAIL.
 
 Run as `lean --run FvCodeCheck.lean ARGS.json`: as for FvSpecCheck, the checker is elaborated against the toolchain
 alone and imports the spec's modules at run time (FV_CHALLENGE_PATH), so nothing of the spec runs here.
@@ -88,15 +96,25 @@ def checkModule (env : Environment) (m : Name) (listed permitted : NameSet) : Op
   for ci in own do
     if csimpShape ci.type && !seen.contains ci.name && !listed.contains ci.name then
       if let some w := why ci.name then out := out.push s!"SPEC-CODE {m} CSIMP {ci.name} {w}"
-  let thms := own.filterMap fun
-    | .thmInfo t => if listed.contains t.name then none else some t.name
-    | _ => none
+  let names := (own.map (·.name)).filter (!listed.contains ·)
   -- all together first: one walk over what they share
-  if (axiomsOf env thms).contains ``sorryAx then
-    for t in thms do
-      if (axiomsOf env #[t]).contains ``sorryAx then out := out.push s!"SPEC-CODE {m} SORRY {t}"
+  unless (axiomsOf env names).all permitted.contains do
+    for n in names do
+      let bad := (axiomsOf env #[n]).filter (!permitted.contains ·)
+      if bad.contains ``sorryAx then out := out.push s!"SPEC-CODE {m} SORRY {n}"
+      else unless bad.isEmpty do out := out.push s!"SPEC-CODE {m} AXIOM {n} rests on {bad.toList}"
   let word := if out.isEmpty then "OK" else "FINDINGS"
-  return out.push s!"SPEC-CODE {m} {word} {thms.size} theorem(s), {entries.size} csimp"
+  for (n, c) in exportAttr.ext.getModuleEntries env i do
+    out := out.push s!"SPEC-CODE {m} EXPORT {c} {n}"
+  for ci in own do
+    -- but not Lean's own unsafe twin of a definition that the kernel has (`f._unsafe_rec` of a recursive f, `f._impl`)
+    let twin := (ci.isUnsafe || ci.isPartial) && match ci.name with
+      | .str p "_unsafe_rec" | .str p "_impl" => env.contains p
+      | _ => false
+    if (ci.isUnsafe || ci.isPartial || ci matches .opaqueInfo _) && !twin then
+      out := out.push s!"SPEC-CODE {m} OPAQUE {ci.name}"
+  let thms := own.filter fun | .thmInfo _ => true | _ => false
+  return out.push s!"SPEC-CODE {m} {word} {names.size} constant(s), {thms.size} theorem(s), {entries.size} csimp"
 
 def run (path : String) : IO UInt32 := do
   let a : Args ← IO.ofExcept ((Json.parse (← IO.FS.readFile path)).bind fromJson?)

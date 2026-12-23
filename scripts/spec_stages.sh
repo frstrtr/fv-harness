@@ -385,6 +385,21 @@ fi
 # imports: every csimp theorem rests on permitted axioms only, and every theorem but the listed ones is free of sorryAx.
 # Not opt-in: it asks nothing of comparator.json that a lock could lack. A .lean file that no library reaches is listed
 # (SPEC-CODE-UNBUILT): Lake compiles it into nothing.
+# linked_names: the names that the libraries linked beside the oracle define, one per line: Lean's shared libraries, and
+# the host's libc, libm, libstdc++ and libgcc. A library that is not found, or that nm cannot read, is a failure.
+linked_names() {
+  local l d f libs=("$LEAN_TC"/lib/lean/*.so)
+  for l in libc.so.6 libm.so.6 libstdc++.so.6 libgcc_s.so.1; do
+    f=""; for d in /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/lib64 /lib64; do [ -e "$d/$l" ] && { f=$d/$l; break; }; done
+    [ -n "$f" ] || { echo "SPEC-CODE-LINKED $l is not found on this host" >&2; return 1; }
+    libs+=("$f")
+  done
+  for l in "${libs[@]}"; do
+    nm -D --defined-only -- "$l" > "$RUN/spec_code/nm.txt" 2> "$RUN/spec_code/nm.err" || { echo "SPEC-CODE-LINKED nm cannot read $l" >&2; return 1; }
+    awk '{ sub(/@.*/, "", $NF); print $NF }' "$RUN/spec_code/nm.txt"
+  done | LC_ALL=C sort -u
+  [ "${PIPESTATUS[*]}" = "0 0" ]
+}
 spec_code_stage() {
   local SC="$RUN/spec_code" rc n
   check_trees spec_code trusted:1
@@ -431,7 +446,22 @@ PY_END
     cp "$HERE/../prover/FvCodeCheck.lean" "$SC/FvCodeCheck.lean"
     jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), challenge: .challenge_module, listed: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
     sbx --ro "$RUN/trusted" --ro "$SC" --chdir "$SC" --env FV_CHALLENGE_PATH "$lp" -- \
-      "$LEAN_TC/bin/lean" --run FvCodeCheck.lean "$SC/args.json"
+      "$LEAN_TC/bin/lean" --run FvCodeCheck.lean "$SC/args.json" > "$SC/check.log" 2>&1; rc=$?
+    cat "$SC/check.log"; [ $rc -eq 0 ] || exit 3
+    # the exported C names, against the lint's rule and against what the fuzzer links beside the oracle
+    linked_names > "$SC/linked.txt" || exit 3
+    python3 -I -B - "$HERE/spec_lint.py" "$SC/check.log" "$SC/linked.txt" <<'PY_END' || exit 3
+import importlib.util, sys
+sp = importlib.util.spec_from_file_location("spec_lint", sys.argv[1]); lint = importlib.util.module_from_spec(sp); sp.loader.exec_module(lint)
+taken = set(open(sys.argv[3], encoding="utf-8").read().split()); n = 0
+for l in open(sys.argv[2], encoding="utf-8"):
+    f = l.rstrip("\n").split(" ", 4)
+    if len(f) < 5 or f[0] != "SPEC-CODE" or f[2] != "EXPORT": continue
+    n += 1
+    why = lint.export_refused(f[3]) or ("a library that the fuzzer links defines it" if f[3] in taken else None)
+    if why: print(f"SPEC-CODE {f[1]} EXPORT-TAKEN {f[3]} {f[4]}: {why}")
+print(f"SPEC-CODE-EXPORTS {n} exported, compared with {len(taken)} names of the linked libraries")
+PY_END
   ) > "$RUN/stages/spec_code.log" 2>&1
   rc=$?
   n=$(grep -c . "$SC/modules.txt" 2>/dev/null)
@@ -440,6 +470,6 @@ PY_END
   # one status line per compiled module, no more and no fewer
   elif ! cmp -s "$SC/modules.txt" <(awk '$1 == "SPEC-CODE" && ($3 == "OK" || $3 == "FINDINGS") { print $2 }' "$RUN/stages/spec_code.log" | LC_ALL=C sort); then
     echo "SPEC-CODE-COUNT the status lines are not one per compiled module" >> "$RUN/stages/spec_code.log"; stage_set spec_code ERROR
-  elif grep -qE '^SPEC-CODE [^ ]+ (CSIMP|SORRY|FINDINGS) ' "$RUN/stages/spec_code.log"; then stage_set spec_code FAIL
+  elif grep -qE '^SPEC-CODE [^ ]+ (CSIMP|SORRY|AXIOM|EXPORT-TAKEN|FINDINGS) ' "$RUN/stages/spec_code.log"; then stage_set spec_code FAIL
   else stage_set spec_code PASS; fi
 }

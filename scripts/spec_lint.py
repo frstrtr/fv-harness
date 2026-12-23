@@ -14,6 +14,12 @@ comments:
   implemented_by extern unsafe
   csimp                            it makes the compiled oracle run another function than the one the proofs speak about
                                    (the gate's stage spec_code checks what such a theorem rests on; refused here for now)
+  @[export NAME] of a reserved NAME  a C name that another part of the fuzzer defines or may define: the oracle would run
+                                   in its place, or the reverse. Refused: what is no plain C identifier; lean_*, l_*,
+                                   initialize_* and _* (the Lean runtime and what Lean compiles, the C and C++
+                                   runtimes); LLVMFuzzer*, main, fv_bytes_*, fv_oracle_init, fv_classify_build_marker
+                                   (libFuzzer and the harness). The gate's stage spec_code reads the names from the
+                                   compiled modules and also refuses each one that the linked libraries define.
   computed_field                   a field computed by the author's function under a type, with no `def` the
                                    mutation generator reads: its logic would be neither mutated nor listed
   syntax macro macro_rules elab elab_rules notation infix infixl infixr prefix postfix declare_syntax_cat
@@ -83,7 +89,22 @@ def lint(path, rel):
         for rx, what in RULES:
             m = rx.search(code)
             if m: found.append((no, what or m.group(1)))
+        for at in re.finditer(r"(?:@\[|attribute\s*\[)([^\]]*)", code):
+            for name in re.findall(r"(?<![\w.'])export\s+([^\s,\]]+)", at.group(1)):
+                if export_refused(name): found.append((no, f"export {name[:60]}: {export_refused(name)}"))
     return sorted(found)
+
+
+EXPORT_PREFIXES = ("lean_", "l_", "initialize_", "_", "LLVMFuzzer", "fv_bytes_")
+EXPORT_NAMES = ("main", "fv_oracle_init", "fv_classify_build_marker")
+
+
+def export_refused(name):
+    """Why a C name may not be exported by a spec, or None (also used by the gate's stage spec_code)."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name): return "no plain C identifier"
+    p = next((p for p in EXPORT_PREFIXES if name.startswith(p)), None)
+    if p: return f"names with {p} belong to the Lean, C or C++ runtime, to libFuzzer or to the harness"
+    return "a name of libFuzzer's or the harness's own" if name in EXPORT_NAMES else None
 
 
 ROOTS = set()
