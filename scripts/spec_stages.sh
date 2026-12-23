@@ -382,16 +382,16 @@ fi
 # A csimp theorem makes the compiler call another function than the one the proofs speak about; one proved by sorry, or
 # taken as an axiom, makes the fuzzer compare the implementation with a function nothing is proved about. So every
 # module that Lake compiles from the locked tree is read (prover/FvCodeCheck.lean), the oracle's too, which no Challenge
-# imports: every csimp theorem rests on permitted axioms only, and every theorem but the listed ones is free of sorryAx.
+# imports: every csimp theorem, and every constant but the listed theorems, rests on permitted axioms only.
 # Not opt-in: it asks nothing of comparator.json that a lock could lack. A .lean file that no library reaches is listed
 # (SPEC-CODE-UNBUILT): Lake compiles it into nothing.
 # linked_names: the names that the libraries linked beside the oracle define, one per line: Lean's shared libraries, and
-# the host's libc, libm, libstdc++ and libgcc. A library that is not found, or that nm cannot read, is a failure.
+# the host's libc, libm, libstdc++ and libgcc, where the compiler that links the fuzzer finds them (any architecture).
+# A library that it does not find, or that nm cannot read, is a failure.
 linked_names() {
-  local l d f libs=("$LEAN_TC"/lib/lean/*.so)
+  local l f libs=("$LEAN_TC"/lib/lean/*.so)
   for l in libc.so.6 libm.so.6 libstdc++.so.6 libgcc_s.so.1; do
-    f=""; for d in /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/lib64 /lib64; do [ -e "$d/$l" ] && { f=$d/$l; break; }; done
-    [ -n "$f" ] || { echo "SPEC-CODE-LINKED $l is not found on this host" >&2; return 1; }
+    f=$(clang++ -print-file-name="$l") && [[ $f == /* ]] && [ -e "$f" ] || { echo "SPEC-CODE-LINKED clang++ finds no $l on this host" >&2; return 1; }
     libs+=("$f")
   done
   for l in "${libs[@]}"; do
@@ -406,7 +406,7 @@ spec_code_stage() {
   mkdir -p "$SC"
   (   # a subshell, as for spec_sat
     spec_lint || exit 3
-    bad=$(plain_names "$cfg" '.theorem_names, .permitted_axioms, .challenge_module')
+    bad=$(plain_names "$cfg" '.theorem_names, (.definition_names // []), .permitted_axioms, .challenge_module')
     [ -z "$bad" ] || { echo "SPEC-CODE-CONFIG names that are not plain Lean identifiers: $(paste -sd' ' <<< "$bad")"; exit 4; }
     # the libraries but the solution's ("@/NAME": of this package), and the modules each must yield (its roots)
     python3 -I -B - "$RUN/trusted/lakefile.toml" "$FV_SOLUTION_REL" "$SC" <<'PY_END' || exit 4
@@ -444,7 +444,7 @@ PY_END
     done
     lp=$(sbx --ro "$RUN/trusted" --chdir "$RUN/trusted" -- "$LAKE" env printenv LEAN_PATH) || exit 3
     cp "$HERE/../prover/FvCodeCheck.lean" "$SC/FvCodeCheck.lean"
-    jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), challenge: .challenge_module, listed: .theorem_names, permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
+    jq --rawfile m "$SC/modules.txt" '{modules: ($m | split("\n") | map(select(. != ""))), challenge: .challenge_module, listed: .theorem_names, open_: (.definition_names // []), permitted: .permitted_axioms}' "$cfg" > "$SC/args.json"
     sbx --ro "$RUN/trusted" --ro "$SC" --chdir "$SC" --env FV_CHALLENGE_PATH "$lp" -- \
       "$LEAN_TC/bin/lean" --run FvCodeCheck.lean "$SC/args.json" > "$SC/check.log" 2>&1; rc=$?
     cat "$SC/check.log"; [ $rc -eq 0 ] || exit 3
@@ -456,7 +456,8 @@ sp = importlib.util.spec_from_file_location("spec_lint", sys.argv[1]); lint = im
 taken = set(open(sys.argv[3], encoding="utf-8").read().split()); n = 0
 for l in open(sys.argv[2], encoding="utf-8"):
     f = l.rstrip("\n").split(" ", 4)
-    if len(f) < 5 or f[0] != "SPEC-CODE" or f[2] != "EXPORT": continue
+    if len(f) < 3 or f[0] != "SPEC-CODE" or f[2] != "EXPORT": continue
+    f += [""] * (5 - len(f))   # a line cut short by an odd name: no name, so refused
     n += 1
     why = lint.export_refused(f[3]) or ("a library that the fuzzer links defines it" if f[3] in taken else None)
     if why: print(f"SPEC-CODE {f[1]} EXPORT-TAKEN {f[3]} {f[4]}: {why}")

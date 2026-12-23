@@ -16,14 +16,20 @@
 #   what else is compiled: (u) a definition by sorry: SORRY; (v) a computable definition over an axiom about its bound:
 #   AXIOM for both; (w) a partial and an opaque definition: PASS, each listed OPAQUE, Lean's own helpers not; C names:
 #   (x) an export that the host's libc defines, (y) one that starts with lean_, (z) fv_oracle_init and main: EXPORT-TAKEN,
-#   and the lint alone refuses (y) and (z);
+#   and the lint alone refuses (y) and (z); (aa) a compiler that finds no libc: ERROR, never a shorter comparison;
+#   (ab) @[simp] on a listed inequality, from which Lean makes a constant that rests on it: PASS; (ac) a definition left
+#   open (definition_names): PASS; (ad) an exported function that rests on it: SORRY for the function alone; (ae) its name
+#   by sorry in the oracle's module as well, which the Challenge does not import: SORRY; (af) `def main`: EXPORT-TAKEN;
+#   the lint alone: a name with _unsafe_rec, «_impl» or _override, and lean_x exported in a list over two lines: refused;
 #   through the gate, signed with an ephemeral key: (n) the fixture: PASS; (o) case (a) without the lint's csimp rule:
 #   exit 1, spec_code FAIL and no other stage; (p) case (a): exit 3, the spec lint's csimp finding, nothing built.
 # Reds, on copies of the harness: (r1) no rule on the statement's shape: (h) PASS; (r2) no read of the csimp table:
 # (j) PASS; (r3) no rule on the axioms of every constant:
 # (k), (u), (v) PASS; (r4) only the Challenge's module and its imports read: (i) PASS; (r5) a gate
 # that does not count the stage: (o) exits 0; (r6) a listed name exempt in every module: (q), (s) PASS; (r7) exports not compared with
-# the libraries: (x) PASS; (r8) no reserved names: (y), (z) PASS. Prints one line "c179_csimp_oracle OK|WRONG|ERROR ...".
+# the libraries: (x) PASS; (r8) no reserved names: (y), (z) PASS; (r9) the walk
+# goes into listed theorems: (ab) FAIL; (r10) it stops at an open definition: (ad) PASS; (r11) an open definition's name
+# exempt in every module: (ae) PASS; (r12) no rule on the compiler's names: the lint is silent. Prints one line "c179_csimp_oracle OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${1:?usage: c179_csimp_oracle.sh OUTDIR}"
@@ -79,6 +85,15 @@ v x; edit "$W/x/project/$O" end - '@[export memcpy] def cpy (a : UInt64) : UInt6
 v y; edit "$W/y/project/$O" end - '@[export lean_fv_c179] def own (a : UInt64) : UInt64 := a'
 v z; edit "$W/z/project/$O" end - '@[export fv_oracle_init] def ini (a : UInt64) : UInt64 := a'$'\n''def mn (a : UInt64) : UInt64 := a'$'\n''attribute [export main] mn'
 
+v ab; sed -i 's/^theorem \(transfer_source_le\)/@[simp] theorem \1/' "$W/ab/project/$CH/Challenge.lean"; grep -q '^@\[simp\] theorem transfer_source_le' "$W/ab/project/$CH/Challenge.lean" || err "(ab)"
+model ac 'def large : Nat := sorry'
+opened() { jq '.definition_names = ["FV.large"]' "$W/$1/project/comparator.json" > "$W/$1/c.json" && mv "$W/$1/c.json" "$W/$1/project/comparator.json" || err "opening ($1)"; }
+opened ac
+model ad 'def large : Nat := sorry'; opened ad; edit "$W/ad/project/$O" end - '@[export fv_c179_big] def big (a : UInt64) : UInt64 := a + large.toUInt64'
+v ae; opened ae; edit "$W/ae/project/$CH/Challenge.lean" end - 'def large : Nat := sorry'; edit "$W/ae/project/$O" end - 'def large : Nat := sorry'
+v af; printf '\ndef main : IO Unit := pure ()\n' >> "$W/af/project/$O"
+v ag; edit "$W/ag/project/$O" end - 'def f1._unsafe_rec (x : Nat) : Nat := x'$'\n''def f2.«_impl» (x : Nat) : Nat := x'$'\n''def f3._override (x : Nat) : Nat := x'$'\n''@[inline,'$'\n''  export lean_x] def f4_impl (x : UInt64) : UInt64 := x'
+
 red() { # red NAME FILE OLD NEW: a copy of the harness (without its tests) with the one occurrence of OLD in FILE replaced
   mkdir "$W/$1" && (cd "$ROOT" && tar --exclude=./tests --exclude=./examples --exclude=./fuzz -cf - .) | (cd "$W/$1" && tar -xf -) \
     && python3 -I - "$W/$1/$2" "$3" "$4" <<'PY' || err "the red $1 did not apply"
@@ -92,11 +107,16 @@ CS='(re.compile(r"(?<![\w'"'"'])csimp(?![\w'"'"'])")'; NOLINT='(re.compile(r"(?!
 red h0 scripts/spec_lint.py "$CS" "$NOLINT"          # the harness under test, behind its lint's csimp rule
 red r1 prover/FvCodeCheck.lean 'if csimpShape ci.type && ' 'if false && csimpShape ci.type && '
 red r2 prover/FvCodeCheck.lean '  for n in entries do' '  for n in (#[] : Array Name) do'
-red r3 prover/FvCodeCheck.lean 'unless (axiomsOf env names).all permitted.contains do' 'if false then'
+red r3 prover/FvCodeCheck.lean 'unless (axiomsOf env names leaves).all permitted.contains do' 'if false then'
 red r4 scripts/spec_stages.sh ' | LC_ALL=C sort > "$SC/modules.txt"' " | grep -vx 'FVSpec\\|FVSpec.Oracle' | LC_ALL=C sort > \"\$SC/modules.txt\"; sed -i '/^FVSpec\$/d' \"\$SC/roots.txt\""
-red r6 prover/FvCodeCheck.lean '((home.filter (·.1 == m)).map (·.2))' '(home.map (·.2))'
+red r6 prover/FvCodeCheck.lean '(here thms)' '(set (thms.map (·.2)))'
 red r7 scripts/spec_stages.sh 'if f[3] in taken else None' 'if False else None'
 red r8 scripts/spec_lint.py '    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name): return "no plain C identifier"' '    return None'
+red r9 prover/FvCodeCheck.lean 'let bad := (axiomsOf env #[n] leaves)' 'let bad := (axiomsOf env #[n])'
+sed -i 's/axiomsOf env names leaves/axiomsOf env names/' "$W/r9/prover/FvCodeCheck.lean"
+red r10 prover/FvCodeCheck.lean '(set a.permitted) | throw' '(set (a.permitted ++ ["sorryAx"])) | throw'
+red r11 prover/FvCodeCheck.lean '(here defs)' '(set a.open_)'
+red r12 scripts/spec_lint.py '(?:_unsafe_rec|_impl|_override)' '(?!)'
 red r5 scripts/verify_proof.sh 'if any FAIL spec_sat spec_mutation spec_code; then' 'if any FAIL spec_sat spec_mutation; then'
 sed -i 's/"\${AUDIT\[@\]}" spec_code; do/"${AUDIT[@]}"; do/' "$W/r5/scripts/verify_proof.sh"
 python3 -I - "$W/r5/scripts/spec_lint.py" "$CS" "$NOLINT" <<'PY' || err "the red r5's lint"
@@ -112,10 +132,12 @@ stage() { # stage HARNESS VARIANT TAG
   (cd "$W/$2/project" && tar --exclude=./.lake --exclude=./spec/solution -cf - .) | (cd "$r/trusted" && tar -xf -)
   RUN="$r" /bin/bash -p -c 'set -uo pipefail; HERE="$1/scripts"; . "$HERE/lib.sh"; . "$HERE/spec_stages.sh"
     LAKE="$LEAN_TC/bin/lake"; PATH="$LEAN_TC/bin:/usr/bin:/bin"; cfg="$RUN/trusted/comparator.json"; chal_mod=Challenge
-    check_trees() { :; }; spec_lint() { :; }; spec_code_stage' _ "$1" > "$r/out.txt" 2>&1; }
+    check_trees() { :; }; spec_lint() { :; }
+    [ "$2" != nolibc ] || clang++() { case $1 in *=libc.so.6) echo libc.so.6;; *) command clang++ "$@";; esac; }
+    spec_code_stage' _ "$1" "$3" > "$r/out.txt" 2>&1; }
 export -f stage; export W
-{ for x in a b c d e f g h i j k l m q s t u v w x y z; do echo "$ROOT $x run"; done
-  echo "$W/r1 h r1"; echo "$W/r2 j r2"; for x in k u v; do echo "$W/r3 $x r3"; done; echo "$W/r7 x r7"; echo "$W/r8 y r8"; echo "$W/r8 z r8"; echo "$W/r4 i r4"; echo "$W/r6 q r6"; echo "$W/r6 s r6"; } > "$W/jobs.txt"
+{ for x in a b c d e f g h i j k l m q s t u v w x y z ab ac ad ae af; do echo "$ROOT $x run"; done; echo "$ROOT m nolibc"
+  echo "$W/r1 h r1"; echo "$W/r2 j r2"; for x in k u v; do echo "$W/r3 $x r3"; done; echo "$W/r7 x r7"; echo "$W/r8 y r8"; echo "$W/r8 z r8"; echo "$W/r9 ab r9"; echo "$W/r10 ad r10"; echo "$W/r11 ae r11"; echo "$W/r4 i r4"; echo "$W/r6 q r6"; echo "$W/r6 s r6"; } > "$W/jobs.txt"
 xargs -P 2 -L 1 bash -c 'stage "$@"' _ < "$W/jobs.txt"
 st() { cat "$W/$1/${2:-run}/stages/spec_code.status" 2>/dev/null || echo MISSING; }
 has() { grep -qE "$2" "$W/$1/${3:-run}/stages/spec_code.log" 2>/dev/null; }
@@ -143,10 +165,18 @@ want x FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN memcpy FV.cpy: a library that
 want y FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN lean_fv_c179 FV.own: names with lean_ '
 want z FAIL "^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN fv_oracle_init FV.ini: a name of libFuzzer's or the harness's own\$"
 want z FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN main FV.mn: '
+[ "$(st m nolibc)" = ERROR ] && grep -rqs '^SPEC-CODE-LINKED clang++ finds no libc.so.6 on this host$' "$W/m/nolibc" || why+="(aa) no libc: $(st m nolibc), expected ERROR with its line; "
 want m PASS '^SPEC-CODE-EXPORTS 3 exported, compared with [0-9]{6,} names '
 lint() { python3 -I -B "$ROOT/scripts/spec_lint.py" "$W/$1/project"; }
 [ "$(lint y | grep -cE "^SPEC-LINT $O:[0-9]+: export lean_fv_c179: ")" = 1 ] && [ "$(lint z | grep -cE "^SPEC-LINT $O:[0-9]+: export (fv_oracle_init|main): ")" = 2 ] \
   && lint m > /dev/null || why+="(y), (z) the lint: [$(lint y; lint z)]; "
+want ab PASS '^SPEC-CODE-DONE '; want ac PASS '^SPEC-CODE-DONE '; want ad FAIL '^SPEC-CODE FVSpec.Oracle SORRY FV.big$'
+[ "$(grep -c ' SORRY ' "$W/ad/run/stages/spec_code.log")" = 1 ] || why+="(ad) not one SORRY line; "
+want ae FAIL '^SPEC-CODE FVSpec.Oracle SORRY FV.large$'; want af FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN main main: '
+want ab FAIL '^SPEC-CODE Challenge SORRY FV.transfer_source_le._simp_1$' r9; want ad PASS '^SPEC-CODE-DONE ' r10; want ae PASS '^SPEC-CODE-DONE ' r11
+names() { python3 -I -B "$1/scripts/spec_lint.py" "$W/ag/project" | grep -c "a name that Lean's compiler looks up"; }
+[ "$(names "$ROOT")" = 3 ] && [ "$(lint ag | grep -c ': export lean_x: ')" = 1 ] && [ "$(lint ag | grep -c '^SPEC-LINT ')" = 4 ] || why+="(ag) the lint: [$(lint ag | tr '\n' ' ')]; "
+[ "$(names "$W/r12")" = 0 ] || why+="(red r12) the lint still names them; "
 want h PASS '^SPEC-CODE-DONE ' r1
 want j PASS '^SPEC-CODE-DONE ' r2; for x in k u v; do want $x PASS '^SPEC-CODE-DONE ' r3; done
 want x PASS '^SPEC-CODE-DONE ' r7; for x in y z; do want $x PASS '^SPEC-CODE-DONE ' r8; done
@@ -173,7 +203,7 @@ notpass() { jq -r '.stages | to_entries | map(select(.value != "PASS") | .key + 
 [ "$(x o r5)" = 0 ] || why+="(red r5) a gate that does not count the stage exits $(x o r5), expected 0; "
 
 if [ -z "$why" ]; then
-  echo "c179_csimp_oracle OK (a)-(e) csimp by sorry, tagged at the theorem, after transfer, by attribute, scoped, local, (f) by an axiom, (g) a def, (h) an unsafe def, (i) in the oracle's module, (j) on a listed theorem: FAIL CSIMP; (k) a helper by sorry: FAIL SORRY; (l) a proved csimp: PASS; (m) the fixture: PASS, stray files listed; (q), (s) a listed name taken by another module: FAIL; (t) a module «X.Y»: refused; (u) a definition by sorry, (v) one over an axiom: FAIL; (w) partial and opaque definitions listed; (x)-(z) an exported C name of libc, of Lean's prefix, of the harness: FAIL; the gate: (n) PASS, (o) exit 1 by spec_code alone, (p) exit 3 by the lint; reds (r1)-(r8) pass what they no longer check"
+  echo "c179_csimp_oracle OK (a)-(e) csimp by sorry, tagged at the theorem, after transfer, by attribute, scoped, local, (f) by an axiom, (g) a def, (h) an unsafe def, (i) in the oracle's module, (j) on a listed theorem: FAIL CSIMP; (k) a helper by sorry: FAIL SORRY; (l) a proved csimp: PASS; (m) the fixture: PASS, stray files listed; (q), (s) a listed name taken by another module: FAIL; (t) a module «X.Y»: refused; (u) a definition by sorry, (v) one over an axiom: FAIL; (w) partial and opaque definitions listed; (x)-(z) an exported C name of libc, of Lean's prefix, of the harness: FAIL; (aa) no libc found: ERROR; (ab) @[simp] on a listed theorem, (ac) an open definition: PASS; (ad) an exported function over it, (ae) its name in another module, (af) main: FAIL; (ag) the compiler's names: refused by the lint; the gate: (n) PASS, (o) exit 1 by spec_code alone, (p) exit 3 by the lint; reds (r1)-(r12) differ as they must: they pass what they no longer check"
 else
   echo "c179_csimp_oracle WRONG $why"; exit 1
 fi

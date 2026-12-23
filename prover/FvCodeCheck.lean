@@ -13,9 +13,11 @@ So every module of the locked tree is imported here, each on its own, and of eac
   must be safe and rest on permitted axioms only, tagged or not. A listed theorem is exempt from this second rule: its
   proof is the solution's, which the gate judges.
 - SORRY, AXIOM: every constant but the listed theorems, of whatever kind, rests on permitted axioms only. A definition
-  or an instance over an axiom or a `sorry` is compiled into the oracle as well, and no other stage reads it.
+  or an instance over an axiom or a `sorry` is compiled into the oracle as well, and no other stage reads it. A constant
+  may rest on a listed theorem, whose proof is the solution's (`@[simp]` on one makes such a constant). A name of
+  definition_names, which the Challenge leaves open for the solution, is exempt itself; what rests on it is not.
 - EXPORT: every C name that a declaration is exported under (`@[export c]`), for the gate to compare with the names
-  that the fuzzer's other parts define.
+  that the fuzzer's other parts define. A constant `main` counts as exported under that name: Lean compiles it so.
 - OPAQUE, information only: a constant whose compiled code the kernel does not see (`opaque`, `partial`, `unsafe`). The
   oracle runs it, and no theorem can say what it returns.
 A listed theorem is the one that the Challenge has under that name, in the module that declares it there: a module that
@@ -43,14 +45,16 @@ structure Args where
   modules : List String
   challenge : String
   listed : List String
+  open_ : List String   -- definition_names
   permitted : List String
   deriving FromJson
 
-/-- The axioms that `ns` rest on, all together: one walk over the types and values as imported. (`Lean.collectAxioms`
+/-- The axioms that `ns` rest on, all together: one walk over the types and values as imported, which does not go into
+`leaves`. (`Lean.collectAxioms`
 can answer from lists stored beside the compiled modules, `exportedAxiomsExt`; those are the spec's build output.) -/
-def axiomsOf (env : Environment) (ns : Array Name) : Array Name := Id.run do
+def axiomsOf (env : Environment) (ns : Array Name) (leaves : NameSet := {}) : Array Name := Id.run do
   let mut todo := ns
-  let mut seen : NameSet := {}
+  let mut seen := leaves
   let mut axs : Array Name := #[]
   while !todo.isEmpty do
     let n := todo.back!
@@ -72,7 +76,9 @@ def csimpShape (ty : Expr) : Bool :=
   | some (_, .const .., .const ..) => true
   | _ => false
 
-def checkModule (env : Environment) (m : Name) (listed permitted : NameSet) : Option (Array String) := do
+/-- listed: the listed theorems that this module declares for the Challenge; open_: the same of definition_names;
+leaves: all the listed theorems, where this environment has them from the module that declares them for the Challenge. -/
+def checkModule (env : Environment) (m : Name) (listed open_ leaves permitted : NameSet) : Option (Array String) := do
   let i ← env.getModuleIdx? m
   let own := env.header.moduleData[i.toNat]!.constants
   let mut out : Array String := #[]
@@ -96,18 +102,20 @@ def checkModule (env : Environment) (m : Name) (listed permitted : NameSet) : Op
   for ci in own do
     if csimpShape ci.type && !seen.contains ci.name && !listed.contains ci.name then
       if let some w := why ci.name then out := out.push s!"SPEC-CODE {m} CSIMP {ci.name} {w}"
-  let names := (own.map (·.name)).filter (!listed.contains ·)
+  let names := (own.map (·.name)).filter fun n => !listed.contains n && !open_.contains n
   -- all together first: one walk over what they share
-  unless (axiomsOf env names).all permitted.contains do
+  unless (axiomsOf env names leaves).all permitted.contains do
     for n in names do
-      let bad := (axiomsOf env #[n]).filter (!permitted.contains ·)
+      let bad := (axiomsOf env #[n] leaves).filter (!permitted.contains ·)
       if bad.contains ``sorryAx then out := out.push s!"SPEC-CODE {m} SORRY {n}"
       else unless bad.isEmpty do out := out.push s!"SPEC-CODE {m} AXIOM {n} rests on {bad.toList}"
   let word := if out.isEmpty then "OK" else "FINDINGS"
   for (n, c) in exportAttr.ext.getModuleEntries env i do
     out := out.push s!"SPEC-CODE {m} EXPORT {c} {n}"
+  if own.any (·.name == `main) then out := out.push s!"SPEC-CODE {m} EXPORT main main"
   for ci in own do
-    -- but not Lean's own unsafe twin of a definition that the kernel has (`f._unsafe_rec` of a recursive f, `f._impl`)
+    -- but not Lean's own unsafe twin of a definition that the kernel has (`f._unsafe_rec` of a recursive f, `f._impl`).
+    -- That it is Lean's own and not the author's is known from the spec lint alone, which refuses these names in the text.
     let twin := (ci.isUnsafe || ci.isPartial) && match ci.name with
       | .str p "_unsafe_rec" | .str p "_impl" => env.contains p
       | _ => false
@@ -123,15 +131,19 @@ def run (path : String) : IO UInt32 := do
   let some root := bin.parent | throw <| IO.userError "no toolchain directory"
   initSearchPath root sp
   let set (l : List String) : NameSet := l.foldl (fun s x => s.insert x.toName) {}
-  -- the module that declares each listed theorem, as the Challenge has it
+  -- the module that declares each listed theorem, and each name of definition_names, as the Challenge has it
   let chal ← importModules #[{ module := a.challenge.toName }] {}
-  let home := a.listed.filterMap fun x => do
+  let home (l : List String) := l.filterMap fun x => do
     let i ← chal.getModuleIdxFor? x.toName
     return (chal.header.moduleNames[i.toNat]!, x)
+  let (thms, defs) := (home a.listed, home a.open_)
   for x in a.modules do
     let m := x.toName
     let env ← importModules #[{ module := m }] {}
-    let some lines := checkModule env m (set ((home.filter (·.1 == m)).map (·.2))) (set a.permitted) | throw <| IO.userError s!"{m} is not in its own import"
+    let here (l : List (Name × String)) := set ((l.filter (·.1 == m)).map (·.2))
+    let leaves := set ((thms.filter fun (h, x) => (env.getModuleIdxFor? x.toName).any (env.header.moduleNames[·.toNat]! == h)
+      && env.find? x.toName matches some (.thmInfo _)).map (·.2))
+    let some lines := checkModule env m (here thms) (here defs) leaves (set a.permitted) | throw <| IO.userError s!"{m} is not in its own import"
     for l in lines do IO.println l
   IO.println s!"SPEC-CODE-DONE {a.modules.length}"
   return 0

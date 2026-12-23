@@ -14,9 +14,11 @@ comments:
   implemented_by extern unsafe
   csimp                            it makes the compiled oracle run another function than the one the proofs speak about
                                    (the gate's stage spec_code checks what such a theorem rests on; refused here for now)
+  _unsafe_rec _impl _override      as a part of a name: what the compiler looks up beside f (f._unsafe_rec) for its own
+                                   copy of f; one written by the author could take the place of f in the oracle
   @[export NAME] of a reserved NAME  a C name that another part of the fuzzer defines or may define: the oracle would run
                                    in its place, or the reverse. Refused: what is no plain C identifier; lean_*, l_*,
-                                   initialize_* and _* (the Lean runtime and what Lean compiles, the C and C++
+                                   lp_*, initialize_* and _* (the Lean runtime and what Lean compiles, the C and C++
                                    runtimes); LLVMFuzzer*, main, fv_bytes_*, fv_oracle_init, fv_classify_build_marker
                                    (libFuzzer and the harness). The gate's stage spec_code reads the names from the
                                    compiled modules and also refuses each one that the linked libraries define.
@@ -52,6 +54,7 @@ RULES = [(re.compile(r"(?<![\w.'])import\s+(?:all\s+)?(?:Lean|Lake)"), "import o
          (re.compile(r"#eval|#exit"), "#eval or #exit"),
          (re.compile(r"set_option\s+debug\."), "set_option debug.*"),
          (re.compile(r"(?<![\w'])csimp(?![\w'])"), "csimp (the compiled oracle would run another function than the proofs speak about; a fast version with a full proof may be allowed later)"),
+         (re.compile(r"(?<![\w'])(?:_unsafe_rec|_impl|_override)(?![\w'])"), "a name that Lean's compiler looks up for its own copy of a function (_unsafe_rec, _impl, _override)"),
          (re.compile(r"(?<![\w'])doc\.verso"), "the option doc.verso* (Lean elaborates the code blocks of doc comments)"),
          (re.compile(r"(?:@\[|attribute\s*\[)[^\]]*?(?<![\w.'])(init|builtin_init|command_elab|term_elab|tactic|delab|builtin_\w+)(?![\w'])"),
           "an attribute that registers code Lean runs while it elaborates or loads (init, *_elab, tactic, delab, builtin_*)"),
@@ -89,13 +92,15 @@ def lint(path, rel):
         for rx, what in RULES:
             m = rx.search(code)
             if m: found.append((no, what or m.group(1)))
-        for at in re.finditer(r"(?:@\[|attribute\s*\[)([^\]]*)", code):
-            for name in re.findall(r"(?<![\w.'])export\s+([^\s,\]]+)", at.group(1)):
-                if export_refused(name): found.append((no, f"export {name[:60]}: {export_refused(name)}"))
+    joined = "\n".join(lines).replace("«", "").replace("»", "")   # an attribute list may go over several lines
+    for at in re.finditer(r"(?:@\[|attribute\s*\[)([^\]]*)", joined):
+        for e in re.finditer(r"(?<![\w.'])export\s+([^\s,\]]+)", at.group(1)):
+            why = export_refused(e.group(1))
+            if why: found.append((joined.count("\n", 0, at.start(1) + e.start()) + 1, f"export {e.group(1)[:60]}: {why}"))
     return sorted(found)
 
 
-EXPORT_PREFIXES = ("lean_", "l_", "initialize_", "_", "LLVMFuzzer", "fv_bytes_")
+EXPORT_PREFIXES = ("lean_", "l_", "lp_", "initialize_", "_", "LLVMFuzzer", "fv_bytes_")
 EXPORT_NAMES = ("main", "fv_oracle_init", "fv_classify_build_marker")
 
 
