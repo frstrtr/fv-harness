@@ -4,8 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.4 | in preparation | |
-| v0.4.3 | the signed tag carries its date | |
+| v0.4.4 | this release (the signed tag carries its date) | |
+| v0.4.3 | 2026-12-23 | |
 | v0.4.2 | 2026-12-20 | |
 | v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
 | v0.4.0 | 2026-12-06 | |
@@ -22,17 +22,18 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
-## Changes in v0.4.4 (in preparation)
+## Changes in v0.4.4
 
 ### Added
 
-- `scripts/spec_check.sh` runs the gate's spec stages (`spec_sat`, `spec_mutation`, `spec_code`) on a draft spec that has no lock
-  yet, so that its author sees before the signature whether every mutant is ruled out and every companion holds. It takes no
-  lock and gives no verdict: its first line says so, it exits 20 to 23 (never one of the gate's 0 to 3), it writes no
-  `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178). It runs in the
-  gate's environment (no setting of the caller's shell, the C locale) and under the gate's own conditions before the
-  stages (the toolchain's pinned digest, the axiom list, the lint, the Lake rule, the export of the challenge), and it
-  prints the digest that `spec_lock.sh lock` gives for the same files, to compare before signing.
+- `scripts/spec_check.sh` runs the gate's spec stages (`spec_sat`, `spec_mutation`, `spec_code`) on a draft spec that
+  has no lock yet, so that its author sees before the signature whether every mutant is ruled out and every companion
+  holds. It takes no lock and gives no verdict: its first line says so, it exits 20 to 23 (never one of the gate's 0 to
+  3), it writes no `verdict.json`, and `scripts/evidence_guard.py` refuses its output, logs and results (control c178).
+  It runs in the gate's environment (`env -i`, the C locale; of the caller's settings only FV_ROOT, FV_CPUSET, FV_NICE,
+  FV_JOBS and FV_DISK_FLOOR_GB, as in the gate) and under the gate's own conditions before the stages (the toolchain's
+  pinned digest, the axiom list, the lint, the Lake rule, the export of the challenge), and it prints the digest that
+  `spec_lock.sh lock` gives for the same files, to compare before signing.
 
 ### Changed
 
@@ -40,35 +41,58 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   a file of their own, `scripts/spec_stages.sh`, moved line for line. Their checks and their output are the same.
 - A verdict has one more stage, `spec_code` (below), and needs it to PASS.
 
+### Upgrading from v0.4.3
+
+A spec that passed before can be refused now, also one whose lock has no `spec_methods`: `spec_code` runs on every spec.
+A signature on an unchanged spec stays valid. Run the gate again on each signed spec. What it may refuse, and what to do:
+
+- a theorem, definition or instance that holds a `sorry` or rests on an axiom of the spec's own (`SORRY`, `AXIOM`),
+  unless it is a listed theorem or a definition left open for the solution (`definition_names`) that is not exported:
+  prove it, remove it, or list it in `theorem_names` if the solution is to prove it;
+- the word `csimp` (`SPEC-LINT`): remove the attribute;
+- an exported C name that is reserved (`SPEC-LINT`) or that a system library defines (`EXPORT-TAKEN`): rename it in the
+  spec and in the binding;
+- a name with the part `_unsafe_rec`, `_impl` or `_override` (`SPEC-LINT`; `f._impl` is refused, `f_impl` is allowed):
+  rename it;
+- a module whose path is not made of plain ASCII names (`SPEC-CODE-CONFIG`): rename the file;
+- a library of the lakefile, other than the solution's, that does not build (`SPEC-CODE-BUILD`): the gate builds all of
+  them now.
+
+Each of these changes a locked file: lock the spec again, have its owner sign it, and run AUDIT and COUPLE again. A task
+whose AUDIT or COUPLE ran on v0.4.3 cannot be closed on this version: run it again. The gate itself now needs `clang++`
+and `nm` on its host; until now only the fuzzer did.
+
 ### Fixed
 
 - An unproved `@[csimp]` theorem in a spec could make the fuzz oracle run another function than the one the proofs speak
   about (v0.4.3 and earlier). `@[csimp] theorem h : @f = @g := by sorry` makes Lean compile `g` where the model calls
-  `f`; no stage read that `sorry`, so the proofs were about `f` and the fuzzer compared the implementation with `g`. Only
-  the spec's author can write it, and it stands in the locked files the signer reads; none of the shipped specs has a
-  `csimp`. Two checks now (control c179, which also covers the next two items):
-  - the new stage `spec_code` (`prover/FvCodeCheck.lean`) reads every module that Lake compiles from the locked tree, the
-    oracle's included: whatever could be a csimp theorem (`@f = @g` between two constants, tagged or not, since a `local`
-    tag leaves no trace) must rest on the permitted axioms only. A finding is a FAIL. To check your own specs signed
-    under an earlier version, run the gate again. A compiled module whose path has a
-    part with anything but letters, digits, `_` and `'` is refused now.
+  `f`; no stage read that `sorry`, so the proofs were about `f` and the fuzzer compared the implementation with `g`. So
+  an implementation that agrees with `g` and not with the proved `f` could PASS, and its task could be closed. Only the
+  spec's author can write it, and it stands in the locked files the signer reads; none of the shipped specs has a
+  `csimp`. Two checks now (control c179, which also covers the next three items):
+  - the new stage `spec_code` (`prover/FvCodeCheck.lean`) reads every module that Lake compiles from the locked tree,
+    the oracle's included: whatever could be a csimp theorem (`@f = @g` between two constants, tagged or not, since a
+    `local` tag leaves no trace; a listed theorem of that form only if it is tagged) must rest on the permitted axioms
+    only. A finding is a FAIL. To check your own specs signed under an earlier version, run the gate again. A compiled
+    module whose path has a part that is not a plain ASCII name (letters, digits, `_` and `'`, not a digit first) is
+    refused now.
   - the spec lint refuses the word `csimp` for now. A fast version with a full proof may be allowed later.
 - A definition or an instance of the spec could rest on an axiom of its own or on a `sorry` and be compiled into the
   oracle with no finding (v0.4.3 and earlier). `spec_code` now holds every constant of the locked modules but the listed
-  theorems to the permitted axioms, and lists the `opaque` and `partial` ones for the signer (information only). A
-  constant may rest on a listed theorem. A name of `definition_names` may be open itself, but not if it
-  is exported, and nothing that rests on it may be.
+  theorems to the permitted axioms, and lists the `opaque` and `partial` ones for the signer (information only; in
+  `stages/spec_code.log`, and in the output of `spec_check.sh`). A constant may rest on a listed theorem. A name of
+  `definition_names` may be open itself, but not if it is exported, and nothing that rests on it may be.
 - An exported C name could be one that another part of the fuzzer defines (`@[export memcpy]`), and one of the two would
   run in place of the other (v0.4.3 and earlier). The spec lint refuses the reserved names (the Lean, C and C++ runtimes'
   prefixes, libFuzzer's and the harness's own), and `spec_code`, which reads the names from the compiled modules, also
   each one that Lean's shared libraries or the host's libc, libm, libstdc++ or libgcc define (found through `clang++`, on
   any architecture; one not found is an ERROR). Open, for the next version: the names are not compared with the C names of
   the implementation. If both define one, the linker may take the oracle's for both, and the oracle would be compared with
-  itself. The signer should look for an exported name that is not the oracle's own; a C++ implementation in a namespace has
-  no such names.
+  itself. The signer should look for an exported name that is not the oracle's own (`spec_code` lists the exports in the
+  same places); a C++ function that is not declared `extern "C"` has no such name.
 - The compiler looks up a constant named `f._unsafe_rec` for its own copy of `f`. No spec that defines one built here (16
-  forms tried: Lean stops with an error in each), but our rule covered the model file only (`spec_mutate.py`). The spec lint now refuses `_unsafe_rec`,
-  `_impl` and `_override` as a part of a name.
+  forms tried: Lean stops with an error in each), but only the model file was checked for it (`spec_mutate.py`). The
+  spec lint now refuses `_unsafe_rec`, `_impl` and `_override` as one part of a dotted name (`f._impl`).
 
 ## Changes in v0.4.3
 

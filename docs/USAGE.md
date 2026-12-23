@@ -23,7 +23,7 @@ Machine sizes, minimum and recommended, and the optional GPU prover models: `doc
 | Ubuntu | 24.04 or 26.04 | reference OS |
 | git, curl, jq, bc, python3, zstd | distribution | scripts; zstd unpacks the Lean tarball |
 | bubblewrap | distribution (0.9+) | build and audit sandbox |
-| clang with libFuzzer, ASan, UBSan; cmake ≥ 3.20 | distribution (clang 18 on 24.04, 21 on 26.04) | differential fuzzer |
+| clang with libFuzzer, ASan, UBSan; cmake ≥ 3.20 | distribution (clang 18 on 24.04, 21 on 26.04) | differential fuzzer; the gate's stage `spec_code` (`clang++`, `nm`) |
 | elan 4.4.0 → Lean 4.36.0 | pinned | toolchain, kernel, comparator, the bundled checkers |
 | con-leche at 5ea446d5c79d23ef1f954215d094db2162f1ab6f | built from source | `--compare` stage |
 | passwordless `sudo` for the gate account | — | a fresh network namespace for the audit |
@@ -385,6 +385,9 @@ Control c30 checks all of this. After the owner signs (step 3), run COUPLE again
 
 ## 3. Lock and sign (`SPEC_LOCK`)
 
+Before the lock, `scripts/spec_check.sh --project DIR --out RUNS` runs the gate's spec stages on the draft: it shows
+which mutants survive and what the gate would refuse. It gives no verdict.
+
 Anyone can write the manifest. Only the specification owner signs it, on their own terminal, with
 a key that never reaches an agent host:
 
@@ -473,8 +476,9 @@ On a wall, the planner splits the leaf. In the dry run that split was the nonlin
 $FT audit walk          # or: scripts/verify_proof.sh --project "$W" --lock locks/conservation.sha256
 ```
 
-Ten stages run, in a fresh network namespace, on a copy of the project:
+These stages run, in a fresh network namespace, on a copy of the project:
 - `lock`, `lint`, `netns`, `config`;
+- `spec_sat`, `spec_mutation`, `spec_code`: the spec's own checks (README, "Gate stages");
 - `comparator_native` (six kernels);
 - `export`, `comparator_export`;
 - `con_leche`, `con_ron`, `con_leche_compare`.

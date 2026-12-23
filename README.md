@@ -150,7 +150,22 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.3
+## Latest release: v0.4.4
+
+- Before you sign: `scripts/spec_check.sh` runs the gate's spec stages on a draft spec that has no lock yet. Its author
+  sees which mutants survive and which hypotheses never hold before the owner signs. It gives no verdict, and its output
+  is refused as evidence (control c178).
+- Refused now, by a new stage `spec_code` on every spec and by the spec lint: a `sorry` or an axiom of the spec's own behind
+  anything but a listed theorem or a definition left open for the solution, the attribute `csimp`, and an exported C name
+  that is reserved or that a system library defines (control c179). Run the gate again on specs signed under an earlier
+  version (`CHANGELOG.md`, "Upgrading from v0.4.3").
+- Fixed: up to v0.4.3, an unproved `@[csimp]` theorem in a spec could make the fuzz oracle run another function than the
+  one the proofs speak about. Only the spec's author can write one, in the locked files that the signer reads; none of the
+  shipped specs has one (`CHANGELOG.md`, v0.4.4 "Fixed").
+- The nine example specs and their signatures are unchanged. Tasks whose AUDIT or COUPLE ran on an earlier version cannot
+  be closed: run them again.
+
+### v0.4.3
 
 - Planted-code checks: fuzz-only code, an oracle or fuzz binary changed after it was locked, and a binding that differs
   from its signed section are refused before any input runs; a task whose binding is not signed closes only with
@@ -282,9 +297,9 @@ before this repository's single root commit.
 | `fuzz/ton-tvm/` | The TON-TVM reference executor: the libemulator client (`fv_ton_tvm.py`), the second-reading driver (`tycho-driver/`), the pinned mainnet config profile |
 | `examples/*-ton-tvm/` | The six standard TON wallets (v1r3, v2r2, v3r2, v4r2, W5 v5r1, highload v3), each with a signed spec and signed coupling pins |
 | `docs/TON-TVM-REFERENCE.md` | TON-TVM scope notes: what runs, the pins, what the wallet slices cover and what they do not |
-| `scripts/spec_mutate.py`, `prover/FvSpecCheck.lean`, `prover/FvMutCheck.lean` | The spec methods: the mutant generator, and the `spec_sat` and `spec_mutation` checkers |
+| `scripts/spec_mutate.py`, `prover/FvSpecCheck.lean`, `prover/FvMutCheck.lean`, `prover/FvCodeCheck.lean` | The spec methods: the mutant generator, and the `spec_sat`, `spec_mutation` and `spec_code` checkers |
 | `prover/FvInitNames.lean` | The kernel replay's added names (a fixed list of seven Nat operations, so that con-leche and con-ron can install a certified Nat operation): each must be the toolchain's own `Init` constant, else `SPEC-REPLAY ERROR` |
-| `scripts/spec_lint.py` | The spec lint, on the trusted tree before anything is built (a finding: no build, gate ERROR, exit 3) and again first in both spec stages: no code that runs at build time, no syntax of its own, nothing unsafe in any `.lean` file of the trusted tree; a plain `lakefile.toml` (no `lakefile.lean`, no `require`, no compiler options) and no dependency package (`SPEC-LINT`, both spec stages ERROR, every other stage `not run: spec lint refused`). A spec that needs an option outside the list: ask; the allow-list changes only by release |
+| `scripts/spec_lint.py` | The spec lint, on the trusted tree before anything is built (a finding: no build, gate ERROR, exit 3) and again first in each spec stage: no code that runs at build time, no syntax of its own, nothing unsafe, no `csimp`, no reserved name for an export or for the compiler in any `.lean` file of the trusted tree; a plain `lakefile.toml` (no `lakefile.lean`, no `require`, no compiler options) and no dependency package (`SPEC-LINT`, the three spec stages ERROR, every other stage `not run: spec lint refused`). A spec that needs an option outside the list: ask; the allow-list changes only by release |
 | `prover/FvFalsify.lean`, `prover/falsify.sh` | Falsify before prove: open stubs evaluated on samples before any Tier 2 dispatch |
 | `scripts/coupling_pins.sh`, `scripts/coupling.py` | Print a binding's section for the spec's signed `spec/coupling.pins`, and check it at COUPLE and CLOSE |
 | `scripts/fetch_pinned.sh`, `scripts/tree_digest.sh` | A download written only when its sha256 equals the pin; one digest over a toolchain tree |
@@ -307,7 +322,9 @@ before this repository's single root commit.
 ## Project contract
 
 A verified project is a Lake project with:
-- `spec/challenge/`: reference model and theorem statements whose proofs are `sorry`. Trusted and locked.
+- `spec/challenge/`: reference model and the listed theorem statements, whose proofs are `sorry`. Nothing else in it may hold
+  a `sorry`, but a definition left open for the solution (`definition_names`) that is not exported (stage `spec_code`).
+  Trusted and locked.
 - `spec/solution/`: `Solution.lean` plus `Solution/**.lean`. This is the only agent-writable part.
 - `lakefile.toml`, `lean-toolchain`, `lake-manifest.json` and `comparator.json`. All trusted and locked.
 
@@ -332,7 +349,7 @@ A verified project is a Lake project with:
 | `export` | The gate's own bwrap builds. The challenge comes from a solution-free tree. Writes inert NDJSON exports | Solutions that do not build |
 | `spec_sat` | Method (a), on the trusted tree (`prover/FvSpecCheck.lean`): each statement with leading hypotheses has a proved `<name>_sat` companion showing they hold together (hypotheses inside a conjunction or behind a definition are not seen), with permitted axioms only; statements that `decide`/`rfl` close alone are listed. That list (TRIVIAL) is a hint, not the check for vacuous hypotheses: a statement with `(hf : False)` beside a satisfiable hypothesis is not listed. The companion must be declared with `theorem` (`NOTHEOREM` otherwise), and every accepted companion is checked again by con-leche and con-ron from an export of the trusted tree (`SPEC-REPLAY ERROR` and stage ERROR otherwise). The spec lint runs first (`SPEC-LINT`, ERROR). SKIP for a lock without `spec_methods` (CLOSE then needs `--reduced-coverage`) | Vacuous statements (hypotheses that never hold) |
 | `spec_mutation` | Method (b) (`scripts/spec_mutate.py`, `prover/FvMutCheck.lean`): the locked `Mutants.lean` is the generator's output; every mutant, in place everywhere in the model file (a helper outside it keeps the original), is ruled out by a kernel-checked counterexample to one statement (a theorem), or declared equivalent with a reason and, optionally or where the lock says `"equivalent_proofs": "required"`, a proved `∀ args, mutant args = original args`; every function with a mutation site is mutated, except an `&&` or `||` whose swap would regroup its expression (`a && b && c`), which is listed as unmutated (the `Mutants.lean` header's `-- unmutated:`, `spec_mutation.json` `unmutated_sites` and the closure) and is a site again when written with parentheses; a function is read with its auxiliary definitions (the structural-recursion body, the well-founded wrapper, where- and let-rec helpers); every definition of the model module must be one the generator reads (a where- or let-rec helper is told by Lean's declaration ranges), and a model in a form it does not read (a `def` after a comment closed on its line) is refused; a quoted «name», a raw string literal or an interpolated string in the model's code is refused too, and so is a where- or let-rec helper of a theorem or an instance (it is no model function's); every read definition's operator sites (per kind, the unmutated ones included) are counted in Lean too and must be as many as the text's, while the literal sites (`:= 1`, `= true`) rest on the text reading (so a count that differs is refused: Lean counts more for an operator written without spaces such as `n+1`, a structure field default or a default argument the elaborator puts into a function, or a dependent match motive; fewer for an operator in `termination_by` or `decreasing_by`, a `have` or binder type, an implication's antecedent or a bounded `∀`, or an optional argument's default); a character literal holding a quote, a string with a brace and a `/--/` or `/-!/` comment are refused; so are a prefix `and`/`or`, an unspaced `&&` or `||`, one in a structure declaration or a definition's header (the and/or sites a count could otherwise not tie to the text), and two model definitions with one short name; a definition's header ends at its first `:=` outside brackets or its first equation arm; a known limitation: an unmutated `&&` or `||` site is counted, not located, so a hostile spec can make Lean's count of and/or occurrences match the text's while a different and/or (for example one that unification fills in from a theorem's statement) is neither mutated nor listed; whatever the mapped functions use through the spec's own modules (an instance, a root-level definition) must not use a mapped function unless it is copied; a `local instance` (Lean keeps no module entry for it) reads as a definition the generator does not read and is refused; logic in instance bodies and in structure field defaults (`Cfg.limit._default`) is not mutated; the copies and the mutant's one change, its instances included, are checked on the elaborated terms; the spec lint runs first, and every accepted kill and equivalence proof is checked again by con-leche and con-ron (`SPEC-REPLAY`) | Statements too weak to tell the model from a changed one |
-| `spec_code` | What the compiled model, the fuzz oracle, may rest on (`prover/FvCodeCheck.lean`), in every module Lake compiles from the locked tree, the oracle's included: whatever could be a `csimp` theorem (`@f = @g` between two constants, tagged or not) rests on the permitted axioms only, and so does every constant, of whatever kind (it may also rest on a listed theorem), but the listed theorems themselves and a name of `definition_names` that is not exported; no exported C name is one that Lean's shared libraries or the host's libc, libm, libstdc++ or libgcc define, or one reserved for the runtimes (`lean_`, `l_`, `lp_`, `initialize_`, `_`), libFuzzer or the harness. It does not compare them with the implementation's own C names (stated limits). It lists the `opaque` and `partial` definitions (`OPAQUE`): the oracle runs them, and no theorem can say what they return. It reads terms as compiled; it does not replay these proofs through the kernels, and it does not look for `implemented_by` or `extern` (the spec lint refuses those words) | An oracle that runs another function than the one the proofs speak about |
+| `spec_code` | What the compiled model, the fuzz oracle, may rest on (`prover/FvCodeCheck.lean`), in every module Lake compiles from the locked tree, the oracle's included: whatever could be a `csimp` theorem (`@f = @g` between two constants, tagged or not; a listed theorem of that form only if it is tagged) rests on the permitted axioms only, and so does every constant, of whatever kind (it may also rest on a listed theorem), but the listed theorems themselves and a name of `definition_names` that is not exported; no exported C name is one that Lean's shared libraries or the host's libc, libm, libstdc++ or libgcc define, or one reserved for the runtimes (`lean_`, `l_`, `lp_`, `initialize_`, `_`), libFuzzer or the harness. It does not compare them with the implementation's own C names (stated limits). It lists the `opaque` and `partial` definitions (`OPAQUE`): the oracle runs them, and no theorem can say what they return. It reads terms as compiled; it does not replay these proofs through the kernels, and it does not look for `implemented_by` or `extern` (the spec lint refuses those words) | An oracle that runs another function than the one the proofs speak about |
 | `comparator_export` | `lake comparator --*-from-export` on those exports (without `--paranoid`: structure, axioms and leanchecker) | Weakened or shadowed statements, axioms, from independent exports |
 | `con_leche`, `con_ron` | Bundled checkers on the solution export. PASS requires exit 0 and `accepted N declarations` | sorry, custom axioms, native_decide, kernel bugs |
 | `con_leche_compare` | con-leche master `--compare challenge solution` | Statement mismatch, shadowed definitions |
@@ -411,7 +428,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.3
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.4
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 
@@ -445,7 +462,7 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
 - **Stated limits (open):**
   - the C names that a spec exports are not compared with the implementation's own: if both define one C function name,
     the linker may take the oracle's for both, and the campaign would compare the oracle with itself (planned for the next
-    version). A C++ implementation in a namespace has no such name;
+    version). A C++ function that is not declared `extern "C"` has no such name;
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
     code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);
