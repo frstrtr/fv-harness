@@ -191,14 +191,17 @@ X
     printf '#!/bin/sh\n%s\nexec "%s" "$@"\n' "$Q" "$tc/bin/rustc" > "$P/bin/rustc"; printf '#!/bin/sh\n%s\nexec "$@"\n' "$Q" > "$P/wrap"
     printf '#!/bin/sh\nRUSTC="%s" exec "%s" "$@"\n' "$P/bin/rustc" "$tc/bin/cargo" > "$P/bin/cargo"
     printf '#!/bin/sh\no=; for a; do [ "$o" != -o ] || echo ran > "$a.c177-linker"; o=$a; done\nexec cc "$@"\n' > "$P/cc"; chmod +x "$P"/bin/* "$P/wrap" "$P/cc"; }
+  # An input that shows the drift (a reduction with a position), first in the corpus of (r) to (u): 2000 random runs can miss it,
+  # and the PASS would say nothing about the compiler.
+  shows() { mkdir -p "$W/$1-corpus"; printf '\x00\xfd\x10\x96\xff\xff\xff\x30\xba\x06\x06\x06\xff\xff\xff\xff\xff\x12\x32\xff\x07\xff\x01' > "$W/$1-corpus/reduce"; }
   drift() { [ $rc = out ] || { [ $rc -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("mismatch"))' "$j" > /dev/null 2>&1; } || r+="($1) exit $rc, $(said "$1"), want FAIL on the drift; "; }
   keyed() { [ $rc = out ] || { [ $rc -eq 3 ] && jq -e --arg t "${3:-/.cargo/config.toml}: $2: " '.verdict == "ERROR" and (.detail | startswith("the project\u0027s cargo configuration ") and contains($t))' "$j" > /dev/null 2>&1 \
       && [ ! -e "$W/$1/cargo-target" ]; } || r+="($1) exit $rc, $(said "$1"), want ERROR naming $2; "; }
-  own r; printf '[build]\nrustc = "%s"\n' "$P/bin/rustc" > "$C"; UNPIN=1 run r rust "$W/r-impl" "$W/r-fuzz"; drift r
-  own s; printf '[build]\nrustc-workspace-wrapper = "%s"\n' "$P/wrap" > "$C"; UNPIN=1 run s rust "$W/r-impl" "$W/s-fuzz"; drift s
-  own t; rmdir "$W/t-fuzz/.cargo"; printf '[toolchain]\npath = "%s"\n' "$P" > "$W/t-fuzz/rust-toolchain.toml"; UNPIN=1 run t rust "$W/r-impl" "$W/t-fuzz"; drift t
+  own r; shows r; printf '[build]\nrustc = "%s"\n' "$P/bin/rustc" > "$C"; UNPIN=1 run r rust "$W/r-impl" "$W/r-fuzz"; drift r
+  own s; shows s; printf '[build]\nrustc-workspace-wrapper = "%s"\n' "$P/wrap" > "$C"; UNPIN=1 run s rust "$W/r-impl" "$W/s-fuzz"; drift s
+  own t; shows t; rmdir "$W/t-fuzz/.cargo"; printf '[toolchain]\npath = "%s"\n' "$P" > "$W/t-fuzz/rust-toolchain.toml"; UNPIN=1 run t rust "$W/r-impl" "$W/t-fuzz"; drift t
   own u; printf '[build]\nrustc-wrapper = "c177-not-here"\n[env]\nCARGO_WORKSPACE_DIR = { value = "", relative = true }\n[alias]\nb = "build"\n[target.x86_64-unknown-linux-gnu]\nlinker = "%s"\n' "$P/cc" > "$C"
-  printf '[toolchain]\nchannel = "stable"\n' > "$W/u-fuzz/rust-toolchain.toml"; UNPIN=1 run u rust "$RS/impl" "$W/u-fuzz"; passed u
+  printf '[toolchain]\nchannel = "stable"\n' > "$W/u-fuzz/rust-toolchain.toml"; shows u; UNPIN=1 run u rust "$RS/impl" "$W/u-fuzz"; passed u
   [ $rc = out ] || jq -e '.classes | .error == null and .skipped == null and (.classes | length) > 0 and .retention.runs > 0' "$j" > /dev/null 2>&1 || r+="(u) no labels or no retention pass: $(jq -c '.classes.error' "$j" 2>/dev/null | cut -c1-200); "
   [ $rc = out ] || [ -z "$(find "$W/u" -name '*.c177-linker' -print -quit)" ] || r+="(u) the project's own linker ran; "
   own v; printf '[env]\nPATH = { value = "%s:/usr/bin:/bin", force = true }\n' "$P/bin" > "$C"; UNPIN=1 run v rust "$RS/impl" "$W/v-fuzz"; keyed v env.PATH
