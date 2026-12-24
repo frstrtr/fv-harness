@@ -17,7 +17,8 @@
 #   sanitizer test which the build never reads (a test of another component): PASS, and fuzz.json lists the finding under
 #   fuzz_only.not_compiled. Refused: (s) the same file, included by the implementation; (u) the same tree, with an object that
 #   a custom command of the fuzz directory compiles and links: then every file counts as read, and fuzz.json names that object
-#   under fuzz_only.every_file_read ((u) runs on the unpinned spec: its fuzz directory is changed). PASS: (v) a Rust
+#   under fuzz_only.every_file_read; (ai) the same with a space in the object's name ((u) and (ai) run on
+#   the unpinned spec: their fuzz directories are changed). PASS: (v) a Rust
 #   implementation directory with a CI workflow and a Makefile that set RUSTFLAGS, and a .git directory whose log names
 #   address_sanitizer: files the build does not read. What the build controls hides no compiled file (each red on
 #   v0.4.3's second candidate, where the link's own dependency file was read): refused, (w) a .s file compiled as C++ that
@@ -35,7 +36,7 @@
 # Red: run_fuzz.sh before this check: (a) to (f), (k) and (l) PASS, the planted code unseen (BLOCKED where they change the fuzz directory); (n) and (o) PASS on its first version. Before vendored files were
 # named by path: (p) is refused, (q) PASSes. Before the C++
 # implementation was judged by what the build read: (r) is refused. Without that check after the build: (s) PASSes, and
-# (a) is refused by the expansion check instead. Without the check of the link's inputs: (u) PASSes. With every text file read by every rule, .git
+# (a) is refused by the expansion check instead. Without the check of the link's inputs: (u) PASSes. With the linker's list read as a compiler's (v0.4.4): (ai) PASSes. With every text file read by every rule, .git
 # included, as v0.4.3's first candidate did: (v) is refused. Without the __x__ spelling: (i) misses c11.hpp. With .git never
 # read (v0.4.3's second candidate): (i) misses .git/c13.h. On the second candidate: (w), (x), (y), (aa), (ab) PASS and
 # (z) is not ERROR. Without the read-only oracle copy: (ab) is ERROR by the digest; without both: (ab) PASSes, and so does
@@ -123,6 +124,11 @@ EOF
 UNPIN=1 run u cpp "$W/u-impl" "$W/u-fuzz"; built_refused u "u-impl/other/test/asan_only.hpp:1: address_sanitizer: "
 jq -e '.fuzz_only.every_file_read | type == "string" and contains("c175u.o")' "$j" > /dev/null 2>&1 \
   || r+="(u) the record does not name the object of the custom command: $(jq -c .fuzz_only "$j" 2>/dev/null | cut -c1-200); "
+# (ai) as (u), the object's name with a space
+sed 's|/c175u\.o"|/c175 ai.o"|g' "$W/u-fuzz/CMakeLists.txt" > "$W/ai.cmake"; cp -r "$W/u-fuzz" "$W/ai-fuzz"; cp "$W/ai.cmake" "$W/ai-fuzz/CMakeLists.txt"
+UNPIN=1 run ai cpp "$W/u-impl" "$W/ai-fuzz"; built_refused ai "u-impl/other/test/asan_only.hpp:1: address_sanitizer: "
+jq -e '.fuzz_only.every_file_read | type == "string" and contains("c175 ai.o")' "$j" > /dev/null 2>&1 \
+  || r+="(ai) the record does not name the object whose name has a space: $(jq -c .fuzz_only "$j" 2>/dev/null | cut -c1-200); "
 # What the build controls hides no compiled file (UNPIN: each changes the fuzz directory). (w) a .s file compiled as C++
 # (LANGUAGE CXX: CMake adds -x c++) with a sanitizer test: refused, named. The rest, with u-impl's c175u.c or r-impl: every
 # file counts as read, so asan_only.hpp is refused: (x) an object written to the run's TMPDIR (writable in the build jail);
@@ -376,5 +382,5 @@ done
 dirs=("$CPP/impl" "$CPP/fuzz" "$V"); for d in "$ROOT"/examples/risk-limit/cpp/* "$ROOT"/examples/risk-limit-go/fuzz "$RS"/* "$ROOT"/examples/risk-limit-evm/fuzz; do [ ! -d "$d" ] || dirs+=("$d"); done
 out=$(python3 -I "$K" "${dirs[@]}" 2>&1); rj=$?; { [ $rj -eq 0 ] && [ -z "$out" ]; } || r+="(j) exit $rj on the shipped sources [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ]; then
-  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d and (ab) a build step that writes the oracle's archive: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust, $go)"
+  echo "c175_fuzz_only_code OK refused before any input ran (before the build, or for a C++ implementation after it), with file, line and name: an implementation correct only (a) under a sanitizer, (b) with debug assertions, (c) under cfg(fuzzing); (d) labels of the classify build only; (e) a build.rs and (f) a CMakeLists.txt that use such a name, (k) the Go lane's and (l) the EVM lane's binding; PASS with the names in comments only (g) in C++, (h) in Rust beside debug_assert!, and with the harness's own files vendored, (m) beside and (p) inside the implementation directory; (q) a planted file with a vendored name; (n) a sanitizer test behind <x/*y.h> and (o) one in a corpus file, refused too; (r) a C++ file the build never reads: PASS, recorded as not compiled; (s) the same file included: refused; (u) with an object of a custom command in the link: refused, the object named, (ai) also with a space in its name; (v) RUSTFLAGS in CI files, a .git log: PASS; refused, (w) a .s file compiled as C++, and with every file read, an object (x) in TMPDIR, (y) hidden by a rewritten link.d, (aa) behind a link line of two commands; (z) a second link.d and (ab) a build step that writes the oracle's archive: ERROR; (i) the table of $(wc -w <<< "$want") lines; (j) ${#dirs[@]} shipped directories: nothing refused ($n campaigns, $rust, $go)"
 else echo "c175_fuzz_only_code WRONG ${r% } (see $W)"; exit 1; fi

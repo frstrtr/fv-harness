@@ -55,7 +55,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_expansion import Failed, depfile_paths, inside, language_x, make_words, plain, run   # noqa: E402
+from check_expansion import Failed, inside, language_x, link_paths, make_words, plain, run   # noqa: E402
 from check_fuzz_only import c_code, rust_code   # noqa: E402
 
 LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|initialize_|_)")
@@ -215,21 +215,26 @@ def loaded(binary):
     p = subprocess.run([interp, "--list", binary], capture_output=True, text=True, errors="surrogateescape", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
     if p.returncode or "not found" in p.stdout:
         raise Failed(f"the loader cannot list the libraries of {binary}: {(p.stderr or p.stdout).strip()[:200]}")
-    return [m.group(1) for m in re.finditer(r"^\s+(?:\S+ => )?(/\S.*?) \(0x[0-9a-f]+\)$", p.stdout, re.M)]
+    return [m.group(1) for m in re.finditer(r"^\s+(?:.*? => )?(/.*?) \(0x[0-9a-f]+\)$", p.stdout, re.M)]
 
 
 NAME = r'@(?:"([^"]*)"|([-\w.$]+))'
 Unit = collections.namedtuple("Unit", "source object defines local uses files")
 
 
+def unquoted(text):
+    """A quoted text of the intermediate code: a byte that is no printable ASCII, a quote or a backslash is written as \\XX."""
+    return os.fsdecode(re.sub(rb"\\([0-9A-Fa-f]{2})", lambda m: bytes([int(m.group(1), 16)]), os.fsencode(text)))
+
+
 def names_in(pattern, ir):
-    return {(m.group(1) or m.group(2)).removeprefix("\\01") for m in re.finditer(pattern, ir, re.M)}
+    return {unquoted((m.group(1) or m.group(2)).removeprefix("\\01")) for m in re.finditer(pattern, ir, re.M)}
 
 
 def users(ir, wanted):
     """{name of wanted: the files of the functions that use it ("" for one that names none, or a variable)}, from
     intermediate code with debug information."""
-    files = {m.group(1): os.path.join(m.group(3), m.group(2)) for m in re.finditer(r'^(!\d+) = !DIFile\(filename: "([^"]*)", directory: "([^"]*)"', ir, re.M)}
+    files = {m.group(1): os.path.join(unquoted(m.group(3)), unquoted(m.group(2))) for m in re.finditer(r'^(!\d+) = !DIFile\(filename: "([^"]*)", directory: "([^"]*)"', ir, re.M)}
     subs = {m.group(1): files.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = distinct !DISubprogram\([^\n]*?\bfile: (!\d+)", ir, re.M)}
     out, at, where = {}, 0, ""
     for l in ir.split("\n"):
@@ -242,7 +247,7 @@ def users(ir, wanted):
         if l.startswith("@"):   # a variable: what it starts with, less the texts
             l = re.sub(r'\bc"[^"]*"', "", l.partition(" = ")[2])
         for a, b in re.findall(NAME, l):
-            n = (a or b).removeprefix("\\01")
+            n = unquoted((a or b).removeprefix("\\01"))
             if n in wanted:
                 out.setdefault(n, set()).add(where)
     return out
@@ -263,7 +268,7 @@ def units(commands, objects, wanted):
             continue
         if src.lower().endswith(".s") and not language_x(args):
             continue   # assembly: its names are all in the object
-        ir = run(plain(args) + ["-g", "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-o", "-"], cwd).decode("utf-8", "replace")
+        ir = run(plain(args) + ["-g", "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-o", "-"], cwd).decode("utf-8", "surrogateescape")
         got = names_in(r"^define\b[^@\n]*" + NAME + r"\(", ir) | names_in("^" + NAME + r" = [^\n]*?\b(?:alias|ifunc)\b", ir)
         local = names_in(r"^define (?:internal|private)\b[^@\n]*" + NAME + r"\(", ir)
         deps = [w for w in make_words(run(plain(args) + ["-M"], cwd).decode("utf-8", "surrogateescape")) if not w.endswith(":")]
@@ -423,7 +428,7 @@ def compare(a):
             raise Failed("the configured link line is empty")
     found, lists = option_findings(words), lists_of_names(words, a.link_dir or ".")
     if a.link_deps:
-        files = depfile_paths(a.link_deps, a.link_dir)
+        files = link_paths(a.link_deps, a.link_dir)
         if not own & files:
             raise Failed("the linker's list of its inputs names no archive of the oracle")
     else:
@@ -467,7 +472,7 @@ def compare(a):
         callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
     if a.trace:
         with open(a.trace, encoding="utf-8", errors="surrogateescape") as f:
-            said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\((.*?)\))?: (?:\w+ )?(definition of|reference to) (\S+)$", f.read(), re.M)
+            said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\(([^()]*)\))?: (?:\w+ )?(definition of|reference to) (\S+)$", f.read(), re.M)
         seen, calls = set(), 0
         for path, member, what, n in said:
             if n not in want:

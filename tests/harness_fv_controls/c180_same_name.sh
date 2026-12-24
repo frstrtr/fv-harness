@@ -23,12 +23,12 @@
 # Honest, PASS: (z) a macro of the binding puts the names together; (u) the binding declares three exports and calls one, and
 #   the record lists the other two (not_used); (h) a C++ function of that name in a namespace (no C name), and the record's c_names; (i) a static and a
 #   shared library with names of their own, a version script, and a C file with a static function of an export's name, which
-#   it calls; (l) again, the honest code in the --out of the refused run; (m) Rust with lto = "fat" in its Cargo.toml, which
+#   it calls; (aa) a space, parentheses and a letter outside ASCII in the three paths, (ab) in Rust in --out; (l) again, the honest code in the --out of the refused run; (m) Rust with lto = "fat" in its Cargo.toml, which
 #   the harness turns off (it could put one side's function into the other's caller), and the record's c_names; (v) Python: a
 #   library opened for the whole process defines a function that the oracle exports and only the oracle calls, with another
 #   result: the oracle's calls stay in its own library, so the honest implementation agrees with it.
 # The checks alone: (j) link-line words that are refused and words that are not; (k) an archive with a member that nm cannot
-#   read, no archive of the oracle, a list of inputs without it: exit 2, never "nothing in common"; a library that only the
+#   read, no archive of the oracle, a list of inputs without it or in another form: exit 2, never "nothing in common"; a library that only the
 #   loader names; without the linker's list: a package file is skipped and listed, bitcode is exit 2, a library that the link
 #   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
 # The bridges' check alone (fv_oracle_own.h, Java/Kotlin and JavaScript): (p) the oracle's own function; a second definition
@@ -39,7 +39,7 @@
 # loader's list; no rule on who calls the oracle, on names that the binding does not use, on a Rust extern block; the link of
 # the Rust target not checked; lto left on; a reused --out not cleared; local functions counted everywhere; no look at the
 # global scope; the shared oracle linked open, with and without the check that says so.
-# (g) needs the Go toolchain, (l), (m) and (w) Rust's, (o) and (v) Python's with atheris; without it a case is left out, which
+# (g) needs the Go toolchain, (l), (m), (w) and (ab) Rust's, (o) and (v) Python's with atheris; without it a case is left out, which
 # the line says, or WRONG if FV_REQUIRE_LANGS names the language.
 # Prints one line "c180_same_name OK|WRONG ...".
 set -uo pipefail
@@ -58,7 +58,7 @@ P
 unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" helped="$W/helped" || r+="the unpinned specs could not be made; "
 CPP="$ROOT/fixtures/conservation_cpp"; GO="$ROOT/examples/risk-limit-go"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
 run() { # run KEY LANG IMPL FUZZ_DIR [SPEC]: sets rc and j; with C180_ONLY="KEY..." (the reds) other keys are left out
-  [ -z "${C180_ONLY:-}" ] || [[ " $C180_ONLY " == *" $1 "* ]] || { rc=out; return; }
+  [ -z "${C180_ONLY:-}" ] || [[ " $C180_ONLY " == *" ${1%% *} "* ]] || { rc=out; return; }
   local s=conservation t=diff_transfer; [ "$2" = cpp ] || { s=${5:-risk-limit}; t=diff_risk; }
   env "${UP_ENV[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$(up_lean $s)" --lock "$(up_lock $s)" --target $t --lang "$2" --cmake-dir "$4" \
     --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
@@ -93,6 +93,9 @@ before() { sed -i "s|^add_diff_fuzzer(|$2\n&|" "$W/$1-fuzz/CMakeLists.txt"; }
 mkdir -p "$W/a-impl" "$W/b-impl" "$W/h-impl"
 { echo '#pragma once'; model; functions inline $X; calls $X; } > "$W/a-impl/ledger.hpp"
 run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "${X}a, an exported name of the oracle, is defined in what "
+# (aa) a space, parentheses and a letter that is no ASCII in the paths of the implementation, the fuzz directory and --out: each
+# program whose list is read here writes them in its own way
+A=$'aa (1) \303\251'; cp -r "$CPP/impl" "$W/$A impl"; cp -r "$CPP/fuzz" "$W/$A fuzz"; run "$A" cpp "$W/$A impl" "$W/$A fuzz"; passed "$A"
 { echo '#pragma once'; model; functions '__attribute__((weak, noinline))' $X; calls $X; } > "$W/b-impl/ledger.hpp"
 run b cpp "$W/b-impl" "$CPP/fuzz"; refused b "the linker met a definition of the oracle's ${X}a in "
 planted c $X; before c 'add_library(c180c STATIC "${IMPL_DIR}/sep.cpp")'; echo 'target_link_libraries(conservation_oracle PUBLIC c180c)' >> "$W/c-fuzz/CMakeLists.txt"
@@ -156,11 +159,12 @@ if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   run l rust "$RS/impl" "$RS/fuzz"; passed l   # honest, in the --out of the refused run
   mkdir "$W/w-impl"; { sed 's|^pub fn step(|fn stepped(|' "$RS/impl/lib.rs"; echo 'extern "C" { fn fv_risk_pos(limit: u64, pos: u64, open: u64, op: u64, q: u64) -> u64; }'
     echo 'pub fn step(s: State, op: u64, q: u64) -> State { State { pos: unsafe { fv_risk_pos(s.limit, s.pos, s.open, op, q) }, ..stepped(s, op, q) } }'; } > "$W/w-impl/lib.rs"
+  A=$'ab (1) \303\251'; run "$A" rust "$RS/impl" "$RS/fuzz"; passed "$A"   # as (aa), in --out: Rust's linker is lld, with a list of its own form
   run w rust "$W/w-impl" "$RS/fuzz"
   [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_pos, an exported name of the oracle, is declared as an external function in "))' "$j" > /dev/null 2>&1 && [ ! -s "$W/w/campaign.log" ]; } || r+="(w) exit $rc, $(said w), want ERROR; "
   cp -r "$RS/fuzz" "$W/m-fuzz"; printf '\n[profile.release]\nlto = "fat"\n' >> "$W/m-fuzz/Cargo.toml"; run m rust "$RS/impl" "$W/m-fuzz"; passed m
   [ $rc = out ] || jq -e '.c_names | .common == 0 and .exports >= 3 and .traced >= 3 and .files_compared > 1 and .link_line_read' "$j" > /dev/null 2>&1 || r+="(m) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
-else missing rust "l), (m), (w"; fi
+else missing rust "l), (m), (w), (ab"; fi
 PE="$ROOT/examples/risk-limit-py"; py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
 if [ -x "$py" ] && "$py" -I -c 'import atheris' 2> /dev/null; then
   cp -r "$PE/fuzz" "$W/o-fuzz"; echo 'unsigned long fv_risk_pos(unsigned long l, unsigned long p) { return p; }' > "$W/o.c"; clang -shared -fPIC -o "$W/o-fuzz/libo.so" "$W/o.c"
@@ -200,18 +204,20 @@ P
 [ -z "$jt" ] || r+="(j) $jt; "
 # (k) what cannot be read is no "nothing in common"
 K="$W/k"; mkdir "$K"; ck=0
+deps() { local o=$1; shift; printf '%s:' "$o"; printf ' \\\n  %s' "$@"; echo; printf '\n%s:\n' "$@"; }   # as the linker writes its list
 (cd "$K" && echo 'int c180k_o(void) { return 1; }' > o.c && echo 'int main(void) { return 0; }' > m.c && clang -c o.c m.c && ar rcs libo.a o.o && printf 'BC\300\336junk' > bad.o \
-  && ar rcs libbad.a m.o bad.o && clang m.o libo.a -o bin && echo "clang m.o libo.a -o bin" > link.txt && echo "bin: m.o libo.a" > good.d && echo "bin: m.o libo.a libbad.a" > bad.d && echo "bin: m.o" > none.d) > "$K/make.out" 2>&1 \
+  && ar rcs libbad.a m.o bad.o && clang m.o libo.a -o bin && echo "clang m.o libo.a -o bin" > link.txt && deps bin m.o libo.a > good.d && deps bin m.o libo.a libbad.a > bad.d && deps bin m.o > none.d && echo "bin: m.o libo.a" > form.d) > "$K/make.out" 2>&1 \
   || r+="(k) setup: $(tail -1 "$K/make.out" | cut -c1-120); "
 k() { python3 -I -B "$ROOT/fuzz/check_names.py" compare --lean "$K/none" --binary "$K/bin" --link-txt "$K/link.txt" --link-dir "$K" --json "$K/$1.json" "${@:2}" > "$K/$1.out" 2>&1; ck=$?; }
 k good --oracle-archive "$K/libo.a" --link-deps "$K/good.d"; [ $ck -eq 0 ] || r+="(k) the honest list: exit $ck [$(head -1 "$K/good.out" | cut -c1-120)]; "
 k bad --oracle-archive "$K/libo.a" --link-deps "$K/bad.d"; { [ $ck -eq 2 ] && grep -qE "^nm (cannot read|wrote a line this cannot read)" "$K/bad.out"; } || r+="(k) an unreadable member: exit $ck; "
 k none --link-deps "$K/good.d"; [ $ck -eq 2 ] || r+="(k) no archive of the oracle: exit $ck; "
-k list --oracle-archive "$K/libo.a" --link-deps "$K/none.d"; [ $ck -eq 2 ] || r+="(k) a list without the oracle: exit $ck; "
+k list --oracle-archive "$K/libo.a" --link-deps "$K/none.d"; { [ $ck -eq 2 ] && grep -q "names no archive of the oracle" "$K/list.out"; } || r+="(k) a list without the oracle: exit $ck; "
+k form --oracle-archive "$K/libo.a" --link-deps "$K/form.d"; { [ $ck -eq 2 ] && grep -q "has a form that this cannot read" "$K/form.out"; } || r+="(k) a list in another form: exit $ck; "
 # reading 3 alone: a library that a library of the link needs, which the linker's list (written here) does not name
-(cd "$K" && clang -shared -fPIC -o libdeep.so o.c && echo 'int c180k_own(void) { return 1; }' > own.c && clang -shared -fPIC -o libnear.so own.c -Wl,--no-as-needed -L. -ldeep "-Wl,-rpath,$K" \
-  && clang m.o libo.a -Wl,--no-as-needed -L. -lnear "-Wl,-rpath,$K" -o deep && echo "deep: m.o libo.a libnear.so" > deep.d) > "$K/deep.make" 2>&1 || r+="(k) setup: $(tail -1 "$K/deep.make" | cut -c1-120); "
-k deep --oracle-archive "$K/libo.a" --link-deps "$K/deep.d" --binary "$K/deep"; { [ $ck -eq 1 ] && grep -q "libdeep.so" "$K/deep.out"; } || r+="(k) a library that only the loader maps: exit $ck; "
+(cd "$K" && clang -shared -fPIC -o "libdeep 1.so" o.c && echo 'int c180k_own(void) { return 1; }' > own.c && clang -shared -fPIC -o libnear.so own.c -Wl,--no-as-needed -L. "-l:libdeep 1.so" "-Wl,-rpath,$K" \
+  && clang m.o libo.a -Wl,--no-as-needed -L. -lnear "-Wl,-rpath,$K" -o deep && deps deep m.o libo.a libnear.so > deep.d) > "$K/deep.make" 2>&1 || r+="(k) setup: $(tail -1 "$K/deep.make" | cut -c1-120); "
+k deep --oracle-archive "$K/libo.a" --link-deps "$K/deep.d" --binary "$K/deep"; { [ $ck -eq 1 ] && grep -q "libdeep 1.so" "$K/deep.out"; } || r+="(k) a library that only the loader maps: exit $ck; "
 # the fallback, when the harness could not link: every file of the trees, and those that the link line names elsewhere
 (cd "$K" && mkdir tree far other && cp m.o tree/ && printf '!<arch>\ndebian-binary   0           0     0     100644  4         `\n2.0\n' > tree/pkg.deb && ar rcs far/libfar.a o.o && printf 'BC\300\336junk' > other/lto.o \
   && echo "clang m.o libo.a -Lfar -lfar -o bin" > far.txt) > "$K/tree.out" 2>&1 || r+="(k) setup: $(tail -1 "$K/tree.out" | cut -c1-120); "
@@ -226,5 +232,5 @@ x() { python3 -I -B "$ROOT/fuzz/check_names.py" shared --oracle-archive "$K/$1.s
 
 if [ -z "$r" ] && [ -n "${C180_ONLY:-}" ]; then echo "c180_same_name PART only the campaigns $C180_ONLY ran, and the checks alone (no verdict)"; exit 1
 elif [ -z "$r" ]; then
-  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls open is refused ($n campaigns${without:+, WITHOUT$without})"
+  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (aa) paths with a space, parentheses and a letter outside ASCII, (ab) also in Rust, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls open is refused ($n campaigns${without:+, WITHOUT$without})"
 else echo "c180_same_name WRONG ${r% } (see $W)"; exit 1; fi

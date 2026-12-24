@@ -221,6 +221,26 @@ def depfile_paths(path, cwd):
     return {os.path.realpath(os.path.join(cwd, w)) for w in words if not w.endswith(":")}
 
 
+def link_paths(path, cwd):
+    """The inputs in a linker's --dependency-file, one a line: first the rule's, each with two spaces before it (GNU ld) or
+    one (lld) and " \\" behind all but the last, then each again as "PATH:". GNU ld writes a space in a path as it is, lld with
+    a backslash before it; which one it was, the file that exists says."""
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        lines = f.read().split("\n")
+    i, listed = 0, []
+    while i < len(lines) and lines[i].endswith(" \\"):
+        i += 1
+        m = re.fullmatch(r"  ?(.+?)(?: \\)?", lines[i]) if i < len(lines) else None
+        listed.append(m.group(1) if m else "")
+    if not listed or "" in listed or {l for l in lines[i + 1:] if l} != {p + ":" for p in listed}:
+        raise Failed("the linker's list of its inputs has a form that this cannot read")
+    out = set()
+    for p in listed:
+        plain_ = re.sub(r"\\([ #\\])", r"\1", p).replace("$$", "$")
+        out.add(os.path.realpath(os.path.join(cwd, p if os.path.exists(os.path.join(cwd, p)) else plain_)))
+    return out
+
+
 def archive_members(path):
     """(name, sha256 of the content) of each member of a GNU or BSD ar archive; a thin archive's members are
     (real path, None): their content lies outside the archive."""
@@ -267,7 +287,11 @@ def all_read_because(a, own, made):
     made_sums = {sha256(m) for m in made}
     oracle = {os.path.realpath(o) for o in a.oracle_archive}   # checked against their digests by run_fuzz.sh first
     rel = lambda p: next((os.path.join(os.path.basename(d), os.path.relpath(p, d)) for d in mine if inside(p, [d])), p)
-    for p in sorted(depfile_paths(a.link_deps, a.link_dir)):
+    try:
+        inputs = link_paths(a.link_deps, a.link_dir)
+    except (Failed, OSError) as e:
+        return str(e)
+    for p in sorted(inputs):
         if not inside(p, mine) or p in made or p in oracle:
             continue
         if p.endswith(".a") and os.path.isfile(p):
@@ -275,8 +299,7 @@ def all_read_because(a, own, made):
                 if (digest is None and name not in made) or (digest is not None and digest not in made_sums):
                     return f"{rel(p)}: member {os.path.basename(name)} was made by no kept compile command"
             continue
-        if os.path.isfile(p):
-            return f"{rel(p)}: an input of the link that no kept compile command made"
+        return f"{rel(p)}: an input of the link that no kept compile command made"
     return ""
 
 
