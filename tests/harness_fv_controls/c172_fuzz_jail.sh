@@ -42,6 +42,8 @@
 # stand-in); (h) the missing path is left out and the command runs. Red (the local worker in the jail, its output read
 # in place): (h) as above; (i) the worker writes the run's directory and the gate reads its out/ with the link in it
 # (PASS).
+# Reds in the control itself: (e4) on two copies of run_fuzz.sh whose C name check, a command over two lines, no longer
+# has the jail, or ends before the line that names the binary.
 # Prints one line "c172_fuzz_jail OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -113,12 +115,12 @@ F="$ROOT/fuzz/run_fuzz.sh"
 #   e1 no `--dev-bind`; e2 every bwrap call takes the jail's arguments (OFFJ, offjail_args, capped_off, or a wrapper's
 #   `%s` from offjail_q); e3 each generated driver wrapper (`exec bwrap %s-- `): the printf argument that fills that
 #   `%s` is "$(offjail_q)"; e4 every line that runs "$BIN", "$BIN_CLS" or a bundle's fv_worker.sh on this host does so
-#   through $CAP_BIN, $CAP_CLS or capped_off (the forms that only build, test, copy or name the file are listed; the
-#   binary lock's hash through stdin, `sha256sum < "$BIN"`, and its tests, `[ -f "$BIN" ]`, `[ ! -f "$BIN_CLS" ]`,
+#   through $CAP_BIN, $CAP_CLS or capped_off, on that line or, where a command spans lines, before it in the same command
+#   (the forms that only build, test, copy or name the file are listed; the binary lock's hash through stdin, `sha256sum < "$BIN"`, and its tests, `[ -f "$BIN" ]`, `[ ! -f "$BIN_CLS" ]`,
 #   `[ ! -L "$BIN" ]`, `[ -z "$BIN_CLS" ]`, are cut out of the line first, so any other use of "$BIN" on that line is still judged);
 #   e5 $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
 #   check, and no other line calls plain `capped` but on bwrap with the jail.
-e=$(python3 -I -B - "$F" 2>&1 <<'PY_END'
+check_e() { python3 -I -B - "$1" 2>&1 <<'PY_END'
 import re, shlex, sys
 
 src = open(sys.argv[1], encoding="utf-8").read().split("\n")
@@ -155,9 +157,22 @@ NOEXEC = re.compile(r'\[ -x "\$BIN"|> "\$BIN(_CLS)?"|chmod |\bcp |objdump|for w 
                     r'\[ -n "\$BIN_CLS" \]|CAP_BIN=|libleanshared\.so" "\$BIN" \$\{BIN_CLS:\+"\$BIN_CLS"\}; do$')
 RUNS = re.compile(r'"\$BIN"|"\$BIN_CLS"|fv_worker\.sh"')
 HASHTEST = re.compile(r'sha256sum < "\$BIN"|\[ (?:! )?-[fLzn] "\$BIN(?:_CLS)?" \]')   # the binary lock: reads or tests the file or its name
+CAP = re.compile(r'\$CAP_BIN |\$CAP_CLS |capped_off ')
+def jailed(no, l):
+    """A line that goes on from the lines before it (each ends in a backslash) is judged with them: the last $CAP_BIN, $CAP_CLS
+    or capped_off before the name, and between the two nothing that ends the command or starts another."""
+    if CAP.search(l): return True
+    first = no - 1
+    while first > 0 and src[first - 1].endswith("\\"): first -= 1
+    if first == no - 1: return False
+    t = " ".join(x[:-1] for x in src[first:no - 1]) + " " + l[:list(RUNS.finditer(l))[-1].start()]
+    m = list(CAP.finditer(t))
+    if not m: return False
+    rest = t[m[-1].end():]
+    return "$(" not in rest and "`" not in rest and not re.search(r"[;&|()]", re.sub(r'"[^"]*"|\'[^\']*\'', "", rest))
 for no, l in code:
     if not RUNS.search(HASHTEST.sub("", l)): continue
-    if re.search(r'\$CAP_BIN |\$CAP_CLS |capped_off ', l): continue
+    if jailed(no, l): continue
     if '"$RD/bundle/fv_worker.sh"' in l: continue   # the ssh worker's command line, run on the leased host
     if NOEXEC.search(l): continue
     out.append(f"(e4) {no}: runs the code under test outside the jail: {l.strip()[:90]}")
@@ -173,7 +188,24 @@ for i, (no, l) in enumerate(code):
         out.append(f"(e5) {no}: plain capped: {l.strip()[:90]}")
 print("\n".join(out))
 PY_END
-) || e+=" (the check failed: exit $?)"
+}
+e=$(check_e "$F") || e+=" (the check failed: exit $?)"
+# Reds of e4's continued lines, on copies of run_fuzz.sh in which one command that spans lines has changed: the C name
+# check's, which names the binary on its second line, (red e1) without capped_off, (red e2) with the command ended first.
+red_e() { # red_e NAME FROM TO: the copy has one finding, (e4), at the line that names the binary
+  local f="$W/red-$1.sh" x
+  python3 -I - "$F" "$f" "$2" "$3" <<'PY_RED' || { why+="(red $1) the copy could not be made; "; return; }
+import sys
+s = open(sys.argv[1], encoding="utf-8").read(); a, b = sys.argv[3], sys.argv[4]
+if s.count(a) != 1: sys.exit(1)
+open(sys.argv[2], "w", encoding="utf-8").write(s.replace(a, b))
+PY_RED
+  x=$(check_e "$f"); [[ "$x" == "(e4) "*': runs the code under test outside the jail: '*'"$BIN" "${a[@]}"'* && "$x" != *$'\n'* ]] || why+="(red $1) [$(head -3 <<< "$x" | tr '\n' ' ' | cut -c1-240)], expected one finding (e4); "
+}
+if [ -z "$e" ]; then
+  red_e e1 'capped_off python3 -I -B "$HERE/check_names.py" compare' 'python3 -I -B "$HERE/check_names.py" compare'
+  red_e e2 $'--lean "$LEAN_TC" \\\n        --binary "$BIN"' $'--lean "$LEAN_TC"; \\\n        --binary "$BIN"'
+fi
 [ -z "$e" ] || why+="(e) $(wc -l <<< "$e") finding(s): [$(head -4 <<< "$e" | tr '\n' ' ' | cut -c1-300)]; "
 # (g) the jail as run_fuzz.sh sets it up, at run time.
 SEN="$W/host-file"; echo x > "$SEN"; mkdir -p "$W/g-impl"
@@ -280,7 +312,7 @@ if [ -x "${FV_SOLC:-$FV_ROOT/evm/solc-${FV_SOLC_VERSION:-}}" ] && [ -d "${FV_RUS
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" evm "* ]]; then why+="(j) evm is required and its toolchain is missing; "
 else jtx+=" ../contract SKIP (no solc or Rust);"; fi
 if [ -z "$why" ]; then
-  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed; (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR; (j) projects outside the harness, no --impl-dir:$jtx"
+  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed (reds: a command over two lines without the jail, and one that ends before the binary's name, are found); (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR; (j) projects outside the harness, no --impl-dir:$jtx"
 else
   echo "c172_fuzz_jail WRONG $why"; exit 1
 fi
