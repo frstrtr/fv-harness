@@ -20,7 +20,7 @@
   r3, scripts/spec_check.sh ends with 0, not 20, for a draft that passes, case (a):
       harness: exit 20
       copy:    exit 0
-  r4, scripts/spec_check.sh does not compare the kills' axioms, case (c-sorry):
+  r4, scripts/spec_check.sh does not compare the spec's list of permitted axioms with the harness's, case (c-sorry):
       harness: exit 22, 0 KILLED
       copy:    exit 23, 8 KILLED
   r5, scripts/spec_stages.sh without the spec lint, case (c-eval):
@@ -98,3 +98,12 @@
 # (r1) and (r2) of c178 count the files of one draft run that scripts/evidence_guard.py refuses, each copied alone: with
 # (r1) the logs themselves pass, with (r2) nearly every file. In (r7) spec_code refuses the name in both, so the exit is
 # the same; spec_mutation alone lets it pass. In (r9) and (r14) of c179 the copy refuses what is allowed.
+
+# What has no red step here:
+#   c178 (a): beyond the exit code (r3), that the lines and the counts are the gate's, that the project is unchanged and
+#   that there is no verdict.json; (b); of (c) every draft but the three of (r4), (r5) and (r6); of (d) every case but the
+#   unknown definition name (r8) and the KILL (r9); of (e) the rule on the run's directory, the output's last line alone,
+#   and the fixture's Challenge, which must pass; (g).
+#   c179 (a) to (g), (p), (t), (aa) and (af); of (ag) the export lean_x in a list over two lines; and (l), (m), (n), (w)
+#   and (ac), which must pass.
+#   c130 (zh), new in c129_spec_methods.sh. The rule it meets is the one that (r3) of c179 takes away.
