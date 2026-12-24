@@ -46,14 +46,14 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
 OUT="${1:?usage: c180_same_name.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c180.XXXX")" && pwd); r=""; n=0
 . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
-cp -r "$ROOT/examples/risk-limit/lean" "$W/helped"   # (v): an export of the oracle that only the oracle calls
-python3 -I - "$W/helped/spec/challenge/RiskSpec/Oracle.lean" <<'P' || r+="(v) setup: the oracle has another form; "
+# (v): an export of the oracle that only the oracle calls, from another module: within one the C compiler inlines the call
+cp -r "$ROOT/examples/risk-limit/lean" "$W/helped"
+python3 -I - "$W/helped/spec/challenge/RiskSpec" <<'P' || r+="(v) setup: the oracle has another form; "
 import sys
-p = sys.argv[1]; s = open(p).read()
-for a, b in (("@[export fv_risk_pos]\n", "@[noinline, export fv_risk_aux]\ndef oracleAux (pos : UInt64) : UInt64 := pos\n\n@[export fv_risk_pos]\n"),
-             ("  (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n", "  oracleAux (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n")):
-    assert s.count(a) == 1; s = s.replace(a, b)
-open(p, "w").write(s)
+for f, a, b in (("Model.lean", "\nend Risk\n", "\n@[noinline, export fv_risk_aux]\ndef oracleAux (pos : UInt64) : UInt64 := pos\n\nend Risk\n"),
+                ("Oracle.lean", "  (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n", "  oracleAux (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n")):
+    p = sys.argv[1] + "/" + f; s = open(p).read()
+    assert s.count(a) == 1; open(p, "w").write(s.replace(a, b))
 P
 unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" helped="$W/helped" || r+="the unpinned specs could not be made; "
 CPP="$ROOT/fixtures/conservation_cpp"; GO="$ROOT/examples/risk-limit-go"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
@@ -66,7 +66,7 @@ run() { # run KEY LANG IMPL FUZZ_DIR [SPEC]: sets rc and j; with C180_ONLY="KEY.
 said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-200; }
 refused() { # refused KEY TEXT : TEXT in the check's findings
   [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: "))' "$j" > /dev/null 2>&1 \
-      && sed -n '/^C name check (exit 1):$/,$p' "$W/$1/fuzz.log" | grep -qF -- "$2" && [ ! -s "$W/$1/campaign.log" ]; } \
+      && sed -n '/^C name check (exit 1):$/,$p' "$W/$1/fuzz.log" | grep -F -- "$2" > /dev/null && [ ! -s "$W/$1/campaign.log" ]; } \
     || r+="($1) exit $rc, $(said "$1"), want ERROR with [$2]; "; }
 passed() { [ $rc = out ] || { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
 
@@ -170,7 +170,7 @@ if [ -x "$py" ] && "$py" -I -c 'import atheris' 2> /dev/null; then
   cp -r "$PE/fuzz" "$W/v-fuzz"; echo 'unsigned long fv_risk_aux(unsigned long p) { return p + 1; }' > "$W/v.c"; clang -shared -fPIC -o "$W/v-fuzz/libo.so" "$W/v.c"
   printf '\nimport ctypes as _c, os as _o\n_c.CDLL(_o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "libo.so"), mode=_c.RTLD_GLOBAL)\n' >> "$W/v-fuzz/binding.py"
   run v python "$PE/impl" "$W/v-fuzz" helped; passed v
-  [ $rc = out ] || nm -D "$W/v/build/libdiff_risk_oracle.so" 2>/dev/null | grep -q ' T fv_risk_aux$' || r+="(v) setup: the oracle does not export the helper; "
+  [ $rc = out ] || nm -D "$W/v/build/libdiff_risk_oracle.so" 2>/dev/null | grep ' T fv_risk_aux$' > /dev/null || r+="(v) setup: the oracle does not export the helper; "
 else missing python "o), (v"; fi
 # (p) the bridges' check
 P="$W/p"; mkdir "$P"; (cd "$P" && echo 'int fv_x(void) { return 1; }' > o.c && echo 'int fv_y(void) { return 1; }' > y.c && clang -shared -fPIC -o liby.so y.c && clang -shared -fPIC -o libx.so o.c \
