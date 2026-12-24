@@ -888,8 +888,8 @@ What cannot be read is ERROR too. fuzz.json `c_names` records how much was compa
 target, every object, archive and library under the build, implementation and fuzz directories is compared instead, and those
 that the link line names; there is no linker's trace then, and files for another machine are skipped and listed (`skipped`).
 `not_used` lists the exports that the binding does not use. Not seen: a library that the implementation opens while it runs
-(`dlopen`), a library that only a remote worker's host has, and a C++ overload that takes some of the binding's calls and not
-all. A C++ function that is not declared `extern "C"` has
+(`dlopen`), a library that only a remote worker's host has, and a redirect that takes some of the binding's uses of an export
+and not all: a C++ overload, or any of the three forms above where the binding is split over several files. A C++ function that is not declared `extern "C"` has
 no C name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
 
 In the rust and evm lanes the same program is the linker of the fuzz target (rustc's `-C linker`; it runs the linker that

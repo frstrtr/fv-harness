@@ -60,6 +60,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   that name (a redirected call, or code that nothing calls), or if a macro may put such a name together. A name that is only
   declared is no finding; the exports that a binding does not use are listed in fuzz.json (`c_names.not_used`). A binding
   that calls no export at all is refused.
+- In C, C++ and Go, the binding's calls of the oracle must stand in sources of the fuzz directory that are compiled directly
+  into the fuzz target. A source generated into the build directory, or compiled into a static library, is reported as not
+  the binding's: move it, or list it in the target's `SOURCES`.
 - A fuzz directory with its own copy of `LeanOracle.cmake` needs this version's, if it uses `lean_oracle_shared`. That copy is
   one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and have its owner sign it.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,

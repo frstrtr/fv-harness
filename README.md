@@ -466,9 +466,12 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
   - one C function on both sides (control c180) is not seen in these cases: a library that the implementation opens while the
-    campaign runs (`dlopen`); a C++ overload in a header of the implementation that takes some of the binding's calls and
-    not all; a library that only a remote worker's host has. Give the exports a prefix that the implementation does not use, such as
-    `fv_` (the harness keeps `fv_bytes_` for itself). Refused though harmless, and rare: list files that only lld knows, a
+    campaign runs (`dlopen`); a header of the implementation that redirects some of the binding's uses of an export and not
+    all, by a C++ overload, or by a macro, an asm label or a pragma where the binding is split over several files and one of
+    them uses the export unchanged; a call of an export in a header that the implementation generates into the build
+    directory, which counts as the binding's; a library that only a remote worker's host has. Give the exports a prefix that the implementation does not use, such as
+    `fv_` (the harness keeps `fv_bytes_` for itself). Refused though harmless, and rare: a source of the binding that is
+    generated into the build directory, or compiled into a static library, and calls an export; list files that only lld knows, a
     toolchain's own linker scripts outside the system's directories, a link line that rustc puts into a file for its length;
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
