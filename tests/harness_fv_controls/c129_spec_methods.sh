@@ -867,7 +867,8 @@ inductive Pd (α : Type) where
   deriving BEq, ReflBEq, LawfulBEq, DecidableEq, Hashable, Inhabited, Nonempty, Ord, Repr'
 regen drv
 # (zh) TypeName, the one handler of Init's left out of (zd): Lean implements the instance with an unsafe definition that
-# rests on lcProof, which the kernel never sees. spec_code refuses it, and nothing else in the gate does (v0.4.3 accepted it).
+# rests on lcProof, which no proof sees, since the instance itself is opaque. spec_code refuses it, and nothing else in the
+# gate does (v0.4.3 accepted it).
 variant dty
 ins "$W/dty/project/$MODEL" 'inductive Et where
   | a
@@ -1387,7 +1388,8 @@ for fld in '.challenge_module' '.theorem_names[1]' '.permitted_axioms[0]' '.muta
   done
 done
 if [ $redok = 1 ]; then
-  nlp=0; for fld in '.theorem_names[1]' '.mutation.functions[0]' '.mutation.equivalent[0].proof'; do [ "$(pn "$HNL" "$fld = \"a\\n\"")" = "| | | " ] && nlp=$((nlp + 1)); done
+  nlp=0; for fld in '.theorem_names[1]' '.mutation.functions[0]' '.mutation.equivalent[0].proof'; do
+    [ "$(pn "$HNL" "$fld = \"a\\n\"")" = "| | | " ] && [ "$(pn "$HNL" "$fld = \"a b\"")" != "| | | " ] && nlp=$((nlp + 1)); done   # "a b": a pattern that jq cannot read refuses nothing at all
   [ $nlp = 3 ] || r+="(red l2) with \$ for the end of the string, a final newline passed in $nlp of 3 fields (want 3); "
   x=$(gate a "$HCT" linedropped); [ "$(st a spec_sat linedropped)" = ERROR ] && grep -q '^SPEC-SAT-COUNT ' <<< "$(lg a spec_sat linedropped)" \
     && [ "$(st a spec_mutation linedropped)" = ERROR ] && grep -q '^SPEC-MUT-COUNT ' <<< "$(lg a spec_mutation linedropped)" \
@@ -1504,7 +1506,7 @@ x=$(gate rbx "$HUR"); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Cha.brecOn.
 x=$(gate drv); [ "$x" = 0 ] && [ "$(st drv spec_mutation)" = PASS ] && ! grep -q 'SPEC-MUT-CONFIG' <<< "$(lg drv spec_mutation)" \
   || r+="(zd) derived instances: exit=$x spec_mutation=$(st drv spec_mutation) [$(lg drv spec_mutation | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate dty); [ "$x" = 1 ] && [ "$(jq -r '[.stages | to_entries[] | select(.value != "PASS") | "\(.key) \(.value)"] | join(",")' "$W/dty/run/verdict.json" 2>/dev/null)" = "spec_code FAIL" ] \
-  && [ "$(lg dty spec_code | grep -cE '^SPEC-CODE SM\.Model AXIOM ')" = 1 ] && grep -qE '^SPEC-CODE SM\.Model AXIOM SM\.instImpl\S* rests on \[lcProof\]$' <<< "$(lg dty spec_code)" \
+  && [ "$(lg dty spec_code | grep -cE '^SPEC-CODE [^ ]+ (CSIMP|SORRY|AXIOM|EXPORT-TAKEN) ')" = 1 ] && grep -qE '^SPEC-CODE SM\.Model AXIOM SM\.instImpl\S* rests on \[lcProof\]$' <<< "$(lg dty spec_code)" \
   || r+="(zh) deriving TypeName: exit=$x spec_code=$(st dty spec_code) [$(lg dty spec_code | grep -m2 AXIOM | tr '\n' ' ' | cut -c1-200)]; "
 x=$(gate drv "$HRZ" zdr); grep -qxF 'SPEC-MUT-CONFIG model definition SM.Ec.ofNat is not read by the generator (spec_mutate.py): its sites would be neither mutated nor listed' <<< "$(lg drv spec_mutation zdr)" \
   || r+="(red zd) derived instances through v0.4.2's arms: exit=$x [$(lg drv spec_mutation zdr | grep -m2 CONFIG | tr '\n' ' ' | cut -c1-200)]; "
