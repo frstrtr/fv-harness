@@ -46,12 +46,13 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     of its own functions are bound inside its library when it is linked (`-Bsymbolic-functions`), which is checked.
 
   A campaign that passed before may have had one of these faults: run it again. The README's limits say what is not seen.
-- C and C++: the check of code that only the fuzz build compiles could miss a file (v0.4.3 and v0.4.4). An object that a
-  custom command of the fuzz directory made, and whose path holds a space, went into the link unnoticed: GNU ld lists such a
-  path in a way that the harness read as two names, and it passed over names that do not exist. Then the files that this
-  object was made from were not judged. A file with a test for a sanitizer, for one, was only listed in fuzz.json as not
-  compiled, and the campaign could PASS (control c175 (ai)). The linker's list is read by its own rules now, and an input
-  that is no longer there counts as unknown.
+- C and C++: the check of code that only the fuzz build compiles could miss a file (v0.4.3 and v0.4.4). It passed over an
+  input of the link that no kept compile command made (an object, or an archive and its members) under the build, the
+  implementation or the fuzz directory, if its path, a directory included, holds a space: GNU ld lists such a path as it is,
+  the harness read it as two names, and names that do not exist were skipped. With lld there was no miss. Then the files
+  that this input was made from were not judged. A file with a test for a sanitizer, for one, was only listed in fuzz.json
+  as not compiled, and the campaign could PASS (control c175 (ai)). Run a campaign with such an input again. The linker's
+  list is read by its own rules now, and an input that is no longer there counts as unknown.
 - Go: the harness links the fuzz binary itself, as for C and C++, and it is read-only before the classify build. Until now
   the go command's build made it and it was locked only after the classify build (open since v0.4.3).
 - `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where `USER` or `HOME` is not set, as under `env -i`. It
@@ -74,6 +75,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
   `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
   sign the spec again), or remove the option.
+- C, C++, Rust and EVM: the linker's list of its inputs is read in the forms of GNU ld and lld, the two that are known
+  here. A list in any other form is ERROR; link with one of the two.
 - Rust: `lto` in the project's `Cargo.toml` is overridden for the fuzz build.
 
 ## Changes in v0.4.4
