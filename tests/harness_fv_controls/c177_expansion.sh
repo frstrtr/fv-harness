@@ -22,10 +22,14 @@
 #   ERROR before the build, naming file and key: (v) [env] PATH, (w) [env] LD_PRELOAD and LIBRARY_PATH, (x) [alias] fuzz, (y) include;
 #   a profile's rustflags, which reach rustc beside the harness's RUSTFLAGS on this nightly: (z) cargo-features in Cargo.toml,
 #   (za) [unstable] profile-rustflags in .cargo/config.toml. (zb), the rustc wrapper alone: a code generator, an LLVM plugin,
-#   a sysroot or a linker other than cc in rustc's arguments is refused, in each spelling; cargo-fuzz's own flags pass.
+#   a sysroot or a linker other than cc in rustc's arguments is refused, in each spelling; cargo-fuzz's own flags pass;
+#   (zc) the same names written with '_', as rustc takes them; (zd) the same in an argument file, @FILE and @shell:FILE, and an
+#   argument file that cannot be read. (ze) a profile's rustflags in the workspace root that package.workspace names, which
+#   does not stand above the fuzz directory: ERROR naming that root's Cargo.toml.
 # Reds, on copies of run_fuzz.sh (C177_ONLY): without RUSTC, RUSTC_WORKSPACE_WRAPPER, RUSTUP_TOOLCHAIN, the linker's variable or
 # RUSTC_WRAPPER in cargo's environment (r), (s), (t) and twice (u) are WRONG; with nothing refused, (v) to (y); without the rule on
-# profiles, (z) and (za); without the wrapper's rule on rustc's words, (zb).
+# profiles, (z) and (za); without the wrapper's rule on rustc's words, (zb); with '_' kept in an option's name, (zc); with
+# argument files not read, (zd); without following package.workspace, (ze).
 # (b), (c), (f) to (h), (k), (m), (n), (q) and (r) to (y) change the binding (their own build or Cargo files), so they run on the unpinned spec
 # (lib_unpinned.sh); the others on the shipped one.
 # Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS. check_expansion.py with the harness's own
@@ -204,16 +208,24 @@ X
   own z; { echo 'cargo-features = ["profile-rustflags"]'; cat "$RS/fuzz/Cargo.toml"; printf '\n[profile.release]\nrustflags = ["-Zllvm-plugins=%s"]\n' "$P/lib/x"; } > "$W/z-fuzz/Cargo.toml"
   UNPIN=1 run z rust "$RS/impl" "$W/z-fuzz"; keyed z cargo-features /z-fuzz/Cargo.toml; keyed z profile.release.rustflags /z-fuzz/Cargo.toml
   own za; printf '[unstable]\nprofile-rustflags = true\n[profile.release]\nrustflags = ["-Zllvm-plugins=%s"]\n' "$P/lib/x" > "$C"; UNPIN=1 run za rust "$RS/impl" "$W/za-fuzz"; keyed za unstable.profile-rustflags
-elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to za) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
-else rust="WITHOUT (i) to (k) and (r) to (za): no Rust toolchain"; fi
+  own ze; mkdir "$P/root"; sed -i '0,/^\[package\]$/s//[package]\nworkspace = "own\/root"/' "$W/ze-fuzz/Cargo.toml"; grep -qx 'workspace = "own/root"' "$W/ze-fuzz/Cargo.toml" || r+="(ze) setup: no package.workspace; "
+  printf 'cargo-features = ["profile-rustflags"]\n[workspace]\nmembers = ["../.."]\n[profile.release]\nrustflags = ["-Zcodegen_backend=%s"]\n' "$P/lib/x" > "$P/root/Cargo.toml"
+  UNPIN=1 run ze rust "$RS/impl" "$W/ze-fuzz"; keyed ze profile.release.rustflags /ze-fuzz/own/root/Cargo.toml
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to za, ze) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (i) to (k), (r) to (za) and (ze): no Rust toolchain"; fi
 # (zb) rustc's words that name a program, given to the wrapper alone (fuzz/check_expansion.py rustc): each refused; cargo-fuzz's own pass
-if [ -z "${C177_ONLY:-}" ] || [[ " $C177_ONLY " == *" zb "* ]]; then
+if [ -z "${C177_ONLY:-}" ] || [[ " $C177_ONLY " =~ \ z[bcd]\  ]]; then
   mkdir -p "$W/zb"; k=0
   wr() { rm -f "$W/zb/failed"; python3 -I -B "$ROOT/fuzz/check_expansion.py" rustc --out "$W/zb" --own "$W/none" --linker /bin/true --linker-crate c177 -- /bin/true "$@" > "$W/zb/out" 2>&1; }
-  for f in "-Zcodegen-backend=/x.so" "-Z codegen-backend=/x.so" "-Zllvm-plugins=/p.so" "-Z llvm-plugins=/p.so" "--sysroot=/s" "--sysroot /s" "-Clinker=/p/ld" "-C linker=/usr/bin/cc" "--codegen=linker=ld"; do
-    read -ra w <<< "$f"; wr --crate-name x "${w[@]}"; x=$?
-    { [ $x -eq 2 ] && grep -q 'a program or library of the project' "$W/zb/failed" 2>/dev/null; } && k=$((k + 1)) || r+="(zb) $f: exit $x [$(head -c 160 "$W/zb/failed" 2>/dev/null)], want refused; "
+  printf -- '--crate-name\nx\n-Zcodegen-backend=/x.so\n' > "$W/zb/args"; printf -- "--crate-name x '-Zllvm-plugins=/p.so'\n" > "$W/zb/shargs"
+  for f in "zb|-Zcodegen-backend=/x.so" "zb|-Z codegen-backend=/x.so" "zb|-Zllvm-plugins=/p.so" "zb|-Z llvm-plugins=/p.so" "zb|--sysroot=/s" "zb|--sysroot /s" \
+           "zb|-Clinker=/p/ld" "zb|-C linker=/usr/bin/cc" "zb|--codegen=linker=ld" "zc|-Zcodegen_backend=/x.so" "zc|-Z llvm_plugins=/p.so" \
+           "zd|@$W/zb/args" "zd|@shell:$W/zb/shargs"; do
+    read -ra w <<< "${f#*|}"; wr --crate-name x "${w[@]}"; x=$?
+    { [ $x -eq 2 ] && grep -q 'a program or library of the project' "$W/zb/failed" 2>/dev/null; } && k=$((k + 1)) || r+="(${f%%|*}) ${f#*|}: exit $x [$(head -c 160 "$W/zb/failed" 2>/dev/null)], want refused; "
   done
+  wr --crate-name x "@$W/zb/none"; x=$?
+  { [ $x -eq 2 ] && grep -q "argument file $W/zb/none cannot be read" "$W/zb/failed" 2>/dev/null; } && k=$((k + 1)) || r+="(zd) an argument file that cannot be read: exit $x [$(head -c 160 "$W/zb/failed" 2>/dev/null)], want refused; "
   wr --crate-name x -C linker=cc -Zsanitizer=address -Cpasses=sancov-module -Cllvm-args=-sanitizer-coverage-level=4 --cfg fuzzing --print=sysroot -Cdebug-assertions -Ccodegen-units=1; x=$?
   [ $x -eq 0 ] && [ ! -s "$W/zb/failed" ] || r+="(zb) cargo-fuzz's own flags: exit $x [$(head -c 160 "$W/zb/failed" 2>/dev/null)], want passed; "
 fi
@@ -223,5 +235,5 @@ out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclu
 [ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ] && [ -n "${C177_ONLY:-}" ]; then echo "c177_expansion PART only the campaigns $C177_ONLY ran (no verdict)"; exit 1
 elif [ -z "$r" ]; then
-  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro; Rust, a program of the build named by the project: the pinned one is used and the drift found with (r) build.rustc, (s) a workspace wrapper, (t) a rust-toolchain file with a path; (u) an honest project with its own linker, wrapper and channel: PASS, its linker not run; ERROR for (v) PATH and (w) LD_PRELOAD and LIBRARY_PATH in [env], (x) an alias for fuzz, (y) an include, a profile's rustflags allowed (z) in Cargo.toml and (za) by [unstable]; (zb) rustc's words for a code generator, an LLVM plugin, a sysroot or a linker other than cc: $k spellings refused, cargo-fuzz's own passed ($n campaigns, $rust)"
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro; Rust, a program of the build named by the project: the pinned one is used and the drift found with (r) build.rustc, (s) a workspace wrapper, (t) a rust-toolchain file with a path; (u) an honest project with its own linker, wrapper and channel: PASS, its linker not run; ERROR for (v) PATH and (w) LD_PRELOAD and LIBRARY_PATH in [env], (x) an alias for fuzz, (y) an include, a profile's rustflags allowed (z) in Cargo.toml and (za) by [unstable]; (zb) rustc's words for a code generator, an LLVM plugin, a sysroot or a linker other than cc, (zc) with '_', (zd) in an argument file or one that cannot be read: $k refused, cargo-fuzz's own passed; (ze) a profile's rustflags in the workspace root that package.workspace names ($n campaigns, $rust)"
 else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi

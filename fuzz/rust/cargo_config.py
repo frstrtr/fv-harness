@@ -3,10 +3,14 @@ of the pinned toolchain's or the harness's, and that no variable of the build ca
 (za)).
 
 It reads what cargo reads for a build in DIR: .cargo/config and .cargo/config.toml there and in each directory above it,
-and Cargo.toml there and above it, where a workspace's profiles stand. A profile's rustflags (a nightly feature) reach
+and Cargo.toml there and above it, where a workspace's profiles stand, and the workspace root that DIR's Cargo.toml names
+in package.workspace (control c177 (ze)). A profile's rustflags (a nightly feature) reach
 rustc beside the harness's RUSTFLAGS, so they are refused, and so is the switch that allows them.
 run_fuzz.sh calls it in the build's jail, so a file that cargo cannot see is not judged. Cargo's own home is the pinned
-tree's and is not read here. One line per finding, "FILE: KEY: why". Exit 0: none; 1: findings; 2: a file cannot be read.
+tree's and is not read here. One line per finding, "FILE: KEY: why". Exit 0: none; 1: findings; 2: a file cannot be read or judged, one line.
+
+Python's reader knows TOML 1.0, and cargo takes some forms of TOML 1.1 as well: a file in such a form is exit 2, and its
+line says how to write it.
 
 Not judged, because run_fuzz.sh sets the variable that cargo puts before the key, for both builds: build.rustc,
 build.rustc-wrapper, build.rustc-workspace-wrapper, build.rustflags, target.*.rustflags and target.*.linker; and a
@@ -36,8 +40,15 @@ def profile_flags(conf):
             yield f"profile.{name}.build-override.rustflags"
 
 
+class Unjudged(Exception):
+    pass
+
+
 def manifest_findings(conf):
-    if "profile-rustflags" in (conf.get("cargo-features") or []):
+    features = conf.get("cargo-features", [])
+    if not isinstance(features, list) or not all(isinstance(x, str) for x in features):
+        raise Unjudged("cargo-features is not a list of names")
+    if "profile-rustflags" in features:
         yield "cargo-features", "profile-rustflags would let a profile's flags reach rustc past the harness's"
     for key in profile_flags(conf):
         yield key, "flags of a profile reach rustc past the harness's RUSTFLAGS"
@@ -57,25 +68,70 @@ def findings(conf):
             yield f"env.{name}", "it decides which programs, libraries or oracle the build uses"
 
 
+TOML11 = ("cargo takes some TOML 1.1 forms that this reader does not: write an inline table { ... } on one line and without a"
+          " comma after its last value, or as a [section] of its own")
+
+
+def load(path):
+    """The file's table, or None if there is none. Unjudged if it cannot be read."""
+    try:
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except tomllib.TOMLDecodeError as e:
+        raise Unjudged(f"cannot be read: {e}; {TOML11}")
+    except (OSError, ValueError) as e:
+        raise Unjudged(f"cannot be read: {e}")
+
+
+def judged(path, judge):
+    conf = load(path)
+    if conf is None:
+        return None, []
+    try:
+        return conf, list(judge(conf))
+    except (TypeError, AttributeError) as e:
+        raise Unjudged(f"a key has a value of a type that cargo would not take ({e})")
+
+
 def main():
-    d, bad = os.path.abspath(sys.argv[1]), 0
+    d, bad, seen = os.path.abspath(sys.argv[1]), 0, set()
+    files = []
     while True:
-        for path, judge in ((os.path.join(d, ".cargo", "config"), findings), (os.path.join(d, ".cargo", "config.toml"), findings),
-                            (os.path.join(d, "Cargo.toml"), manifest_findings)):
-            try:
-                with open(path, "rb") as f:
-                    conf = tomllib.load(f)
-            except (FileNotFoundError, NotADirectoryError):
-                continue
-            except (OSError, ValueError) as e:
-                print(f"{path}: cannot be read: {e}")
-                return 2
-            for key, why in judge(conf):
-                print(f"{path}: {key}: {why}")
-                bad = 1
+        files += [(os.path.join(d, ".cargo", "config"), findings), (os.path.join(d, ".cargo", "config.toml"), findings),
+                  (os.path.join(d, "Cargo.toml"), manifest_findings)]
         if os.path.dirname(d) == d:
-            return bad
+            break
         d = os.path.dirname(d)
+    i = 0
+    while i < len(files):
+        path, judge = files[i]
+        i += 1
+        if os.path.realpath(path) in seen:
+            continue
+        seen.add(os.path.realpath(path))
+        try:
+            conf, found = judged(path, judge)
+        except Unjudged as e:
+            print(f"{path}: {e}")
+            return 2
+        for key, why in found:
+            print(f"{path}: {key}: {why}")
+            bad = 1
+        # The fuzz crate's own workspace root, which need not stand above it, gives the profiles (control c177 (ze)).
+        package = conf.get("package") if i == 3 and isinstance(conf, dict) else None
+        if isinstance(package, dict) and "workspace" in package:
+            root = package["workspace"]
+            if not isinstance(root, str):
+                print(f"{path}: package.workspace is not a path")
+                return 2
+            root = os.path.normpath(os.path.join(os.path.dirname(path), root, "Cargo.toml"))
+            if not os.path.isfile(root):
+                print(f"{path}: package.workspace names {root}, which cannot be read here")
+                return 2
+            files.append((root, manifest_findings))
+    return bad
 
 
 if __name__ == "__main__":

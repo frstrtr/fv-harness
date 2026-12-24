@@ -445,10 +445,35 @@ def release_flags(args):
     return out
 
 
+def option_name(v):
+    """A -C or -Z option as rustc looks it up: '_' in its name is '-' (control c177 (zc))."""
+    name, eq, value = v.partition("=")
+    return name.replace("_", "-") + eq + value
+
+
 def codegen_flags(args):
-    """The values of rustc's -C options."""
-    return [args[i + 1] if x in ("-C", "--codegen") else x[2:] if x.startswith("-C") else x[10:] for i, x in enumerate(args)
+    """The values of rustc's -C options, each name as rustc looks it up."""
+    return [option_name(args[i + 1] if x in ("-C", "--codegen") else x[2:] if x.startswith("-C") else x[10:]) for i, x in enumerate(args)
             if x in ("-C", "--codegen") and i + 1 < len(args) or x.startswith("-C") and len(x) > 2 or x.startswith("--codegen=")]
+
+
+def argument_files(args):
+    """rustc's arguments with each @FILE (one argument a line) and @shell:FILE (words as a shell splits them) put in its place,
+    as rustc does before it reads an option (control c177 (zd)). A file that cannot be read is Failed."""
+    out = []
+    for x in args:
+        if not x.startswith("@"):
+            out.append(x)
+            continue
+        shell = x.startswith("@shell:")
+        path = x[7:] if shell else x[1:]
+        try:
+            with open(path, encoding="utf-8") as f:
+                text = f.read()
+        except (OSError, ValueError) as e:
+            raise Failed(f"rustc's argument file {path} cannot be read: {e}")
+        out += shlex.split(text) if shell else text.splitlines()
+    return out
 
 
 def crate_types(args):
@@ -462,7 +487,7 @@ def program_flags(args):
     them, so they could compile what the check did not see."""
     out = [f"-C {v}" for v in codegen_flags(args) if v.startswith("linker=") and v != "linker=cc"]
     for i, x in enumerate(args):
-        z = args[i + 1] if x == "-Z" and i + 1 < len(args) else x[2:] if x.startswith("-Z") else ""
+        z = option_name(args[i + 1] if x == "-Z" and i + 1 < len(args) else x[2:] if x.startswith("-Z") else "")
         if re.match(r"(?:codegen-backend|llvm-plugins)(?:=|$)", z):
             out.append(f"-Z {z}")
         if x == "--sysroot" or x.startswith("--sysroot="):
@@ -471,7 +496,12 @@ def program_flags(args):
 
 
 def rustc_mode(a, command):
-    args = command[1:]
+    try:
+        args = argument_files(command[1:])
+    except Failed as e:
+        with open(os.path.join(a.out, "failed"), "a", encoding="utf-8") as f:
+            f.write(f"{e}\n")
+        return 2
     named = program_flags(args)
     if named:
         with open(os.path.join(a.out, "failed"), "a", encoding="utf-8") as f:

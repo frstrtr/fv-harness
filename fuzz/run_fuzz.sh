@@ -1230,8 +1230,9 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     unset CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS
     # The project's cargo configuration names no program or library that would stand in for the pinned toolchain's or the
     # harness's (control c177): what a variable overrides, cargo_build sets; the rest is refused.
-    keys=$(capped_off python3 -I -B "$HERE/rust/cargo_config.py" "$cmake_dir" 2>&1) \
-      || verdict 3 ERROR "the project's cargo configuration could put another program or library in the build: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-500)"
+    keys=$(capped_off python3 -I -B "$HERE/rust/cargo_config.py" "$cmake_dir" 2>&1); krc=$?
+    [ $krc -ne 1 ] || verdict 3 ERROR "the project's cargo configuration could put another program or library in the build: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-500)"
+    [ $krc -eq 0 ] || verdict 3 ERROR "the project's cargo configuration cannot be judged: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-600)"
     xenv=()
     if [ "$lang" = evm ]; then
       solc="${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}"
