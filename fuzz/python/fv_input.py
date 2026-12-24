@@ -74,9 +74,45 @@ def harness_paths() -> None:
         sys.path.insert(0, p)
 
 
+class _DlInfo(ctypes.Structure):
+    _fields_ = [("fname", ctypes.c_char_p), ("fbase", ctypes.c_void_p), ("sname", ctypes.c_char_p), ("saddr", ctypes.c_void_p)]
+
+
+def oracles_own(so, name, f) -> None:
+    """End the run unless NAME, found as F, is the oracle's own function (as fuzz/fv_oracle_own.h does): one function could
+    serve the oracle's and the implementation's calls, and the campaign would compare it with itself."""
+    proc, addr = ctypes.CDLL(None), lambda g: ctypes.cast(g, ctypes.c_void_p).value
+    proc.dladdr.argtypes, proc.dladdr.restype = [ctypes.c_void_p, ctypes.POINTER(_DlInfo)], ctypes.c_int
+
+    def file_of(g):
+        i = _DlInfo()
+        return os.path.realpath(os.fsdecode(i.fname)) if proc.dladdr(addr(g), ctypes.byref(i)) and i.fname else "?"
+    why = None
+    if file_of(f) != os.path.realpath(so):
+        why = f"is not the oracle's own: {file_of(f)} defines it"
+    else:
+        try:
+            g = proc[name]   # the process's global scope: the oracle's own calls of NAME would take this one
+        except AttributeError:
+            return
+        if addr(g) != addr(f):
+            why = f"has a second definition in this process: {file_of(g)}"
+    if why:
+        sys.stderr.write(f"diff-oracle: ORACLE ERROR: {name} {why}\n")
+        sys.stderr.flush()
+        os._exit(87)   # as fv_oracle_bytes.py: run_fuzz.sh reports ERROR and keeps no input
+
+
 def load_oracle(B):
     """The Lean oracle library (FV_ORACLE_SO), typed from the binding's ORACLE_FUNCS / ORACLE_BYTES, initialised."""
-    lib = ctypes.CDLL(os.environ["FV_ORACLE_SO"])
+    so = os.environ["FV_ORACLE_SO"]
+    lib = ctypes.CDLL(so)
+    for name in ["fv_oracle_init", *B.ORACLE_FUNCS, *("fv_bytes_" + n for n in (getattr(B, "ORACLE_BYTES", None) or {}))]:
+        try:
+            f = lib[name]
+        except AttributeError:
+            continue   # reported below, where it is used
+        oracles_own(so, name, f)
     for name, n in B.ORACLE_FUNCS.items():
         f = getattr(lib, name)
         f.argtypes = [ctypes.c_uint64] * n

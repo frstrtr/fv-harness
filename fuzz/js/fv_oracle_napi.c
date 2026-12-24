@@ -2,7 +2,8 @@
 // (oracle_shared, built from the locked spec): dlopen it, run fv_oracle_init, resolve exported functions by name, call
 // them with up to 16 uint64 arguments passed and returned as BigInt (an argument that is not a BigInt in [0, 2^64) is
 // refused, never truncated). Harness-owned; fuzz/run_fuzz.sh --lang js builds it with clang against the pinned Node's headers.
-#include <dlfcn.h>
+#define _GNU_SOURCE
+#include "../fv_oracle_own.h"
 #include <node_api.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -11,6 +12,7 @@
 
 typedef uint64_t u;
 static void* lib;
+static char so[4096];
 
 static napi_value fail(napi_env env, const char* m) { napi_throw_error(env, NULL, m); return NULL; }
 
@@ -21,7 +23,9 @@ static napi_value Open(napi_env env, napi_callback_info info) {
   if (napi_get_value_string_utf8(env, argv[0], p, sizeof p, &n) != napi_ok) return fail(env, "open(path)");
   lib = dlopen(p, RTLD_NOW | RTLD_LOCAL);
   if (!lib) { fprintf(stderr, "diff-oracle: cannot load the oracle: %s\n", dlerror()); return fail(env, "oracle not loaded"); }
+  strcpy(so, p);
   int (*init)(void) = (int (*)(void))dlsym(lib, "fv_oracle_init");
+  if (init && fv_not_own(so, "fv_oracle_init", (void*)init)) return fail(env, "fv_oracle_init is not the oracle's own");
   if (!init || init() != 0) { fprintf(stderr, "diff-oracle: Lean oracle initialisation failed\n"); return fail(env, "oracle init"); }
   napi_value r; napi_get_undefined(env, &r); return r;
 }
@@ -33,6 +37,7 @@ static napi_value Resolve(napi_env env, napi_callback_info info) {
   if (argc < 1 || napi_get_value_string_utf8(env, argv[0], NULL, 0, &n) != napi_ok || n >= sizeof nm) return fail(env, "resolve(name): a string shorter than 256 bytes");
   if (napi_get_value_string_utf8(env, argv[0], nm, sizeof nm, &n) != napi_ok) return fail(env, "resolve(name)");
   void* f = lib ? dlsym(lib, nm) : NULL;
+  if (f && fv_not_own(so, nm, f)) return fail(env, "not the oracle's own function (one function would serve both sides)");
   napi_value r; napi_create_bigint_uint64(env, (uint64_t)(uintptr_t)f, &r); return r;
 }
 

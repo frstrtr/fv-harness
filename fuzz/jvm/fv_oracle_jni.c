@@ -1,23 +1,29 @@
 // fv_oracle_jni.c — the JNI bridge from the harness's JVM driver (fv/FvDiff.java) to the Lean oracle
 // (oracle_shared, built from the locked spec): dlopen it, run fv_oracle_init, resolve exported functions
 // by name, call them with up to 16 uint64 arguments (Java long, the same 64 bits). Harness-owned.
-#include <dlfcn.h>
+#define _GNU_SOURCE
+#include "../fv_oracle_own.h"
 #include <jni.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 typedef uint64_t u;
 static void* lib;
+static char so[PATH_MAX];
 
 JNIEXPORT jint JNICALL Java_fv_Oracle_open(JNIEnv* env, jclass c, jstring path) {
   (void)c;
   const char* p = (*env)->GetStringUTFChars(env, path, 0);
   if (!p) { fprintf(stderr, "diff-oracle: ORACLE ERROR: out of memory reading the oracle path\n"); return 3; }
+  if (strlen(p) >= sizeof so) { fprintf(stderr, "diff-oracle: ORACLE ERROR: the oracle's path is too long\n"); return 3; }
+  strcpy(so, p);
   lib = dlopen(p, RTLD_NOW | RTLD_LOCAL);
   (*env)->ReleaseStringUTFChars(env, path, p);
   if (!lib) { fprintf(stderr, "diff-oracle: ORACLE ERROR: cannot load the oracle: %s\n", dlerror()); return 1; }
   int (*init)(void) = (int (*)(void))dlsym(lib, "fv_oracle_init");
+  if (init && fv_not_own(so, "fv_oracle_init", (void*)init)) return 4;
   if (!init || init() != 0) { fprintf(stderr, "diff-oracle: ORACLE ERROR: Lean oracle initialisation failed\n"); return 2; }
   return 0;
 }
@@ -27,6 +33,7 @@ JNIEXPORT jlong JNICALL Java_fv_Oracle_resolve(JNIEnv* env, jclass c, jstring na
   const char* n = (*env)->GetStringUTFChars(env, name, 0);
   if (!n) return 0;  /* out of memory: reported by the caller as an unresolved name (ORACLE ERROR) */
   void* f = lib ? dlsym(lib, n) : NULL;
+  if (f && fv_not_own(so, n, f)) { fflush(stderr); _exit(88); }  /* as Oracle.java ends an ORACLE ERROR */
   (*env)->ReleaseStringUTFChars(env, name, n);
   return (jlong)(intptr_t)f;
 }
