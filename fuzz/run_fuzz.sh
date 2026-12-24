@@ -1287,7 +1287,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     [ -x "$BIN" ] || verdict 3 ERROR "cargo fuzz produced no binary at $BIN"
     bin_locked   # before the classify build, whose build scripts run again
     # The labels-only classify binary: a separate build with --cfg fv_classify (never compares).
-    if [ "${FV_NO_CLASSIFY:-0}" != 1 ] && cargo_build "$RUN/cargo-target-classify" " --cfg fv_classify" >> "$RUN/build-classify.log" 2>&1 \
+    if [ "${FV_NO_CLASSIFY:-0}" != 1 ] && cargo_build "$RUN/cargo-target-classify" " --cfg fv_classify" CARGO_PROFILE_RELEASE_LTO=off >> "$RUN/build-classify.log" 2>&1 \
        && [ -x "$RUN/cargo-target-classify/x86_64-unknown-linux-gnu/release/$target" ]; then
       BIN_CLS="$RUN/cargo-target-classify/x86_64-unknown-linux-gnu/release/$target"
     fi
@@ -1951,7 +1951,7 @@ export FV_FUZZ_ARTIFACT_DIR="$RUN/artifacts"
 classify() { # classify corpus|findings — labels only; sets CLASSES_JSON, never the verdict
   # FV_NO_CLASSIFY=1 is recorded, never silent: no labels, and no retention inputs were generated or compared.
   [ "${FV_NO_CLASSIFY:-0}" = 1 ] && { CLASSES_JSON='{"labels_only": true, "skipped": "FV_NO_CLASSIFY=1 in the environment: no classification, and the class-guided retention pass did not run (no retained inputs were compared)", "retention": {"runs": 0, "skipped": "FV_NO_CLASSIFY=1"}}'; return 0; }
-  [ -n "$BIN_CLS" ] || { CLASSES_JSON='{"labels_only": true, "error": "no classify build (add_diff_fuzzer from an older LeanOracle.cmake?)"}'; return 0; }
+  [ -n "$BIN_CLS" ] || { CLASSES_JSON=$(jq -nc --arg l "$RUN/build-classify.log" '{labels_only: true, error: "no classify build (see \($l))"}'); return 0; }
   local C="$RUN/classify" hdr=() src=() fnd=() rrc=0
   mkdir -p "$C"; rm -f "$C/log.jsonl"
   [ -f "$cmake_dir/classes.hpp" ] && hdr=(--classes-header "$cmake_dir/classes.hpp")
