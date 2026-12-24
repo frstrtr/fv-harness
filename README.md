@@ -41,9 +41,10 @@ a recorded reason:
   again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
   line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
   binary, and every file counts as read (fuzz.json `link.relinked` false).
-- **One C function on both sides.** If the spec exports a C name that the implementation defines too, the build can succeed
-  and use one function for both calls, and the campaign would compare it with itself. The harness compares the names and
-  refuses before any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides").
+- **One C function on both sides.** One function can serve the oracle's calls and the implementation's, and the campaign
+  would compare it with itself: both define one C name; a header of the implementation redirects the binding's call; or the
+  oracle supplies a function that the implementation's own link lacks. The harness looks for each of these and refuses before
+  any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides", which also says what is not seen).
 - **An unsigned binding.** The spec owner's signature can cover the binding of every language: `spec/coupling.pins` in the
   locked project pins every file of the fuzz directory and every `--cmake-arg` (control c174). A binding that differs
   from its section is BLOCKED before the project's build, and at CLOSE. A task whose binding is not signed, or
@@ -464,9 +465,11 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   A task whose binding the owner has not signed closes only with a recorded reason (`docs/LANGUAGES.md`). The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
-  - a library that the implementation opens while the campaign runs (`dlopen`) is not compared with the C names that the
-    spec exports; every other place is (control c180). Give the exports a prefix that the implementation does not use,
-    such as `fv_` (the harness keeps `fv_bytes_` for itself);
+  - one C function on both sides (control c180) is not seen in these cases: a library that the implementation opens while the
+    campaign runs (`dlopen`); a C++ overload in a header of the implementation that takes some of the binding's calls and
+    not all; a library that only a remote worker's host has. Give the exports a prefix that the implementation does not use, such as
+    `fv_` (the harness keeps `fv_bytes_` for itself). Refused though harmless, and rare: list files that only lld knows, a
+    toolchain's own linker scripts outside the system's directories, a link line that rustc puts into a file for its length;
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
     code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);

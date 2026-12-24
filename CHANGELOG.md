@@ -26,28 +26,42 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
-- One C function could stand for both the oracle and the implementation (v0.4.4 and earlier). If a spec exports a C name
-  that the implementation defines too, the build can succeed and use one function for both calls; the campaign then
-  compares it with itself and PASSes. It was announced as open in v0.4.4. The harness now compares the names before any
-  input runs, and a name on both sides is an ERROR (control c180; `docs/LANGUAGES.md`, "No C name on both sides"):
-  - C, C++ and Go: every file of the link, the libraries the loader maps, the linker's own trace of the oracle's names,
-    each source as the compiler reads it before optimisation, and the options of the link line (`fuzz/check_names.py`);
-  - Rust and EVM: the same program is the linker of the fuzz target, and link-time optimisation is off for this build;
-  - Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle while they run: each of its functions must lie
-    in the oracle's own file, with no other definition in the process's global scope.
+- One C function could stand for both the oracle and the implementation (v0.4.4 and earlier); the campaign then compared it
+  with itself and PASSed. The first form was announced as open in v0.4.4. Three forms, each an ERROR now before any input
+  runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides"):
+  - both define one C name, and the build uses one function for both calls;
+  - a header of the implementation redirects the binding's call of the oracle (a renaming macro, an asm label,
+    `#pragma redefine_extname`), as C libraries do to version their functions;
+  - the implementation calls a function that its own link lacks, and the oracle supplies it.
 
-  A campaign that passed before may have had this fault. Run it again if an export's name could also be in the
-  implementation or in a library it links. Not seen: a library that the implementation opens while it runs (`dlopen`).
+  What is checked (`fuzz/check_names.py`):
+  - C, C++ and Go: every file of the link, the libraries the loader maps, the linker's own trace of the oracle's names,
+    each source as the compiler reads it before optimisation, and the options of the link line. If the harness cannot link
+    the target itself, there is no trace: every object, archive and library of the build, the implementation and the fuzz
+    directory is compared, and those that the link line names;
+  - Rust and EVM: the same program is the linker of the fuzz target, link-time optimisation is off for this build, and the
+    implementation may not declare an export of the spec as an external function;
+  - Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle while they run. Every function that the binding
+    names must lie in the oracle's own file, with no other definition in the process's global scope; and the oracle's calls
+    of its own functions are bound inside its library when it is linked (`-Bsymbolic-functions`), which is checked.
+
+  A campaign that passed before may have had one of these faults: run it again. The README's limits say what is not seen.
 - Go: the harness links the fuzz binary itself, as for C and C++, and it is read-only before the classify build. Until now
   the go command's build made it and it was locked only after the classify build (open since v0.4.3).
-- `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where the variable `USER` is not set, as under `env -i`.
-  It takes the name from `id` then (control c179 (n)).
+- `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where `USER` or `HOME` is not set, as under `env -i`. It
+  takes them from the system then (control c179 (n)).
 - `run_controls.sh`: a control that printed no line was not missed if the suite's list of ids lacked it; the fuzz block's
   list lacked three (c120, c123, c124; all three had their line in the runs of v0.4.4). They are listed, and a line of an
   id that its list lacks is WRONG (control c161 (d)).
 
 ### Upgrading from v0.4.4
 
+- In C, C++ and Go, a binding is refused if its own code uses an export of the spec that the compiled target does not use under
+  that name (a redirected call, or code that nothing calls), or if a macro may put such a name together. A name that is only
+  declared is no finding; the exports that a binding does not use are listed in fuzz.json (`c_names.not_used`). A binding
+  that calls no export at all is refused.
+- A fuzz directory with its own copy of `LeanOracle.cmake` needs this version's, if it uses `lean_oracle_shared`. That copy is
+  one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and have its owner sign it.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
   `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
   sign the spec again), or remove the option.

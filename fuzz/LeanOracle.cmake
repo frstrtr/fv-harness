@@ -132,7 +132,8 @@ function(lean_oracle_shared name)
   add_dependencies(${name} ${A_ORACLE})
   target_link_libraries(${name} PRIVATE "-Wl,--whole-archive" "$<TARGET_FILE:${A_ORACLE}>" "${lakelib}"
                         "-Wl,--no-whole-archive" "${prefix}/lib/lean/libleanshared.so")
-  target_link_options(${name} PRIVATE "-Wl,-rpath,${prefix}/lib/lean")
+  # -Bsymbolic-functions: the oracle's calls of its own functions stay in it, whatever else the process has loaded.
+  target_link_options(${name} PRIVATE "-Wl,-rpath,${prefix}/lib/lean" "-Wl,-Bsymbolic-functions")
   set_target_properties(${name} PROPERTIES POSITION_INDEPENDENT_CODE ON)
   if(A_BYTES)
     target_include_directories(${name} PRIVATE "${prefix}/include")

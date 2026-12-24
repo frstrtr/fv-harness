@@ -44,6 +44,8 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 # the hash this process kept) and before the verdict; the staging reads them right after the held-out check.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# Set also where the caller's environment has neither (as under `env -i`).
+HOME="${HOME:-$(getent passwd "$(id -u)" | cut -d: -f6)}"; USER="${USER:-$(id -un)}"; export HOME USER
 . "$HERE/lib.sh"
 cpuw=$(cpuset_why); [ -z "$cpuw" ] || { echo "CONFIG FAIL: $cpuw (no verdict reached)" >&2; exit 3; }
 
@@ -349,7 +351,7 @@ mkdir -m 700 "$RUN/tmp" || { echo "cannot create $RUN/tmp" > "$RUN/stages/netns.
 # ---- audit stages in a fresh network namespace ----------------------------------------------
 if sudo -n true 2>/dev/null; then
   sudo -n unshare --net -- setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups -- \
-    env -i HOME="$HOME" USER="${USER:-$(id -un)}" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" TMPDIR="$RUN/tmp" \
+    env -i HOME="$HOME" USER="$USER" PATH="/usr/bin:/bin" FV_ROOT="$FV_ROOT" RUN="$RUN" TMPDIR="$RUN/tmp" \
     FV_CPUSET="$FV_CPUSET" FV_NICE="$FV_NICE" FV_JOBS="$FV_JOBS" FV_TEST_HOOK_INNER="${FV_TEST_HOOK_INNER:-}" \
     FV_DISK_FLOOR_GB="$FV_DISK_FLOOR_GB" ${FV_TEST_HOOK_FREE_KB:+FV_TEST_HOOK_FREE_KB="$FV_TEST_HOOK_FREE_KB"} ${FV_TEST_HOOK_FREE_KB_FILE:+FV_TEST_HOOK_FREE_KB_FILE="$FV_TEST_HOOK_FREE_KB_FILE"} \
     FV_LOCK_COPY="$(basename "$LOCKC")" FV_LOCK_SUMS_SHA="$LOCK_SUMS_SHA" \

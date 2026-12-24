@@ -92,7 +92,7 @@ def oracles_own(so, name, f) -> None:
         why = f"is not the oracle's own: {file_of(f)} defines it"
     else:
         try:
-            g = proc[name]   # the process's global scope: the oracle's own calls of NAME would take this one
+            g = proc[name]   # the process's global scope: a second line, if the oracle's own calls were not bound inside its file
         except AttributeError:
             return
         if addr(g) != addr(f):

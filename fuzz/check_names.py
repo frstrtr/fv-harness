@@ -7,8 +7,11 @@ the campaign then compares a function with itself. Called by run_fuzz.sh after i
   check_names.py exports --oracle-archive A...
       the exported C names of the archives, one per line (not the names Lean makes itself), for the link's --trace-symbol
   check_names.py compare --oracle-archive A... --lean DIR --binary BIN [--link-txt F --link-dir D]
-                 [--link-deps F --trace F | --tree DIR...] [--commands F] [--sysroot DIR] --json OUT
-  check_names.py rustlink --oracle-archive LIB.so --lean DIR --json OUT --findings F -- LINKER ARGS...
+                 [--link-deps F --trace F | --tree DIR...] [--commands F --binding DIR... --impl DIR] [--sysroot DIR]
+                 --json OUT
+  check_names.py rustlink --oracle-archive LIB.so --lean DIR --crate NAME --impl DIR --json OUT --findings F -- LINKER ARGS...
+  check_names.py shared --oracle-archive LIB.so
+      every function that the shared oracle exports is bound inside it: its own calls take no other library's function
 
 compare reads, in five ways that do not rest on one another:
   1. the link line: an option that lets two definitions pass or that renames a symbol is refused;
@@ -18,19 +21,31 @@ compare reads, in five ways that do not rest on one another:
   4. the linker's own report (--trace) of where it met a definition of each exported name;
   5. what each C and C++ source of the link defines, from the compiler's output before any optimisation (--commands): an
      inline function that the compiler puts into all its callers leaves no name in the object, so 2 and 4 cannot see it,
-     and the binding's call of the oracle has become the implementation's code.
+     and the binding's call of the oracle has become the implementation's code. A function local to its file (static) counts
+     only where the binding is compiled: elsewhere no call of the binding can take it.
+Two more questions, for a function that serves both calls though it is defined once:
+  6. who calls the oracle: a reference to an exported name may come from the oracle and from the binding alone, by the
+     linker's report for each object and library, and by the compiler's output for the headers that the binding includes
+     (each function there says which file it stands in). Else the implementation's own call has reached the oracle, as when
+     the library it needs was not linked;
+  7. whether the binding calls the oracle: every exported name that the binding's files use must be used, under that name, by
+     what they compile to. A header of the implementation can redirect it (a macro, an asm label, a pragma). A name that
+     they only declare is no finding; the record lists every export that the binding does not use (not_used). A name that a
+     macro of the binding may put together (##) and that the target does not use is a finding, since this cannot be told.
 Lean's own files (--lean) are left out of 2 and 3: the gate's stage spec_code compares the exports with them.
 
 rustlink is the linker of the Rust fuzz target (rustc's -C linker, set by check_expansion.py's rustc mode): it runs LINKER with
 the oracle's exports traced and the inputs listed, then makes readings 1 to 4 while rustc's object files are still there;
-the oracle is the shared library here. Reading 5 is not needed: Rust emits an exported function also where it inlines it,
+the oracle is the shared library here. For 6 the implementation, which the binding may include into its own crate, must not
+declare an exported name as an external function (its sources are read). Reading 5 is not needed: Rust emits an exported function also where it inlines it,
 and no optimisation at link time is let through. Findings go to F, and the link fails.
 
-Not seen: a library that the implementation opens while it runs (dlopen).
+Not seen: a library that the implementation opens while it runs (dlopen); in 7, a C++ overload that takes some of the binding's calls and not all.
 
 Exit 0: nothing in common; 1: findings, one a line; 2: the check could not be made (never read as "nothing").
 """
 import argparse
+import collections
 import json
 import os
 import re
@@ -40,7 +55,8 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_expansion import Failed, depfile_paths, language_x, plain, run   # noqa: E402
+from check_expansion import Failed, depfile_paths, inside, language_x, make_words, plain, run   # noqa: E402
+from check_fuzz_only import c_code, rust_code   # noqa: E402
 
 LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|initialize_|_)")
 # Long options of the linkers; GNU ld takes one dash or two, and any abbreviation that is not ambiguous.
@@ -107,12 +123,59 @@ def lists_of_names(args, cwd):
 
 
 def kind(path):
-    """"elf", "elf-shared", "archive" or None (no object code)."""
+    """"elf", "elf-shared", "archive" or None (no object code). LLVM bitcode, whose names nm cannot read, is refused."""
     with open(path, "rb") as f:
         h = f.read(64)
+    if h[:4] in (b"BC\xc0\xde", b"\xde\xc0\x17\x0b"):
+        raise Failed(f"{path} is LLVM bitcode (made for link-time optimisation?), whose names cannot be read")
     if h[:4] == b"\x7fELF" and len(h) == 64:
         return "elf-shared" if struct.unpack("<H" if h[5] == 1 else ">H", h[16:18])[0] == 3 else "elf"
     return "archive" if h[:8] in (b"!<arch>\n", b"!<thin>\n") else None
+
+
+def machine(head):
+    return struct.unpack("<H" if head[5] == 1 else ">H", head[18:20])[0] if head[:4] == b"\x7fELF" and len(head) >= 20 else None
+
+
+def foreign(path, host):
+    """Whether a file found in a tree is no object code of the machine host: an ELF file for another one, or an archive with
+    no member that is an ELF file for host or bitcode (a Debian package, a fixture)."""
+    with open(path, "rb") as f:
+        h = f.read(64)
+        if h[:4] == b"\x7fELF":
+            return machine(h) != host
+        if h[:8] != b"!<arch>\n":
+            return False   # a thin archive names files that are read here themselves
+        at, size = 8, os.fstat(f.fileno()).st_size
+        while at + 60 <= size:
+            f.seek(at); m = f.read(60)
+            try:
+                n = int(m[48:58])
+            except ValueError:
+                return False   # a broken archive: nm says so
+            h = f.read(min(n, 300))
+            if m[:3] == b"#1/":   # a long name in front of the member (BSD)
+                h = h[int(m[3:16]):]
+            if machine(h) == host or h[:4] in (b"BC\xc0\xde", b"\xde\xc0\x17\x0b"):
+                return False
+            at += 60 + n + n % 2
+    return True
+
+
+def named(words, cwd):
+    """The files that a link line names: by their path, or as -lNAME in a directory given with -L. Without the linker's own
+    list of inputs (a system library, which has no -L here, is in the loader's list or is the system's own)."""
+    todo, dirs, libs, files = iter(words), [], [], []
+    for w in todo:
+        if w == "-o":
+            next(todo, "")
+        elif w[:2] in ("-L", "-l"):
+            (dirs if w[1] == "L" else libs).append(w[2:] or next(todo, ""))
+        elif not w.startswith("-"):
+            files.append(w)
+    for x in libs:
+        files += [os.path.join(d, n) for d in dirs for n in ([x[1:]] if x.startswith(":") else [f"lib{x}.so", f"lib{x}.a"])]
+    return {os.path.realpath(os.path.join(cwd, f)) for f in files if os.path.isfile(os.path.join(cwd, f))}
 
 
 def names(path):
@@ -155,10 +218,40 @@ def loaded(binary):
     return [m.group(1) for m in re.finditer(r"^\s+(?:\S+ => )?(/\S.*?) \(0x[0-9a-f]+\)$", p.stdout, re.M)]
 
 
-def bodies(commands, objects):
-    """[(source, the C names it defines)] of the compile commands whose object is in the link (objects; None: every one
-    that was made). The same command, asked for the compiler's intermediate code with no pass run: an inline function that
-    is called is still there."""
+NAME = r'@(?:"([^"]*)"|([-\w.$]+))'
+Unit = collections.namedtuple("Unit", "source object defines local uses files")
+
+
+def names_in(pattern, ir):
+    return {(m.group(1) or m.group(2)).removeprefix("\\01") for m in re.finditer(pattern, ir, re.M)}
+
+
+def users(ir, wanted):
+    """{name of wanted: the files of the functions that use it ("" for one that names none, or a variable)}, from
+    intermediate code with debug information."""
+    files = {m.group(1): os.path.join(m.group(3), m.group(2)) for m in re.finditer(r'^(!\d+) = !DIFile\(filename: "([^"]*)", directory: "([^"]*)"', ir, re.M)}
+    subs = {m.group(1): files.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = distinct !DISubprogram\([^\n]*?\bfile: (!\d+)", ir, re.M)}
+    out, at, where = {}, 0, ""
+    for l in ir.split("\n"):
+        if l.startswith("define "):
+            m = re.search(r" !dbg (!\d+)", l); where = subs.get(m.group(1), "") if m else ""; continue
+        if l == "}":
+            where = ""; continue
+        if l.startswith("declare ") or "@" not in l:
+            continue
+        if l.startswith("@"):   # a variable: what it starts with, less the texts
+            l = re.sub(r'\bc"[^"]*"', "", l.partition(" = ")[2])
+        for a, b in re.findall(NAME, l):
+            n = (a or b).removeprefix("\\01")
+            if n in wanted:
+                out.setdefault(n, set()).add(where)
+    return out
+
+
+def units(commands, objects, wanted):
+    """One Unit for each compile command whose object is in the link (objects; None: every one that was made): the C names it
+    defines, those of them that are local to it, who uses the wanted names, and the files that the compiler reads. The same
+    command, asked for the compiler's intermediate code with no pass run: an inline function that is called is still there."""
     with open(commands, encoding="utf-8") as f:
         todo = json.load(f)
     out = []
@@ -170,13 +263,134 @@ def bodies(commands, objects):
             continue
         if src.lower().endswith(".s") and not language_x(args):
             continue   # assembly: its names are all in the object
-        ir = run(plain(args) + ["-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-o", "-"], cwd).decode("utf-8", "replace")
-        got = {m.group(1) or m.group(2) for m in re.finditer(r'^define\b[^@\n]*@(?:"([^"]*)"|([-\w.$]+))\(', ir, re.M)}
-        got |= {m.group(1) or m.group(2) for m in re.finditer(r'^@(?:"([^"]*)"|([-\w.$]+)) = [^\n]*?\b(?:alias|ifunc)\b', ir, re.M)}
-        out.append((os.path.realpath(os.path.join(cwd, src)), {n.removeprefix("\\01") for n in got}))
-    if not out or not any(n for _, n in out):
+        ir = run(plain(args) + ["-g", "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-o", "-"], cwd).decode("utf-8", "replace")
+        got = names_in(r"^define\b[^@\n]*" + NAME + r"\(", ir) | names_in("^" + NAME + r" = [^\n]*?\b(?:alias|ifunc)\b", ir)
+        local = names_in(r"^define (?:internal|private)\b[^@\n]*" + NAME + r"\(", ir)
+        deps = [w for w in make_words(run(plain(args) + ["-M"], cwd).decode("utf-8", "surrogateescape")) if not w.endswith(":")]
+        real = lambda f: os.path.realpath(os.path.join(cwd, f))
+        out.append(Unit(real(src), made, got, local, {n: {f and real(f) for f in fs} for n, fs in users(ir, wanted).items()}, {real(f) for f in deps}))
+    if not out or not any(u.defines for u in out):
         raise Failed("no source of the link could be read for the functions it defines")
     return out
+
+
+class Owner:
+    """Whose a file is: the implementation's, the binding's (the fuzz directory, the harness's template), or neither's. Of two
+    directories, one in the other, the inner one decides."""
+    def __init__(self, a):
+        self.impl = os.path.realpath(a.impl) if a.impl else None
+        self.binding = [os.path.realpath(d) for d in a.binding]
+        self.build = os.path.realpath(a.build) if a.build else None
+
+    def of(self, path):
+        fits = [(len(d), k == "binding", k) for k, ds in (("impl", [self.impl]), ("binding", self.binding), ("build", [self.build]))
+                for d in ds if d and inside(path, [d])]
+        return max(fits)[2] if fits else None
+
+
+def spelled(path, wanted):
+    """(the wanted names that a C or C++ file uses, or may use; [(a pattern, its text)] of the words that its
+    macros put together with ##, a parameter standing for anything). A name
+    that stands only where a function is declared, at the file's own level or in a namespace or an extern block, is not used."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        text, _ = c_code(f.read())
+    text = re.sub(r"'(?:\\.|[^'\\\n])+'", "0", re.sub(r'"(?:\\.|[^"\\\n])*"', '""', re.sub(r"(?<=[0-9a-fA-F])'(?=[0-9a-fA-F])", "", text)))
+    used, pasted, plain_ = set(), [], []
+    for l in text.split("\n"):
+        if l.lstrip().startswith("#"):   # a macro's body, a condition: any name there may be a use
+            used |= set(re.findall(r"[A-Za-z_]\w*", l)) & wanted
+            m = re.match(r"\s*#\s*define\s+\w+\(([^)]*)\)", l); of = set(re.findall(r"\w+", m.group(1))) | {"__VA_ARGS__"} if m else set()
+            for c in re.findall(r"\w+(?:\s*##\s*\w+)+", l):
+                pasted.append(("".join(".*" if x in of else re.escape(x) for x in re.split(r"\s*##\s*", c)), c))
+        else:
+            plain_.append(l)
+    words, code, before, parens = re.findall(r'[A-Za-z_]\w*|\d[\w.]*|""|[^\s\w]', "\n".join(plain_)), 0, [], 0
+    open_ = []   # for each open brace: whether it holds code (not a namespace's or an extern block's)
+    for k, w in enumerate(words):
+        if w == "{":
+            holds = not (before[:1] == ["extern"] and before[1:] == ['""'] or "namespace" in before and "(" not in before)
+            open_.append(holds); code += holds; before, parens = [], 0
+        elif w == "}":
+            code -= open_.pop() if open_ else 0; before, parens = [], 0
+        elif w == ";" and not parens:
+            before = []
+        else:
+            if w in wanted and (code or parens or not before or "=" in before or "return" in before or words[k + 1:k + 2] != ["("]):
+                used.add(w)
+            parens = max(0, parens + (w == "(") - (w == ")")); before.append(w)
+    return used, pasted
+
+
+def callers(a, us, wanted):
+    """Readings 6 and 7 for the compiled sources: (findings, the exports that the binding uses, the binding's objects)."""
+    own, found, used, objects = Owner(a), [], set(), set()
+    for u in us:
+        side = own.of(u.source)
+        if side == "binding":
+            objects.add(u.object)
+        for n, files in sorted((n, fs) for n, fs in u.uses.items() if n not in u.local):   # a function of its own
+            for f in sorted(files):
+                if (own.of(f) if f else side) in ("binding", "build"):
+                    used.add(n)
+                else:
+                    found.append(f"{n}, an exported name of the oracle, is called in {f or u.source}, which is not the binding's: "
+                                 "the oracle would serve the implementation's call too")
+    if not objects:
+        raise Failed("no source of the binding was found among those of the link")
+    said, paste = {}, []
+    for f in sorted({f for u in us if own.of(u.source) == "binding" for f in u.files if own.of(f) == "binding"}):
+        names_, pasted = spelled(f, wanted)
+        for n in names_:
+            said.setdefault(n, f)
+        paste += [(p, c, f) for p, c in pasted if not inside(f, [os.path.dirname(os.path.realpath(__file__))])]   # not the template's
+    for n in sorted(wanted - used):
+        if n in said:
+            found.append(f"{n}, an exported name of the oracle, is used in {said[n]}, but not by the fuzz target under that name: a macro, "
+                         "an asm label or a pragma may redirect the call (if nothing calls the code that uses it, remove that code)")
+            continue
+        for p, c, f in paste:
+            if re.fullmatch(p, n):
+                found.append(f"{n}, an exported name of the oracle, may be put together by a macro in {f} ({c}), and the fuzz target does "
+                             "not use it under that name: the call may be redirected, which cannot be told; write the name out")
+                break
+    if not used and not found:
+        found.append("the binding calls no exported name of the oracle: there is nothing to compare")
+    return found, used, objects
+
+
+def rust_externs(impl, wanted):
+    """The wanted names that a Rust file below impl declares as external functions: [(name, file)]."""
+    out = []
+    for d, _, xs in os.walk(impl):
+        for x in sorted(xs):
+            if not x.endswith(".rs"):
+                continue
+            path = os.path.join(d, x)
+            with open(path, encoding="utf-8", errors="replace") as f:
+                s = rust_code(f.read())
+            got = set(re.findall(r'\blink_name\s*=\s*"([^"]*)"', s))
+            for m in re.finditer(r'\bextern\s*(?:"[^"]*"\s*)?\{', s):
+                depth, j = 1, m.end()
+                while j < len(s) and depth:
+                    depth += {"{": 1, "}": -1}.get(s[j], 0); j += 1
+                got |= set(re.findall(r"\bfn\s+(?:r#)?(\w+)", s[m.end():j]))
+            out += [(n, path) for n in sorted(got & wanted)]
+    return out
+
+
+def bound(lib):
+    """Every function that the shared library defines and exports is bound inside it: no relocation is left for the loader to
+    look one up by its name, in the process's global scope first."""
+    def readelf(*args):
+        p = subprocess.run(["readelf", "-W", *args, "--", lib], capture_output=True, text=True, errors="surrogateescape", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        if p.returncode or p.stderr.strip():
+            raise Failed(f"readelf cannot read {lib}: {(p.stderr.strip() or f'exit {p.returncode}')[:200]}")
+        return p.stdout
+    own = {m.group(2).split("@")[0] for m in re.finditer(r"^ *\d+: [0-9a-f]+ +\S+ (?:FUNC|IFUNC) +(?:GLOBAL|WEAK) +DEFAULT(?: +\[[^\]]*\])? +(\d+) (\S+)", readelf("--dyn-syms"), re.M)}
+    if not exported(own):
+        raise Failed(f"{lib} exports no function")
+    left = {m.group(1).split("@")[0] for m in re.finditer(r"^[0-9a-f]{8,} +[0-9a-f]{8,} R_\S+ +[0-9a-f]+ +(\S+)", readelf("--relocs"), re.M)}
+    return sorted(own & left), len(own)
 
 
 def exported(oracle):
@@ -198,7 +412,7 @@ def oracle_names(archives):
 def compare(a):
     oracle, own = oracle_names(a.oracle_archive), {os.path.realpath(x) for x in a.oracle_archive}
     lean, binary = os.path.realpath(a.lean) + os.sep, os.path.realpath(a.binary)
-    words = []
+    words, skipped = [], []
     if a.link_txt:   # none: a generator without one; the files are compared all the same, and the record says so
         try:
             with open(a.link_txt, encoding="utf-8", errors="surrogateescape") as f:
@@ -215,6 +429,11 @@ def compare(a):
     else:
         files = {os.path.realpath(os.path.join(d, x)) for t in a.tree for d, _, xs in os.walk(t) for x in xs
                  if os.path.isfile(os.path.join(d, x))}
+        with open(binary, "rb") as f:
+            host = machine(f.read(64))
+        skipped = sorted(f for f in files if kind_or_none(f) and foreign(f, host))
+        files = files - set(skipped) | (said := named(words, a.link_dir or "."))
+        skipped += sorted(f for f in said if not kind_or_none(f))
     read, system = 0, ("/usr/", "/lib", *([os.path.realpath(a.sysroot) + os.sep] if a.sysroot else []))
     for f in sorted((files | {os.path.realpath(x) for x in loaded(binary)}) - own - {binary}):
         if f.startswith(lean):
@@ -235,37 +454,60 @@ def compare(a):
             found.append(f"... and {len(both) - 20} more names of {f}")
     if not read:
         raise Failed("no other file of the link was found")
-    traced = None
+    want, traced, sources, unused = set(exported(oracle)), None, None, None
+    us = units(a.commands, files if a.link_deps else None, want) if a.commands else []
+    callers_, objects = [], set()
+    if a.commands:
+        sources = len(us)
+        side = Owner(a)
+        for u in us:
+            # a function local to its file can take the binding's call only where the binding is compiled
+            for n in sorted((u.defines if side.of(u.source) == "binding" else u.defines - u.local) & set(oracle)):
+                found.append(f"{n}, an exported name of the oracle, is defined in what {u.source} compiles (it or a header it includes)")
+        callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
     if a.trace:
         with open(a.trace, encoding="utf-8", errors="surrogateescape") as f:
-            said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\((.*?)\))?: (?:\w+ )?definition of (\S+)$", f.read(), re.M)
-        want, seen = set(exported(oracle)), set()
-        for path, member, n in said:
+            said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\((.*?)\))?: (?:\w+ )?(definition of|reference to) (\S+)$", f.read(), re.M)
+        seen, calls = set(), 0
+        for path, member, what, n in said:
             if n not in want:
                 continue
-            seen.add(n)
             p = os.path.realpath(os.path.join(a.link_dir, path))
+            if what == "reference to":
+                calls += 1
+                if p not in own and p not in objects and not (a.crate and re.match(re.escape(a.crate) + r"[.-]", os.path.basename(p))):
+                    callers_.append(f"{n}, an exported name of the oracle, is called by {p}" + (f"({member})" if member else "")
+                                    + ", which is not the binding's: the oracle would serve the implementation's call too")
+                continue
+            seen.add(n)
             if p not in own:
                 found.append(f"the linker met a definition of the oracle's {n} in {p}" + (f"({member})" if member else ""))
         if not seen:
             raise Failed("the linker reports no definition of any exported name of the oracle")
+        if not calls and not found and not callers_:
+            raise Failed("the linker reports no reference to any exported name of the oracle")
         traced = len(seen)
-    sources = None
-    if a.commands:
-        read_ = bodies(a.commands, files if a.link_deps else None); sources = len(read_)
-        for src, got in read_:
-            for n in sorted(got & set(oracle)):
-                found.append(f"{n}, an exported name of the oracle, is defined in what {src} compiles (it or a header it includes)")
+    if a.crate:
+        callers_ += [f"{n}, an exported name of the oracle, is declared as an external function in {f}: the oracle would serve the "
+                     "implementation's call too" for n, f in rust_externs(a.impl, want)]
+    found += callers_
     with open(a.json, "w") as f:
         json.dump({"oracle_names": len(oracle), "exports": len(exported(oracle)), "files_compared": read,
                    "inputs": "the linker's list" if a.link_deps else "every file of the build", "link_line_read": bool(words), "traced": traced, "sources_read": sources,
-                   "common": len(found)}, f)
+                   "not_used": unused, "skipped": skipped, "common": len(found)}, f)
     for l in dict.fromkeys(found):
         print(l)
         if a.findings:
             with open(a.findings, "a", encoding="utf-8", errors="replace") as f:
                 f.write(l + "\n")
     return 1 if found else 0
+
+
+def kind_or_none(path):
+    try:
+        return kind(path)
+    except OSError:
+        return "?"   # not readable: compare says so
 
 
 def rustlink(a, command):
@@ -293,15 +535,20 @@ def main():
     if "--" in argv:
         k = argv.index("--"); argv, command = argv[:k], argv[k + 1:]
     ap = argparse.ArgumentParser(description="compares the oracle's C names with those of the rest of the fuzz binary")
-    ap.add_argument("mode", choices=["exports", "compare", "rustlink"])
+    ap.add_argument("mode", choices=["exports", "compare", "rustlink", "shared"])
     ap.add_argument("--oracle-archive", action="append", default=[])
     ap.add_argument("--tree", action="append", default=[])
-    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json", "--findings"):
+    ap.add_argument("--binding", action="append", default=[])
+    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json", "--findings",
+              "--impl", "--build", "--crate"):
         ap.add_argument(x)
     a = ap.parse_args(argv)
     try:
         if a.mode == "exports":
             print("\n".join(exported(oracle_names(a.oracle_archive)))); return 0
+        if a.mode == "shared":
+            left, n = bound(a.oracle_archive[0])
+            print(", ".join(left[:5]) if left else f"{n} functions bound"); return 1 if left else 0
         if a.mode == "rustlink":
             return rustlink(a, command)
         return compare(a)

@@ -864,34 +864,47 @@ a file read names it, like any other file that is not a source.
 
 **No C name on both sides** (`fuzz/check_names.py`, control c180; every lane that has native code). The oracle and the
 implementation are called as C functions of one program. If both define one name, the build can succeed and use one function for both calls, and
-the campaign would compare it with itself. In the cpp and go lanes, after the harness's link and before any input runs, each
+the campaign would compare it with itself. The same happens when the implementation's own header redirects the binding's call,
+or when the oracle supplies a function that the implementation calls and its link lacks. In the cpp and go lanes, after the harness's link and before any input runs, each
 of these is ERROR:
 - a name that the oracle's archives define (as `nm` lists them, weak ones included) and another file of the link too: the
   linker's own list of its inputs, and every library the loader maps with the binary. Lean's own files are left out: the
   gate's stage `spec_code` compares the exports with them;
 - an exported name that the linker meets anywhere but in the oracle's archives (`--trace-symbol`);
 - an exported name that a C or C++ source of the link defines, itself or in a header, read from the compiler's output before
-  any optimisation: an inline function that is put into its callers leaves no name in the object;
+  any optimisation: an inline function that is put into its callers leaves no name in the object. A function local to its
+  file (`static`) counts only where the binding is compiled;
+- a use of an exported name anywhere but in the oracle and the binding: in an object or library of the link (the linker's
+  trace), or in a header of the implementation that the binding includes (the compiler's output says which file each function
+  stands in);
+- an exported name that the binding's files use but the fuzz target does not, under that name: a macro, an asm label or a
+  pragma may have redirected the call. The same if a macro of the binding may put the name together (`##`): write the name out
+  if it is refused. A name that is only declared is no finding. A binding that calls no export at all is refused;
 - on the link line, what renames or defines a symbol or lets two definitions pass: `--wrap`, `--defsym`, `-z muldefs`,
   `--allow-multiple-definition`, a linker script, `--just-symbols`; also options read from a file, `-flto` and a linker given
   by its path.
 
 What cannot be read is ERROR too. fuzz.json `c_names` records how much was compared. If the harness could not link the
-target, every object, archive and library under the build, implementation and fuzz directories is compared instead. Not
-seen: a library that the implementation opens while it runs (`dlopen`). A C++ function that is not declared `extern "C"` has
+target, every object, archive and library under the build, implementation and fuzz directories is compared instead, and those
+that the link line names; there is no linker's trace then, and files for another machine are skipped and listed (`skipped`).
+`not_used` lists the exports that the binding does not use. Not seen: a library that the implementation opens while it runs
+(`dlopen`), a library that only a remote worker's host has, and a C++ overload that takes some of the binding's calls and not
+all. A C++ function that is not declared `extern "C"` has
 no C name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
 
 In the rust and evm lanes the same program is the linker of the fuzz target (rustc's `-C linker`; it runs the linker that
 cargo would have run) and compares while rustc's object files are still there: the names, the linker's trace, the link line
-and the loader's list. A `#[no_mangle]` function of the implementation with a name of the oracle is refused so. The harness
+and the loader's list. A `#[no_mangle]` function of the implementation with a name of the oracle is refused so, and an
+implementation that declares one in an `extern` block, whose calls the oracle would serve. The harness
 turns link-time optimisation off for this build (`CARGO_PROFILE_RELEASE_LTO=off`, over what `Cargo.toml` says), because it
 could put one side's function into the other's caller and drop its name; if it is on all the same, the build is refused.
 
 Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle's shared library while they run, closed to the rest of
 the process, and look its functions up in it. There, at load, every function that the binding names must lie in the
-oracle's own file, and the process must not have another definition of the name in its global scope, which the oracle's own
-calls would take; else ERROR. A library opened for the whole process after that is not seen: the oracle's calls are bound by
-then.
+oracle's own file, and the process must not have another definition of the name in its global scope; else ERROR. The oracle's
+calls of its own functions, also of those that the binding does not name, are bound inside its library when it is linked
+(`-Bsymbolic-functions` in `fuzz/LeanOracle.cmake`); the harness reads the library after the build and stops if one is left
+for the loader to look up.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

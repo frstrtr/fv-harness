@@ -2,7 +2,8 @@
 // fuzz/python/fv_input.py makes the same two checks): is NAME the oracle's own function? Otherwise one function could serve
 // both the oracle's and the implementation's calls, and the campaign would compare it with itself. Harness-owned.
 //   1. the address that dlsym gave lies in the oracle's file (dladdr), not in a library that the oracle needs;
-//   2. the process has no other definition of NAME in its global scope: the oracle's own calls of NAME would take that one.
+//   2. the process has no other definition of NAME in its global scope. The oracle's own calls are bound
+//      inside its file when it is linked (LeanOracle.cmake); this is a second line, for one that is not.
 // Include after defining _GNU_SOURCE. Returns 0 if so; else prints why, as an ORACLE ERROR, and returns 1.
 #include <dlfcn.h>
 #include <limits.h>

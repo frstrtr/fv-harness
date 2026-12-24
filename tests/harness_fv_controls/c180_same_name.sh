@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# c180_same_name.sh OUTDIR — control c180: a C name that the oracle exports and the implementation defines too is ERROR
-# before any input runs: the build can succeed and use one function for both calls, and the campaign would compare it with
-# itself. The check: fuzz/check_names.py, called by run_fuzz.sh in the cpp and go lanes and as the linker of the fuzz target
-# in the rust and evm lanes; where the oracle is opened at run time, fuzz/python/fv_input.py and fuzz/fv_oracle_own.h.
+# c180_same_name.sh OUTDIR — control c180: one C function that serves the oracle's calls and the implementation's is ERROR
+# before any input runs: the build can succeed, and the campaign would compare the function with itself. The check:
+# fuzz/check_names.py, called by run_fuzz.sh in the cpp and go lanes and as the linker of the fuzz target in the rust and evm
+# lanes; where the oracle is opened at run time, fuzz/python/fv_input.py and fuzz/fv_oracle_own.h.
 # Planted, each through run_fuzz.sh, the drift of the lane's drift control behind the oracle's names ((g) and (o): one name
 # is enough), so that the campaign passes whichever side's function is used: ERROR (exit 3), no input run:
+#   both sides define the name:
 #   (a) inline functions in the header that the binding includes: put into their callers, no name is left in the object, so
 #       only the compiler's output before optimisation shows them; (b) the same, weak and never inlined;
 #   (c) a static library that the link reads after the oracle's, the functions in an object of their own; (d) a shared
@@ -13,38 +14,61 @@
 #       itself fails (multiple definition), as (c) would in that order; C code, where the name could be weak, is refused in
 #       a Go implementation (fuzz/go/check_sources.py);
 #   (l) Rust: #[no_mangle] functions in the implementation; (o) Python: a library opened for the whole process, before the
-#       oracle, defines a name: ERROR at the oracle's load.
-# Honest, PASS: (h) a C++ function of that name in a namespace (no C name), and the record's c_names; (i) a static and a
-#   shared library with names of their own, and a version script; (m) Rust with lto = "fat" in its Cargo.toml, which the
-#   harness turns off (it could put one side's function into the other's caller), and the record's c_names.
-# The check alone: (j) link-line words that are refused and words that are not; (k) an archive with a member that nm cannot
-#   read, no archive of the oracle, a list of inputs without it: exit 2, never "nothing in common".
+#       oracle, defines a name: ERROR at the oracle's load;
+#   one side defines it, and it serves both:
+#   (q) the implementation's header redirects the binding's three calls: a macro, an asm label, #pragma redefine_extname;
+#   (y) the same behind a macro of the binding that puts the three names together;
+#   (r) a static library of the implementation calls the oracle's three functions, which its own link lacks; (s) a header of
+#       the implementation does; (w) a Rust implementation does, through an extern block.
+# Honest, PASS: (z) a macro of the binding puts the names together; (u) the binding declares three exports and calls one, and
+#   the record lists the other two (not_used); (h) a C++ function of that name in a namespace (no C name), and the record's c_names; (i) a static and a
+#   shared library with names of their own, a version script, and a C file with a static function of an export's name, which
+#   it calls; (l) again, the honest code in the --out of the refused run; (m) Rust with lto = "fat" in its Cargo.toml, which
+#   the harness turns off (it could put one side's function into the other's caller), and the record's c_names; (v) Python: a
+#   library opened for the whole process defines a function that the oracle exports and only the oracle calls, with another
+#   result: the oracle's calls stay in its own library, so the honest implementation agrees with it.
+# The checks alone: (j) link-line words that are refused and words that are not; (k) an archive with a member that nm cannot
+#   read, no archive of the oracle, a list of inputs without it: exit 2, never "nothing in common"; a library that only the
+#   loader names; without the linker's list: a package file is skipped and listed, bitcode is exit 2, a library that the link
+#   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
 # The bridges' check alone (fv_oracle_own.h, Java/Kotlin and JavaScript): (p) the oracle's own function; a second definition
 #   in the global scope and a function of a library that the oracle needs: refused.
 # All but (h) change the binding or are followed by its check (c174), so they run on the unpinned spec (lib_unpinned.sh).
-# Reds: v0.4.4's code: (a) to (f), (l) and (o) PASS. Without the reading of the sources: (a) PASSes; without the comparison
-# of the names, the linker's trace or the look at the link line: the cases that rest on it alone; with the link of the Rust
-# target not checked: (l) PASSes; with lto left on: (m) is refused; without the look at the global scope: (o) PASSes.
-# (g) needs the Go toolchain, (l) and (m) Rust's, (o) Python's with atheris; without it a case is left out, which the line
-# says, or WRONG if FV_REQUIRE_LANGS names the language.
+# Reds, on copies of the harness, each with the cases that must change: v0.4.4's code ((a) to (f), (l), (o), (q), (r), (s),
+# (w) PASS); no reading of the sources; no comparison of the names; no look at the linker's trace, at the link line, at the
+# loader's list; no rule on who calls the oracle, on names that the binding does not use, on a Rust extern block; the link of
+# the Rust target not checked; lto left on; a reused --out not cleared; local functions counted everywhere; no look at the
+# global scope; the shared oracle linked open, with and without the check that says so.
+# (g) needs the Go toolchain, (l), (m) and (w) Rust's, (o) and (v) Python's with atheris; without it a case is left out, which
+# the line says, or WRONG if FV_REQUIRE_LANGS names the language.
 # Prints one line "c180_same_name OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"
 OUT="${1:?usage: c180_same_name.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c180.XXXX")" && pwd); r=""; n=0
 . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
-unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" || r+="the unpinned specs could not be made; "
+cp -r "$ROOT/examples/risk-limit/lean" "$W/helped"   # (v): an export of the oracle that only the oracle calls
+python3 -I - "$W/helped/spec/challenge/RiskSpec/Oracle.lean" <<'P' || r+="(v) setup: the oracle has another form; "
+import sys
+p = sys.argv[1]; s = open(p).read()
+for a, b in (("@[export fv_risk_pos]\n", "@[noinline, export fv_risk_aux]\ndef oracleAux (pos : UInt64) : UInt64 := pos\n\n@[export fv_risk_pos]\n"),
+             ("  (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n", "  oracleAux (step (ofU limit pos openQty) op.toNat q.toNat).pos.toUInt64\n")):
+    assert s.count(a) == 1; s = s.replace(a, b)
+open(p, "w").write(s)
+P
+unpinned_specs "$W/unpinned" conservation="$ROOT/fixtures/conservation" risk-limit="$ROOT/examples/risk-limit/lean" helped="$W/helped" || r+="the unpinned specs could not be made; "
 CPP="$ROOT/fixtures/conservation_cpp"; GO="$ROOT/examples/risk-limit-go"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
-run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
-  local s=conservation t=diff_transfer; [ "$2" = cpp ] || { s=risk-limit; t=diff_risk; }
+run() { # run KEY LANG IMPL FUZZ_DIR [SPEC]: sets rc and j; with C180_ONLY="KEY..." (the reds) other keys are left out
+  [ -z "${C180_ONLY:-}" ] || [[ " $C180_ONLY " == *" $1 "* ]] || { rc=out; return; }
+  local s=conservation t=diff_transfer; [ "$2" = cpp ] || { s=${5:-risk-limit}; t=diff_risk; }
   env "${UP_ENV[@]}" "$ROOT/fuzz/run_fuzz.sh" --lean-project "$(up_lean $s)" --lock "$(up_lock $s)" --target $t --lang "$2" --cmake-dir "$4" \
     --impl-dir "$3" --corpus "$W/$1-corpus" --no-merge --out "$W/$1" --runs 2000 > "$W/$1.out" 2>&1
   rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
 said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-200; }
 refused() { # refused KEY TEXT : TEXT in the check's findings
-  { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: "))' "$j" > /dev/null 2>&1 \
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: "))' "$j" > /dev/null 2>&1 \
       && sed -n '/^C name check (exit 1):$/,$p' "$W/$1/fuzz.log" | grep -qF -- "$2" && [ ! -s "$W/$1/campaign.log" ]; } \
     || r+="($1) exit $rc, $(said "$1"), want ERROR with [$2]; "; }
-passed() { { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
+passed() { [ $rc = out ] || { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
 
 # The implementation's three C functions with the drift, each with the words $1 before it, under names that begin with $2.
 functions() {
@@ -81,12 +105,38 @@ planted f $X; { model; functions "" "__wrap_$X"; } > "$W/f-impl/sep.cpp"
 linked f "SOURCES \"\${IMPL_DIR}/sep.cpp\" LINK_LIBRARIES -Wl,--wrap=${X}a,--wrap=${X}b,--wrap=${X}fee"
 run f cpp "$W/f-impl" "$W/f-fuzz"; refused f "the link line has --wrap=${X}a: "
 { cat "$CPP/impl/ledger.hpp"; echo "namespace ledger { inline uint64_t ${X}a(uint64_t x) { return x; } }"; } > "$W/h-impl/ledger.hpp"
+# one definition, two callers: the binding's call redirected by the implementation's header; the implementation's call served by the oracle
+planted q c180q_ ; { echo "#define ${X}a c180q_a"; echo "extern \"C\" uint64_t ${X}b(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) __asm__(\"c180q_b\");"
+  echo "#pragma redefine_extname ${X}fee c180q_fee"; } >> "$W/q-impl/ledger.hpp"; linked q 'SOURCES "${IMPL_DIR}/sep.cpp"'
+run q cpp "$W/q-impl" "$W/q-fuzz"; for f in a b fee; do refused q "$X$f, an exported name of the oracle, is used in "; done
+# the same calls, their names put together by a macro of the binding: redirected, then honest; then a binding that declares three and calls one
+for k in y z; do cp -r "$CPP/fuzz" "$W/$k-fuzz"; sed -i "/^inline State oracle_step/,/^}/s/${X}\\([a-z]*\\)(/C180(\\1)(/; s/^namespace binding {/#define C180(f) ${X}##f\\n&/" "$W/$k-fuzz/binding.hpp"
+  [ "$(grep -c 'C180(' "$W/$k-fuzz/binding.hpp")" = 4 ] || r+="($k) setup: the binding has another form; "; done
+cp "$CPP/fuzz/CMakeLists.txt" "$W/y-fuzz/"; linked y 'SOURCES "${IMPL_DIR}/sep.cpp"'; cp -r "$W/q-impl" "$W/y-impl"
+run y cpp "$W/y-impl" "$W/y-fuzz"; refused y "${X}a, an exported name of the oracle, may be put together by a macro in "
+run z cpp "$CPP/impl" "$W/z-fuzz"; passed z
+cp -r "$CPP/fuzz" "$W/u-fuzz"; python3 -I - "$W/u-fuzz/binding.hpp" $X <<'P' || r+="(u) setup: the binding has another form; "
+import re, sys
+p, x = sys.argv[1:]; s = open(p).read()
+for f, own in (("b", "s.b"), ("fee", "s.fee")):
+    s, n = re.subn(r"(,\s*)" + x + f + r"\(s\.a, s\.b, s\.fee, op\.amt, op\.bps\)", r"\1" + own, s); assert n == 1
+a = "return x.a == y.a && x.b == y.b && x.fee == y.fee;"; assert s.count(a) == 1
+open(p, "w").write(s.replace(a, "return x.a == y.a;"))
+P
+run u cpp "$CPP/impl" "$W/u-fuzz" ; passed u
+[ $rc = out ] || jq -e --arg x $X '.c_names.not_used == [$x + "b", $x + "fee"]' "$j" > /dev/null 2>&1 || r+="(u) the record's not_used: $(jq -c .c_names.not_used "$j" 2>/dev/null); "
+planted r c180r_; { echo '#include <cstdint>'; declared $X; for f in a b fee; do echo "extern \"C\" uint64_t c180r_$f(uint64_t a, uint64_t b, uint64_t fee, uint64_t amt, uint64_t bps) { return $X$f(a, b, fee, amt, bps); }"; done; } > "$W/r-impl/sep.cpp"
+before r 'add_library(c180r STATIC "${IMPL_DIR}/sep.cpp")'; linked r 'LINK_LIBRARIES c180r'
+run r cpp "$W/r-impl" "$W/r-fuzz"; refused r "libc180r.a(sep.cpp.o), which is not the binding's: "
+mkdir "$W/s-impl"; { echo '#pragma once'; echo '#include <cstdint>'; declared $X; calls $X; } > "$W/s-impl/ledger.hpp"
+run s cpp "$W/s-impl" "$CPP/fuzz"; refused s "${X}a, an exported name of the oracle, is called in $(realpath "$W/s-impl")/ledger.hpp, which is not the binding's: "
 run h cpp "$W/h-impl" "$CPP/fuzz"; passed h
-jq -e '.c_names | .common == 0 and .exports == 3 and .traced == 3 and .sources_read >= 1 and .files_compared > 1 and .link_line_read and .inputs == "the linker'"'"'s list"' "$j" > /dev/null 2>&1 \
+[ $rc = out ] || jq -e '.c_names | .common == 0 and .exports == 3 and .traced == 3 and .sources_read >= 1 and .files_compared > 1 and .link_line_read and .inputs == "the linker'"'"'s list"' "$j" > /dev/null 2>&1 \
   || r+="(h) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
-planted i c180i_ "$CPP/impl/ledger.hpp"; before i 'add_library(c180i STATIC "${IMPL_DIR}/sep.cpp")\nadd_library(c180so SHARED "${IMPL_DIR}/own.cpp")'
+planted i c180i_ "$CPP/impl/ledger.hpp"; before i 'enable_language(C)\nadd_library(c180i STATIC "${IMPL_DIR}/sep.cpp")\nadd_library(c180so SHARED "${IMPL_DIR}/own.cpp")'
 echo 'extern "C" int c180_own(void) { return 1; }' > "$W/i-impl/own.cpp"; echo '{ local: c180_none; };' > "$W/i-fuzz/names.map"
-linked i 'LINK_LIBRARIES c180i -Wl,--no-as-needed c180so "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/names.map"'
+printf '%s\n' '#include <stdint.h>' "static uint64_t ${X}a(uint64_t x) { return x + 1; }" "uint64_t c180_local(uint64_t x) { return ${X}a(x); }" > "$W/i-impl/local.c"
+linked i 'SOURCES "${IMPL_DIR}/local.c" LINK_LIBRARIES c180i -Wl,--no-as-needed c180so "-Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/names.map"'
 run i cpp "$W/i-impl" "$W/i-fuzz"; passed i
 without=""; missing() { [[ " ${FV_REQUIRE_LANGS:-} " != *" $1 "* ]] || r+="($2) no $1 toolchain, but FV_REQUIRE_LANGS names it; "; without+=" ($2)"; }
 gh="${FV_GO_HOME:-$FV_ROOT/go-$FV_GO_VERSION}"
@@ -95,24 +145,33 @@ if [ -x "$gh/bin/go" ]; then
   printf '%s\n' 'package side' 'import "C"' '//export fv_risk_pos' 'func fv_risk_pos(limit, pos, open, op, q uint64) uint64 { return pos }' > "$W/g-impl/side/side.go"
   sed -i 's|^import "unsafe"$|import "unsafe"\nimport _ "fvrisk/side"|' "$W/g-impl/risk.go"; grep -q fvrisk/side "$W/g-impl/risk.go" || r+="(g) setup: the import was not added; "
   run g go "$W/g-impl" "$GO/fuzz"
-  { [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -qF "multiple definition of \`fv_risk_pos'" "$W/g/fuzz.log" && [ ! -s "$W/g/campaign.log" ]; } || r+="(g) exit $rc, $(said g), want the link to fail; "
+  [ $rc = out ] || { [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -qF "multiple definition of \`fv_risk_pos'" "$W/g/fuzz.log" && [ ! -s "$W/g/campaign.log" ]; } || r+="(g) exit $rc, $(said g), want the link to fail; "
 else missing go g; fi
 RS="$ROOT/examples/risk-limit-rust"
 if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   mkdir "$W/l-impl"; { cat "$RS/impl-drift/lib.rs"; echo 'mod c180 { use super::{step, State};'
     for f in pos open last; do echo "#[no_mangle] pub extern \"C\" fn fv_risk_$f(limit: u64, pos: u64, open: u64, op: u64, q: u64) -> u64 { step(State { limit, pos, open, last: 0 }, op, q).$f }"; done; echo '}'; } > "$W/l-impl/lib.rs"
   run l rust "$W/l-impl" "$RS/fuzz"
-  { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/l/campaign.log" ]; } || r+="(l) exit $rc, $(said l), want ERROR; "
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/l/campaign.log" ]; } || r+="(l) exit $rc, $(said l), want ERROR; "
+  run l rust "$RS/impl" "$RS/fuzz"; passed l   # honest, in the --out of the refused run
+  mkdir "$W/w-impl"; { sed 's|^pub fn step(|fn stepped(|' "$RS/impl/lib.rs"; echo 'extern "C" { fn fv_risk_pos(limit: u64, pos: u64, open: u64, op: u64, q: u64) -> u64; }'
+    echo 'pub fn step(s: State, op: u64, q: u64) -> State { State { pos: unsafe { fv_risk_pos(s.limit, s.pos, s.open, op, q) }, ..stepped(s, op, q) } }'; } > "$W/w-impl/lib.rs"
+  run w rust "$W/w-impl" "$RS/fuzz"
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_pos, an exported name of the oracle, is declared as an external function in "))' "$j" > /dev/null 2>&1 && [ ! -s "$W/w/campaign.log" ]; } || r+="(w) exit $rc, $(said w), want ERROR; "
   cp -r "$RS/fuzz" "$W/m-fuzz"; printf '\n[profile.release]\nlto = "fat"\n' >> "$W/m-fuzz/Cargo.toml"; run m rust "$RS/impl" "$W/m-fuzz"; passed m
-  jq -e '.c_names | .common == 0 and .exports >= 3 and .traced >= 3 and .files_compared > 1 and .link_line_read' "$j" > /dev/null 2>&1 || r+="(m) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
-else missing rust "l), (m"; fi
+  [ $rc = out ] || jq -e '.c_names | .common == 0 and .exports >= 3 and .traced >= 3 and .files_compared > 1 and .link_line_read' "$j" > /dev/null 2>&1 || r+="(m) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
+else missing rust "l), (m), (w"; fi
 PE="$ROOT/examples/risk-limit-py"; py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
 if [ -x "$py" ] && "$py" -I -c 'import atheris' 2> /dev/null; then
   cp -r "$PE/fuzz" "$W/o-fuzz"; echo 'unsigned long fv_risk_pos(unsigned long l, unsigned long p) { return p; }' > "$W/o.c"; clang -shared -fPIC -o "$W/o-fuzz/libo.so" "$W/o.c"
   printf '\nimport ctypes as _c, os as _o\n_c.CDLL(_o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "libo.so"), mode=_c.RTLD_GLOBAL)\n' >> "$W/o-fuzz/binding.py"
   run o python "$PE/impl" "$W/o-fuzz"
-  { [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -rqsF "diff-oracle: ORACLE ERROR: fv_risk_pos has a second definition in this process: " "$W/o" --include='*.log'; } || r+="(o) exit $rc, $(said o), want ERROR for the second definition; "
-else missing python o; fi
+  [ $rc = out ] || { [ $rc -eq 3 ] && [ "$(jq -r .verdict "$j")" = ERROR ] && grep -rqsF "diff-oracle: ORACLE ERROR: fv_risk_pos has a second definition in this process: " "$W/o" --include='*.log'; } || r+="(o) exit $rc, $(said o), want ERROR for the second definition; "
+  cp -r "$PE/fuzz" "$W/v-fuzz"; echo 'unsigned long fv_risk_aux(unsigned long p) { return p + 1; }' > "$W/v.c"; clang -shared -fPIC -o "$W/v-fuzz/libo.so" "$W/v.c"
+  printf '\nimport ctypes as _c, os as _o\n_c.CDLL(_o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "libo.so"), mode=_c.RTLD_GLOBAL)\n' >> "$W/v-fuzz/binding.py"
+  run v python "$PE/impl" "$W/v-fuzz" helped; passed v
+  [ $rc = out ] || nm -D "$W/v/build/libdiff_risk_oracle.so" 2>/dev/null | grep -q ' T fv_risk_aux$' || r+="(v) setup: the oracle does not export the helper; "
+else missing python "o), (v"; fi
 # (p) the bridges' check
 P="$W/p"; mkdir "$P"; (cd "$P" && echo 'int fv_x(void) { return 1; }' > o.c && echo 'int fv_y(void) { return 1; }' > y.c && clang -shared -fPIC -o liby.so y.c && clang -shared -fPIC -o libx.so o.c \
   && clang -shared -fPIC -o libo.so o.c -Wl,--no-as-needed -L. -ly "-Wl,-rpath,$P" && printf '%s\n' '#define _GNU_SOURCE' '#include "fv_oracle_own.h"' 'int main(int c, char** v) {' \
@@ -149,7 +208,23 @@ k good --oracle-archive "$K/libo.a" --link-deps "$K/good.d"; [ $ck -eq 0 ] || r+
 k bad --oracle-archive "$K/libo.a" --link-deps "$K/bad.d"; { [ $ck -eq 2 ] && grep -qE "^nm (cannot read|wrote a line this cannot read)" "$K/bad.out"; } || r+="(k) an unreadable member: exit $ck; "
 k none --link-deps "$K/good.d"; [ $ck -eq 2 ] || r+="(k) no archive of the oracle: exit $ck; "
 k list --oracle-archive "$K/libo.a" --link-deps "$K/none.d"; [ $ck -eq 2 ] || r+="(k) a list without the oracle: exit $ck; "
+# reading 3 alone: a library that a library of the link needs, which the linker's list (written here) does not name
+(cd "$K" && clang -shared -fPIC -o libdeep.so o.c && echo 'int c180k_own(void) { return 1; }' > own.c && clang -shared -fPIC -o libnear.so own.c -Wl,--no-as-needed -L. -ldeep "-Wl,-rpath,$K" \
+  && clang m.o libo.a -Wl,--no-as-needed -L. -lnear "-Wl,-rpath,$K" -o deep && echo "deep: m.o libo.a libnear.so" > deep.d) > "$K/deep.make" 2>&1 || r+="(k) setup: $(tail -1 "$K/deep.make" | cut -c1-120); "
+k deep --oracle-archive "$K/libo.a" --link-deps "$K/deep.d" --binary "$K/deep"; { [ $ck -eq 1 ] && grep -q "libdeep.so" "$K/deep.out"; } || r+="(k) a library that only the loader maps: exit $ck; "
+# the fallback, when the harness could not link: every file of the trees, and those that the link line names elsewhere
+(cd "$K" && mkdir tree far other && cp m.o tree/ && printf '!<arch>\ndebian-binary   0           0     0     100644  4         `\n2.0\n' > tree/pkg.deb && ar rcs far/libfar.a o.o && printf 'BC\300\336junk' > other/lto.o \
+  && echo "clang m.o libo.a -Lfar -lfar -o bin" > far.txt) > "$K/tree.out" 2>&1 || r+="(k) setup: $(tail -1 "$K/tree.out" | cut -c1-120); "
+k tree --oracle-archive "$K/libo.a" --tree "$K/tree"; { [ $ck -eq 0 ] && jq -e '.skipped | length == 1 and (.[0] | endswith("/pkg.deb"))' "$K/tree.json" > /dev/null; } || r+="(k) a package in the tree: exit $ck [$(tail -1 "$K/tree.out" | cut -c1-120)], want 0 and its name in the record; "
+k lto --oracle-archive "$K/libo.a" --tree "$K/tree" --tree "$K/other"; { [ $ck -eq 2 ] && grep -q "lto.o is LLVM bitcode" "$K/lto.out"; } || r+="(k) bitcode in the tree: exit $ck; "
+k far --oracle-archive "$K/libo.a" --tree "$K/tree" --link-txt "$K/far.txt"; { [ $ck -eq 1 ] && grep -q "far/libfar.a(o.o)" "$K/far.out"; } || r+="(k) a library outside the trees: exit $ck; "
+# (x) the shared oracle's own calls: bound inside it, or refused
+(cd "$K" && echo 'int fv_h(int x) { return x + 1; } int fv_b(int x) { return fv_h(x); }' > s.c && clang -shared -fPIC -o open.so s.c && clang -shared -fPIC -Wl,-Bsymbolic-functions -o bound.so s.c) > "$K/shared.out" 2>&1 || r+="(x) setup: $(tail -1 "$K/shared.out" | cut -c1-120); "
+x() { python3 -I -B "$ROOT/fuzz/check_names.py" shared --oracle-archive "$K/$1.so" > "$K/$1.said" 2>&1; echo $?; }
+[ "$(x bound)" = 0 ] || r+="(x) a closed library is refused [$(tail -1 "$K/bound.said")]; "
+{ [ "$(x open)" = 1 ] && grep -q '^fv_h$' "$K/open.said"; } || r+="(x) a library that leaves its own call to the loader passes; "
 
-if [ -z "$r" ]; then
-  echo "c180_same_name OK a C name of the oracle that the implementation defines too is ERROR before any input: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails); PASS: (h) the same name in a C++ namespace, recorded in fuzz.json c_names, (i) libraries with names of their own; (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; PASS: (m) Rust with lto on in its Cargo.toml; (j) the link line's words; (k) what cannot be read is exit 2; (p) the bridges' check ($n campaigns${without:+, WITHOUT$without})"
+if [ -z "$r" ] && [ -n "${C180_ONLY:-}" ]; then echo "c180_same_name PART only the campaigns $C180_ONLY ran, and the checks alone (no verdict)"; exit 1
+elif [ -z "$r" ]; then
+  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls open is refused ($n campaigns${without:+, WITHOUT$without})"
 else echo "c180_same_name WRONG ${r% } (see $W)"; exit 1; fi

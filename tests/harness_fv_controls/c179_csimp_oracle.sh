@@ -22,7 +22,7 @@
 #   by sorry in the oracle's module as well, which the Challenge does not import: SORRY; (af) `def main`: EXPORT-TAKEN;
 #   (ah) the open definition itself exported, its sorry only in a proof: SORRY; (ai) a listed `theorem main`: PASS;
 #   the lint alone: a name with _unsafe_rec, «_impl» or _override, and lean_x exported in a list over two lines: refused;
-#   through the gate, signed with an ephemeral key: (n) the fixture, with USER unset (as under `env -i`): PASS; (o) case (a) without the lint's csimp rule:
+#   through the gate, signed with an ephemeral key: (n) the fixture, with USER and HOME unset (as under `env -i`): PASS; (o) case (a) without the lint's csimp rule:
 #   exit 1, spec_code FAIL and no other stage; (p) case (a): exit 3, the spec lint's csimp finding, nothing built.
 # Reds, on copies of the harness: (r1) no rule on the statement's shape: (h) PASS; (r2) no read of the csimp table:
 # (j) PASS; (r3) no rule on the axioms of every constant:
@@ -199,7 +199,7 @@ seal() { local k="$W/$1/c179-$1.sha256"
   printf 'c179 namespaces="fv-spec-lock" %s\n' "$PUB" > "$W/$1/c179-$1.allowed_signers"
   printf 'c179-%s %s c179 ephemeral control key\n' "$1" "$FP" >> "$W/pins.txt"; }
 seal n; seal o
-gate() { [ "$2" != n ] || unset USER   # each call is a shell of its own
+gate() { [ "$2" != n ] || unset USER HOME   # each call is a shell of its own
   FV_TEST_HOOK_EPHEMERAL_KEY=c179 FV_SIGNER_PINS="$W/pins.txt" "$1/scripts/verify_proof.sh" --project "$W/$2/project" \
     --lock "$W/$2/c179-$2.sha256" --out "$W/$2/$3" > "$W/$2/$3.out" 2>&1; echo $? > "$W/$2/$3.exit"; }
 export -f gate
