@@ -1,5 +1,104 @@
 # Evidence: the control runs on the release code
 
+The v0.4.4 evidence is one full control suite run on 4fdb9ff, made in three parts at the same time, the rehearsals of
+the same commit, which ran beside them, and a second run of one control script on 071174b, because one of its controls
+was WRONG in the suite ("The WRONG and the second run", below). Each file is kept as it was printed, except for the
+substitutions named below. Every run was on one gate host (Ubuntu), each part on a clean deployment of its own (`git
+archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest,
+so each part's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Each part
+had 2 cores of its own, named below. No rehearsal hook was set, and no lock was signed by a rehearsal key: every run
+used the nine locks as signed for v0.4.3, which this release does not change (`locks/`, `fixtures/` and `examples/` are
+the same files).
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from three parts and the second run: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 100 controls | 4fdb9ff | 2026-12-23 22:44:54 to 2026-12-24 04:26:23, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 51 and 28 controls | 4fdb9ff | 2026-12-23 22:44:56 to 2026-12-24 01:45:59, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | 4fdb9ff | 2026-12-23 22:44:55 to 2026-12-24 05:44:14, cores 8-9 |
+| | (4) `c129_spec_methods.sh` again, whole (c129, c130, c131, c133, c134), and c153, c161 and c166: their eight lines stand in place of those of (1) | 071174b | 2026-12-24 03:29:51 to 05:41:27, cores 4-5 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | 4fdb9ff's script | 2026-12-24, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 4fdb9ff | 2026-12-23 22:44:57 to 22:47:29, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 4fdb9ff | 2026-12-23 22:47:29 to 2026-12-24 00:11:59, cores 6-7 |
+| `red-v044.txt` | the WRONG line of (1); the red steps of the two new controls, c178 and c179, as (1) ran them | 4fdb9ff | in (1) |
+
+**Result: 194 controls, each OK, none skipped, one of them (c130) only in the second run**: 92 lines from (1), 79 from
+(2), 15 from (3) and 8 from (4), each id once. In the suite itself, on 4fdb9ff, 193 were OK and c130 was WRONG. The ids
+are v0.4.3's 192 and two new ones, c178_spec_check and c179_csimp_oracle; none of v0.4.3's is gone. c114 found nothing
+new in the harness root or the caller's directory. The controls ran with `FV_REQUIRE_LANGS="rust python evm tron-tvm
+ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set, so no language control could SKIP. The
+state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the
+closure naming its language and implementation, and every language but the TON-TVM wallets (which have no drift task)
+took its drift implementation to CPP_BUGFIX (18 OK).
+
+**The WRONG and the second run.** In (1), on 4fdb9ff, c130_spec_mutation was WRONG in two cases:
+- (red l2): the red copy of the gate's name checks let the bad names through, as it should. The control compared the
+  result with an old string: `spec_code` had brought a fourth check, and the string was for three;
+- (zd): a spec that derives every handler it can, `TypeName` among them, was expected to pass. `spec_code` refuses it,
+  because Lean implements `TypeName` with an unsafe definition that rests on `lcProof`. The rule stays. `README.md` and
+  `CHANGELOG.md` did not say so and do now. No other handler that works without an import is refused.
+
+c129_spec_methods.sh had not been run whole after the last changes to `spec_code`, before the suite. 071174b corrects
+the control: (red l2) reads the fourth check, (zd) no longer derives `TypeName`, and a new case (zh) derives it alone
+and expects `spec_code` to be the only stage that does not pass. Between 4fdb9ff and 071174b nothing changes in
+`scripts/`, `prover/`, `fuzz/`, `config/`, `locks/`, `fixtures/`, `examples/` or `.github/`, and `run_controls.sh` alone
+calls c129_spec_methods.sh. So that script ran again whole on 071174b, with the three controls that read the tracked
+files, the suite's runner or the scripts' modes (c153, c161, c166): 8 controls, each OK. The other controls were not run
+again. The suite's own line of c130 is in `red-v044.txt`.
+
+**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
+`ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
+their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
+detail, in columns), at the places where those blocks stand in the script. The Go, Java/Kotlin and JavaScript controls
+are in (1). Before the parts started, and again on 071174b before (4), a short job on the same commit checked each of
+the nine locks with `scripts/spec_lock.sh check`: each a good signature by the pinned fixture-only key, and every
+trusted file matching its signed lock.
+
+**The verdict lines.** In (1), 75 of the 100 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (32 files); the other 25 are the controls that `run_controls.sh` runs
+itself and reports directly, the same as in v0.4.3. In (2), (3) and (4) the lines are the scripts' own output. The
+runner also holds a list of the ids that each block must give. In its list for the fuzz block c120, c123 and c124 are
+missing, as they were in v0.4.3: had one of them printed no line, the suite would not have said so. All three have their
+line, OK.
+
+`classes-check.txt` (191 OK, 341 NO): the same 532 records as in v0.4.3's file, each with the same answer and the same
+verdict. Beside the random parts of directory names only four reasons differ: the count of executions before a time
+guard in c90 (a) and c108, and the number of classes, 34 or 36, in one case each of c175 and c177. So what v0.4.3's
+description below says of the NO lines holds here: every PASS record has a complete classification except those of the
+controls named there. The controls of (4) make no `fuzz.json`.
+
+**The commits.** The suite and the rehearsals ran on 4fdb9ff, (4) on 071174b. The release head differs from 4fdb9ff only
+in `tests/harness_fv_controls/c129_spec_methods.sh`, `README.md`, `CHANGELOG.md`, `docs/USAGE.md` and this directory,
+and from 071174b only in the last four. Of the harness's scripts and controls only `pretag_check.sh` (c153) reads those
+documents: it looks for a marker in the tracked files, and it was run on the release head.
+
+**How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
+deploys the commit and starts the part from `env -i` with an allow-list. The parts of the suite and the rehearsals
+started with only SIGQUIT ignored in the runner's own shell (`SigIgn 0000000000000004`), as bash does, which passes the
+default on to the commands it starts. (4) was started with `nohup`, so SIGHUP was ignored there too (`SigIgn
+0000000000000005`); none of its four scripts sends or relies on SIGHUP. The disk had less room at (4) than at the suite,
+so its runner asked for 27 GB free before the start instead of 40.
+
+**What is changed in the files.** In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT`, the number of
+sockets that c171 counts on the host under `/run` and `/var` as `<n>`, the id of the host's docker group (c171, c172) as
+`<gid>`, and the user id in the runtime directory of c141 as `<uid>`. `red-v044.txt` is a table made from the files that
+c178 and c179 keep, with notes. Nothing is changed in the other files.
+
+## Controls added and changed in v0.4.4
+
+New: c178 (`scripts/spec_check.sh` gives the gate's results on a draft, refuses what the gate refuses, and nothing it
+writes passes as evidence) and c179 (the stage `spec_code`, and the spec lint's rules on `csimp`, exported C names and
+the compiler's names). Changed: c129_spec_methods.sh, whose red copies patch `scripts/spec_stages.sh`, where the spec
+stages stand now, and which reads the gate's fourth name check, spec_code's, too; c130's case (zd), and its new case
+(zh). `red-v044.txt` gives the reds of c178 and c179.
+
+## The v0.4.3 run
+
+v0.4.3's `summary.txt`, `classes-check.txt`, `rehearsal.log` and `lang_rehearsal.log` are those of the tag v0.4.3 of
+this history. The other files named below are kept here as v0.4.3 left them; v0.4.4 did not run them again. v0.4.3's
+description follows.
+
 The v0.4.3 evidence is one full control suite run on d06f3dd, the commit that signs the nine example locks, made in two
 parts at the same time, and the rehearsals of the same commit. Each file is kept as it was printed, except for the
 substitutions named below. Every run was on one gate host (Ubuntu), on a clean deployment (`git archive` and its

@@ -1,0 +1,100 @@
+# v0.4.4: the WRONG line of the suite, and the red steps of the two new controls. All from part (1) of the suite on 4fdb9ff
+# (README.md), on the gate host, 2026-12-23 to 2026-12-24.
+
+## c130_spec_mutation: WRONG in the suite
+# Not a red step: the control itself was wrong in two cases, (red l2) and (zd). README.md, "The WRONG and the second run",
+# gives the causes. 071174b corrects it; the second run's line, OK, is in summary.txt. The line as the suite printed it:
+  c130_spec_mutation     WRONG  (red l2) with $ for the end of the string, a final newline passed in 0 of 3 fields (want 3); (zd) derived instances: exit=1 spec_mutation=PASS [];
+
+# The red steps below: c178 and c179 make copies of the harness with one thing changed, and run a case of their own on the
+# copy. The table was made after the run, from the files that the two controls keep. Each line: the red, what the copy
+# changes, (the case); what the harness gave; what the copy gave. A red shows only that the control sees such a fault.
+
+## c178_spec_check (new)
+  r1, scripts/spec_check.sh writes its log files without the draft mark, case (e):
+      harness: 19 of 19 files refused
+      copy:    3 of 19 files refused
+  r2, scripts/evidence_guard.py does not know the draft marks, case (e):
+      harness: 19 of 19 files refused
+      copy:    2 of 19 files refused
+  r3, scripts/spec_check.sh ends with 0, not 20, for a draft that passes, case (a):
+      harness: exit 20
+      copy:    exit 0
+  r4, scripts/spec_check.sh does not compare the kills' axioms, case (c-sorry):
+      harness: exit 22, 0 KILLED
+      copy:    exit 23, 8 KILLED
+  r5, scripts/spec_stages.sh without the spec lint, case (c-eval):
+      harness: exit 22, nothing built
+      copy:    exit 20, built
+  r6, scripts/spec_check.sh without the rule on the Lake configuration, case (c-lake):
+      harness: exit 22
+      copy:    exit 20
+  r7, scripts/spec_check.sh passes the caller's locale on, case (f):
+      harness: exit 21, 1 SPEC-MUT-CONFIG
+      copy:    exit 21, 0 SPEC-MUT-CONFIG
+  r8, scripts/spec_check.sh builds the Challenge without the export, case (d-def):
+      harness: exit 23
+      copy:    exit 20
+  r9, the inner process of scripts/spec_check.sh does not watch the outer one:
+      only the control's own assertion caught it: 5 s after the outer process was killed, processes of the run were
+      still there. The control keeps no file of it.
+
+## c179_csimp_oracle (new)
+  r1, prover/FvCodeCheck.lean: no rule on the shape of a csimp statement, case (h):
+      harness: FAIL [SPEC-CODE FVSpec.Ledger CSIMP FV.fee_fast is unsafe]
+      copy:    PASS
+  r2, prover/FvCodeCheck.lean: the csimp table is not read, case (j):
+      harness: FAIL [SPEC-CODE Challenge CSIMP FV.fee_fast rests on [sorryAx]]
+      copy:    PASS
+  r3, prover/FvCodeCheck.lean: no rule on the axioms of every constant, case (k):
+      harness: FAIL [SPEC-CODE FVSpec.Ledger SORRY FV.fee_le]
+      copy:    PASS
+  r3, prover/FvCodeCheck.lean: no rule on the axioms of every constant, case (u):
+      harness: FAIL [SPEC-CODE FVSpec.Ledger SORRY FV.capOf]
+      copy:    PASS
+  r3, prover/FvCodeCheck.lean: no rule on the axioms of every constant, case (v):
+      harness: FAIL [SPEC-CODE FVSpec.Ledger AXIOM FV.digit rests on [FV.small];SPEC-CODE FVSpec.Ledger AXIOM FV.small rests on [FV.small]]
+      copy:    PASS
+  r4, scripts/spec_stages.sh: the spec's modules FVSpec and FVSpec.Oracle are not read, case (i):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle CSIMP FV.fee_fast rests on [sorryAx];SPEC-CODE FVSpec.Oracle SORRY FV.fee_fast]
+      copy:    PASS
+  r6, prover/FvCodeCheck.lean: a listed theorem's name is exempt in every module, case (q):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle SORRY FV.transfer_conserves]
+      copy:    PASS
+  r6, prover/FvCodeCheck.lean: a listed theorem's name is exempt in every module, case (s):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle CSIMP FV.transfer_conserves rests on [sorryAx];SPEC-CODE FVSpec.Oracle SORRY FV.transfer_conserves]
+      copy:    PASS
+  r7, scripts/spec_stages.sh: the exports are not compared with the libraries, case (x):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle EXPORT-TAKEN memcpy FV.cpy: a library that the fuzzer links defines it]
+      copy:    PASS
+  r8, scripts/spec_lint.py: no reserved C names, case (y):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle EXPORT-TAKEN lean_fv_c179 FV.own: names with lean_ belong to the Lean, C or C++ runtime, to libFuzzer or to the harness]
+      copy:    PASS
+  r8, scripts/spec_lint.py: no reserved C names, case (z):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle EXPORT-TAKEN fv_oracle_init FV.ini: a name of libFuzzer's or the harness's own;SPEC-CODE FVSpec.Oracle EXPORT-TAKEN main FV.mn: a name of libFuzzer's or the harness's own]
+      copy:    PASS
+  r9, prover/FvCodeCheck.lean: the walk goes into listed theorems, case (ab):
+      harness: PASS
+      copy:    FAIL [SPEC-CODE Challenge SORRY FV.transfer_source_le._simp_1]
+  r10, prover/FvCodeCheck.lean: the walk stops at an open definition, case (ad):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle SORRY FV.big]
+      copy:    PASS
+  r11, prover/FvCodeCheck.lean: an open definition's name is exempt in every module, case (ae):
+      harness: FAIL [SPEC-CODE FVSpec.Oracle SORRY FV.large]
+      copy:    PASS
+  r13, prover/FvCodeCheck.lean: an open definition is exempt though it is exported, case (ah):
+      harness: FAIL [SPEC-CODE Challenge SORRY FV.large]
+      copy:    PASS
+  r14, prover/FvCodeCheck.lean: a constant `main` of any kind counts as an export, case (ai):
+      harness: PASS
+      copy:    FAIL [SPEC-CODE Challenge EXPORT-TAKEN main main: a name of libFuzzer's or the harness's own]
+  r5, scripts/verify_proof.sh does not count spec_code (the gate copies of (o) have no lint rule on csimp), case (o):
+      harness: exit 1, verdict FAIL, spec_code FAIL
+      copy:    exit 0, verdict PASS, spec_code FAIL
+  r12, scripts/spec_lint.py: no rule on the names that Lean's compiler looks up, case (ag):
+      harness: 3 findings
+      copy:    0 findings
+
+# (r1) and (r2) of c178 count the files of one draft run that scripts/evidence_guard.py refuses, each copied alone: with
+# (r1) the logs themselves pass, with (r2) nearly every file. In (r7) spec_code refuses the name in both, so the exit is
+# the same; spec_mutation alone lets it pass. In (r9) and (r14) of c179 the copy refuses what is allowed.

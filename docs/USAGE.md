@@ -386,7 +386,7 @@ Control c30 checks all of this. After the owner signs (step 3), run COUPLE again
 ## 3. Lock and sign (`SPEC_LOCK`)
 
 Before the lock, `scripts/spec_check.sh --project DIR --out RUNS` runs the gate's spec stages on the draft: it shows
-which mutants survive and what the gate would refuse. It gives no verdict.
+which mutants survive and what the gate's spec stages would refuse. It gives no verdict.
 
 Anyone can write the manifest. Only the specification owner signs it, on their own terminal, with
 a key that never reaches an agent host:
