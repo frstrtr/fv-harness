@@ -743,14 +743,15 @@ else
 fi
 
 # Control 1 (fuzz leg) and Control 6 (C++ drift): the differential fuzzer (Module 5).
-# Every expected control must report a line (OK, WRONG, ERROR, or SKIPPED with its reason), and a runner that
-# exits non-zero without a WRONG or ERROR line of its own (it crashed, or a control script stopped early) is a
-# failure too.
+# Every expected control must report a line (OK, WRONG, ERROR, or SKIPPED with its reason), a line of a control that is
+# not expected is WRONG (the list lacks it, so the suite would not miss it), and a runner that exits non-zero without a
+# WRONG or ERROR line of its own (it crashed, or a control script stopped early) is a failure too.
 collect() { # collect RUNNER_NAME OUT_FILE EXIT EXPECTED_IDS...
   local name="$1" f="$2" rc="$3" c id res detail; shift 3
   while read -r id res detail; do
     [[ "$id" =~ ^c[0-9]+[a-z]?_[a-z0-9_]+$ ]] || continue
     [ "$res" = SKIPPED ] && res=SKIP
+    [[ " ${*//$'\n'/ } " == *" $id "* ]] || { report "$id" WRONG "not in the list of ids expected from the $name runner, so its absence would go unseen; it printed $res $detail"; continue; }
     report "$id" "$res" "$detail"
   done < "$f"
   for c in "$@"; do
@@ -764,7 +765,7 @@ FUZZ_IDS="c1_fuzz c6_cpp_drift c7_lsan_leak c8_vendored_tamper c9_edge_not_exerc
   c13_classify_env c14_zero_limits c30_draft_not_countable c32_len_limits c38_jobs c138_topup c139_fuzz_tmpdir c142_seed_replay c140_rehearsal_overrides c39_remote_bundle c40_guards c42_cmake_args
   c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c141_ssh_control_path c58_remote_same_name c47_run_name c60_runs_time c61_out_unpack
   c48_record_failure c50_bytes_abi c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock
-  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c89_retain_artifact c112_retain_paths c116_retain_uncaptured c175_fuzz_only_code c177_expansion c180_same_name c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
+  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c120_source_record c123_clean_env c124_env_guard c89_retain_artifact c112_retain_paths c116_retain_uncaptured c175_fuzz_only_code c177_expansion c180_same_name c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
 LANG_IDS="c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off
   c52_py_merge c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c55_py_oracle_error
   c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins
