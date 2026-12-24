@@ -22,6 +22,37 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
+## Changes in v0.4.5 (not released yet)
+
+### Fixed
+
+- One C function could stand for both the oracle and the implementation (v0.4.4 and earlier). If a spec exports a C name
+  that the implementation defines too, the build can succeed and use one function for both calls; the campaign then
+  compares it with itself and PASSes. It was announced as open in v0.4.4. The harness now compares the names before any
+  input runs, and a name on both sides is an ERROR (control c180; `docs/LANGUAGES.md`, "No C name on both sides"):
+  - C, C++ and Go: every file of the link, the libraries the loader maps, the linker's own trace of the oracle's names,
+    each source as the compiler reads it before optimisation, and the options of the link line (`fuzz/check_names.py`);
+  - Rust and EVM: the same program is the linker of the fuzz target, and link-time optimisation is off for this build;
+  - Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle while they run: each of its functions must lie
+    in the oracle's own file, with no other definition in the process's global scope.
+
+  A campaign that passed before may have had this fault. Run it again if an export's name could also be in the
+  implementation or in a library it links. Not seen: a library that the implementation opens while it runs (`dlopen`).
+- Go: the harness links the fuzz binary itself, as for C and C++, and it is read-only before the classify build. Until now
+  the go command's build made it and it was locked only after the classify build (open since v0.4.3).
+- `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where the variable `USER` is not set, as under `env -i`.
+  It takes the name from `id` then (control c179 (n)).
+- `run_controls.sh`: a control that printed no line was not missed if the suite's list of ids lacked it; the fuzz block's
+  list lacked three (c120, c123, c124; all three had their line in the runs of v0.4.4). They are listed, and a line of an
+  id that its list lacks is WRONG (control c161 (d)).
+
+### Upgrading from v0.4.4
+
+- A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
+  `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
+  sign the spec again), or remove the option.
+- Rust: `lto` in the project's `Cargo.toml` is overridden for the fuzz build.
+
 ## Changes in v0.4.4
 
 ### Added

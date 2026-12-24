@@ -35,12 +35,15 @@ a recorded reason:
   AddressSanitizer annotations under `#if __has_feature(address_sanitizer)` and `#[cfg_attr(fuzzing, derive(Arbitrary))]`;
   move such code out of the implementation directory.
 - **A swapped oracle or fuzz binary.** The harness builds the Lean oracle itself, from a fresh copy of the locked files,
-  before any step of the project, and links the C and C++ fuzz target itself. Once made, the oracle's
-  files and the fuzz binary are read-only to every later step (Go's binary only after the classify build), and locked
+  before any step of the project, and links the C, C++ and Go fuzz target itself. Once made, the oracle's
+  files and the fuzz binary are read-only to every later step and locked
   by digest: checked after the build, before any input runs, and the binary
   again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
   line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
   binary, and every file counts as read (fuzz.json `link.relinked` false).
+- **One C function on both sides.** If the spec exports a C name that the implementation defines too, the build can succeed
+  and use one function for both calls, and the campaign would compare it with itself. The harness compares the names and
+  refuses before any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides").
 - **An unsigned binding.** The spec owner's signature can cover the binding of every language: `spec/coupling.pins` in the
   locked project pins every file of the fuzz directory and every `--cmake-arg` (control c174). A binding that differs
   from its section is BLOCKED before the project's build, and at CLOSE. A task whose binding is not signed, or
@@ -461,12 +464,9 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   A task whose binding the owner has not signed closes only with a recorded reason (`docs/LANGUAGES.md`). The Lean and Python toolchain trees are
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
-  - the C names that a spec exports are not compared with the implementation's own. If both define one C function name,
-    the build can succeed and use one function for both calls, and the campaign would then compare a function with itself
-    and PASS. It can happen with an inline or weak function, with a static library and with shared libraries; only some
-    cases are a link error. Until the next version compares the names, give every export of the spec a prefix that the
-    implementation does not use, such as `fv_` (the harness keeps `fv_bytes_` for itself). A C++ function that is not
-    declared `extern "C"` has no such name;
+  - a library that the implementation opens while the campaign runs (`dlopen`) is not compared with the C names that the
+    spec exports; every other place is (control c180). Give the exports a prefix that the implementation does not use,
+    such as `fv_` (the harness keeps `fv_bytes_` for itself);
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
     Python import from outside); for Go, a package from outside the implementation directory, a cgo preamble with
     code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);
