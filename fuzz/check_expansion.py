@@ -456,8 +456,27 @@ def crate_types(args):
                                                     x[13:] if x.startswith("--crate-type=") else "").split(","))]
 
 
+def program_flags(args):
+    """rustc's arguments that name a program or library of the compile or the link (control c177 (zb)): a code generator, an
+    LLVM pass plugin, another sysroot, or a linker other than cc, which run_fuzz.sh gives cargo. The expansions run none of
+    them, so they could compile what the check did not see."""
+    out = [f"-C {v}" for v in codegen_flags(args) if v.startswith("linker=") and v != "linker=cc"]
+    for i, x in enumerate(args):
+        z = args[i + 1] if x == "-Z" and i + 1 < len(args) else x[2:] if x.startswith("-Z") else ""
+        if re.match(r"(?:codegen-backend|llvm-plugins)(?:=|$)", z):
+            out.append(f"-Z {z}")
+        if x == "--sysroot" or x.startswith("--sysroot="):
+            out.append(x if "=" in x else f"--sysroot {args[i + 1] if i + 1 < len(args) else ''}")
+    return out
+
+
 def rustc_mode(a, command):
     args = command[1:]
+    named = program_flags(args)
+    if named:
+        with open(os.path.join(a.out, "failed"), "a", encoding="utf-8") as f:
+            f.write(f"rustc was given a program or library of the project's own choice ({named[0]}): the check would not see what it compiles\n")
+        return 2
     own = [os.path.realpath(d) for d in a.own]
     src = next((x for x in args if x.endswith(".rs") and not x.startswith("-") and inside(os.path.realpath(x), own)), None)
     if src:
