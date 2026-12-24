@@ -8,6 +8,7 @@ the campaign then compares a function with itself. Called by run_fuzz.sh after i
       the exported C names of the archives, one per line (not the names Lean makes itself), for the link's --trace-symbol
   check_names.py compare --oracle-archive A... --lean DIR --binary BIN [--link-txt F --link-dir D]
                  [--link-deps F --trace F | --tree DIR...] [--commands F] [--sysroot DIR] --json OUT
+  check_names.py rustlink --oracle-archive LIB.so --lean DIR --json OUT --findings F -- LINKER ARGS...
 
 compare reads, in five ways that do not rest on one another:
   1. the link line: an option that lets two definitions pass or that renames a symbol is refused;
@@ -19,6 +20,12 @@ compare reads, in five ways that do not rest on one another:
      inline function that the compiler puts into all its callers leaves no name in the object, so 2 and 4 cannot see it,
      and the binding's call of the oracle has become the implementation's code.
 Lean's own files (--lean) are left out of 2 and 3: the gate's stage spec_code compares the exports with them.
+
+rustlink is the linker of the Rust fuzz target (rustc's -C linker, set by check_expansion.py's rustc mode): it runs LINKER with
+the oracle's exports traced and the inputs listed, then makes readings 1 to 4 while rustc's object files are still there;
+the oracle is the shared library here. Reading 5 is not needed: Rust emits an exported function also where it inlines it,
+and no optimisation at link time is let through. Findings go to F, and the link fails.
+
 Not seen: a library that the implementation opens while it runs (dlopen).
 
 Exit 0: nothing in common; 1: findings, one a line; 2: the check could not be made (never read as "nothing").
@@ -255,23 +262,55 @@ def compare(a):
                    "common": len(found)}, f)
     for l in dict.fromkeys(found):
         print(l)
+        if a.findings:
+            with open(a.findings, "a", encoding="utf-8", errors="replace") as f:
+                f.write(l + "\n")
     return 1 if found else 0
 
 
+def rustlink(a, command):
+    """Links, then compares. The exit status is the linker's own if that fails."""
+    exports, tmp = exported(oracle_names(a.oracle_archive)), a.json + ".link"
+    os.makedirs(tmp)
+    a.link_txt, a.link_dir, a.link_deps, a.trace = f"{tmp}/link.txt", os.getcwd(), f"{tmp}/link.d", f"{tmp}/trace.txt"
+    try:
+        a.binary = command[len(command) - 1 - command[::-1].index("-o") + 1]
+    except (ValueError, IndexError):
+        raise Failed("rustc's link line names no output") from None
+    with open(a.link_txt, "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.write(shlex.join(command[1:]) + "\n")
+    p = subprocess.run(command + ["-Xlinker", f"--dependency-file={a.link_deps}"] + [w for n in exports for w in ("-Xlinker", f"--trace-symbol={n}")],
+                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="surrogateescape")
+    with open(a.trace, "w", encoding="utf-8", errors="surrogateescape") as f:
+        f.write(p.stdout)
+    if p.returncode:
+        sys.stderr.write(p.stdout.encode("utf-8", "replace").decode()); return p.returncode
+    return compare(a)
+
+
 def main():
+    argv, command = sys.argv[1:], []
+    if "--" in argv:
+        k = argv.index("--"); argv, command = argv[:k], argv[k + 1:]
     ap = argparse.ArgumentParser(description="compares the oracle's C names with those of the rest of the fuzz binary")
-    ap.add_argument("mode", choices=["exports", "compare"])
+    ap.add_argument("mode", choices=["exports", "compare", "rustlink"])
     ap.add_argument("--oracle-archive", action="append", default=[])
     ap.add_argument("--tree", action="append", default=[])
-    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json"):
+    for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json", "--findings"):
         ap.add_argument(x)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     try:
         if a.mode == "exports":
             print("\n".join(exported(oracle_names(a.oracle_archive)))); return 0
+        if a.mode == "rustlink":
+            return rustlink(a, command)
         return compare(a)
     except (Failed, OSError, ValueError, KeyError, struct.error) as e:
-        print(e, file=sys.stderr); return 2
+        print(e, file=sys.stderr)
+        if a.findings:
+            with open(a.findings, "a", encoding="utf-8", errors="replace") as f:
+                f.write(f"the check failed: {e}\n")
+        return 2
 
 
 if __name__ == "__main__":

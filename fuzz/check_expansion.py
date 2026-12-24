@@ -422,6 +422,17 @@ def release_flags(args):
     return out
 
 
+def codegen_flags(args):
+    """The values of rustc's -C options."""
+    return [args[i + 1] if x in ("-C", "--codegen") else x[2:] if x.startswith("-C") else x[10:] for i, x in enumerate(args)
+            if x in ("-C", "--codegen") and i + 1 < len(args) or x.startswith("-C") and len(x) > 2 or x.startswith("--codegen=")]
+
+
+def crate_types(args):
+    return [t for i, x in enumerate(args) for t in ((args[i + 1] if x == "--crate-type" and i + 1 < len(args) else
+                                                    x[13:] if x.startswith("--crate-type=") else "").split(","))]
+
+
 def rustc_mode(a, command):
     args = command[1:]
     own = [os.path.realpath(d) for d in a.own]
@@ -446,6 +457,18 @@ def rustc_mode(a, command):
                 f.write("\n".join(found) + "\n" if found else f"crate {name}: {len(x)} line(s) expanded twice, no difference\n")
         if found:
             print("\n".join(found), file=sys.stderr); return 1
+    if a.linker:
+        # The fuzz target's own crate is linked by check_names.py (rustlink); no crate leaves its code to the linker's or
+        # rustc's link-time optimisation, which could put one side's function into the other's caller and drop its name.
+        flags = codegen_flags(args)
+        lto = [v for v in flags if re.match(r"(?:lto|linker-plugin-lto)(?:=|$)", v) and v.split("=", 1)[-1] not in ("off", "no", "n", "false")]
+        if lto:
+            with open(os.path.join(a.out, "failed"), "a", encoding="utf-8") as f:
+                f.write(f"link-time optimisation is on (-C {lto[0]}): the C names of the two sides could not be told apart\n")
+            return 2
+        if a.linker_crate in [args[i + 1] for i, x in enumerate(args[:-1]) if x == "--crate-name"] and "bin" in crate_types(args):
+            os.environ["FV_REAL_LINKER"] = next((v[7:] for v in reversed(flags) if v.startswith("linker=")), "cc")
+            command = command + ["-C", f"linker={a.linker}"]
     os.execvp(command[0], command)
 
 
@@ -467,6 +490,8 @@ def main():
     ap.add_argument("--link-txt")
     ap.add_argument("--trace-names")
     ap.add_argument("--trace-out")
+    ap.add_argument("--linker")
+    ap.add_argument("--linker-crate")
     ap.add_argument("--cmake-list")
     ap.add_argument("--writable", action="append", default=[])
     ap.add_argument("--oracle-archive", action="append", default=[])

@@ -958,16 +958,17 @@ oracle_archive_args() { local k; OARGS=(); for k in $(jq -r 'keys[]' <<< "$ORACL
 # No C name of the oracle is also one of anything else in the binary (fuzz/check_names.py; control c180): one function would
 # serve both calls, and the campaign would compare it with itself. Before any input runs; fuzz.json records it (c_names).
 CNAMES_JSON=null
+names_shared() { verdict 3 ERROR "C name check: the oracle and the rest of the fuzz binary share a C name, or the link line could make them: $1"; }
 names_apart() {
   local a=() out rc
   oracle_archive_args
   [ ! -f "$RUN/kept/link.txt" ] || a+=(--link-txt "$RUN/kept/link.txt" --link-dir "$(cat -- "$RUN/kept/link-dir")")
   if [ -z "$LINK_WHY" ]; then a+=(--link-deps "$RUN/link/link.d" --trace "$RUN/link/trace.txt")
   else a+=(--tree "$RUN/build" --tree "$SRC_IMPL_DIR" --tree "$cmake_dir"); fi
-  out=$(FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare "${OARGS[@]}" --lean "$LEAN_TC" \
+  out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare "${OARGS[@]}" --lean "$LEAN_TC" \
         --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --sysroot "${FV_BUILD_SYSROOT:-}" --json "$RUN/link/names.json" 2>&1); rc=$?
   printf 'C name check (exit %s):\n%s\n' "$rc" "$out" >> "$LOG"
-  [ $rc -ne 1 ] || verdict 3 ERROR "C name check: the oracle and the rest of the fuzz binary share a C name, or the link line could make them: $(head -2 <<< "$out" | tr '\n' ';' | cut -c1-500)"
+  [ $rc -ne 1 ] || names_shared "$(head -2 <<< "$out" | tr '\n' ';' | cut -c1-500)"
   [ $rc -eq 0 ] && CNAMES_JSON=$(jq -ce 'select(.files_compared > 0)' "$RUN/link/names.json" 2> /dev/null) \
     || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: $(tail -1 <<< "$out" | cut -c1-300)"; }
 }
@@ -1250,15 +1251,22 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
     # The compiler goes through fuzz/check_expansion.py: it expands each crate of the project twice and stops at a difference.
     mkdir -p "$RUN/expansion"; unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
-    printf '#!/bin/sh\nexec python3 -I -B %q rustc --out %q --own %q --own %q -- "$@"\n' \
-      "$HERE/check_expansion.py" "$RUN/expansion" "$impl_dir" "$cmake_dir" > "$RUN/expansion/rustc"; chmod +x "$RUN/expansion/rustc"
+    # It also makes fuzz/check_names.py the linker of the fuzz target: no C name of the oracle is one of anything else in it.
+    printf '#!/bin/sh\nexec python3 -I -B %q rustc --out %q --own %q --own %q --linker %q --linker-crate %q -- "$@"\n' \
+      "$HERE/check_expansion.py" "$RUN/expansion" "$impl_dir" "$cmake_dir" "$RUN/expansion/fv-cc" "${target//-/_}" > "$RUN/expansion/rustc"
+    printf '#!/bin/sh\nexec python3 -I -B %q rustlink --oracle-archive %q --lean %q --json %q --findings %q -- "${FV_REAL_LINKER:?}" "$@"\n' \
+      "$HERE/check_names.py" "$RUN/build/lib${target}_oracle.so" "$LEAN_TC" "$RUN/expansion/names.json" "$RUN/expansion/names.findings" > "$RUN/expansion/fv-cc"
+    chmod +x "$RUN/expansion/rustc" "$RUN/expansion/fv-cc"
     { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1 \
       || verdict 3 ERROR "fuzzer build failed (see $LOG)"
     oracle_so_kept   # before cargo: the build scripts it runs are the project's code
-    cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc" >> "$LOG" 2>&1; brc=$?
+    cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc" CARGO_PROFILE_RELEASE_LTO=off >> "$LOG" 2>&1; brc=$?
     [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
     [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
+    [ ! -s "$RUN/expansion/names.findings" ] || names_shared "$(head -2 "$RUN/expansion/names.findings" | tr '\n' ';' | cut -c1-500)"
     [ $brc -eq 0 ] || verdict 3 ERROR "fuzzer build failed (see $LOG)"
+    CNAMES_JSON=$(jq -ce 'select(.files_compared > 0 and .traced > 0)' "$RUN/expansion/names.json" 2> /dev/null) \
+      || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: the link of $target left no record of it"; }
     grep -q "^crate ${target//-/_}: " "$RUN/expansion/compared" 2> /dev/null || expansion_refused 2 "the crate $target (${target//-/_}) was not expanded"   # cargo names the crate with _
     expansion_refused 0 "$(cat "$RUN/expansion/compared")"
     if [ "$lang" = evm ] && { [ ! -f "$cmake_dir/Cargo.lock" ] || [ "$(sha256sum < "$cmake_dir/Cargo.lock")" != "$lock0" ]; }; then
