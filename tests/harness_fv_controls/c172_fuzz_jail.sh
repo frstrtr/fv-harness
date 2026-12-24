@@ -42,8 +42,8 @@
 # stand-in); (h) the missing path is left out and the command runs. Red (the local worker in the jail, its output read
 # in place): (h) as above; (i) the worker writes the run's directory and the gate reads its out/ with the link in it
 # (PASS).
-# Reds in the control itself: (e4) on two copies of run_fuzz.sh whose C name check, a command over two lines, no longer
-# has the jail, or ends before the line that names the binary.
+# Reds in the control itself: (e4) on three copies of run_fuzz.sh whose C name check, a command over two lines, no longer
+# has the jail, ends before the line that names the binary, or has a comment there.
 # Prints one line "c172_fuzz_jail OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -159,17 +159,18 @@ RUNS = re.compile(r'"\$BIN"|"\$BIN_CLS"|fv_worker\.sh"')
 HASHTEST = re.compile(r'sha256sum < "\$BIN"|\[ (?:! )?-[fLzn] "\$BIN(?:_CLS)?" \]')   # the binary lock: reads or tests the file or its name
 CAP = re.compile(r'\$CAP_BIN |\$CAP_CLS |capped_off ')
 def jailed(no, l):
-    """A line that goes on from the lines before it (each ends in a backslash) is judged with them: the last $CAP_BIN, $CAP_CLS
-    or capped_off before the name, and between the two nothing that ends the command or starts another."""
+    """A line that goes on from the lines before it (each ends in an odd number of backslashes and is no comment, which bash
+    does not continue) is judged with them: the last $CAP_BIN, $CAP_CLS or capped_off before the name, and between the two
+    nothing that ends the command, begins a comment or starts another command."""
     if CAP.search(l): return True
     first = no - 1
-    while first > 0 and src[first - 1].endswith("\\"): first -= 1
+    while first > 0 and re.search(r"(?<!\\)(?:\\\\)*\\$", src[first - 1]) and not re.match(r"\s*#", src[first - 1]): first -= 1
     if first == no - 1: return False
     t = " ".join(x[:-1] for x in src[first:no - 1]) + " " + l[:list(RUNS.finditer(l))[-1].start()]
     m = list(CAP.finditer(t))
     if not m: return False
     rest = t[m[-1].end():]
-    return "$(" not in rest and "`" not in rest and not re.search(r"[;&|()]", re.sub(r'"[^"]*"|\'[^\']*\'', "", rest))
+    return "$(" not in rest and "`" not in rest and not re.search(r"[;&|()]|(?:^|\s)#", re.sub(r'"[^"]*"|\'[^\']*\'', "", rest))
 for no, l in code:
     if not RUNS.search(HASHTEST.sub("", l)): continue
     if jailed(no, l): continue
@@ -191,7 +192,8 @@ PY_END
 }
 e=$(check_e "$F") || e+=" (the check failed: exit $?)"
 # Reds of e4's continued lines, on copies of run_fuzz.sh in which one command that spans lines has changed: the C name
-# check's, which names the binary on its second line, (red e1) without capped_off, (red e2) with the command ended first.
+# check's, which names the binary on its second line, (red e1) without capped_off, (red e2) with the command ended first, (red e3) with a comment
+# that ends in a backslash between the two: bash ends the command there.
 red_e() { # red_e NAME FROM TO: the copy has one finding, (e4), at the line that names the binary
   local f="$W/red-$1.sh" x
   python3 -I - "$F" "$f" "$2" "$3" <<'PY_RED' || { why+="(red $1) the copy could not be made; "; return; }
@@ -204,6 +206,7 @@ PY_RED
 }
 if [ -z "$e" ]; then
   red_e e1 'capped_off python3 -I -B "$HERE/check_names.py" compare' 'python3 -I -B "$HERE/check_names.py" compare'
+  red_e e3 $'--lean "$LEAN_TC" \\\n        --binary "$BIN"' $'--lean "$LEAN_TC" \\\n        # --old x \\\n        --binary "$BIN"'
   red_e e2 $'--lean "$LEAN_TC" \\\n        --binary "$BIN"' $'--lean "$LEAN_TC"; \\\n        --binary "$BIN"'
 fi
 [ -z "$e" ] || why+="(e) $(wc -l <<< "$e") finding(s): [$(head -4 <<< "$e" | tr '\n' ' ' | cut -c1-300)]; "
@@ -312,7 +315,7 @@ if [ -x "${FV_SOLC:-$FV_ROOT/evm/solc-${FV_SOLC_VERSION:-}}" ] && [ -d "${FV_RUS
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" evm "* ]]; then why+="(j) evm is required and its toolchain is missing; "
 else jtx+=" ../contract SKIP (no solc or Rust);"; fi
 if [ -z "$why" ]; then
-  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed (reds: a command over two lines without the jail, and one that ends before the binary's name, are found); (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR; (j) projects outside the harness, no --impl-dir:$jtx"
+  echo "c172_fuzz_jail OK (a) no socket anywhere in the jail; (b) the home, /etc, host /tmp and harness probes not written; (c) the run's directory writable;$dtx (e) run_fuzz.sh: no --dev-bind, every bwrap call, wrapper and run of the code under test jailed (reds: a command over two lines without the jail, one that ends before the binary's name, and one with a comment between, are found); (f) NoNewPrivs 1, no docker group${dgid:+ ($dgid)} in the jail; (g) run_fuzz.sh's own jail at run time:$gtx (h) a missing bind path: exit 125, nothing run; (i) a write into the run outside the worker not on the host, a link in its out/: ERROR; (j) projects outside the harness, no --impl-dir:$jtx"
 else
   echo "c172_fuzz_jail WRONG $why"; exit 1
 fi

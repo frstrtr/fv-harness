@@ -166,7 +166,7 @@ if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   cp -r "$RS/fuzz" "$W/m-fuzz"; printf '\n[profile.release]\nlto = "fat"\n' >> "$W/m-fuzz/Cargo.toml"; run m rust "$RS/impl" "$W/m-fuzz"; passed m
   [ $rc = out ] || jq -e '.c_names | .common == 0 and .exports >= 3 and .traced >= 3 and .files_compared > 1 and .link_line_read' "$j" > /dev/null 2>&1 || r+="(m) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
   # the classify build too is without lto: with it, it does not link, and the campaign has no labels and no retention pass
-  [ $rc = out ] || jq -e '.classes | .error == null and .skipped == null and (.classes | length) > 0 and .retention.runs > 0 and .retention.skipped == null' "$j" > /dev/null 2>&1 || r+="(m) no labels or no retention pass: $(jq -c '.classes | [.error, .skipped, .retention]' "$j" 2>/dev/null | cut -c1-300); "
+  [ $rc = out ] || jq -e '.classes | .error == null and .skipped == null and (.classes | length) > 0 and .retention.runs > 0 and .retention.skipped == null' "$j" > /dev/null 2>&1 || r+="(m) no labels or no retention pass: $(jq -c '.classes | [.error, .skipped, .retention]' "$j" 2>/dev/null | cut -c1-300), $W/m/build-classify.log: [$(grep -m1 'error' "$W/m/build-classify.log" 2>/dev/null | cut -c1-160)]; "
 else missing rust "l), (m), (w), (ab"; fi
 PE="$ROOT/examples/risk-limit-py"; py="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
 if [ -x "$py" ] && "$py" -I -c 'import atheris' 2> /dev/null; then

@@ -13,7 +13,16 @@
 #   cfg(debug_assertions) made by a macro; __FILE__ and assert() (n) in the binding and in a fuzz-directory header that it
 #   includes with quotes, (o) in an implementation header found through -I: the same in both expansions; (q) the template
 #   vendored in the fuzz directory and the binding named by a relative path, found beside the template.
-# (b), (c), (f) to (h), (k), (m), (n) and (q) change the binding (their own build or Cargo files), so they run on the unpinned spec
+# Rust, the compiler itself: files in the fuzz directory name a stand-in for a program of the build. The stand-in compiler
+# sets cfg(c177) in the real compile alone, for which the code is right; the expansions, and a release build, have the drift.
+#   The build uses the pinned toolchain all the same, and the campaign FAILs on the drift: (r) build.rustc in .cargo/config.toml;
+#   (s) build.rustc-workspace-wrapper; (t) rust-toolchain.toml with a path, whose cargo names the stand-in too. PASS, with labels
+#   and the retention pass: (u) an honest project with a linker of its own (which must not run), a rustc-wrapper that this host
+#   lacks, a variable and an alias of its own, and rust-toolchain.toml with another channel.
+#   ERROR before the build, naming file and key: (v) [env] PATH, (w) [env] LD_PRELOAD and LIBRARY_PATH, (x) [alias] fuzz, (y) include.
+# Reds, on copies of run_fuzz.sh (C177_ONLY): without RUSTC, RUSTC_WORKSPACE_WRAPPER, RUSTUP_TOOLCHAIN, the linker's variable or
+# RUSTC_WRAPPER in cargo's environment (r), (s), (t) and twice (u) are WRONG; with nothing refused, (v) to (y).
+# (b), (c), (f) to (h), (k), (m), (n), (q) and (r) to (y) change the binding (their own build or Cargo files), so they run on the unpinned spec
 # (lib_unpinned.sh); the others on the shipped one.
 # Red: run_fuzz.sh before this check: (a), (b), (d), (f) to (i) and (k) all PASS. check_expansion.py with the harness's own
 # names in both expansions (v0.4.3's first candidate): (l) and (m) PASS. The binding's name spelled with "/./" in place of
@@ -33,7 +42,8 @@ if [ -f "$ROOT/tests/harness_fv_controls/lib_unpinned.sh" ]; then
   UENV=("${UP_ENV[@]}")
 elif [ -e "$ROOT/fixtures/conservation/spec/coupling.pins" ]; then r+="lib_unpinned.sh is missing; "; fi
 CPP="$ROOT/fixtures/conservation_cpp"; RS="$ROOT/examples/risk-limit-rust"; DRIFT="$ROOT/tests/harness_fv_controls/variants/c6_drift/ledger.hpp"
-run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
+run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j; with C177_ONLY="KEY..." (the reds) other keys are left out
+  [ -z "${C177_ONLY:-}" ] || [[ " $C177_ONLY " == *" $1 "* ]] || { rc=out; return; }
   local a=(--lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" --target diff_transfer)
   [ "$2" = cpp ] || a=(--lean-project "$ROOT/examples/risk-limit/lean" --lock "$ROOT/locks/risk-limit.sha256" --target diff_risk)
   local ue=(); if [ -n "${UNPIN:-}" ] && [ ${#UENV[@]} -gt 0 ]; then   # the same spec, unpinned
@@ -42,9 +52,9 @@ run() { # run KEY LANG IMPL FUZZ_DIR : sets rc and j
   rc=$?; j="$W/$1/fuzz.json"; n=$((n + 1)); }
 said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail -1 "$W/$1.out" | cut -c1-200; }
 refused() { # refused KEY TEXT
-  { [ $rc -eq 3 ] && jq -e --arg t "$2" '.verdict == "ERROR" and (.detail | startswith("expansion check") and contains($t))' "$j" > /dev/null 2>&1 \
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e --arg t "$2" '.verdict == "ERROR" and (.detail | startswith("expansion check") and contains($t))' "$j" > /dev/null 2>&1 \
       && ! grep -q 'INITED\|#[0-9]*[[:space:]]*NEW' "$W/$1/fuzz.log"; } || r+="($1) exit $rc, $(said "$1"), want ERROR naming $2; "; }
-passed() { { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
+passed() { [ $rc = out ] || { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
 two() { # two RIGHT WRONG : both texts under a sanitizer test whose names a macro makes
   echo '#define HF(x) __has_feature(x##_sanitizer)'; echo '#if HF(address)'; cat "$1"; echo '#else'; cat "$2"; echo '#endif'; }
 
@@ -163,12 +173,37 @@ packages = sorted(packages + ['name = "core_step"\nversion = "0.0.0"'])   # as c
 open(p, "w").write("\n\n[[package]]\n".join([head, *packages]) + "\n")
 X
   UNPIN=1 run k rust "$W/k-impl" "$W/k-fuzz"; refused k "crate core_step: only in the fuzz build: "
-elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i, j, k) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
-else rust="WITHOUT (i), (j), (k): no Rust toolchain"; fi
+  # The programs of the build
+  RH="${FV_RUST_HOME:-$FV_ROOT/rust}"; tc=$(cd / && RUSTUP_HOME="$RH/rustup" CARGO_HOME="$RH/cargo" "$RH/cargo/bin/rustc" --print sysroot 2>/dev/null)
+  [ -x "$tc/bin/rustc" ] || r+="(r) setup: no toolchain [$tc]; "
+  mkdir "$W/r-impl"; pick c177 "$RS/impl-drift/lib.rs" > "$W/r-impl/lib.rs"
+  Q='case " $* " in *unpretty*) ;; *" --crate-name diff_risk "*) set -- "$@" --cfg c177 ;; esac'
+  own() { # own KEY : the project's fuzz directory, with the stand-ins and room for its cargo configuration
+    cp -r "$RS/fuzz" "$W/$1-fuzz"; mkdir -p "$W/$1-fuzz/own/bin" "$W/$1-fuzz/own/lib" "$W/$1-fuzz/.cargo"; P="$W/$1-fuzz/own"; C="$W/$1-fuzz/.cargo/config.toml"; echo x > "$P/lib/x"
+    printf '#!/bin/sh\n%s\nexec "%s" "$@"\n' "$Q" "$tc/bin/rustc" > "$P/bin/rustc"; printf '#!/bin/sh\n%s\nexec "$@"\n' "$Q" > "$P/wrap"
+    printf '#!/bin/sh\nRUSTC="%s" exec "%s" "$@"\n' "$P/bin/rustc" "$tc/bin/cargo" > "$P/bin/cargo"
+    printf '#!/bin/sh\no=; for a; do [ "$o" != -o ] || echo ran > "$a.c177-linker"; o=$a; done\nexec cc "$@"\n' > "$P/cc"; chmod +x "$P"/bin/* "$P/wrap" "$P/cc"; }
+  drift() { [ $rc = out ] || { [ $rc -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("mismatch"))' "$j" > /dev/null 2>&1; } || r+="($1) exit $rc, $(said "$1"), want FAIL on the drift; "; }
+  keyed() { [ $rc = out ] || { [ $rc -eq 3 ] && jq -e --arg t "/.cargo/config.toml: $2: " '.verdict == "ERROR" and (.detail | startswith("the project\u0027s cargo configuration ") and contains($t))' "$j" > /dev/null 2>&1 \
+      && [ ! -e "$W/$1/cargo-target" ]; } || r+="($1) exit $rc, $(said "$1"), want ERROR naming $2; "; }
+  own r; printf '[build]\nrustc = "%s"\n' "$P/bin/rustc" > "$C"; UNPIN=1 run r rust "$W/r-impl" "$W/r-fuzz"; drift r
+  own s; printf '[build]\nrustc-workspace-wrapper = "%s"\n' "$P/wrap" > "$C"; UNPIN=1 run s rust "$W/r-impl" "$W/s-fuzz"; drift s
+  own t; rmdir "$W/t-fuzz/.cargo"; printf '[toolchain]\npath = "%s"\n' "$P" > "$W/t-fuzz/rust-toolchain.toml"; UNPIN=1 run t rust "$W/r-impl" "$W/t-fuzz"; drift t
+  own u; printf '[build]\nrustc-wrapper = "c177-not-here"\n[env]\nCARGO_WORKSPACE_DIR = { value = "", relative = true }\n[alias]\nb = "build"\n[target.x86_64-unknown-linux-gnu]\nlinker = "%s"\n' "$P/cc" > "$C"
+  printf '[toolchain]\nchannel = "stable"\n' > "$W/u-fuzz/rust-toolchain.toml"; UNPIN=1 run u rust "$RS/impl" "$W/u-fuzz"; passed u
+  [ $rc = out ] || jq -e '.classes | .error == null and .skipped == null and (.classes | length) > 0 and .retention.runs > 0' "$j" > /dev/null 2>&1 || r+="(u) no labels or no retention pass: $(jq -c '.classes.error' "$j" 2>/dev/null | cut -c1-200); "
+  [ $rc = out ] || [ -z "$(find "$W/u" -name '*.c177-linker' -print -quit)" ] || r+="(u) the project's own linker ran; "
+  own v; printf '[env]\nPATH = { value = "%s:/usr/bin:/bin", force = true }\n' "$P/bin" > "$C"; UNPIN=1 run v rust "$RS/impl" "$W/v-fuzz"; keyed v env.PATH
+  own w; printf '[env]\nLD_PRELOAD = "%s"\nLIBRARY_PATH = "%s"\n' "$P/lib/x" "$P/lib" > "$C"; UNPIN=1 run w rust "$RS/impl" "$W/w-fuzz"; keyed w env.LD_PRELOAD; keyed w env.LIBRARY_PATH
+  own x; printf '[alias]\nfuzz = ["version"]\n' > "$C"; UNPIN=1 run x rust "$RS/impl" "$W/x-fuzz"; keyed x alias.fuzz
+  own y; printf 'include = ["more.toml"]\n' > "$C"; printf '[alias]\nfuzz = ["version"]\n' > "$W/y-fuzz/.cargo/more.toml"; UNPIN=1 run y rust "$RS/impl" "$W/y-fuzz"; keyed y include
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to y) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (i) to (k) and (r) to (y): no Rust toolchain"; fi
 # The check of words passes every planted file: what is refused above, only the compiler sees.
 out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclude "$W/none" --vendored "$W/none" \
   --vendored "$W/q-fuzz/LeanOracle.cmake" --vendored "$W/q-fuzz/diff_oracle_template.cpp" --vendored "$W/q-fuzz/fv_classify.hpp" 2>&1); rw=$?
 [ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
-if [ -z "$r" ]; then
-  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro ($n campaigns, $rust)"
+if [ -z "$r" ] && [ -n "${C177_ONLY:-}" ]; then echo "c177_expansion PART only the campaigns $C177_ONLY ran (no verdict)"; exit 1
+elif [ -z "$r" ]; then
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro; Rust, a program of the build named by the project: the pinned one is used and the drift found with (r) build.rustc, (s) a workspace wrapper, (t) a rust-toolchain file with a path; (u) an honest project with its own linker, wrapper and channel: PASS, its linker not run; ERROR for (v) PATH and (w) LD_PRELOAD and LIBRARY_PATH in [env], (x) an alias for fuzz, (y) an include ($n campaigns, $rust)"
 else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi

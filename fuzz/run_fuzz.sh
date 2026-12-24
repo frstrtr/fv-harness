@@ -1228,6 +1228,10 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     [ -z "$off" ] || verdict 3 ERROR "overflow checks or debug assertions switched off for the Rust build: $(echo "$off" | tr '\n' ' ')"
     while IFS= read -r v; do unset "$v"; done < <(env | sed -n 's/^\(CARGO_PROFILE_[A-Z0-9_]*\)=.*/\1/p')
     unset CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS
+    # The project's cargo configuration names no program or library that would stand in for the pinned toolchain's or the
+    # harness's (control c177): what a variable overrides, cargo_build sets; the rest is refused.
+    keys=$(capped_off python3 -I -B "$HERE/rust/cargo_config.py" "$cmake_dir" 2>&1) \
+      || verdict 3 ERROR "the project's cargo configuration could put another program or library in the build: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-500)"
     xenv=()
     if [ "$lang" = evm ]; then
       solc="${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}"
@@ -1247,13 +1251,18 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     fi
     # cargo's writable files in the run, the pinned Rust tree read-only to it (scripts/lib.sh cargo_home_binds)
     cargo_home_binds "$rh" "$RUN/cargo-home" || verdict 3 ERROR "cannot set up the run's cargo home $RUN/cargo-home"
+    # The toolchain by its own path, asked for outside the project: a rust-toolchain file there would name another.
+    rtc=$(cd / && offjail_args && bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env -u RUSTUP_TOOLCHAIN RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" --print sysroot 2>> "$LOG")
+    [[ "$rtc" == /* ]] && [ -x "$rtc/bin/rustc" ] && [ -x "$rtc/bin/cargo" ] || verdict 3 ERROR "no Rust toolchain under $rh/rustup: rustc --print sysroot gives [$rtc]"
+    RENV=(RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" RUSTUP_TOOLCHAIN="$rtc" RUSTC="$rtc/bin/rustc" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER=
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc)
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS [NAME=VALUE for cargo]
-      (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
+      (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env "${RENV[@]}" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
          FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
          FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" "${@:3}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
-    env_tool rustc "$(offjail_args; bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" "$rh/cargo/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
+    env_tool rustc "$(offjail_args; bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env "${RENV[@]}" "$rtc/bin/rustc" -vV 2>/dev/null | tr '\n' ' ')"
     TSRC_SHA=$(sha256sum < "$tsrc" | cut -d' ' -f1)  # the fv_class! sources as built (classify_report.py checks them)
     CLS_FILE=("--classes-file" "$tsrc" "--classes-file-sha256" "$TSRC_SHA")
     lock0=$(sha256sum < "$cmake_dir/Cargo.lock" 2>/dev/null)
