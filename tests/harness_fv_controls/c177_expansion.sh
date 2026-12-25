@@ -18,7 +18,9 @@
 #   The build uses the pinned toolchain all the same, and the campaign FAILs on the drift: (r) build.rustc in .cargo/config.toml;
 #   (s) build.rustc-workspace-wrapper; (t) rust-toolchain.toml with a path, whose cargo names the stand-in too. PASS, with labels
 #   and the retention pass: (u) an honest project with a linker of its own (which must not run), a rustc-wrapper that this host
-#   lacks, a variable and an alias of its own, and rust-toolchain.toml with another channel.
+#   lacks, a variable and an alias of its own, and rust-toolchain.toml with another channel; (uc) the same linker under
+#   [target.'cfg(...)'].
+#   (zf) a toolchain that is not the pinned release, by what its rustc or its cargo says: ERROR before the build.
 #   ERROR before the build, naming file and key: (v) [env] PATH, (w) [env] LD_PRELOAD and LIBRARY_PATH, (x) [alias] fuzz, (y) include;
 #   a profile's rustflags, which reach rustc beside the harness's RUSTFLAGS on this nightly: (z) cargo-features in Cargo.toml,
 #   (za) [unstable] profile-rustflags in .cargo/config.toml. (zb), the rustc wrapper alone: a code generator, an LLVM plugin,
@@ -204,6 +206,17 @@ X
   printf '[toolchain]\nchannel = "stable"\n' > "$W/u-fuzz/rust-toolchain.toml"; shows u; UNPIN=1 run u rust "$RS/impl" "$W/u-fuzz"; passed u
   [ $rc = out ] || jq -e '.classes | .error == null and .skipped == null and (.classes | length) > 0 and .retention.runs > 0' "$j" > /dev/null 2>&1 || r+="(u) no labels or no retention pass: $(jq -c '.classes.error' "$j" 2>/dev/null | cut -c1-200); "
   [ $rc = out ] || [ -z "$(find "$W/u" -name '*.c177-linker' -print -quit)" ] || r+="(u) the project's own linker ran; "
+  own uc; printf "[target.'cfg(target_os = \"linux\")']\nlinker = \"%s\"\n" "$P/cc" > "$C"; shows uc; UNPIN=1 run uc rust "$RS/impl" "$W/uc-fuzz"; passed uc
+  [ $rc = out ] || [ -z "$(find "$W/uc" -name '*.c177-linker' -print -quit)" ] || r+="(uc) the project's own linker ran; "
+  # (zf) a Rust home whose toolchain passes every call on to the pinned one, but says another release
+  for w in rustc cargo; do
+    Z="$W/zf-$w-rust"; mkdir -p "$Z/cargo/bin" "$Z/tc/bin"; ln -s "$RH/rustup" "$Z/rustup"; ln -s "$RH/cargo/registry" "$Z/cargo/registry"; ln -s "$tc/lib" "$Z/tc/lib"
+    printf '#!/bin/sh\necho "%s"\n' "$Z/tc" > "$Z/cargo/bin/rustc"; cp "$RH/cargo/bin/cargo" "$RH/cargo/bin/cargo-fuzz" "$Z/cargo/bin/"
+    for x in rustc cargo; do printf '#!/bin/sh\nexec "%s" "$@"\n' "$tc/bin/$x" > "$Z/tc/bin/$x"; done
+    printf '#!/bin/sh\n[ "$1" != --version ] || { echo "%s 1.99.0-nightly (000000000 2026-01-01)"; exit 0; }\nexec "%s" "$@"\n' $w "$tc/bin/$w" > "$Z/tc/bin/$w"; chmod +x "$Z"/*/bin/*
+    FV_RUST_HOME="$Z" run zf-$w rust "$RS/impl" "$RS/fuzz"
+    [ $rc = out ] || { [ $rc -eq 3 ] && jq -e --arg t "is not the pinned one: its $w says [$w 1.99.0-nightly" '.verdict == "ERROR" and (.detail | contains($t))' "$j" > /dev/null 2>&1; } || r+="(zf) $w: exit $rc, $(said zf-$w), want ERROR naming its release; "
+  done
   own v; printf '[env]\nPATH = { value = "%s:/usr/bin:/bin", force = true }\n' "$P/bin" > "$C"; UNPIN=1 run v rust "$RS/impl" "$W/v-fuzz"; keyed v env.PATH
   own w; printf '[env]\nLD_PRELOAD = "%s"\nLIBRARY_PATH = "%s"\n' "$P/lib/x" "$P/lib" > "$C"; UNPIN=1 run w rust "$RS/impl" "$W/w-fuzz"; keyed w env.LD_PRELOAD; keyed w env.LIBRARY_PATH
   own x; printf '[alias]\nfuzz = ["version"]\n' > "$C"; UNPIN=1 run x rust "$RS/impl" "$W/x-fuzz"; keyed x alias.fuzz
@@ -214,8 +227,8 @@ X
   own ze; mkdir "$P/root"; sed -i '0,/^\[package\]$/s//[package]\nworkspace = "own\/root"/' "$W/ze-fuzz/Cargo.toml"; grep -qx 'workspace = "own/root"' "$W/ze-fuzz/Cargo.toml" || r+="(ze) setup: no package.workspace; "
   printf 'cargo-features = ["profile-rustflags"]\n[workspace]\nmembers = ["../.."]\n[profile.release]\nrustflags = ["-Zcodegen_backend=%s"]\n' "$P/lib/x" > "$P/root/Cargo.toml"
   UNPIN=1 run ze rust "$RS/impl" "$W/ze-fuzz"; keyed ze profile.release.rustflags /ze-fuzz/own/root/Cargo.toml
-elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to za, ze) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
-else rust="WITHOUT (i) to (k), (r) to (za) and (ze): no Rust toolchain"; fi
+elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to za, ze, zf) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
+else rust="WITHOUT (i) to (k), (r) to (za), (ze) and (zf): no Rust toolchain"; fi
 # (zb) rustc's words that name a program, given to the wrapper alone (fuzz/check_expansion.py rustc): each refused; cargo-fuzz's own pass
 if [ -z "${C177_ONLY:-}" ] || [[ " $C177_ONLY " =~ \ z[bcd]\  ]]; then
   mkdir -p "$W/zb"; k=0
@@ -238,5 +251,5 @@ out=$(python3 -I "$ROOT/fuzz/check_fuzz_only.py" "$W"/?-impl "$W"/?-fuzz --exclu
 [ $rw -eq 0 ] || r+="the check of words does not pass the planted files [$(head -2 <<< "$out" | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$r" ] && [ -n "${C177_ONLY:-}" ]; then echo "c177_expansion PART only the campaigns $C177_ONLY ran (no verdict)"; exit 1
 elif [ -z "$r" ]; then
-  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro; Rust, a program of the build named by the project: the pinned one is used and the drift found with (r) build.rustc, (s) a workspace wrapper, (t) a rust-toolchain file with a path; (u) an honest project with its own linker, wrapper and channel: PASS, its linker not run; ERROR for (v) PATH and (w) LD_PRELOAD and LIBRARY_PATH in [env], (x) an alias for fuzz, (y) an include, a profile's rustflags allowed (z) in Cargo.toml and (za) by [unstable]; (zb) rustc's words for a code generator, an LLVM plugin, a sysroot or a linker other than cc, (zc) with '_', (zd) in an argument file or one that cannot be read: $k refused, cargo-fuzz's own passed; (ze) a profile's rustflags in the workspace root that package.workspace names ($n campaigns, $rust)"
+  echo "c177_expansion OK refused after the build and before the campaign, with the place, names made by macros: (a) a C++ header, (b) a C source, (d) under a #line directive that names a system header, (f) a static library of the project, (h) a header the build generates, (i) Rust cfg(fuzzing), (k) in a crate of the implementation, the harness's DIFF_ORACLE_BINDING pasted (l) in an implementation header and (m) in a header of the binding, (p) its definedness tested in an implementation header; (g) no list of compile commands: ERROR; PASS: __FILE__ and assert() (n) in the binding and its header, (o) in an implementation header; (q) a vendored template with a relative binding; (c) honest C, (j) honest Rust with debug_assert! and, a stated limit, cfg(debug_assertions) made by a macro; Rust, a program of the build named by the project: the pinned one is used and the drift found with (r) build.rustc, (s) a workspace wrapper, (t) a rust-toolchain file with a path; (u) an honest project with its own linker, wrapper and channel: PASS, its linker not run, (uc) nor one under a cfg target; (zf) a toolchain of another release: ERROR; ERROR for (v) PATH and (w) LD_PRELOAD and LIBRARY_PATH in [env], (x) an alias for fuzz, (y) an include, a profile's rustflags allowed (z) in Cargo.toml and (za) by [unstable]; (zb) rustc's words for a code generator, an LLVM plugin, a sysroot or a linker other than cc, (zc) with '_', (zd) in an argument file or one that cannot be read: $k refused, cargo-fuzz's own passed; (ze) a profile's rustflags in the workspace root that package.workspace names ($n campaigns, $rust)"
 else echo "c177_expansion WRONG ${r% } (see $W)"; exit 1; fi

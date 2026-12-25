@@ -135,4 +135,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:   # not a finding: Python's own exit code for this is 1
+        print(f"{sys.argv[1] if len(sys.argv) > 1 else '?'}: this check itself failed: {type(e).__name__}: {e}")
+        sys.exit(2)
