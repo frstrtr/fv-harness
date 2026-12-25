@@ -10,9 +10,11 @@
 #   (g) an evidence subdirectory that cannot be listed (mode 000): exit 2, the guard did not complete;
 #   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line; the same for a
 #       link to a directory (before: os.walk listed it among the directories, and it was neither entered nor named).
+#   (i) a file that a control script opened in its last whole run has changed since: exit 1, the script and the file named;
+#   (j) no record of the last whole runs: exit 2; (k) a record on a commit that the checkout does not have: exit 2.
 #   (f) and (g) are SKIP when run as root (which reads through any mode).
 # Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): f1a6ed0 (exit 0, OK); of (g) with the guard's
-# own error handler removed: exit 1 (a traceback), red-v042.txt. Prints one line "c153_pretag_check OK|WRONG ...".
+# own error handler removed: exit 1 (a traceback), red-v042.txt. Red of (i), (j), (k): v0.4.5 (exit 0, OK). Prints one line "c153_pretag_check OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -22,7 +24,16 @@ copy() { # copy NAME: a git repository holding the harness's files
   local d="$W/$1"; mkdir -p "$d"
   (cd "$ROOT" && tar -c --exclude=./.git --exclude=./config/hosts.env .) | tar -x -C "$d"
   (cd "$d" && git init -q && git add -A && git -c user.name=c153 -c user.email=c153@localhost commit -qm c153) || return 1
-  echo "$d"
+  rec "$d" "$(git -C "$d" rev-parse HEAD)" && echo "$d"
+}
+R=tests/harness_fv_controls/evidence/last-runs.txt
+save() { (cd "$1" && git add -A && git -c user.name=c153 -c user.email=c153@localhost commit -qm "$2"); }
+rec() { # rec DIR COMMIT: the record says that every control script ran whole on COMMIT and opened itself and verify_proof.sh
+  local n=0 s
+  { while read -r s; do n=$((n + 1)); echo "S $n $s $2 c0_none"; echo "F tests/harness_fv_controls/$s $n"
+    done < <(cd "$1/tests/harness_fv_controls" && ls | grep -E '^(c[0-9]+|run_|multihost)[A-Za-z0-9_]*\.sh$')
+    echo "F scripts/verify_proof.sh 1-$n"; } > "$1/$R" || return 1
+  save "$1" record
 }
 pc() { (cd "$1" && bash scripts/pretag_check.sh) > "$1.out" 2>&1; echo $?; }
 a=$(copy a) || { echo "c153_pretag_check WRONG cannot make a copy"; exit 1; }
@@ -55,6 +66,13 @@ python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/h" > "$W/h.out" 2>&1; x=$?
 mkdir -p "$W/h2/real"; ln -s "$W/h2/real" "$W/h2/dirlink"; python3 -I -B "$ROOT/scripts/evidence_guard.py" "$W/h2" > "$W/h2.out" 2>&1; x=$?
 [ "$x" = 2 ] && grep -q "^SKIPPED $W/h2/dirlink: a link" "$W/h2.out" && grep -q '0 file(s) checked, 1 passed over' "$W/h2.out" \
   || why+="(h) the guard on a directory holding a link to a directory: exit $x (want 2, SKIPPED) [$(tr '\n' ' ' < "$W/h2.out" | cut -c1-200)]; "
+i=$(copy i); echo '# c153' >> "$i/scripts/verify_proof.sh"; save "$i" i
+x=$(pc "$i"); [ "$x" = 1 ] && grep -q '^AGAIN c129_spec_methods.sh' "$i.out" && grep -qx ' *scripts/verify_proof.sh' "$i.out" && grep -q 'NOT READY TO TAG' "$i.out" \
+  || why+="(i) a file opened by the last whole run has changed: exit $x (want 1) [$(tail -2 "$i.out" | tr '\n' ' ')]; "
+j=$(copy j); rm "$j/$R"; save "$j" j
+x=$(pc "$j"); [ "$x" = 2 ] && grep -q 'the freeze table cannot be made' "$j.out" || why+="(j) no record of the runs: exit $x (want 2) [$(tail -1 "$j.out")]; "
+k=$(copy k); rec "$k" 1111111111111111111111111111111111111111
+x=$(pc "$k"); [ "$x" = 2 ] && grep -q 'the freeze table cannot be made' "$k.out" || why+="(k) a record on an unknown commit: exit $x (want 2) [$(tail -1 "$k.out")]; "
 if [ -z "$why" ]; then
-  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link, to a file or to a directory: 2, SKIPPED"
+  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link, to a file or to a directory: 2, SKIPPED; (i) a file that the last whole runs opened has changed: 1, the scripts named; (j) no record of the runs, (k) a commit that is not there: 2"
 else echo "c153_pretag_check WRONG $why"; exit 1; fi
