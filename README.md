@@ -166,14 +166,17 @@ your project".
 - Fixed, C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of several files
   of the binding, unseen (a limit that v0.4.5 stated; control c180). A binding of one file, as in the examples, is not
   concerned.
-- Fixed, Python: a compiled file in the implementation's `__pycache__` could run in the place of the source (control c183), and so
-  could an extension module or a compiled package beside it (c184): an ERROR now, unless the owner signs that it is what the project ships.
-- C, C++, Go: a PASS names each library and object of the project that was linked ready-made, and CLOSE asks for a reason (c184).
+- Fixed, Python: a compiled file in `__pycache__` could run instead of the source. It is ignored now (control c183), in the
+  TRON-TVM and TON-TVM lanes too. An extension module or a compiled package beside the source could do the same: an ERROR now,
+  unless the owner signs that it is what the project ships (c184).
+- C, C++, Go: a line behind the PASS names each library and object that was linked ready-made. CLOSE asks for a reason if it
+  lies in the project's or the build directory (controls c184, c108).
 - A PASS of less than a full campaign (no labels, no complete retention pass) says so in a line behind it, and why.
   CLOSE asks for a reason also when the harness could not link the fuzz target itself.
 - Rust and EVM: a toolchain other than the pinned one is an ERROR before the build.
-- Refused now: a library that the loader lists by a relative path, a backslash in the path of a file that is compiled or linked, and, in every
-  language but C, C++ and Go, an exported constant (`CHANGELOG.md`, "Upgrading from v0.4.5").
+- Refused now: a library that the loader lists by a relative path, a backslash in the path of a file that is compiled or
+  linked, and, in every language but C, C++ and Go, an exported constant. What to do about each refusal, and which earlier
+  campaigns to run again: `CHANGELOG.md`, "Upgrading from v0.4.5".
 - No vendored file, example spec or signature has changed. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
   closed: run them again.
 

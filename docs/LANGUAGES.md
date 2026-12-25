@@ -374,7 +374,8 @@ shipped_modules = ["risk.cpython-314-x86_64-linux-gnu.so"]
 
 It counts only if `fv.toml` is signed with the spec (`spec/coupling.pins`). The line behind the PASS, `ready_made` in fuzz.json (with the
 sha256) and closure.md then name the file and the source that it stands for. The campaign compares the compiled file and gets no
-coverage from it; whether it was made from that source, the harness does not know. A compiled module, an extension module or a `.pyc` file outside `__pycache__`, that
+coverage from it. A campaign in which only compiled modules run ends in ERROR, because libFuzzer sees no coverage: some part of the
+implementation has to run as Python source. Whether it was made from that source, the harness does not know. A compiled module, an extension module or a `.pyc` file outside `__pycache__`, that
 stands for no source is named in the same places (control c184).
 
 Measured on the risk-limit example:
@@ -940,7 +941,8 @@ oracle's own file, and the process must not have another definition of the name 
 calls of its own functions, also of those that the binding does not name, are bound inside its library when it is linked
 (`-Bsymbolic-functions` in `fuzz/LeanOracle.cmake`); the harness reads the library after the build and stops if one is left
 for the loader to look up. An exported definition without parameters is a variable in C, which that option does not bind: it is
-refused there. Give it a parameter, such as a `Unit`.
+refused there. If the binding does not use it, drop its `@[export]`; else give it a `Unit` parameter, for which the binding
+passes 1, Lean's `()` (not 0, which can crash the oracle).
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

@@ -30,44 +30,47 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of the binding's files, or
   in one of two sources that compile a function of its header, and pass, if another file still called the oracle (a stated
-  limit of v0.4.5). Each file is asked by itself now, and a header's function, a static one too, must use the same exports in
-  every source (control c180 (ac)). A name that the file has only as a member's or a scope's (`x.NAME`, `ledger::NAME`) is
-  another one. The shipped examples have one file each and are not concerned.
-- C, C++, Go, Rust and EVM: a library that the loader lists by a relative path, or whose path has a line break, was passed
-  over when C names were compared (a stated limit of v0.4.5). Such a line is an ERROR now (control c180 (ae)).
-- C, C++, Go, Rust and EVM: clang and lld write a backslash in a path as `/`. In C and C++, a file of the project under such a
-  path was not among the files read, so a finding of the check for fuzz-only code in it was only listed, not judged. A
-  project's file with a backslash in its path is an ERROR now if the list of the compiler or of lld names it (controls c180 (af), (ah)).
-  One that neither reads, such as a systemd unit, is no matter ((ag)).
-- Python, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript, Rust and EVM: an exported definition without parameters is a variable of the
-  oracle's library, which another library of the process could replace. It is refused (control c180 (x)); none of the
-  shipped specs exports one.
-- Python: a campaign ran a compiled file in the implementation's `__pycache__` in the place of the source beside it, if that file
-  says that it need not be checked, or if it names the source's time and size, as Python itself does. Then a PASS was about the
-  compiled file, which `source_digests` in fuzz.json lists, and not about the source. The campaign reads the sources alone now,
-  its own drivers' included (control c183). Every release with the Python lane has the fault: seen by a run in v0.2.0, v0.2.1,
-  v0.3.0, v0.3.5, v0.4.0, v0.4.4 and v0.4.5. There, delete every `__pycache__` in the implementation before a campaign.
+  limit of v0.4.5). Each file of the binding is now checked on its own. A function in a header, static or not, must use the
+  same exports in every source that includes it (control c180 (ac)). In this check `x.NAME` and `ledger::NAME` are not uses of
+  the export `NAME`. A binding of one file, as in the shipped examples, is not concerned.
+- C, C++, Go, Rust and EVM: the comparison of C names skipped a library that the loader lists by a relative path (a stated limit
+  of v0.4.5) or whose path has a line break. Both are an ERROR now (control c180 (ae)).
+- C, C++, Go, Rust and EVM: clang and lld write a backslash in a path as `/`, so their lists name the wrong file. In C and C++ the
+  check for fuzz-only code then took the file for one that was not compiled: it listed a finding and let the campaign run. A
+  project file with a backslash in its path is an ERROR now if clang or lld read it (controls c180 (af), (ah)). A file that neither
+  reads, such as a systemd unit, is allowed ((ag)).
+- Python, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript, Rust and EVM: an exported definition without parameters becomes a variable in
+  the oracle's library, and another library of the process could replace it. The harness refuses such an export now (control
+  c180 (x)). No shipped spec has one.
+- Python, TRON-TVM and TON-TVM: a campaign could run a compiled file in `__pycache__` instead of the source beside it, in the
+  implementation (Python) or in the fuzz directory (`binding.py`, all three). Python does so if the compiled file says that it
+  needs no check, or if it names the source's size and time. The PASS was then about the compiled file. The campaign no longer
+  reads any `__pycache__` (control c183, on the implementation). Every earlier release with such a lane has the fault. Python runs
+  with such a file in the implementation gave a PASS in v0.2.0, v0.2.1, v0.3.5, v0.4.0, v0.4.4 and v0.4.5; v0.3.0 saw no mismatch either,
+  but ended in ERROR for another reason. Python runs with one in the fuzz directory gave a PASS in v0.4.4 and v0.4.5. With an earlier
+  release, delete every `__pycache__` in the implementation and in the fuzz directory before a campaign. Since v0.4.3 a signed
+  binding refuses an extra file in the fuzz directory.
 - Python: an extension module (`risk.cpython-314-x86_64-linux-gnu.so`) beside `risk.py` runs in its place, so a drift in the
-  source could pass (seen by a run in v0.4.4 and v0.4.5; earlier releases were not run). So does a compiled `__init__` (`.so` or
-  `.pyc`) in a directory `risk/` beside it. Both are an ERROR now. A
-  project that ships the compiled module (Cython, mypyc) names it in `[python] shipped_modules` of the binding's `fv.toml`,
-  which its owner signs with the spec; the PASS and the closure then say so. Every other compiled module of the
-  implementation that could run is named there too (control c184 (a) to (e), (l) to (n)).
-- C, C++ and Go: a library or an object that lay ready in the project was linked beside a source that says something else, and
-  the PASS did not say it (seen by a run in C++ in v0.4.4 and v0.4.5; the closure had one line). A line behind the PASS names
-  each one that no command of this build made, `ready_made` in fuzz.json and the closure have its sha256, and CLOSE asks for
-  `--reduced-coverage REASON` if it lies in the implementation's, the binding's or the build directory (controls c184 (f) to (k),
-  c108 (h)). It is not refused: a project may well link a library that was built before.
-- A PASS of a campaign without labels, or without a complete retention pass, or with one that generated nothing, ended like any other. A
-  line behind it says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
-  c108 (g)).
-- CLOSE asks for that reason too when the harness could not link the fuzz target itself (`link.relinked` false): the checks of
-  the link fall back then to files that the project's build has written (control c108 (f)). The closure receipt and
-  `closure.md` have the record of the C name check.
+  source could pass (confirmed by a run in v0.4.4 and v0.4.5; earlier releases were not run). So does a compiled `__init__` (`.so` or
+  `.pyc`) in a directory `risk/` beside it. Both are an ERROR now. A project that ships the compiled module (Cython, mypyc) names it
+  in `[python] shipped_modules` of the binding's `fv.toml`, which its owner signs with the spec; the PASS and the closure then say
+  so. Some of the implementation must still run as Python source: a campaign over compiled modules alone ends in ERROR, because
+  libFuzzer sees no coverage. Every other compiled module that could run is named too (control c184 (a) to (e), (l) to (n)).
+- C, C++ and Go: a target could link a library or object that lay ready in the project although the source beside it said
+  something else, and the PASS did not mention it (confirmed by a run in C++ in v0.4.4 and v0.4.5; earlier releases were not run). A
+  line behind the PASS now names each linked file that no command of this build made; fuzz.json (`ready_made`) and the closure have
+  its sha256. CLOSE asks for `--reduced-coverage REASON` if the file lies in the implementation's, the binding's or the build
+  directory (controls c184 (f) to (k), in C++, and c108 (h)). It is not refused, because a project may link a library that was
+  built earlier.
+- A PASS looked the same when the campaign had no labels, or when its retention pass was missing, incomplete or empty. A line
+  behind the PASS now says so, gives the cause, and says that CLOSE will ask for `--reduced-coverage REASON` (control c108 (g)).
+- CLOSE also asks for that reason when the harness could not link the fuzz target itself (`link.relinked` false). The checks of
+  the link must then rely on files that the project's build wrote (control c108 (f)). The closure receipt and `closure.md` have the
+  record of the C name check.
 - Rust and EVM: the toolchain's rustc and cargo are compared with their pins (`config/pins.env`) before the build (control c177
   (zf)). Until now the version was only recorded.
-- Messages: the C name check says what to do about each kind of finding; a check that failed is no longer worded as a finding
-  (Rust's C name check, `cargo_config.py`).
+- Messages: the C name check now says how to fix each kind of finding. If the check itself breaks, the message no longer calls
+  that a finding (Rust's C name check, `cargo_config.py`).
 - A spec project whose directories are read-only, and a corpus input whose name has a space with `--remote`, ended BLOCKED
   (control c172 (g)).
 
@@ -77,25 +80,32 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   such file (`fuzz/check_vendored.sh --release`), and `scripts/pretag_check.sh` asks for them.
 - `scripts/freeze_table.py` records which files each control script opened in its last whole run, and names the scripts that
   must run again on a changed tree; `scripts/pretag_check.sh` asks it (controls c153, c181).
-- Controls that plant a drift and want it found no longer depend on chance: seven TON-TVM drifts start from an input that shows
-  them, and the budgets of the others are at least 20 times the mean number of executions to the find
-  (`run_lang_controls.sh`). Control c182 refuses a pipeline that ends in `grep -q`; c172 (e) reads the commands of
-  `run_fuzz.sh` as bash does.
+- Controls that search for a planted drift no longer depend on luck. Seven TON-TVM drifts start from an input that shows them.
+  The other searches with a known mean may run at least 20 times as long as the mean of past finds. Control c182 refuses a pipeline
+  that ends in `grep -q`; c172 (e) reads the commands of `run_fuzz.sh` as bash does.
 
 ### Upgrading from v0.4.5
 
 - No vendored file has changed; a header that names the commit 07c12be stays valid. The nine example specs and their
   signatures are unchanged.
-- A campaign can be refused now for a redirect in one of several files of the binding, a library without a SONAME that is
-  linked by a relative path, a backslash in the path of a file that is compiled or linked, an exported constant (give it a
-  `Unit` parameter), another Rust toolchain than the pinned one, or a compiled Python module that has its source's place. The
-  message says what to change.
-- A binding of several files can be refused without a redirect: for an inline function that uses an export and that nothing calls
-  (remove it), and for a variable, a field or a function of its own that has an export's name in one of the files (rename the export);
-  and for a header with a function of its own that has an export's name only as a default argument, a constant, a template argument or
-  a member's initial value (write the call in the source).
-- CLOSE asks for a reason if a C, C++ or Go target links a library of the project that no compile command of this build
-  made, also one that a custom command of the build made.
+- Run an earlier campaign again if one of these faults could have been in it: a `.pyc` or `.so` file in the implementation or the
+  fuzz directory of a Python, TRON-TVM or TON-TVM target (`source_digests` in fuzz.json lists them, from v0.3.4 on); a C or C++
+  binding of several files; a C, C++ or Go target that links a library which was not built from the source under review.
+- Refused now, and what to do:
+  - a redirect in one of several files of a binding: take the macro, asm label or pragma out;
+  - an inline function of a binding that uses an export and that nothing calls: remove it;
+  - a variable, field or function of a binding of several files that has an export's name: rename it;
+  - a header with functions of its own that uses an export only as a default argument, a constant, a template argument or a
+    member's initial value: write the call in the source;
+  - a library that the loader lists by a relative path: link it by its full path, or give it a SONAME and the link an rpath to its
+    directory;
+  - a backslash in the path of a file that is compiled or linked: rename the file or directory;
+  - an exported constant: if the binding does not use it, drop its `@[export]`; else give it a `Unit` parameter, for which the binding
+    passes 1, Lean's `()` (not 0, which can crash the oracle). Then lock and sign the spec again;
+  - another Rust toolchain than the pinned one: install that one (`docs/LANGUAGES.md`, "Rust");
+  - a compiled Python module that has its source's place: delete it, or name it as shipped (above).
+- CLOSE asks for a reason if a C, C++ or Go target links a library or object of the project that no compile command of this build
+  made; one made by a custom command counts too. It also asks if the harness could not link the target itself.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
 ## Changes in v0.4.5
