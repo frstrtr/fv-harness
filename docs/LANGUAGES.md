@@ -120,7 +120,7 @@ Without a usable bwrap the run is ERROR before any build, naming bwrap; without 
 | Component | Pin |
 |---|---|
 | rustup-init | 1.29.3, sha256 `b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55` |
-| toolchain | `nightly-2026-11-10`: rustc 1.102.0-nightly (ac8310ba6 2026-11-09), cargo 1.102.0-nightly (c07ac2c4d 2026-11-06) |
+| toolchain | `nightly-2026-11-10`: rustc 1.102.0-nightly (ac8310ba6 2026-11-09), cargo 1.102.0-nightly (c07ac2c4d 2026-11-06); `config/pins.env` has both, and a toolchain that says anything else is ERROR before the build |
 | cargo-fuzz | 0.13.2 (`--locked`); the built binary's sha256 on the reference host: `13d67a7f1a998391820774b893d57da99add4951e3ed5b14b46528848ccb426c` |
 | libfuzzer-sys | 0.4.13, pinned in `examples/risk-limit-rust/fuzz/Cargo.lock` (checksum `a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2`) |
 
@@ -136,7 +136,7 @@ loop, and the project owns only the binding.
   `run_fuzz.sh` points `FV_DIFF_RS` at the harness copy. A copy vendored into a project's fuzz
   directory (with a "Vendored from fv-harness <id>" header) is pinned by
   `fuzz/check_vendored.sh` like the C++ files. The id is one that has a line for this file in
-  `fuzz/VENDORED.sha256`: a commit, or a release up to v0.4.0.
+  `fuzz/VENDORED.sha256`: a commit, or a release up to v0.4.0 or from v0.4.6.
 - **`fuzz/fuzz_targets/<target>.rs` (project):** `impl fv_diff::Binding` (`initial_state`,
   `make_op`, `oracle_step`, `impl_step`, `same`, `show_*`, `warm_up`) plus one line,
   `fv_diff_main!(MyBinding);`. `run_fuzz.sh` refuses a target that defines its own
@@ -880,7 +880,9 @@ of these is ERROR:
   stands in);
 - an exported name that the binding's files use but the fuzz target does not, under that name: a macro, an asm label or a
   pragma may have redirected the call. The same if a macro of the binding may put the name together (`##`): write the name out
-  if it is refused. A name that is only declared is no finding. A binding that calls no export at all is refused;
+  if it is refused. A name that is only declared is no finding. A binding that calls no export at all is refused. This is
+  asked for each file of the binding by itself, and a function of its headers must use the same exports in every source that
+  compiles it, so a redirect that takes the calls of one file and leaves another's is refused too;
 - on the link line, what renames or defines a symbol or lets two definitions pass: `--wrap`, `--defsym`, `-z muldefs`,
   `--allow-multiple-definition`, a linker script, `--just-symbols`; also options read from a file, `-flto` and a linker given
   by its path.
@@ -889,11 +891,15 @@ What cannot be read is ERROR too. fuzz.json `c_names` records how much was compa
 target, every object, archive and library under the build, implementation and fuzz directories is compared instead, and those
 that the link line names; there is no linker's trace then, and files for another machine are skipped and listed (`skipped`).
 `not_used` lists the exports that the binding does not use. Not seen: a library that the implementation opens while it runs
-(`dlopen`), a library that only a remote worker's host has, a redirect that takes some of the binding's uses of an export and
-not all: a C++ overload, or any of the three forms above where the binding is split over several files; a call of an export
-in a header that the implementation generates into the build directory, which counts as the binding's; and a library that
-another library needs, linked by a relative path without a SONAME. A C++ function that is not declared `extern "C"` has no C
-name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
+(`dlopen`), a library that only a remote worker's host has, a redirect that takes some of the uses of an export in one file
+of the binding and not all: a C++ overload, or a macro that is defined between two uses; and a call of an export
+in a header that the implementation generates into the build directory, which counts as the binding's. A C++ function that is
+not declared `extern "C"` has no C name and is never refused. The remedy for a shared name is a prefix for the spec's
+exports that the implementation does not use; the ERROR says what to do about each finding.
+
+Paths are read from the lists of the compiler, the linker and the loader. A line of the loader's list that names no library
+by its full path is ERROR (a library without a SONAME, linked by a relative path). clang and lld write a backslash in a path
+as `/`, so a file of the project whose name has one is ERROR.
 
 In the rust and evm lanes the same program is the linker of the fuzz target (rustc's `-C linker`; it runs the linker that
 cargo would have run) and compares while rustc's object files are still there: the names, the linker's trace, the link line
@@ -908,7 +914,8 @@ the process, and look its functions up in it. There, at load, every function tha
 oracle's own file, and the process must not have another definition of the name in its global scope; else ERROR. The oracle's
 calls of its own functions, also of those that the binding does not name, are bound inside its library when it is linked
 (`-Bsymbolic-functions` in `fuzz/LeanOracle.cmake`); the harness reads the library after the build and stops if one is left
-for the loader to look up.
+for the loader to look up. An exported definition without parameters is a variable in C, which that option does not bind: it is
+refused there. Give it a parameter, such as a `Unit`.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

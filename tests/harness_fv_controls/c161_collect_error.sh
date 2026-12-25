@@ -9,7 +9,7 @@
 #   (d) a runner that also printed "c997_other OK ...", an id its list lacks: WRONG for that id, OK for c998_fake. (Up to
 #       v0.4.4 the list of the fuzz block lacked c120, c123 and c124: had one printed no line, nothing would have told.)
 # Red, in the control: the same functions with ERROR taken out of the two patterns (the suite before this control)
-# give two WRONG lines in (a); collect without the look at its list gives OK in (d). Red on the tree before the fix: red-v042.txt.
+# give two WRONG lines in (a); collect without the look at its list gives OK in (d). Red: the tree before the fix.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="${1:?usage: c161_collect_error.sh OUTDIR}"; mkdir -p "$OUT"

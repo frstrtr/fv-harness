@@ -78,7 +78,8 @@ jobs:
           bad=$(printf '%064d' 0)
           if scripts/fetch_pinned.sh "$ELAN_TARBALL_URL" "$bad" "$FV_ROOT/dl/wrong-digest.tar.gz"; then
             echo "fetch_pinned accepted a wrong digest"; exit 1; fi
-          [ ! -e "$FV_ROOT/dl/wrong-digest.tar.gz" ] && echo "wrong digest refused, nothing written"
+          if [ -e "$FV_ROOT/dl/wrong-digest.tar.gz" ]; then echo "fetch_pinned left the file of a wrong digest"; exit 1; fi
+          echo "wrong digest refused, nothing written"
           scripts/fetch_pinned.sh "$ELAN_TARBALL_URL" "$ELAN_TARBALL_SHA256" "$FV_ROOT/dl/elan.tar.gz"
           scripts/fetch_pinned.sh "$LEAN_TARBALL_URL" "$LEAN_TARBALL_SHA256" "$FV_ROOT/dl/lean-4.36.0-linux.tar.zst"
           tar -xzf "$FV_ROOT/dl/elan.tar.gz" -C "$FV_ROOT/dl/elan"

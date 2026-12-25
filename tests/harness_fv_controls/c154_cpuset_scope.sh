@@ -22,7 +22,7 @@
 # Red (v0.4.1): (a) gives 0-0 (nproc 1), outside C; (b) calls taskset -c 0-1; (c) goes on to its usage error; (d) gives
 # 12-15; (e) dies on the missing server instead. Red of (g), of 0-4000000000 in (h) and of (i): f1a6ed0 ((g): "verdict:
 # command not found" and the campaign goes on; (h): seq runs until the 10 s limit; (i): the default is every CPU and
-# capped runs). Red of (f): this lib.sh with sbx's check removed (red-v042.txt).
+# capped runs). Red of (f): this lib.sh with sbx's check removed.
 # Prints one line "c154_cpuset_scope OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

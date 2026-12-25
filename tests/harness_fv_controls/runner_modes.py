@@ -5,7 +5,7 @@ Reads tests/harness_fv_controls/run_controls.sh, every run_*_controls.sh and mul
 "$ROOT/<path>.sh" or "$ROOT/<path>.py" that stands in command position: at the start of a (backslash-joined) line or
 after ; & | ( { ! $( then do else if while until time exec, with only variable assignments, env, timeout, taskset,
 setsid or nice before it. A script named after bash, python3, source or "." is not executed directly and is not
-listed; the sourced libraries are exempt by name. Prints one line per script: PATH FILE:LINE (its first use).
+listed; a sourced library is not run, so it is not found. Prints one line per script: PATH FILE:LINE (its first use).
 
 --check  also each listed script must exist and be executable in ROOT: "NOTEXEC PATH FILE:LINE" or "MISSING ...".
 --git    also each listed script must have mode 100755 in ROOT's git index (git ls-files -s): "MODE <mode> PATH ...".
@@ -22,7 +22,6 @@ CT = "tests/harness_fv_controls/"
 SCAN = [CT + "run_controls.sh"] + sorted(
     CT + f for f in os.listdir(os.path.join(root, CT))
     if re.fullmatch(r"(run_[a-z]+_controls|multihost_controls)\.sh", f) and f != "run_controls.sh")
-EXEMPT = {"scripts/lib.sh", CT + "lib_classes.sh", CT + "lib_sig.sh"}
 MUST = {CT + "run_fuzz_controls.sh", CT + "run_js_controls.sh", CT + "run_ton_controls.sh", "fuzz/run_fuzz.sh"}
 MIN = 30
 TOK = re.compile(r'"\$ROOT/([A-Za-z0-9_./-]+\.(?:sh|py))"')
@@ -55,8 +54,6 @@ for s in SCAN:
         for m in TOK.finditer(line):
             if PRE.search(line[:m.start()]):
                 found.setdefault(m.group(1), f"{os.path.basename(s)}:{n}")
-for p in EXEMPT:
-    found.pop(p, None)
 
 bad = 0
 modes = {}

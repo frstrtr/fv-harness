@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.5 | this release (the signed tag carries its date) | |
+| v0.4.6 | this release (the signed tag carries its date) | |
+| v0.4.5 | see the signed tag | |
 | v0.4.4 | 2026-12-24 | |
 | v0.4.3 | 2026-12-23 | |
 | v0.4.2 | 2026-12-20 | |
@@ -22,6 +23,55 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## Changes in v0.4.6
+
+### Fixed
+
+- C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of the binding's files, or
+  in one of two sources that compile a function of its header, and pass, if another file still called the oracle (a stated
+  limit of v0.4.5). Each file is asked by itself now, and a header's function must use the same exports in every source
+  (control c180 (ac)). The shipped examples have one file each and are not concerned.
+- C, C++, Go, Rust and EVM: a library that the loader lists by a relative path, or whose path has a line break, was passed
+  over when C names were compared (a stated limit of v0.4.5). Such a line is an ERROR now (control c180 (ae)).
+- C and C++: clang, and lld in every language, write a backslash in a path as `/`. A file of the project under such a path was
+  not among the files read, so a finding of the check for fuzz-only code in it was only listed, not judged. A backslash in
+  the name of a project's file is an ERROR now (control c180 (af)).
+- Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript: an exported definition without parameters is a variable of the
+  oracle's library, which another library of the process could replace. It is refused (control c180 (x)); none of the
+  shipped specs exports one.
+- A PASS of a campaign without labels, or without a complete retention pass, ended like any other. The last line of its log
+  says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
+  c108 (g)).
+- CLOSE asks for that reason too when the harness could not link the fuzz target itself (`link.relinked` false): the checks of
+  the link fall back then to files that the project's build has written (control c108 (f)). The closure receipt has the
+  record of the C name check.
+- Rust and EVM: the toolchain's rustc and cargo are compared with their pins (`config/pins.env`) before the build (control c177
+  (zf)). Until now the version was only recorded.
+- Messages: the C name check says what to do about each kind of finding; a check that failed is no longer worded as a finding
+  (Rust's C name check, `cargo_config.py`).
+- A spec project whose directories are read-only, and a corpus input whose name has a space with `--remote`, ended BLOCKED
+  (control c172 (g)).
+
+### For maintainers
+
+- A copy of a harness file in a fuzz directory may cite a release again: `fuzz/VENDORED.sha256` has a line of v0.4.6 for every
+  such file (`fuzz/check_vendored.sh --release`), and `scripts/pretag_check.sh` asks for them.
+- `scripts/freeze_table.py` records which files each control script opened in its last whole run, and names the scripts that
+  must run again on a changed tree; `scripts/pretag_check.sh` asks it (controls c153 (i) to (k), c181).
+- Controls that plant a drift and want it found no longer depend on chance: seven TON-TVM drifts start from an input that shows
+  them, and the budgets of the others are at least 20 times the mean number of executions to the find
+  (`run_lang_controls.sh`). Control c182 refuses a pipeline that ends in `grep -q`; c172 (e) reads the commands of
+  `run_fuzz.sh` as bash does.
+
+### Upgrading from v0.4.5
+
+- No vendored file has changed; a header that names the commit 07c12be stays valid. The nine example specs and their
+  signatures are unchanged.
+- A campaign can be refused now for a redirect in one of several files of the binding, a library without a SONAME that is
+  linked by a relative path, a backslash in a file's name, an exported constant (give it a `Unit` parameter), or another
+  Rust toolchain than the pinned one. The message says what to change.
+- Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
 ## Changes in v0.4.5
 

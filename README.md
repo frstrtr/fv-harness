@@ -161,7 +161,20 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.5
+## Latest release: v0.4.6
+
+- Fixed, C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of several files
+  of the binding, unseen (a limit that v0.4.5 stated; control c180). A binding of one file, as in the examples, is not
+  concerned.
+- A PASS of less than a full campaign (no labels, no complete retention pass) says so in the last line of its log, and why.
+  CLOSE asks for a reason also when the harness could not link the fuzz target itself.
+- Rust and EVM: a toolchain other than the pinned one is an ERROR before the build.
+- Refused now: a library that the loader lists by a relative path, a backslash in the name of a project's file, and, in the
+  languages that open the oracle as a library, an exported constant (`CHANGELOG.md`, "Upgrading from v0.4.5").
+- No vendored file, example spec or signature has changed. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
+  closed: run them again.
+
+### v0.4.5
 
 - Fixed: up to v0.4.4, one C function could stand for both the oracle and the implementation, and the campaign, which
   then compared the function with itself, passed. Three forms are an ERROR now before any input runs (control c180;
@@ -459,7 +472,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.5
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.6
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 
@@ -492,12 +505,10 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
   recorded by digest and refused when they differ from the host's pin.
 - **Stated limits (open):**
   - one C function on both sides (control c180) is not seen in these cases: a library that the implementation opens
-    while the campaign runs (`dlopen`); a header of the implementation that redirects some of the binding's uses of an
-    export and not all, by a C++ overload, or by a macro, an asm label or a pragma where the binding is split over
-    several files and one of them uses the export unchanged; a call of an export in a header that the implementation
-    generates into the build directory, which counts as the binding's; a library that only a remote worker's host has; a
-    library that another library needs, linked by a relative path without a SONAME, which the loader's list names in a
-    form that is passed over. Give the exports a prefix that the implementation does not use, such as `fv_` (the harness
+    while the campaign runs (`dlopen`); a header of the implementation that redirects some of the uses of an export in
+    one file of the binding and not all, by a C++ overload, or by a macro that is defined between two uses; a call of an
+    export in a header that the implementation generates into the build directory, which counts as the binding's; a library
+    that only a remote worker's host has. Give the exports a prefix that the implementation does not use, such as `fv_` (the harness
     keeps `fv_bytes_` for itself). Refused though harmless, and rare: a source of the binding that is generated into the
     build directory, or compiled into a static library, and calls an export; list files that only lld knows, a
     toolchain's own linker scripts outside the system's directories, a link line that rustc puts into a file for its
