@@ -174,7 +174,8 @@
 # none: the reds of their new cases are above.
 
 # What has no red step here:
-#   c180 (g), where the link fails by itself; (h) and (z), which must pass; of (j) the words that must pass; of (k) the
-#   member that nm cannot read, the missing archive of the oracle, the list without the oracle, the skipped package and
-#   the honest list.
+#   c180 (g), where the link fails by itself; (h) and (z), which must pass; of (j), (p) and (x) what must pass; of (k)
+#   the member that nm cannot read, the missing archive of the oracle, the list without the oracle, the skipped package
+#   and the honest list.
+#   c177 (zb), cargo-fuzz's own flags, which must pass.
 #   c175 (ad-go), the locked binary in the Go lane. c179 (n), the gate without USER and HOME.

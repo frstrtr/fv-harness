@@ -95,18 +95,20 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   the release: `# Vendored from fv-harness 07c12be`. With any other id, v0.4.5 included, the campaign is a FAIL that
   names the file. The copy is one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and
   have its owner sign it.
-- C, C++ and Go: a fuzz directory whose own copy of `LeanOracle.cmake` makes no `<target>_classify` gets no labels and
-  no retention pass, now as before: `classes.error` names a log that says `No rule to make target '<target>_classify'`.
-  Take three files, since the first builds from the two beside it: `LeanOracle.cmake` with the line above, and
-  `diff_oracle_template.cpp` and `fv_classify.hpp`, each below the line `// Vendored from fv-harness v0.4.0`; these two
-  have not changed since. With `LeanOracle.cmake` alone there is still no retention pass. All three are signed as above.
+- C, C++ and Go: a fuzz directory whose own copy of `LeanOracle.cmake` makes no `<target>_classify` (those from before
+  v0.2.0) gets no labels and no retention pass, now as before: `classes.error` names a log that says `No rule to make
+  target '<target>_classify'`. Take three files, since the first builds from the two beside it: `LeanOracle.cmake` with
+  the line above, and `diff_oracle_template.cpp` and `fv_classify.hpp`, each below the line `// Vendored from fv-harness
+  v0.4.0`; these two have not changed since. If only `LeanOracle.cmake` is updated, there is still no retention pass.
+  All three are signed as above.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
   `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
   sign the spec again), or remove the option.
 - Refused as well: in C, C++ and Go, an object, library or header of the implementation that calls an export of the
-  spec, and in Rust and EVM an implementation that declares one in an `extern` block (link the library that it needs, or
-  rename the export); `--just-symbols`, `--ld-path`, or `-fuse-ld=` with a path, on the link line; in the other
-  languages, a library that defines an export's name for the whole process (rename the export).
+  spec, and in Rust and EVM an implementation that declares one in an `extern` block (rename the export, and link the
+  library that the implementation needs if its link lacks one; the ERROR also offers the library alone, which does not
+  help, since both sides then define the name); `--just-symbols`, `--ld-path`, or `-fuse-ld=` with a path, on the link
+  line; in the other languages, a library that defines an export's name for the whole process (rename the export).
 - C, C++, Rust and EVM: the linker's list of its inputs is read in the forms of GNU ld and lld, the two that are known
   here. A list in any other form is ERROR; link with one of the two.
 - Rust and EVM: a project's own linker, compiler wrapper (such as a compiler cache) and `rust-toolchain` file have no
