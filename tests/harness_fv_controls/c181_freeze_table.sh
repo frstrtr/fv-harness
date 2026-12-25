@@ -12,10 +12,12 @@
 #   (g) a script whose control was not OK is in no record: it has to run again;
 #   (h) notes of another commit are refused: exit 2; (i) so are notes when two runs of one script were seen, exit 125;
 #   (j) a text and a file of evidence that c901 read, or whose directory it listed: exit 0, and the table names them;
-#   (k) another .md file that c901 read: c901.
+#   (k) another .md file that c901 read: c901;
+#   (l) a script that another control script alone starts (c132_probe.sh, by c132_rehearsal.sh): that one, not the part itself.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
 # run into the same file ignored (i); lists of directories ignored (c); a control's verdict ignored (g); the commit of the notes
-# ignored (h); the texts counted (a) (j); every .md file left out (k). Prints one line "c181_freeze_table OK|WRONG ...".
+# ignored (h); the texts counted (a) (j); every .md file left out (k); the
+# parts asked for themselves (a) (l). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -29,8 +31,9 @@ mkdir "$OUT/c1"; cat "$ROOT/toy/early" > "$OUT/c1/x"; echo "c899_runner OK"
 bash "$ROOT/tests/harness_fv_controls/c900_a.sh" "$OUT/c900" > "$OUT/c900.out" 2>&1
 bash "$ROOT/tests/harness_fv_controls/c901_b.sh" "$OUT/c901" > "$OUT/c901.out" 2>&1
 bash "$ROOT/tests/harness_fv_controls/c902_c.sh" "$OUT/c902" "$OUT/c1" > "$OUT/c902.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c132_rehearsal.sh" "$OUT/c132" > "$OUT/c132.out" 2>&1
 [ -z "${C181_TWICE:-}" ] || bash "$ROOT/tests/harness_fv_controls/c901_b.sh" "$OUT/c901" > "$OUT/c901.out" 2>&1
-cat "$OUT"/c90?.out
+cat "$OUT"/c90?.out "$OUT/c132.out"
 S
 cat > "$G/$T/c900_a.sh" <<'S'
 cd "$(dirname "$0")/../.." || exit 1
@@ -39,6 +42,7 @@ python3 -I -B scripts/formal_task.py harness > "$1.harness" && ls toy/dir > /dev
 S
 echo 'cd "$(dirname "$0")/../.." && cat toy/b toy/rule.md docs/T.md tests/harness_fv_controls/evidence/* > /dev/null; echo "c901_b ${C181_B:-OK} "' > "$G/$T/c901_b.sh"
 echo 'cat "$2/x" > /dev/null; echo "c902_c OK"' > "$G/$T/c902_c.sh"
+echo 'bash "$(dirname "$0")/c132_probe.sh"' > "$G/$T/c132_rehearsal.sh"; echo 'echo "c132_rehearsal OK"' > "$G/$T/c132_probe.sh"
 save() { (cd "$G" && git add -A -f && git -c user.name=c181 -c user.email=c181@localhost commit -qm c181 && git rev-parse HEAD); }
 (cd "$G" && git init -q); C=$(save); ft() { (cd "$G" && python3 -I -B scripts/freeze_table.py "$@"); }
 run() { # run NAME [VAR=VALUE]: the suite on a deployment of C, watched
@@ -63,11 +67,12 @@ echo 2 > "$G/toy/unread"; t f 0 ""; grep -q '^note  toy/unread has changed' "$W/
 echo 2 > "$G/docs/T.md"; echo 2 > "$G/$T/evidence/old.txt"; echo 2 > "$G/$T/evidence/new.txt"; t j 0 ""
 grep -q '^left out: 4 .*docs/T.md .*evidence/last-runs.txt .*evidence/new.txt .*evidence/old.txt' "$W/j.out" || why+="(j) not named: $(grep '^left out' "$W/j.out"); "
 echo 2 > "$G/toy/rule.md"; t k 1 "c901_b.sh"
+echo '# 2' >> "$G/$T/c132_probe.sh"; t l 1 "c132_rehearsal.sh"
 run bad C181_B=WRONG; ft record "$C" "$W/bad.json" > "$G/$R" 2> /dev/null; t g 1 "c901_b.sh"
 echo 3 > "$G/toy/b"; D=$(save); (cd "$G" && git reset -q --hard "$B")
 ft record "$D" "$W/one.json" > "$W/h.out" 2>&1; x=$?; [ $x = 2 ] && grep -q "made on ${C}" "$W/h.out" || why+="(h) notes of another commit: exit $x (want 2); "
 run twice C181_TWICE=1; x=$?; [ $x = 125 ] && grep -q 'c901_b.sh ran twice' "$W/twice.out" && ! ft record "$C" "$W/twice.json" > /dev/null 2>&1 \
   || why+="(i) two runs of one script: exit $x (want 125, and no record); "
 if [ -z "$why" ]; then
-  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) texts and evidence: 0, named; (k) another .md file: again"
+  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) texts and evidence: 0, named; (k) another .md file: again; (l) a part of another script: that script"
 else echo "c181_freeze_table WRONG $why"; exit 1; fi

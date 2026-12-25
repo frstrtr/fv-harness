@@ -48,6 +48,8 @@ CDIR = "tests/harness_fv_controls/"
 RECORD = CDIR + "evidence/last-runs.txt"
 VERDICT = re.compile(r"^\s*(c\d+[a-z]*_\w+)\s+(OK|WRONG|ERROR|SKIP|SKIPPED|PART)\b")
 TEXT = re.compile(r"(^|/)(README|CHANGELOG|THIRD-PARTY)\.md$|^docs/[^/]+\.md$|^tests/([^/]+/)*evidence/")
+# Started by another control script alone, inside its run: that script answers for them, if its run opened them.
+PART_OF = {"c132_probe.sh": "c132_rehearsal.sh", "c132_probe_write.sh": "c132_rehearsal.sh"}
 CODE = ("config", "fuzz", "prover", "scripts")   # formal_task.py HARNESS_CODE: listed after the digest
 CLOSE_WRITE, OPEN, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x100, 0x4000, 0x40000000
 
@@ -285,6 +287,7 @@ def table(rev):
     runs = parse(git("show", f"{head}:{RECORD}"), RECORD)
     names = git("ls-tree", "-r", "--name-only", head, "--", CDIR).split("\n")
     scripts = {n[len(CDIR):] for n in names if re.fullmatch(re.escape(CDIR) + r"(c\d+|run_|multihost)\w*\.sh", n)}
+    scripts -= {p for p, s in PART_OF.items() if s in runs and CDIR + p in runs[s][2]}
     print(f"freeze table for {head}")
     again, diffs = 0, {}
     for s in sorted(scripts | set(runs)):
