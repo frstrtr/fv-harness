@@ -7,6 +7,8 @@
 #      only) is exit 2: nothing was checked;
 #   3. scripts/freeze_table.py table: no control script opened, in its last whole run, a file that has changed since. No
 #      record of the runs, or a commit of it that this checkout does not have, is exit 2.
+#   4. fuzz/VENDORED.sha256 has the lines of this release (the first "Changes in vX.Y.Z" of CHANGELOG.md): one for every file that a
+#      project may vendor, with the file's hash now, and no other, so that a copy's header may cite the release.
 # Prints what it finds; changes nothing. Exit 0 ready, 1 not ready, 2 the check itself failed (e.g. not a git checkout).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 2
@@ -36,5 +38,14 @@ case $t in
   1) echo "pretag_check: FAIL control scripts that must run again on this tree:"; grep -v '^ok ' <<< "$tout"; [ $rc -eq 2 ] || rc=1 ;;
   *) echo "pretag_check: ERROR the freeze table cannot be made (exit $t): $(tail -c 300 <<< "$tout")"; rc=2 ;;
 esac
+ver=$(sed -n 's/^## Changes in \(v[0-9][0-9.]*[0-9]\).*/\1/p' CHANGELOG.md 2>/dev/null | head -1)
+if [ -z "$ver" ] || ! lines=$(bash fuzz/check_vendored.sh --release "$ver") || [ -z "$lines" ] || [ ! -f fuzz/VENDORED.sha256 ]; then
+  echo "pretag_check: ERROR the release's lines for fuzz/VENDORED.sha256 cannot be made (release [${ver}] of CHANGELOG.md)"; rc=2
+else
+  d=$(diff <(LC_ALL=C sort <<< "$lines") <(awk -v v="$ver" '$1 == v' fuzz/VENDORED.sha256 | LC_ALL=C sort)); x=$?
+  if [ $x -eq 0 ]; then echo "pretag_check: fuzz/VENDORED.sha256 has the $(wc -l <<< "$lines") lines of $ver"
+  elif [ $x -eq 1 ]; then echo "pretag_check: FAIL fuzz/VENDORED.sha256 differs from fuzz/check_vendored.sh --release $ver (<: missing, >: to remove):"; grep '^[<>]' <<< "$d"; [ $rc -eq 2 ] || rc=1
+  else echo "pretag_check: ERROR the release's lines could not be compared"; rc=2; fi
+fi
 case $rc in 0) echo "pretag_check: OK" ;; 1) echo "pretag_check: NOT READY TO TAG" ;; *) echo "pretag_check: NOT READY TO TAG (the check itself failed)" ;; esac
 exit $rc

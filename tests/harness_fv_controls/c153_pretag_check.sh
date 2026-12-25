@@ -11,10 +11,12 @@
 #   (h) the guard alone on a directory holding only a link: exit 2, the link named in a SKIPPED line; the same for a
 #       link to a directory (before: os.walk listed it among the directories, and it was neither entered nor named).
 #   (i) a file that a control script opened in its last whole run has changed since: exit 1, the script and the file named;
-#   (j) no record of the last whole runs: exit 2; (k) a record on a commit that the checkout does not have: exit 2.
+#   (j) no record of the last whole runs: exit 2; (k) a record on a commit that the checkout does not have: exit 2;
+#   (l) a file that a project may vendor has changed since the release's lines were written: exit 1, the file named; the same with
+#   the lines made again: 0; (m) a changelog without a release: exit 2.
 #   (f) and (g) are SKIP when run as root (which reads through any mode).
 # Red (v0.4.1): (c) gives exit 0 OK, (d) exit 1. Red of (e), (g), (h): f1a6ed0 (exit 0, OK); of (g) with the guard's
-# own error handler removed: exit 1 (a traceback), red-v042.txt. Red of (i), (j), (k): v0.4.5 (exit 0, OK). Prints one line "c153_pretag_check OK|WRONG ...".
+# own error handler removed: exit 1 (a traceback), red-v042.txt. Red of (i) to (m): v0.4.5 (exit 0, OK). Prints one line "c153_pretag_check OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -73,6 +75,13 @@ j=$(copy j); rm "$j/$R"; save "$j" j
 x=$(pc "$j"); [ "$x" = 2 ] && grep -q 'the freeze table cannot be made' "$j.out" || why+="(j) no record of the runs: exit $x (want 2) [$(tail -1 "$j.out")]; "
 k=$(copy k); rec "$k" 1111111111111111111111111111111111111111
 x=$(pc "$k"); [ "$x" = 2 ] && grep -q 'the freeze table cannot be made' "$k.out" || why+="(k) a record on an unknown commit: exit $x (want 2) [$(tail -1 "$k.out")]; "
+l=$(copy l); V=fuzz/VENDORED.sha256; ver=$(sed -n 's/^## Changes in \(v[0-9.]*[0-9]\).*/\1/p' "$l/CHANGELOG.md" | head -1); echo '// c153' >> "$l/fuzz/rust/fv_diff.rs"; save "$l" l
+x=$(pc "$l"); [ "$x" = 1 ] && [ "$(grep -c "^[<>] $ver fv_diff.rs " "$l.out")" = 2 ] && [ "$(grep -c '^[<>]' "$l.out")" = 2 ] \
+  || why+="(l) a vendorable file changed after the release's lines: exit $x (want 1) [$(tail -2 "$l.out" | tr '\n' ' ')]; "
+grep -v "^$ver " "$l/$V" > "$W/lines"; { cat "$W/lines"; bash "$l/fuzz/check_vendored.sh" --release "$ver"; } > "$l/$V"; save "$l" l2
+x=$(pc "$l"); [ "$x" = 0 ] || why+="(l) the lines made again: exit $x (want 0) [$(tail -2 "$l.out" | tr '\n' ' ')]; "
+m=$(copy m); sed -i '/^## Changes in/d' "$m/CHANGELOG.md"; save "$m" m
+x=$(pc "$m"); [ "$x" = 2 ] && grep -q "release's lines for fuzz/VENDORED.sha256 cannot be made" "$m.out" || why+="(m) a changelog without a release: exit $x (want 2) [$(tail -1 "$m.out")]; "
 if [ -z "$why" ]; then
-  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link, to a file or to a directory: 2, SKIPPED; (i) a file that the last whole runs opened has changed: 1, the scripts named; (j) no record of the runs, (k) a commit that is not there: 2"
+  echo "c153_pretag_check OK (a) the tree: 0 OK; (b) a marker: 1; (c) no evidence directory: 2; (d) the guard missing: 2 (it did not complete); (e) empty evidence directories: 2; $fg; (h) only a link, to a file or to a directory: 2, SKIPPED; (i) a file that the last whole runs opened has changed: 1, the scripts named; (j) no record of the runs, (k) a commit that is not there: 2; (l) a vendorable file changed after the release's lines were written: 1, named, and 0 with new lines; (m) no release in the changelog: 2"
 else echo "c153_pretag_check WRONG $why"; exit 1; fi

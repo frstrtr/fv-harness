@@ -2,7 +2,8 @@
 # <release tag or harness commit> <file> <sha256 of the file as it is in the harness at that point>
 # A vendored copy carries a comment header naming its source ("Vendored from fv-harness <id>");
 # fuzz/check_vendored.sh FAILs COUPLE unless the copy below its header hashes to the line for that id.
-# A release tag (vX.Y.Z) is added once, at the release, and never changed; it must match exactly.
+# A release tag (vX.Y.Z) has a line for every such file, changed or not (fuzz/check_vendored.sh --release vX.Y.Z prints them;
+# scripts/pretag_check.sh asks for them; v0.4.1 to v0.4.5 have none). They are never changed after the release, and match exactly.
 # A commit id may be abbreviated. Pin lines for a commit are added in a LATER commit (a commit
 # cannot contain its own id), before any project vendors from it.
 4a75fba LeanOracle.cmake f234243d93f16cc6412c8834f5abb89f00af3a87cc90129931af0989fc07b14f
@@ -96,3 +97,16 @@ v0.4.0 FvTronTvmDriver.java 8cc91c4e067a5e47f45dfab2ec1006baffd9bdf5bfed61adacdf
 v0.4.0 fv_ton_tvm.py 164f6a372510d19004bc311f7ca0c6dc70b0d13a27601ddde3c75cf0df9e1893
 07c12be LeanOracle.cmake e4ed216134a9893bf552aca5257e1681f8c9204cccb09e390cba51e7b1b2d07a
 07c12be fv_input.py da39e69280a2fabeaba467196a7bafb305083668c004da7097d394cd2e5cb4d2
+v0.4.6 LeanOracle.cmake e4ed216134a9893bf552aca5257e1681f8c9204cccb09e390cba51e7b1b2d07a
+v0.4.6 diff_oracle_template.cpp 6196a04d461de2a399d56149e18a04828672ea6214ecabeb747221e6237b4002
+v0.4.6 fv_classify.hpp 64fcbab953aa0baa0cd23f5c82c4816d19355722663cf1a34fb0c42a3045dc19
+v0.4.6 fv_diff.rs 12c19a0f21977aa3b6f89feafa95437596da978bd50b97b57b31a91d54094277
+v0.4.6 fv_diff.py 2cdf3abc305a5271b08274261500b21e99ebc09c30ad18b483e921f86359b624
+v0.4.6 fv_input.py da39e69280a2fabeaba467196a7bafb305083668c004da7097d394cd2e5cb4d2
+v0.4.6 fv_sink.py 2cfdc20b55bb4532ac2fc21e547ec4cc7a078cf0987717f8fc7147d3257afe12
+v0.4.6 fv_classify.py c1c9bb4b7b0475ba87361a06e74d5f7887ad927b536a16825e0ec3485fc4a92f
+v0.4.6 fv_oracle_bytes.py a779cbd962e7dcb6ab019fc14038b6e4523182e5d7f06c397f22dbd923d85cd7
+v0.4.6 fv_evm.rs f16519192f6aa5c1f07e9f9e700899fdc8236a42bcba1206a157b2300d23d07f
+v0.4.6 fv_tron_tvm.py 3e41c561b62fd21a3eca05c858198814a50f5693382db80fb81a59f4e5b8f318
+v0.4.6 FvTronTvmDriver.java 8cc91c4e067a5e47f45dfab2ec1006baffd9bdf5bfed61adacdfc43fffb8360e
+v0.4.6 fv_ton_tvm.py 164f6a372510d19004bc311f7ca0c6dc70b0d13a27601ddde3c75cf0df9e1893

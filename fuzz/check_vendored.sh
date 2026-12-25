@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # check_vendored.sh FUZZ_DIR — check harness files vendored into a project's fuzz directory.
+# check_vendored.sh --release vX.Y.Z — the lines of fuzz/VENDORED.sha256 for a release made of this tree, one for each such file.
 #
 # A project may vendor fuzz/LeanOracle.cmake, fuzz/diff_oracle_template.cpp, fuzz/fv_classify.hpp and the
 # Rust driver fuzz/rust/fv_diff.rs (as fv_diff.rs) (the fuzz directory
@@ -12,7 +13,23 @@
 # Exit 0 if every present file matches, 1 otherwise.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-dir="${1:?usage: $0 FUZZ_DIR}"
+NAMES=(LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp fv_diff.rs fv_diff.py fv_input.py fv_sink.py fv_classify.py
+       fv_oracle_bytes.py fv_evm.rs fv_tron_tvm.py FvTronTvmDriver.java fv_ton_tvm.py)
+source_of() { # source_of NAME: the harness's own file, whose copy a project vendors under NAME
+  case "$1" in
+    fv_diff.rs) echo "$HERE/rust/$1" ;;                                                    # the Rust driver
+    fv_diff.py|fv_oracle_bytes.py|fv_input.py|fv_sink.py|fv_classify.py) echo "$HERE/python/$1" ;;   # the Python driver, its ByteArray
+                                                                                           # oracle ABI, decode, Sink, labels-only replay
+    fv_evm.rs) echo "$HERE/evm/$1" ;;                                                      # the EVM executor
+    fv_tron_tvm.py|FvTronTvmDriver.java) echo "$HERE/tron-tvm/$1" ;;                       # the TRON-TVM client and reference driver
+    fv_ton_tvm.py) echo "$HERE/ton-tvm/$1" ;;                                              # the TON-TVM client
+    *) echo "$HERE/$1" ;;
+  esac; }
+if [ "${1:-}" = --release ]; then
+  [[ "${2:-}" =~ ^v[0-9]+(\.[0-9]+)+$ ]] || { echo "usage: $0 --release vX.Y.Z" >&2; exit 2; }
+  for name in "${NAMES[@]}"; do x=$(sha256sum < "$(source_of "$name")") || exit 2; echo "$2 $name ${x%% *}"; done; exit 0
+fi
+dir="${1:?usage: $0 FUZZ_DIR | --release vX.Y.Z}"
 out="{}"; rc=0
 # The TRON-TVM pack's file names before the rename: a copy under an old name would not be the one the
 # build uses, and checking it against nothing would pass silently. Refused.
@@ -21,18 +38,10 @@ for old in fv_tvm.py FvTvmDriver.java; do
     out=$(jq -c --arg n "$old" '. + {($n): {match: false, reason: "old name before the TRON-TVM rename (now fv_tron_tvm.py / FvTronTvmDriver.java)"}}' <<< "$out"); rc=1
   fi
 done
-for name in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp fv_diff.rs fv_diff.py fv_input.py fv_sink.py fv_classify.py fv_oracle_bytes.py fv_evm.rs fv_tron_tvm.py FvTronTvmDriver.java fv_ton_tvm.py; do
+for name in "${NAMES[@]}"; do
   f="$dir/$name"
   [ -e "$f" ] || [ -L "$f" ] || continue
-  src="$HERE/$name"
-  [ "$name" = fv_diff.rs ] && src="$HERE/rust/fv_diff.rs"    # the Rust driver
-  [ "$name" = fv_diff.py ] && src="$HERE/python/fv_diff.py"  # the Python driver
-  [ "$name" = fv_oracle_bytes.py ] && src="$HERE/python/fv_oracle_bytes.py"  # its ByteArray oracle ABI
-  case "$name" in fv_input.py|fv_sink.py|fv_classify.py) src="$HERE/python/$name" ;; esac  # its decode, Sink, labels-only replay
-  [ "$name" = fv_evm.rs ] && src="$HERE/evm/fv_evm.rs"        # the EVM executor
-  [ "$name" = fv_tron_tvm.py ] && src="$HERE/tron-tvm/fv_tron_tvm.py"        # the TRON-TVM client
-  [ "$name" = FvTronTvmDriver.java ] && src="$HERE/tron-tvm/FvTronTvmDriver.java"  # the TRON-TVM reference driver
-  [ "$name" = fv_ton_tvm.py ] && src="$HERE/ton-tvm/fv_ton_tvm.py"        # the TON-TVM client
+  src=$(source_of "$name")
   first=$(head -1 "$src")
   n=""; commit=""; body=""; pinned=""; hdr_ok=0
   if [ -f "$f" ] && [ ! -L "$f" ]; then
