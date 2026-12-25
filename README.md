@@ -41,10 +41,11 @@ a recorded reason:
   again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
   line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
   binary, and every file counts as read (fuzz.json `link.relinked` false).
-- **One C function on both sides.** One function can serve the oracle's calls and the implementation's, and the campaign
-  would compare it with itself: both define one C name; a header of the implementation redirects the binding's call; or the
-  oracle supplies a function that the implementation's own link lacks. The harness looks for each of these and refuses before
-  any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides", which also says what is not seen).
+- **One C function on both sides (v0.4.5).** One function can serve the oracle's calls and the implementation's, and the
+  campaign would compare it with itself: both define one C name; a header of the implementation redirects the binding's
+  call; or the oracle supplies a function that the implementation's own link lacks. The harness looks for each of these
+  and refuses before any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides", which also says what
+  is not seen).
 - **An unsigned binding.** The spec owner's signature can cover the binding of every language: `spec/coupling.pins` in the
   locked project pins every file of the fuzz directory and every `--cmake-arg` (control c174). A binding that differs
   from its section is BLOCKED before the project's build, and at CLOSE. A task whose binding is not signed, or
@@ -62,15 +63,15 @@ Limits (`CHANGELOG.md` and `docs/LANGUAGES.md` give the details):
   and compile another. Before you rely on a campaign of a project that you do not trust, read its build files: its CMake
   files and compile options, its `build.rs` and Cargo configuration, its Go and Node.js build settings.
 - Code of the implementation that is linked into the fuzz process or runs inside it is not defended against. Where the
-  build itself makes the fuzz binary (Rust, EVM and Go, and C and C++ when the harness falls back to the build's own), or
-  the oracle's shared object (every lane but C, C++ and Go), that build's steps run around it and are not defended
+  build itself makes the fuzz binary (Rust and EVM, and C, C++ and Go when the harness falls back to the build's own),
+  or the oracle's shared object (every lane but C, C++ and Go), that build's steps run around it and are not defended
   against either.
 - An object that a later build step overwrites after its kept compile command is not seen.
 - In Rust, which files the build read: the check of words judges the whole implementation directory. Point `--impl-dir`
   at the crate.
 - The fuzz-only checks (the check of words and the two expansions) catch such code written in good faith or as a
   shortcut, not code written to evade them. `docs/LANGUAGES.md` lists what they cannot see. The oracle and fuzz-binary
-  locks hold against the project's build steps, within the first limit above.
+  locks hold against the project's build steps, within the first two limits above.
 
 ## What it checks, and what it does not
 
@@ -166,11 +167,12 @@ your project".
   then compared the function with itself, passed. Three forms are an ERROR now before any input runs (control c180;
   `docs/LANGUAGES.md`, "No C name on both sides", which also says what is not seen).
 - Fixed, C and C++: in v0.4.3 and v0.4.4 the check of code that only the fuzz build compiles passed over an input of the
-  link that no kept compile command made, if its path holds a space (control c175).
-- Fixed, Rust and EVM: a project's `.cargo/config*`, profile `rustflags` or `rust-toolchain` file could name the
-  compiler that runs behind the harness's checks. The pinned toolchain is used whatever they say (control c177;
-  `docs/LANGUAGES.md`, "The programs of a Rust or EVM build"). In every language, the checks for planted code are no
-  defence against a build made to deceive them ("Limits" under "Planted-code checks").
+  link that no kept compile command made, with GNU ld, if its path holds a space (control c175).
+- Fixed, Rust and EVM: in v0.4.3 and v0.4.4 a project's `.cargo/config*` or `rust-toolchain` file could name the
+  compiler that runs behind the harness's checks. The pinned toolchain is used now whatever they say, and a setting that
+  cannot be overridden is refused, a profile's `rustflags` included (control c177; `docs/LANGUAGES.md`, "The programs of
+  a Rust or EVM build"). In every language, the checks for planted code are no defence against a build made to deceive
+  them ("Limits" under "Planted-code checks").
 - Go: the harness links the fuzz binary itself, as for C and C++.
 - Run a campaign again if one of the three faults could have been in it. A campaign that passed before can be refused
   now, for a shared C name, for an option of its link line, for a binding that does not call the oracle directly, or for
@@ -319,7 +321,7 @@ before this repository's single root commit.
 | `fuzz/diff_oracle_template.cpp` | Reusable differential fuzzer (Module 5) |
 | `fuzz/LeanOracle.cmake` | `lean_oracle_library()` and `add_diff_fuzzer()` CMake functions |
 | `fuzz/run_fuzz.sh` | COUPLE stage: lock check, oracle build, corpus replay, campaign, corpus merge |
-| `fuzz/go/`, `fuzz/jvm/`, `fuzz/js/`, `fuzz/rust/`, `fuzz/python/`, `fuzz/evm/` | The harness-owned part of each language's fuzz lane; `fuzz/check_fuzz_only.py` and `fuzz/check_expansion.py` refuse code that only the fuzz build would contain |
+| `fuzz/go/`, `fuzz/jvm/`, `fuzz/js/`, `fuzz/rust/`, `fuzz/python/`, `fuzz/evm/` | The harness-owned part of each language's fuzz lane; `fuzz/check_fuzz_only.py` and `fuzz/check_expansion.py` refuse code that only the fuzz build would contain, `fuzz/check_names.py` a C function that serves both sides |
 | `fuzz/worker/` | Multi-worker campaigns: the worker runner, shared-host guards, batch merge rules, the copy-back check |
 | `fuzz/tron-tvm/` | The TRON-TVM reference executor: java-tron driver, Python client, contract coverage, chain-parameter profiles |
 | `examples/token-faucet-tron-tvm/` | A capped TRC-10 faucet contract on the TRON-TVM reference, with drift control |

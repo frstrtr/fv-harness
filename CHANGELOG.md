@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.5 | this release (the signed tag carries its date) | |
-| v0.4.4 | the signed tag carries its date | |
+| v0.4.4 | 2026-12-24 | |
 | v0.4.3 | 2026-12-23 | |
 | v0.4.2 | 2026-12-20 | |
 | v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
@@ -35,6 +35,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     `#pragma redefine_extname`), as C libraries do to version their functions;
   - the implementation calls a function that its own link lacks, and the oracle supplies it.
 
+  A wrong PASS was shown in C++ and in Rust. In Go the one form tried does not link; in the other languages none was
+  shown, and the check is a precaution.
+
   What is checked (`fuzz/check_names.py`):
   - C, C++ and Go: every file of the link, the libraries the loader maps, the linker's own trace of the oracle's names,
     each source as the compiler reads it before optimisation, and the options of the link line. If the harness cannot link
@@ -47,25 +50,26 @@ releases. v0.1.0 and v0.2.0 have no release notes.
     of its own functions are bound inside its library when it is linked (`-Bsymbolic-functions`), which is checked.
 
   A campaign that passed before may have had one of these faults: run it again. The README's limits say what is not seen.
-- C and C++: the check of code that only the fuzz build compiles could miss a file (v0.4.3 and v0.4.4). It passed over an
-  input of the link that no kept compile command made (an object, or an archive and its members) under the build, the
-  implementation or the fuzz directory, if its path, a directory included, holds a space: GNU ld lists such a path as it is,
-  the harness read it as two names, and names that do not exist were skipped. With lld there was no miss. Then the files
-  that this input was made from were not judged. A file with a test for a sanitizer, for one, was only listed in fuzz.json
-  as not compiled, and the campaign could PASS (control c175 (ai)). Run a campaign with such an input again. The linker's
-  list is read by its own rules now, and an input that is no longer there counts as unknown.
+- C and C++: the check of code that only the fuzz build compiles could miss a file (v0.4.3 and v0.4.4). It passed over
+  an input of the link that no kept compile command made (an object, or an archive and its members) under the build, the
+  implementation or the fuzz directory, if its path, a directory included, holds a space (or a tab, `$$`, or a backslash
+  before a space): GNU ld lists such a path as it is, the harness read it as other names, and names that do not exist
+  were skipped. With lld there was no miss. Then the files that this input was made from were not judged. A file with a
+  test for a sanitizer, for one, was only listed in fuzz.json as not compiled, and the campaign could PASS (control c175
+  (ai)). Run a campaign with such an input again. The linker's list is read by its own rules now, and an input that is
+  no longer there counts as unknown.
 - Rust and EVM: a file of the project could name the compiler that runs behind the harness's checks (v0.4.3 and v0.4.4):
   `build.rustc` or `build.rustc-workspace-wrapper` in `.cargo/config.toml`, also through an `include`, or a
-  `rust-toolchain.toml` with a path. Such a program could show the check of fuzz-only code one text and compile another,
-  and the campaign PASSed. It takes a project whose own settings name a compiler, a compiler wrapper or a toolchain made
-  for this; no ordinary project is known to PASS wrongly by it. A profile's `rustflags` (a nightly feature) could name a
-  code generator, an LLVM plugin or a sysroot of the project: rustc loaded such a file, but no campaign was run with
-  one. A linker, a `PATH` or an `LD_PRELOAD` in that configuration reached the build as well, and an alias could run
-  another command as `cargo fuzz`. The pinned toolchain is used now whatever these files say, what cannot be overridden
-  is refused, and rustc's arguments may name no code generator, plugin, sysroot or linker but `cc` (control c177 (r) to
-  (ze); `docs/LANGUAGES.md`, "The programs of a Rust or EVM build"). This closes these keys and words only. A build made
-  to deceive the checks has other ways, in every language: README, "Limits". None of the shipped examples has such a
-  file.
+  `rust-toolchain.toml` with a path (shown with Rust projects; the EVM lane builds by the same code). Such a program
+  could show the check of fuzz-only code one text and compile another, and the campaign PASSed. It takes a project whose
+  own settings name a compiler, a compiler wrapper or a toolchain made for this; no ordinary project is known to PASS
+  wrongly by it. A profile's `rustflags` (a nightly feature) could name a code generator, an LLVM plugin or a sysroot of
+  the project: rustc loaded such a file, but no campaign was run with one. A linker, a `PATH` or an `LD_PRELOAD` in that
+  configuration reached the build as well, and an alias could run another command as `cargo fuzz`. The pinned toolchain
+  is used now whatever these files say, what cannot be overridden is refused, and rustc's arguments may name no code
+  generator, plugin, sysroot or linker but `cc` (control c177 (r) to (ze); `docs/LANGUAGES.md`, "The programs of a Rust
+  or EVM build"). This closes these keys and words only. A build made to deceive the checks has other ways, in every
+  language: README, "Limits". None of the shipped examples has such a file.
 - Go: the harness links the fuzz binary itself, as for C and C++, and it is read-only before the classify build. Until now
   the go command's build made it and it was locked only after the classify build (open since v0.4.3).
 - `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where `USER` or `HOME` is not set, as under `env -i`. It
@@ -86,11 +90,23 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - In C, C++ and Go, the binding's calls of the oracle must stand in sources of the fuzz directory that are compiled directly
   into the fuzz target. A source generated into the build directory, or compiled into a static library, is reported as not
   the binding's: move it, or list it in the target's `SOURCES`.
-- A fuzz directory with its own copy of `LeanOracle.cmake` needs this version's, if it uses `lean_oracle_shared`. That copy is
-  one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and have its owner sign it.
+- A fuzz directory with its own copy of `LeanOracle.cmake` needs this version's, if it uses `lean_oracle_shared` (every
+  language but C, C++ and Go). Above the file as it stands in this version, put one line that names the commit and not
+  the release: `# Vendored from fv-harness 07c12be`. With any other id, v0.4.5 included, the campaign is a FAIL that
+  names the file. The copy is one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and
+  have its owner sign it.
+- C, C++ and Go: a fuzz directory whose own copy of `LeanOracle.cmake` makes no `<target>_classify` gets no labels and
+  no retention pass, now as before: `classes.error` names a log that says `No rule to make target '<target>_classify'`.
+  Take three files, since the first builds from the two beside it: `LeanOracle.cmake` with the line above, and
+  `diff_oracle_template.cpp` and `fv_classify.hpp`, each below the line `// Vendored from fv-harness v0.4.0`; these two
+  have not changed since. With `LeanOracle.cmake` alone there is still no retention pass. All three are signed as above.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
   `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
   sign the spec again), or remove the option.
+- Refused as well: in C, C++ and Go, an object, library or header of the implementation that calls an export of the
+  spec, and in Rust and EVM an implementation that declares one in an `extern` block (link the library that it needs, or
+  rename the export); `--just-symbols`, `--ld-path`, or `-fuse-ld=` with a path, on the link line; in the other
+  languages, a library that defines an export's name for the whole process (rename the export).
 - C, C++, Rust and EVM: the linker's list of its inputs is read in the forms of GNU ld and lld, the two that are known
   here. A list in any other form is ERROR; link with one of the two.
 - Rust and EVM: a project's own linker, compiler wrapper (such as a compiler cache) and `rust-toolchain` file have no
@@ -102,6 +118,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   reader; cargo also takes some TOML 1.1 forms, and a file in one is an ERROR that says how to write it: an inline table
   on one line and without a comma after its last value, or a `[section]` of its own. A project whose `rust-toolchain`
   file names a channel that the pinned tree lacks was an ERROR and builds now.
+- The signature on an unchanged spec stays valid. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
+  closed: run them again.
 - Rust: `lto` in the project's `Cargo.toml` is overridden for the fuzz build and the classify build. A project that sets
   `lto = "fat"` was an ERROR up to v0.4.4, since its fuzz build did not link; its campaign runs now, with labels and the
   retention pass (control c180 (m)).

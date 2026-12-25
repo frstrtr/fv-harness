@@ -100,10 +100,11 @@ the two rehearsal logs.
 ## Controls added and changed in v0.4.5
 
 New: c180 (one C function cannot serve the oracle's calls and the implementation's). Changed: c177's new cases (r) to
-(ze), a Rust project whose own files name a program of the build; c175's new case (ai), an input of the link with a
-space in its name; c172 (e4), above; c179 (n), the gate without `USER` and `HOME`; c161 (d), a line of an id that the
-runner's list lacks; c130's (red l2), which asks that the red copy still refuses a name with a blank. `red-v045.txt`
-gives the reds of c180, c177 (r) to (ze) and c175 (ai).
+(ze), a Rust project whose own files name a program of the build; c175's new cases (ai), an input of the link with a
+space in its name, and (ad-go), the locked fuzz binary in the Go lane; c172 (e4), above; c179 (n), the gate without
+`USER` and `HOME`; c161 (d), a line of an id that the runner's list lacks; c130's (zh), which counts every kind of
+finding, not only the one it expects, and its (red l2), which asks that the red copy still refuses a name with a blank.
+`red-v045.txt` gives the reds of c180, c177 (r) to (ze) and c175 (ai), and names the cases that have none.
 
 ## The v0.4.4 run
 

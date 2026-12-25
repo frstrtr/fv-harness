@@ -20,7 +20,8 @@
 # that the control sees such a fault. "ERROR, but by another check" means that a second check still refused the case.
 
 ## c180_same_name (new)
-# First the whole of it: v0.4.4 with this control and the header it includes. The faults pass there.
+# First the whole of it: v0.4.4 with this control and the header it includes. The faults pass there; in
+# (o) the implementation is honest, so only the second definition goes unseen.
   v0.4.4, cases (a) (b) (c) (d) (e) (f) (q) (r) (s) (y) (l) (w) (o):
       37042c5: ERROR before any input
       v0.4.4:  PASS [no mismatch] in each of them
@@ -169,4 +170,11 @@
       ERROR; every_file_read: "ai/build/c175 ai.o: an input of the link that no kept compile command made"
 
 ## Red steps inside the suite
-# c161 (d), c172 (e4), c175, c177 and c179 make their own red copies and say so in their lines of summary.txt.
+# c161 (d), c172 (e4) and c179 make their own red copies and say so in their lines of summary.txt. c175 and c177 make
+# none: the reds of their new cases are above.
+
+# What has no red step here:
+#   c180 (g), where the link fails by itself; (h) and (z), which must pass; of (j) the words that must pass; of (k) the
+#   member that nm cannot read, the missing archive of the oracle, the list without the oracle, the skipped package and
+#   the honest list.
+#   c175 (ad-go), the locked binary in the Go lane. c179 (n), the gate without USER and HOME.

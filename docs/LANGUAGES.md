@@ -134,8 +134,9 @@ loop, and the project owns only the binding.
   - `fv_diff_main!`, the target's only fuzz entry point.
 
   `run_fuzz.sh` points `FV_DIFF_RS` at the harness copy. A copy vendored into a project's fuzz
-  directory (with a "Vendored from fv-harness <release>" header) is pinned by
-  `fuzz/check_vendored.sh` like the C++ files.
+  directory (with a "Vendored from fv-harness <id>" header) is pinned by
+  `fuzz/check_vendored.sh` like the C++ files. The id is one that has a line for this file in
+  `fuzz/VENDORED.sha256`: a commit, or a release up to v0.4.0.
 - **`fuzz/fuzz_targets/<target>.rs` (project):** `impl fv_diff::Binding` (`initial_state`,
   `make_op`, `oracle_step`, `impl_step`, `same`, `show_*`, `warm_up`) plus one line,
   `fv_diff_main!(MyBinding);`. `run_fuzz.sh` refuses a target that defines its own
@@ -888,9 +889,11 @@ What cannot be read is ERROR too. fuzz.json `c_names` records how much was compa
 target, every object, archive and library under the build, implementation and fuzz directories is compared instead, and those
 that the link line names; there is no linker's trace then, and files for another machine are skipped and listed (`skipped`).
 `not_used` lists the exports that the binding does not use. Not seen: a library that the implementation opens while it runs
-(`dlopen`), a library that only a remote worker's host has, and a redirect that takes some of the binding's uses of an export
-and not all: a C++ overload, or any of the three forms above where the binding is split over several files. A C++ function that is not declared `extern "C"` has
-no C name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
+(`dlopen`), a library that only a remote worker's host has, a redirect that takes some of the binding's uses of an export and
+not all: a C++ overload, or any of the three forms above where the binding is split over several files; a call of an export
+in a header that the implementation generates into the build directory, which counts as the binding's; and a library that
+another library needs, linked by a relative path without a SONAME. A C++ function that is not declared `extern "C"` has no C
+name and is never refused. The remedy is a prefix for the spec's exports that the implementation does not use.
 
 In the rust and evm lanes the same program is the linker of the fuzz target (rustc's `-C linker`; it runs the linker that
 cargo would have run) and compares while rustc's object files are still there: the names, the linker's trace, the link line
@@ -925,19 +928,20 @@ expand on the release side, which is ERROR.
 | Rust and EVM | every crate whose main source lies in the implementation or fuzz directory, with the arguments cargo gives | the whole crate |
 
 **The programs of a Rust or EVM build** are the pinned toolchain's, whatever the project's files name (control c177 (r)
-to (ze)). Both checks above run inside a program that cargo starts, and cargo's configuration can name others. For the
-fuzz build and the classify build the harness sets what cargo puts before those files: the toolchain by its path (a
-`rust-toolchain` file is not followed), `rustc`, no other compiler wrapper, `cc` as the linker, and its own `RUSTFLAGS`.
-A `.cargo/config*` that cargo would read, in the fuzz directory or above it, is ERROR before the build if it holds a key
-that no variable overrides: `include`, `alias.fuzz`, or in `[env]` one of `PATH`, `LD_*`, `LIBRARY_PATH`,
-`GCC_EXEC_PREFIX`, `COMPILER_PATH` and `FV_*`, and a profile's `rustflags`, in a configuration file or in `Cargo.toml`
-there or above it or in the workspace root that its `package.workspace` names, and the switches that allow them
-(`cargo-features = ["profile-rustflags"]`, `[unstable] profile-rustflags`). The compiler wrapper also refuses rustc's
-arguments that name a code generator (`-Z codegen-backend`), an LLVM plugin (`-Z llvm-plugins`), a sysroot, or a linker
-other than `cc`, in each spelling rustc takes: `_` for `-` in an option's name, and in an argument file (`@FILE`,
-`@shell:FILE`); an argument file that cannot be read is an ERROR. Configuration files and manifests are read with a TOML
-1.0 reader: a file in a TOML 1.1 form that cargo takes is an ERROR that says how to write it. So a project's own linker,
-compiler wrapper (a cache), channel and `rustflags` have no effect in the campaign; every other key and variable stays.
+to (ze); but see the limit on build scripts below). Both checks above run inside a program that cargo starts, and
+cargo's configuration can name others. For the fuzz build and the classify build the harness sets what cargo puts before
+those files: the toolchain by its path (a `rust-toolchain` file is not followed), `rustc`, no other compiler wrapper,
+`cc` as the linker, and its own `RUSTFLAGS`. A `.cargo/config*` that cargo would read, in the fuzz directory or above
+it, is ERROR before the build if it holds a key that no variable overrides: `include`, `alias.fuzz`, or in `[env]` one
+of `PATH`, `LD_*`, `LIBRARY_PATH`, `GCC_EXEC_PREFIX`, `COMPILER_PATH` and `FV_*`, and a profile's `rustflags`, in a
+configuration file or in `Cargo.toml` there or above it or in the workspace root that its `package.workspace` names, and
+the switches that allow them (`cargo-features = ["profile-rustflags"]`, `[unstable] profile-rustflags`). The compiler
+wrapper also refuses rustc's arguments that name a code generator (`-Z codegen-backend`), an LLVM plugin (`-Z
+llvm-plugins`), a sysroot, or a linker other than `cc`, in each spelling rustc takes: `_` for `-` in an option's name,
+and in an argument file (`@FILE`, `@shell:FILE`); an argument file that cannot be read is an ERROR. Configuration files
+and manifests are read with a TOML 1.0 reader: a file in a TOML 1.1 form that cargo takes is an ERROR that says how to
+write it. So a project's own linker, compiler wrapper (a cache), channel and `rustflags` have no effect in the campaign;
+every other key and variable stays.
 
 **What the two checks do not see:**
 - `cfg(debug_assertions)` whose name a macro makes. Both expansions have the fuzz build's debug assertions and overflow checks,
