@@ -39,7 +39,7 @@ rec() { # rec DIR COMMIT: the record says that every control script ran whole on
 }
 pc() { (cd "$1" && bash scripts/pretag_check.sh) > "$1.out" 2>&1; echo $?; }
 a=$(copy a) || { echo "c153_pretag_check WRONG cannot make a copy"; exit 1; }
-x=$(pc "$a"); [ "$x" = 0 ] && grep -qx 'pretag_check: OK' "$a.out" || why+="(a) the tree as it is: exit $x [$(tail -2 "$a.out" | tr '\n' ' ')]; "
+x=$(pc "$a"); [ "$x" = 0 ] && grep -qx 'pretag_check: OK' "$a.out" && grep -q '^note  not asked for' "$a.out" || why+="(a) the tree as it is: exit $x [$(tail -2 "$a.out" | tr '\n' ' ')]; "
 b=$(copy b); printf '%s c153\n' "TO-CONFIRM""-BEFORE-TAG:" > "$b/c153-marker.txt"; (cd "$b" && git add c153-marker.txt && git -c user.name=c153 -c user.email=c153@localhost commit -qm m)
 x=$(pc "$b"); [ "$x" = 1 ] && grep -q 'NOT READY TO TAG' "$b.out" || why+="(b) a marker: exit $x (want 1); "
 c=$(copy c); rm -rf "$c"/tests/*/evidence; (cd "$c" && git add -A && git -c user.name=c153 -c user.email=c153@localhost commit -qm e)

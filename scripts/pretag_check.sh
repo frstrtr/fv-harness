@@ -34,7 +34,7 @@ else
 fi
 tout=$(python3 -I -B scripts/freeze_table.py table 2>&1); t=$?
 case $t in
-  0) echo "pretag_check: $(tail -1 <<< "$tout")" ;;
+  0) grep -v '^ok \|^freeze table' <<< "$tout"; echo "pretag_check: $(tail -1 <<< "$tout")" ;;
   1) echo "pretag_check: FAIL control scripts that must run again on this tree:"; grep -v '^ok ' <<< "$tout"; [ $rc -eq 2 ] || rc=1 ;;
   *) echo "pretag_check: ERROR the freeze table cannot be made (exit $t): $(tail -c 300 <<< "$tout")"; rc=2 ;;
 esac

@@ -20,7 +20,9 @@ Exit 2: the question could not be answered (no git checkout, no record, a commit
 
 The record is tests/harness_fv_controls/evidence/last-runs.txt. "S NUMBER SCRIPT COMMIT IDS..." is a control script, the commit of
 its last whole run and the controls whose OK line it printed; "F FILE NUMBERS" a file and the scripts that opened it. A name
-that ends in "/" is a directory whose list of files was read: a file that is added there or taken away counts as a change.
+that ends in "/" is a directory whose list of files was read: a file that is added there or taken away counts as a change, and so
+does one in a new directory below it. "record" takes a run only if the script gave an OK line for each control that it had in the
+record of HEAD, if there is one (a control that its text no longer names is left out).
 
 How "watch" tells the scripts apart: a runner sends the output of each script that it starts to OUTDIR/NAME.out. From the
 creation of that file to its last close, what is opened is that script's. inotify reports the opens, from inside the jails
@@ -28,7 +30,8 @@ too, and needs no privilege. A script that is given a result of its runner (c1's
 opened all that the runner had opened before.
 
 Left out: the digest that formal_task.py takes over all files of the harness at AUDIT, COUPLE and CLOSE. It opens every file, and
-the result of a control does not depend on what is in them. It is known by its order, that of DEPLOYED_MANIFEST.sha256.
+the result of a control does not depend on what is in them. It is known by its order, that of DEPLOYED_MANIFEST.sha256, and
+only if it comes to its end; anything else, such as a copy of the harness made in that order, counts as opened by its script.
 So are the texts (README.md, CHANGELOG.md, THIRD-PARTY.md, docs/*.md) and the evidence directories, which are written after the
 runs: the scripts that copy the whole tree open them, and no control asks what is in them. pretag_check.sh, which does, runs on
 the release commit itself. The table names those that have changed.
@@ -61,24 +64,34 @@ class Failed(Exception):
 # ---- watch
 
 class Digest:
-    """One pass of formal_task.py over the harness (harness_state): the listed files in their order, the list of every
-    directory, twice (rglob, for files that are not listed), that of each code directory, config/hosts.env last."""
+    """One pass of formal_task.py over the harness (harness_state), made by one script: the listed files in their order, the
+    list of every directory, twice (rglob, for files that are not listed), that of each code directory, config/hosts.env last.
+    A copy of the harness can begin like one: what a pass that did not come to its end took is given back to the script."""
 
-    def __init__(self, order, dirs):
-        self.order, self.dirs, self.pos, self.site, self.at = order, list(dirs), 0, 0, time.monotonic()
+    def __init__(self, order, dirs, script):
+        self.order, self.dirs, self.pos, self.site, self.at = order, collections.Counter(dirs), 0, 0, time.monotonic()
+        self.script, self.took = script, set()
 
-    def takes(self, name):
-        if self.site == 2 or time.monotonic() - self.at > 20:   # at its end, or stopped on its way
+    def done(self):
+        return self.site == 2 and not self.dirs
+
+    def live(self):
+        return not self.done() and time.monotonic() - self.at < 20
+
+    def takes(self, name, script):
+        if script != self.script or not self.live():
             return False
         if self.pos < len(self.order) and name == self.order[self.pos]:
             self.pos += 1
         elif self.pos == len(self.order) and name == "config/hosts.env":
             self.site += 1
         elif self.pos == len(self.order) and name in self.dirs:
-            self.dirs.remove(name)
+            self.dirs[name] -= 1
+            self.dirs += collections.Counter()   # without those at 0
         else:
             return False
         self.at = time.monotonic()
+        self.took.add(name or "/")
         return True
 
 
@@ -122,7 +135,13 @@ class Notes:
         self.units[script] = {"reads": {CDIR + script} if os.path.isfile(os.path.join(self.root, CDIR, script)) else set(),
                               "log": path, "ended": path is None}
         if script in self.handed and path:
-            self.units[script]["reads"] |= self.units[self.stack[-1][1]]["reads"]
+            top = self.stack[-1][1]
+            self.units[script]["reads"] |= self.units[top]["reads"].union(*(p.took for p in self.passes if p.script == top and not p.done()))
+
+    def give_back(self, passes):
+        for p in passes:
+            if not p.done():
+                self.units[p.script]["reads"] |= p.took
 
     def event(self, w, mask, name):
         if mask & OVERFLOW:
@@ -145,8 +164,9 @@ class Notes:
         elif kind == "in" and mask & OPEN and (name or not d):   # the open of a directory is told by its parent's watch too
             rel = d + name + ("/" if mask & ISDIR and name else "")
             if rel == "DEPLOYED_MANIFEST.sha256":
-                self.passes = [p for p in self.passes if time.monotonic() - p.at < 20] + [Digest(self.order, self.dirs)]
-            elif not any(p.takes(rel) for p in self.passes):
+                self.give_back(p for p in self.passes if not p.live())
+                self.passes = [p for p in self.passes if p.live()] + [Digest(self.order, self.dirs, self.stack[-1][1])]
+            elif not any(p.takes(rel, self.stack[-1][1]) for p in self.passes):
                 if rel in self.known or rel.endswith("/") or not rel:
                     self.units[self.stack[-1][1]]["reads"].add(rel or "/")
 
@@ -160,8 +180,13 @@ class Notes:
 
 
 def verdicts(path):
+    """control -> its verdict: the first that is not OK, if it has several lines."""
+    out = {}
     with open(path, errors="replace") as f:
-        return {m[1]: m[2] for m in map(VERDICT.match, f) if m}
+        for m in filter(None, map(VERDICT.match, f)):
+            if out.get(m[1], "OK") == "OK":
+                out[m[1]] = m[2]
+    return out
 
 
 def watch(to, top, out, log, cmd):
@@ -179,6 +204,7 @@ def watch(to, top, out, log, cmd):
         while p.poll() is None:
             n.drain(0.2)
     n.drain(0.5)
+    n.give_back(n.passes)
     n.bad += [f"{s} did not end" for s, u in n.units.items() if not u["ended"]]
     own = {i for s, u in n.units.items() if u["log"] for i in verdicts(u["log"])}
     for s, u in n.units.items():
@@ -253,14 +279,23 @@ def parse(text, what):
 
 
 def record(commit, notes):
-    full, runs = commit_of(commit), {}
+    full, runs, old = commit_of(commit), {}, {}
+    if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
+        old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
     for p in notes:
         with open(p) as f:
             d = json.load(f)
         if d["bad"] or not full.startswith(d["commit"]) or len(d["commit"]) < 7:
             raise Failed(f"{p}: " + ("; ".join(d["bad"]) or f"made on {d['commit']}, not on {full[:7]}"))
-        for s, u in d["units"].items():
+        bad = [i for u in d["units"].values() for i, v in u["ids"].items() if v != "OK"]
+        for k, (s, u) in enumerate(d["units"].items()):
             wrong = sorted(f"{i} {v}" for i, v in u["ids"].items() if v != "OK")
+            if k == 0 and d["exit"] and not bad:   # the script that watch itself started
+                wrong.append(f"exit {d['exit']} without a verdict that says why")
+            gone = sorted(set(old[s][1]) - set(u["ids"])) if s in old else []
+            if gone:   # unless the script has them no more
+                text = git("show", f"{full}:{CDIR}{s}") if not s.endswith("rehearsal.sh") else ""
+                wrong += [f"{i} no line, which its run before had" for i in gone if i in text]
             if wrong or not (u["ids"] or s.endswith("rehearsal.sh") and d["exit"] == 0):
                 print(f"freeze_table: {s} in {p} is no whole run: {', '.join(wrong) or 'no verdict line'}", file=sys.stderr)
                 continue
@@ -268,17 +303,38 @@ def record(commit, notes):
     return show(runs)
 
 
-def reasons(run, diff):
-    """What has changed among the files of a run. DIFF: file -> the letter of git diff --name-status."""
+def tree(rev):
+    """The directories of a commit ("/": the top, "a/b/"), and its empty files."""
+    dirs, empty = {"/"}, set()
+    for x in filter(None, git("ls-tree", "-r", "-l", "-z", rev).split("\0")):
+        head, f = x.split("\t", 1)
+        if head.split()[3] == "0":
+            empty.add(f)
+        while "/" in f:
+            f = f.rpartition("/")[0]
+            dirs.add(f + "/")
+    return dirs, empty
+
+
+def reasons(run, diff, then, now):
+    """What has changed among the files of a run. DIFF: file -> the letter of git diff --name-status; THEN and NOW: tree() of
+    the run's commit and of this one."""
     out = []
     for f, how in sorted(diff.items()):
-        up = f.rpartition("/")[0] + "/"
         if TEXT.search(f):
             continue
         if f in run[2]:
             out.append(f)
-        elif how in "AD" and up in run[2]:
-            out.append(f"{f} ({'added' if how == 'A' else 'gone'}; it had listed {up})")
+        elif how in "AD":   # the listing of its directory has changed; if that is new or gone too, the one above it, and so on
+            up, other, ups = f, then[0] if how == "A" else now[0], []
+            while not ups or ups[-1] not in other:
+                up = up.rpartition("/")[0]
+                ups.append(up + "/")
+            ups = [u for u in ups if u in run[2]]
+            if ups:
+                out.append(f"{f} ({'added' if how == 'A' else 'gone'}; it had listed {ups[0]})")
+        elif f in then[1] and f.rpartition("/")[0] + "/" in run[2]:
+            out.append(f"{f} (it was empty: tar copies such a file without an open)")
     return out
 
 
@@ -289,7 +345,7 @@ def table(rev):
     scripts = {n[len(CDIR):] for n in names if re.fullmatch(re.escape(CDIR) + r"(c\d+|run_|multihost)\w*\.sh", n)}
     scripts -= {p for p, s in PART_OF.items() if s in runs and CDIR + p in runs[s][2]}
     print(f"freeze table for {head}")
-    again, diffs = 0, {}
+    again, diffs, trees, now, told = 0, {}, {}, tree(head), set()
     for s in sorted(scripts | set(runs)):
         if s not in runs:
             why = ["no whole run in the record"]
@@ -297,9 +353,10 @@ def table(rev):
             c = runs[s][0]
             if c not in diffs:
                 z = git("diff", "--name-status", "--no-renames", "-z", commit_of(c), head).split("\0")
-                diffs[c] = dict(zip(z[1::2], z[0::2]))
-            why = reasons(runs[s], diffs[c]) if s in scripts or s.endswith("rehearsal.sh") else []
+                diffs[c], trees[c] = dict(zip(z[1::2], z[0::2])), tree(c)
+            why = reasons(runs[s], diffs[c], trees[c], now) if s in scripts or s.endswith("rehearsal.sh") else []
         again += bool(why)
+        told |= {w.split(" (")[0] for w in why}
         print(f"{'AGAIN' if why else 'ok   '} {s}" + (f": last whole run on {runs[s][0][:7]}, {len(runs[s][1])} control(s)" if s in runs else ""))
         for w in why[:12]:
             print(f"        {w}")
@@ -310,8 +367,13 @@ def table(rev):
         print(f"left out: {len(texts)} text or evidence file(s) changed: {' '.join(texts[:8])}{' ...' if len(texts) > 8 else ''}")
     opened = set().union(*(r[2] for r in runs.values()))
     for f in sorted({f for d in diffs.values() for f in d} - opened):
-        if not TEXT.search(f) and f.rpartition("/")[0] + "/" not in opened:
+        if not TEXT.search(f) and f not in told:
             print(f"note  {f} has changed, and no run in the record opened it")
+    others = {n for n in git("ls-tree", "-r", "--name-only", head, "--", "tests").split("\n") if re.fullmatch(r"tests/([^/]+/)?[^/]+\.sh", n)}
+    others -= {CDIR + s for s in scripts} | {CDIR + s for s in PART_OF} | {n for n in others if os.path.basename(n) in runs or n.startswith(CDIR + "lib_")}
+    if others:
+        print(f"note  not asked for, no run of them in the record: {' '.join(sorted(others))}")
+    print("note  not seen by a run's record: a test whether a file exists, and anything outside the harness")
     print(f"freeze table: {len(scripts | set(runs))} scripts, {again} to run again")
     return 1 if again else 0
 
