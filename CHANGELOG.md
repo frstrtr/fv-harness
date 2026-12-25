@@ -44,7 +44,17 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   says that it need not be checked, or if it names the source's time and size, as Python itself does. Then a PASS was about the
   compiled file, which `source_digests` in fuzz.json lists, and not about the source. The campaign reads the sources alone now,
   its own drivers' included (control c183). Every release with the Python lane has the fault: seen by a run in v0.2.0, v0.2.1,
-  v0.3.0, v0.3.5, v0.4.0, v0.4.4 and v0.4.5. There, delete every `__pycache__` in the implementation before a campaign. An extension module (`.so`) of the implementation still runs, as Python has it.
+  v0.3.0, v0.3.5, v0.4.0, v0.4.4 and v0.4.5. There, delete every `__pycache__` in the implementation before a campaign.
+- Python: an extension module (`risk.cpython-314-x86_64-linux-gnu.so`) beside `risk.py` runs in its place, so a drift in the
+  source could pass (seen by a run in v0.4.4 and v0.4.5; earlier releases were not run). It is an ERROR now. A
+  project that ships the compiled module (Cython, mypyc) names it in `[python] shipped_modules` of the binding's `fv.toml`,
+  which its owner signs with the spec; the PASS and the closure then say so. Every other extension module of the implementation
+  is named there too (control c184 (a) to (e)).
+- C, C++ and Go: a library or an object that lay ready in the project was linked beside a source that says something else, and
+  the PASS did not say it (seen by a run in C++ in v0.4.4 and v0.4.5; the closure had one line). A line behind the PASS names
+  each one that no command of this build made, `ready_made` in fuzz.json and the closure have its sha256, and CLOSE asks for
+  `--reduced-coverage REASON` if it lies in the implementation's, the binding's or the build directory (controls c184 (f) to (k),
+  c108 (h)). It is not refused: a project may well link a library that was built before.
 - A PASS of a campaign without labels, or without a complete retention pass, ended like any other. The last line of its log
   says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
   c108 (g)).
@@ -74,8 +84,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - No vendored file has changed; a header that names the commit 07c12be stays valid. The nine example specs and their
   signatures are unchanged.
 - A campaign can be refused now for a redirect in one of several files of the binding, a library without a SONAME that is
-  linked by a relative path, a backslash in a file's name, an exported constant (give it a `Unit` parameter), or another
-  Rust toolchain than the pinned one. The message says what to change.
+  linked by a relative path, a backslash in a file's name, an exported constant (give it a `Unit` parameter), another
+  Rust toolchain than the pinned one, or a Python extension module beside its source. The message says what to change.
+- CLOSE asks for a reason if a C, C++ or Go target links a library of the project that this build did not make.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
 ## Changes in v0.4.5

@@ -166,7 +166,9 @@ your project".
 - Fixed, C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of several files
   of the binding, unseen (a limit that v0.4.5 stated; control c180). A binding of one file, as in the examples, is not
   concerned.
-- Fixed, Python: a compiled file in the implementation's `__pycache__` could run in the place of the source (control c183).
+- Fixed, Python: a compiled file in the implementation's `__pycache__` could run in the place of the source (control c183), and so
+  could an extension module beside it (c184): an ERROR now, unless the owner signs that it is what the project ships.
+- C, C++, Go: a PASS names each library and object of the project that was linked ready-made, and CLOSE asks for a reason (c184).
 - A PASS of less than a full campaign (no labels, no complete retention pass) says so in the last line of its log, and why.
   CLOSE asks for a reason also when the harness could not link the fuzz target itself.
 - Rust and EVM: a toolchain other than the pinned one is an ERROR before the build.

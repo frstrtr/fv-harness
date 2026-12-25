@@ -152,6 +152,9 @@
 #                 before the campaign, which would compare one function with itself (tests/harness_fv_controls/c180_same_name.sh).
 #   c183_python_compiled  a Python campaign runs the implementation's source, not a compiled file in __pycache__ beside it
 #                 (tests/harness_fv_controls/c183_python_compiled.sh).
+#   c184_ready_made  a compiled file that lies ready in the project: a Python extension module beside its source is ERROR unless
+#                 the owner signed it as shipped; a library or an object of a C++ link is named behind the PASS
+#                 (tests/harness_fv_controls/c184_ready_made.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -969,6 +972,10 @@ grep -E '^c180_same_name ' "$OUT/c180.out" || { echo "c180_same_name WRONG no ve
 "$ROOT/tests/harness_fv_controls/c183_python_compiled.sh" "${OUT:?}/c183" > "$OUT/c183.out" 2>&1 || fails=1
 grep -E '^c183_python_compiled ' "$OUT/c183.out" || { echo "c183_python_compiled WRONG no verdict line (see $OUT/c183.out)"; fails=1; }
 
+# Control 184: compiled files that lie ready in the project (tests/harness_fv_controls/c184_ready_made.sh).
+"$ROOT/tests/harness_fv_controls/c184_ready_made.sh" "${OUT:?}/c184" > "$OUT/c184.out" 2>&1 || fails=1
+grep -E '^c184_ready_made ' "$OUT/c184.out" || { echo "c184_ready_made WRONG no verdict line (see $OUT/c184.out)"; fails=1; }
+
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that
 # neither classification nor retention ran.
@@ -1055,8 +1062,15 @@ B108="$OUT/c108_nolabels"; rm -rf "${B108:?}"; mkdir -p "$B108"; cp -r "$CPP"/. 
 UNPIN=1 CMAKE_DIR="$B108" campaign c108_nolab --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcg=$?
 less108() { grep -F 'THIS PASS IS OF LESS THAN A FULL CAMPAIGN' "$OUT/$1/run_fuzz.out" | grep -cF -- "$2"; }
 rg="$rcg:$(less108 c90b_no_classify 'FV_NO_CLASSIFY=1'):$(less108 c108_nolab 'no classify build: it failed: '):$(less108 c1_fuzz '')"
+# (h) a library of the project that nothing built here (c184): refused, and the closure names it; one elsewhere and a module that the owner
+# signed as shipped: closed without a reason, both named.
+rm108() { mkdir -p "$D108/$1"; jq --argjson r "$2" '.ready_made = $r' "$OUT/c1_fuzz/run/fuzz.json" > "$D108/$1/fuzz.json"; echo "$D108/$1"; }
+th=$(mk108 h "$(rm108 crafted-h '[{"file":"libx.a","kind":"library","where":"implementation","sha256":"c108"}]')"); "${FT[@]}" close "$th" $U108 >> "$D108/task.out" 2>&1; rh1=$(st108 $? "$th")
+"${FT[@]}" close "$th" $U108 --reduced-coverage "c108: libx" >> "$D108/task.out" 2>&1; rh2=$(st108 $? "$th")
+ti=$(mk108 i "$(rm108 crafted-i '[{"file":"/ext/liby.a","kind":"library","where":"elsewhere","sha256":"c108"},{"file":"m.so","kind":"shipped module","in_place_of":"m.py","where":"implementation","sha256":"c108"}]')")
+"${FT[@]}" close "$ti" $U108 >> "$D108/task.out" 2>&1; rh3=$(st108 $? "$ti")
 te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" $U108 --reduced-coverage "c108" >> "$D108/task.out" 2>&1; re1=$(st108 $? "$te")
-for tk in "$ta" "$tb" "$tc" "$td" "$te" "$tf" "$tg" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
+for tk in "$ta" "$tb" "$tc" "$td" "$te" "$tf" "$tg" "$th" "$ti" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
 cj="$D108/$ta/closure.json"; cm="$D108/$ta/closure.md"
 refused() { jq -e --arg w "$2" '[.history[] | select(.event == "close refused" and (.note | contains($w)))] | length >= 1' "$D108/$1/state.json" > /dev/null; }
 if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_CLASSIFY=1" && [ "$ra2" = "0:$CLOSED_STATE:closure" ] \
@@ -1071,10 +1085,14 @@ if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_
    && [ $rcs -eq 0 ] && [ "$rd1" = "11:CLOSE:none" ] && refused "$td" "class-guided retention generated nothing: a budget of 10 executions" \
    && [ "$rf1" = "11:CLOSE:none" ] && refused "$tf" "the harness could not link the fuzz target itself: c108: no link line" \
    && [ "$rf2" = "0:$CLOSED_STATE:closure" ] && grep -q '^- C name check: [0-9]* exported name(s) of the oracle, .*; link line read; [0-9]* traced' "$D108/$tg/closure.md" \
+   && [ "$rh1" = "11:CLOSE:none" ] && refused "$th" "not built from source here: implementation/libx.a (library)" && [ "$rh2" = "0:$CLOSED_STATE:closure" ] \
+   && grep -q '^- COMPILED FILE taken as it is, not built from source here: implementation/libx.a (library, sha256' "$D108/$th/closure.md" \
+   && [ "$rh3" = "0:$CLOSED_STATE:closure" ] && grep -q '^- COMPILED FILE .*: /ext/liby.a (library' "$D108/$ti/closure.md" \
+   && grep -q "^- COMPILED FILE .*m.so .*in the place of m.py, and the owner's signed binding names it as shipped" "$D108/$ti/closure.md" \
    && [ "$rg" = 0:1:1:0 ] && [ "$re1" = "3:ERROR:none" ] && grep -q 'CLOSE refused: the campaign ran with test hooks FV_TEST_HOOK_REPLAY_STATUS' "$D108/$te/state.json"; then
-  echo "c108_no_classify_close OK reduced coverage read from the record: (a) close refused, the task stays in CLOSE (exit 11), then close --reduced-coverage closes it (reason right after the signer in closure.json, at the head of closure.md, coverage \"not classified\"); (b) the same through run; refused too: (c) the retention time guard, (d) a retention budget of 10 (generated nothing); (e) a test hook: ERROR even with the flag; (f) a target the harness could not link itself: refused, the same record with its link closes; (g) the campaign says that its PASS is of less than a full one, and why"
+  echo "c108_no_classify_close OK reduced coverage read from the record: (a) close refused, the task stays in CLOSE (exit 11), then close --reduced-coverage closes it (reason right after the signer in closure.json, at the head of closure.md, coverage \"not classified\"); (b) the same through run; refused too: (c) the retention time guard, (d) a retention budget of 10 (generated nothing); (e) a test hook: ERROR even with the flag; (f) a target the harness could not link itself: refused, the same record with its link closes; (g) the campaign says that its PASS is of less than a full one, and why; (h) a library of the project that nothing built here: refused, then closed with the reason and named; one elsewhere, a module signed as shipped: named, closed"
 else
-  echo "c108_no_classify_close WRONG (a) $ra1 then $ra2; (b) $rb1 then $rb2; (c) $rc1; (d) small run exit=$rcs, $rd1; (e) $re1; (f) $rf1, with the link $rf2; (g) $rg; keys=$(jq -c 'keys_unsorted[0:3]' "$cj" 2>/dev/null) [$(tail -2 "$D108/task.out" | tr '\n' ' ' | cut -c1-200)]"; fails=1
+  echo "c108_no_classify_close WRONG (a) $ra1 then $ra2; (b) $rb1 then $rb2; (c) $rc1; (d) small run exit=$rcs, $rd1; (e) $re1; (f) $rf1, with the link $rf2; (g) $rg; (h) $rh1 then $rh2, $rh3; keys=$(jq -c 'keys_unsorted[0:3]' "$cj" 2>/dev/null) [$(tail -2 "$D108/task.out" | tr '\n' ' ' | cut -c1-200)]"; fails=1
 fi
 
 D65="${OUT:?}/c65"; rm -rf "${D65:?}"; mkdir -p "$D65"

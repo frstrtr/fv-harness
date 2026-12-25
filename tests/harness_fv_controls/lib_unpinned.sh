@@ -9,6 +9,7 @@
 # an EXIT trap too); it is trusted only through DIR/pins.txt (FV_SIGNER_PINS, pin name "u") and the allowed_signers beside each
 # lock, never through config/ or locks/; and every run carries the test hook FV_TEST_HOOK_EPHEMERAL_KEY, recorded in fuzz.json
 # test_hooks (FV_SIGNER_PINS in env.overrides), so that CLOSE refuses it and no such run is countable.
+# UP_KEEP=" NAME ... ": these keep their spec/coupling.pins, which is locked and signed with the rest (a control that writes its own).
 # The specs are made once per DIR, all in one call. A failure prints a line on stderr and returns 1; UP_ENV is then empty.
 UP_DIR=""; UP_ENV=()
 up_lean() { printf '%s\n' "$UP_DIR/$1/lean"; }
@@ -19,7 +20,7 @@ unpinned_specs() {
     rm -rf -- "${d:?}" && mkdir -p "$d" || { echo "unpinned_specs: $d cannot be made" >&2; return 1; }
     for kv in "$@"; do
       n=${kv%%=*}; p=${kv#*=}
-      [[ "$n" =~ ^[a-z0-9-]+$ ]] && [ -d "$p" ] && mkdir "$d/$n" && cp -r "$p" "$d/$n/lean" && rm -rf -- "$d/$n/lean/.lake" "$d/$n/lean/spec/coupling.pins" \
+      [[ "$n" =~ ^[a-z0-9-]+$ ]] && [ -d "$p" ] && mkdir "$d/$n" && cp -r "$p" "$d/$n/lean" && rm -rf -- "$d/$n/lean/.lake" && { [[ "${UP_KEEP:-}" == *" $n "* ]] || rm -f -- "$d/$n/lean/spec/coupling.pins"; } \
         && "$ROOT/scripts/spec_lock.sh" lock "$d/$n/lean" "$d/$n/u.sha256" > /dev/null 2>&1 || { echo "unpinned_specs: $n: the copy or its lock failed" >&2; return 1; }
     done
     k=$(mktemp -d "$d/key.XXXX") && chmod 700 "$k" || return 1

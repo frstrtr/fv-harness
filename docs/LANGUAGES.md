@@ -362,6 +362,20 @@ implementation's results mod 2^64. Every value the binding lists in `u64_values`
 2^64, which a reduction would hide, is caught. Control c23 is such a result: a fill that adds
 2^64. State the assumption in the project's review note.
 
+**The source runs, not a compiled file beside it.** The campaign never reads `__pycache__` (control c183). An extension module, such as
+`risk.cpython-314-x86_64-linux-gnu.so`, beside `risk.py` would run in its place: ERROR. If that is what the project ships (Cython
+and mypyc leave both files), its owner says so in the binding's `fv.toml`, with the path in the implementation directory:
+
+```toml
+[python]
+shipped_modules = ["risk.cpython-314-x86_64-linux-gnu.so"]
+```
+
+It counts only if `fv.toml` is signed with the spec (`spec/coupling.pins`). The line behind the PASS, `ready_made` in fuzz.json (with the
+sha256) and closure.md then name the file and the source that it stands for. The campaign compares the compiled file and gets no
+coverage from it; whether it was made from that source, the harness does not know. An extension module without a source beside it is
+named in the same places (control c184).
+
 Measured on the risk-limit example:
 - the correct implementation PASSes at about 13,000 runs/s;
 - a reduction one unit short FAILs as a mismatch in about 0.2 s;
@@ -828,6 +842,13 @@ build directories, an object, an archive member or any other file that no kept c
 that a custom command compiles, wherever it writes it), except the oracle's archive under the oracle project's `.lake`; or
 if CMake's list is missing. Files outside those directories (the toolchain, the sysroot, the Lean runtime, the directories a
 CMake definition names) are not the project's own. The fuzz directory is always read whole.
+
+**Libraries and objects that were not built here (C, C++, Go).** A target may link a library that lay ready in the project. The campaign
+then compares what is in the library, and a source beside it can say something else. The harness reads its own link's list
+of inputs: each one that no kept compile command made is named in a line behind the PASS, in `ready_made` of fuzz.json (where it lies,
+its kind and sha256) and in closure.md. Left out are the oracle, the harness's Go archive, and the libraries of the system (`/lib*`,
+`/usr/lib*`), of the sysroot, of clang and of Lean. If one lies in the implementation's, the binding's or the build directory (a step
+of the build may have copied or made it), CLOSE asks for `--reduced-coverage REASON`. A library elsewhere is only named (controls c184, c108 (h)).
 
 | Read in | Refused outside comments |
 |---|---|

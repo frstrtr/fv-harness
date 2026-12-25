@@ -1222,6 +1222,11 @@ def cmd_close(a):
     link = fz.get("link") or {}
     if link.get("relinked") is False:
         gaps.append(f"the harness could not link the fuzz target itself: {str(link.get('why') or 'no cause recorded')[:200]}")
+    # A library or an object of the project that nothing built here: what is in it, the campaign compared, but not its source.
+    ready = [r for r in fz.get("ready_made") or [] if r.get("where") != "elsewhere" and r.get("kind") not in ("extension module", "shipped module")]
+    if ready:
+        gaps.append("not built from source here: " + ", ".join(f"{r.get('where')}/{r.get('file')} ({r.get('kind')})" for r in ready[:6])
+                    + (f" and {len(ready) - 6} more" if len(ready) > 6 else ""))
     # A binding outside the signature, wholly or partly: the same kind of question with an option and a receipt line of its
     # own. A task with both gaps needs both reasons.
     reduced = unsigned = bgap = None
@@ -1377,7 +1382,7 @@ def cmd_close(a):
                                                       and k not in ("contract_coverage",))[:2000]]
     md += [f"- vendored {k}: harness {v.get('cited_commit')}, body sha256 {v.get('body_sha256')}, match={v.get('match')}"
            for k, v in (fz.get("vendored") or {}).items()]
-    md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link")) + c_names_md(fz.get("c_names"))
+    md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link")) + c_names_md(fz.get("c_names")) + ready_made_md(fz.get("ready_made"))
     ec = fz.get("classes") or {}
     md += ["", "## Edge-case coverage (labels only; never part of the verdict)"]
     if not ec:
@@ -1743,6 +1748,13 @@ def c_names_md(cn) -> list:
     if cn.get("skipped"):
         out.append(f"- C name check: {len(cn['skipped'])} file(s) passed over, no object code of this machine: " + "; ".join(cn["skipped"])[:2000])
     return out
+
+
+def ready_made_md(ready) -> list:
+    """closure.md's lines for the compiled files that the campaign ran as they are (run_fuzz.sh, fuzz.json "ready_made")."""
+    return [f"- COMPILED FILE taken as it is, not built from source here: {'' if r.get('where') == 'elsewhere' else str(r.get('where')) + '/'}{r.get('file')} ({r.get('kind')}, sha256 `{r.get('sha256')}`)"
+            + (f"; it runs in the place of {r['in_place_of']}" + (", and the owner's signed binding names it as shipped" if r.get("kind") == "shipped module" else "")
+               if r.get("in_place_of") else "") for r in ready or []]
 
 
 def unmutated_md(sites) -> list:

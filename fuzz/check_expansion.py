@@ -29,6 +29,7 @@ Not seen: an object that a later build step overwrote after its kept command mad
       Every command whose object the build made, with clang -E. Compared: the lines of files under an --own directory, whatever
       name a #line directive gives them; not the --vendored harness files, which hold sanitizer tests by design.
       (check_fuzz_only.py refuses the GNU line markers that could hide code from this.)
+      --ready-out FILE: the libraries and objects of the harness's own link that no kept command made (control c184).
   check_expansion.py link --link-txt FILE --link-dir DIR --out BIN --link-deps FILE
       Runs the one command of a kept link.txt in DIR, with the harness's own output and linker dependency file. Exit 3 and
       one line if it is not one plain command (every file then counts as read).
@@ -329,6 +330,33 @@ def all_read_because(a, own, made):
     return ""
 
 
+KIND = {b"!<arch>\n": "library", b"!<thin>\n": "library"}   # by the first eight bytes; an ELF file by its type
+
+
+def ready_made(a, own, made):
+    """The inputs of the harness's own link that no kept compile command made, apart from the oracle's archives, what the harness
+    built (--harness-made), and the libraries of the system and the toolchains (--toolchain); None if the link's list is not known."""
+    if a.link_why or not a.link_deps or not os.path.isfile(a.link_deps) or not a.link_dir:
+        return None
+    given = [os.path.realpath(d) for d in ["/lib", "/lib32", "/lib64", "/usr/lib", "/usr/lib32", "/usr/lib64", *a.toolchain] if d]
+    ours = {os.path.realpath(p) for p in a.oracle_archive + a.harness_made}
+    where = [(os.path.realpath(d), w) for d, w in [*((d, "build") for d in [a.build, *a.writable] if d), *zip(own, ("implementation", "binding"))]]
+    made_sums, out = {sha256(m) for m in made if os.path.isfile(m)}, []
+    for p in sorted(link_paths(a.link_deps, a.link_dir)):
+        if p in made or p in ours or inside(p, given):
+            continue
+        if not os.path.isfile(p):
+            raise Failed(f"{p}: an input of the link that is not there any more")
+        with open(p, "rb") as f:
+            h = f.read(18)
+        if h[:8] in KIND and all(n in made if s is None else s in made_sums for n, s in archive_members(p)):
+            continue
+        d, w = max(((d, w) for d, w in where if inside(p, [d])), key=lambda x: len(x[0]), default=("", "elsewhere"))
+        kind = KIND.get(h[:8]) or ({b"\1\0": "object file", b"\3\0": "shared library"}.get(h[16:18]) if h[:4] == b"\x7fELF" else None) or "input of the link"
+        out.append({"file": os.path.relpath(p, d) if d else p, "kind": kind, "where": w, "sha256": sha256(p)})
+    return out
+
+
 def c_mode(a):
     own, vendored = [os.path.realpath(d) for d in a.own], {os.path.realpath(v) for v in a.vendored}
     try:
@@ -380,6 +408,9 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
         found += [f for f in report(x, y) if f not in found]
     if not lines:
         raise Failed(f"no line of the project's own code in {seen} expanded source(s)")
+    if a.ready_out:
+        with open(a.ready_out, "w", encoding="utf-8") as f:
+            json.dump(ready_made(a, own, made), f)
     if tmp:
         os.rmdir(tmp)
         why = all_read_because(a, own, made)
@@ -594,6 +625,9 @@ def main():
     ap.add_argument("--cmake-list")
     ap.add_argument("--writable", action="append", default=[])
     ap.add_argument("--oracle-archive", action="append", default=[])
+    ap.add_argument("--ready-out")
+    ap.add_argument("--harness-made", action="append", default=[])
+    ap.add_argument("--toolchain", action="append", default=[])
     a = ap.parse_args(argv)
     try:
         if a.mode == "link":

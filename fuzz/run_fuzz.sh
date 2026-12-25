@@ -623,12 +623,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson cnm "${CNAMES_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson cnm "${CNAMES_JSON:-null}" --argjson rdy "${READY_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, c_names:$cnm, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, c_names:$cnm, ready_made:$rdy, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -661,6 +661,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   note "fuzz verdict $v (exit $1): $3"
   local less; if [ "$1" -eq 0 ] && less=$(less_than_full) && [ -n "$less" ]; then
     note "THIS PASS IS OF LESS THAN A FULL CAMPAIGN (labels, class-guided inputs): $less. CLOSE will ask for --reduced-coverage REASON"; fi
+  if [ "$1" -eq 0 ] && less=$(ready_made_said) && [ -n "$less" ]; then note "THIS PASS TAKES COMPILED FILES AS THEY ARE, not built from their sources here: $less"; fi
   exit "$1"
 }
 
@@ -988,7 +989,26 @@ names_apart() {
   [ $rc -eq 0 ] && CNAMES_JSON=$(jq -ce 'select(.files_compared > 0)' "$RUN/link/names.json" 2> /dev/null) \
     || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: $(tail -1 <<< "$out" | cut -c1-300)"; }
 }
+# What the campaign ran without building it from its source here (control c184): in C, C++ and Go the libraries and objects of
+# the harness's link that no kept compile command made, other than the system's, the toolchains' and the harness's own; in
+# Python the implementation's extension modules. fuzz.json "ready_made" and a line behind the PASS name them. CLOSE asks for a reason if
+# a library or an object lies in the project's directories. "null": not known, or a lane without such a list.
+READY_JSON=null
+ready_made_said() { # the line behind a PASS, or nothing
+  jq -r --arg l "$lang" --arg w "$LINK_WHY" 'if . == null then (if $w != "" then "which libraries it took is not known: " + $w else empty end)
+    elif length == 0 then empty
+    else ([.[] | "\(if .where == "elsewhere" then "" else .where + "/" end)\(.file)" + (if .kind == "shipped module" then " (the owner names it as shipped, in the place of \(.in_place_of))" else " (\(.kind))" end)]
+          | (.[:12] | join(", ")) + (if length > 12 then " and \(length - 12) more" else "" end))
+      + (if $l != "python" and any(.[]; .where != "elsewhere") then ". CLOSE will ask for --reduced-coverage REASON" else "" end) end' <<< "$READY_JSON" 2> /dev/null; }
 expansion_c() { # expansion_c [ARGS...]: the expansion, its result in EXP_RC and EXP_OUT; expansion_refused judges it
+  local t=() d; for d in "$LEAN_TC" "${FV_BUILD_SYSROOT:-}" "$(clang -print-resource-dir 2> /dev/null)"; do [ -z "$d" ] || t+=(--toolchain "$d"); done
+  oracle_archive_args; rm -f -- "$RUN/ready-made.json"
+  [ -z "${GD:-}" ] || t+=(--harness-made "$GD/impl.a")
+  expansion_c_run --build "$RUN/build" --ready-out "$RUN/ready-made.json" --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${t[@]}" "${OARGS[@]}" "$@"
+  [ $EXP_RC -gt 1 ] || READY_JSON=$(jq -ce 'select(. == null or type == "array")' "$RUN/ready-made.json" 2> /dev/null) || [ "$READY_JSON" = null ] \
+    || verdict 3 ERROR "the list of the libraries that the link took cannot be read (see $LOG)"
+}
+expansion_c_run() {
   EXP_OUT=$(capped_off python3 -I -B "$HERE/check_expansion.py" c --commands "$RUN/kept/compile_commands.json" \
         --own "$SRC_IMPL_DIR" --own "$cmake_dir" --own "$RUN/build" "${fvend[@]}" "$@" 2>&1); EXP_RC=$?
 }
@@ -1025,9 +1045,7 @@ case "$lang" in
     relink
     bin_locked   # before the classify build: no later step of the project can replace what the campaign runs
     wr=(); IFS=: read -r -a jw <<< "$FV_JAIL_RW"; for w in "${jw[@]}"; do wr+=(--writable "$w"); done
-    oracle_archive_args
-    expansion_c --read-out "$RUN/fuzz-only-read.json" --build "$RUN/build" --cmake-list "$RUN/kept/Makefile.cmake" \
-      --link-deps "$RUN/link/link.d" --link-dir "$LINK_DIR" --link-why "$LINK_WHY" "${wr[@]}" "${OARGS[@]}"
+    expansion_c --read-out "$RUN/fuzz-only-read.json" --cmake-list "$RUN/kept/Makefile.cmake" "${wr[@]}"
     fuzz_only_read
     expansion_refused $EXP_RC "$EXP_OUT"
     names_apart
@@ -1327,6 +1345,12 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     if grep -qE '^[^#]*(def[[:space:]]+TestOneInput|atheris\.(Setup|Fuzz))' "$bnd"; then
       verdict 3 ERROR "the Python binding must not define TestOneInput or call atheris.Setup/Fuzz (fuzz/python/fv_diff.py drives the fuzzer)"
     fi
+    # An extension module runs in the place of the source beside it: refused, unless the owner's signed fv.toml names it as shipped.
+    ready_signed=$(jq -r 'if .state == "signed" or (.state == "partial" and (.uncovered | index("fv.toml") | not)) then "yes" else "no" end' <<< "$BSIG_JSON" 2> /dev/null)
+    READY_JSON=$("$py" -I -B "$HERE/python/compiled_modules.py" --impl "$impl_dir" --fv-toml "$cmake_dir/fv.toml" --signed "${ready_signed:-no}" 2> "$RUN/compiled-modules.err"); rc=$?
+    cat -- "$RUN/compiled-modules.err" >> "$LOG"
+    [ $rc -le 1 ] && [ -n "$READY_JSON" ] || { READY_JSON=null; verdict 3 ERROR "$(tail -1 "$RUN/compiled-modules.err" | cut -c1-300)"; }
+    [ $rc -eq 0 ] || verdict 3 ERROR "compiled module in the implementation: $(head -2 "$RUN/compiled-modules.err" | tr '\n' ';' | cut -c1-700)"
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
