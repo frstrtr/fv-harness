@@ -6,9 +6,10 @@
 #   and start a batch that nobody signals, which runs to its -max_total_time. On FAKE readings with a long guard loop
 #   (FV_GUARD_CPU_WINDOW=20 s, so after each reading the guard sleeps 20 s before it looks at guard.stop again), the
 #   control plays the guard's part at that moment: right after a guard reading, it creates OUT/paused and SIGINTs the
-#   running batch (what a PAUSE does); once the worker has recorded batch 0 (ended=paused) and waits, right after the
-#   next reading it creates guard.stop and removes OUT/paused (what the guard does when it ends), while the guard is
-#   still asleep. The worker must end within 30 s, BLOCKED "stop requested", with no batch 1 log.
+#   running batch (what a PAUSE does), again every second until its end is recorded, for at most 10 s; once the worker
+#   has recorded batch 0 (ended=paused) and waits, right after the next reading it creates guard.stop and removes
+#   OUT/paused (what the guard does when it ends), while the guard is still asleep. The worker must end within 30 s,
+#   BLOCKED "stop requested", with no batch 1 log.
 # (b), (c) A SIGINT sent while a fuzzer starts is lost: a background job of a non-interactive shell starts with SIGINT
 #   ignored until libFuzzer installs its handler. SLOW_BUNDLE_TAR is built from variants/c137_slow_start, whose static
 #   initializer sleeps 8 s in a worker process, before that handler exists. No guards (FV_GUARDS unset).
@@ -49,9 +50,12 @@ for i in $(seq 1 60); do [ "$(alive "$O/pids")" -ge 1 ] && break; newhead; sleep
 [ "$(alive "$O/pids")" -ge 1 ] || bad+="batch 0 never ran [$(head -1 "$X/worker.out")]; "
 # the PAUSE, right after a reading
 if [ -z "$bad" ] && next_tick 30; then
-  touch "$O/paused"; while read -r p _; do kill -INT "$p" 2>/dev/null; done < "$O/pids"
-  for i in $(seq 1 100); do grep -q $'^0\t1\t0\t.*\tpaused\t' "$O/batches.tsv" 2>/dev/null && break; sleep 0.1; done
-  grep -q $'^0\t1\t0\t.*\tpaused\t' "$O/batches.tsv" || bad+="batch 0 not recorded as paused [$(tr '\t' ' ' < "$O/batches.tsv")]; "
+  touch "$O/paused"; resignal "$O/pids"
+  for i in $(seq 1 100); do   # and again every second, as the guard does at each interval: the first may be lost, see (b), (c)
+    grep -q $'^0\t1\t0\t.*\tpaused\t' "$O/batches.tsv" 2>/dev/null && break; sleep 0.1
+    [ $((i % 10)) -ne 0 ] || resignal "$O/pids"
+  done
+  grep -q $'^0\t1\t0\t.*\tpaused\t' "$O/batches.tsv" || bad+="batch 0 not recorded as paused within 10 s [$(tr '\t' ' ' < "$O/batches.tsv")]; "
 elif [ -z "$bad" ]; then bad+="no guard reading within 30 s; "; fi
 # the guard's end, as it removes OUT/paused, right after the next reading (the guard then sleeps 20 s)
 if [ -z "$bad" ] && next_tick 30; then
