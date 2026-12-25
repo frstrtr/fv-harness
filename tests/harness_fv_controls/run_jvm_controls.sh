@@ -314,11 +314,11 @@ fi
 
 # --- c101 ---
 V="$OUT/c101-impl"; variant "$V" 's|      case 1: open -= umin(q, open); last = 0; break;|      case 1: if (q == 0x5EED5EED5EED5EEDL) { last = 2; break; } open -= umin(q, open); last = 0; break;  // c101|' || V=""
-[ -z "$V" ] || { jrun c101_jvm_coverage "$V" "" "" -- --runs 10000000 --time 3600; rc=$?; }; j="$OUT/c101_jvm_coverage/run/fuzz.json"; m101=$(mm c101_jvm_coverage)
+[ -z "$V" ] || { jrun c101_jvm_coverage "$V" "" "" -- --runs 50000000 --time 3600; rc=$?; }; j="$OUT/c101_jvm_coverage/run/fuzz.json"; m101=$(mm c101_jvm_coverage)
 if [ -z "$V" ]; then echo "c101_jvm_coverage ERROR setup: the variant did not apply"; fails=1
 elif jsetup c101_jvm_coverage; then echo "c101_jvm_coverage ERROR setup: the run's copies failed"; fails=1
 elif [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null && [[ "$m101" == *'q=6840227782638526189'* ]]; then
-  echo "c101_jvm_coverage OK the Java-only branch (q == 0x5EED5EED5EED5EED) was reached after $(execs c101_jvm_coverage) executions (budget 10,000,000): FAIL $(mm c101_jvm_coverage)"
+  echo "c101_jvm_coverage OK the Java-only branch (q == 0x5EED5EED5EED5EED) was reached after $(execs c101_jvm_coverage) executions (budget 50,000,000): FAIL $(mm c101_jvm_coverage)"
 else
   echo "c101_jvm_coverage WRONG exit=$rc $(jq -c '{verdict, detail, stats}' "$j" 2>/dev/null | cut -c1-250)"; fails=1
 fi

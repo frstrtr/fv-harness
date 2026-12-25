@@ -40,7 +40,7 @@
 #                    FV_GO_TREE_SHA256: PASS on the literal pin (it cannot be overridden)
 #   c95_go_coverage  a mismatch behind a 64-bit equality in Go code only: found by the coverage- and
 #                    comparison-guided campaign (the Go code is instrumented: -gcflags=all=-d=libfuzzer), within
-#                    2,500,000 executions (5x the slowest find seen, 450,623); --time 3600 is only a hang guard (it
+#                    20,000,000 executions (35x the mean of the finds seen, 570,240; the slowest took 775,497); --time 3600 is only a hang guard (it
 #                    would take a rate below 700 executions/s to reach it; the gate host runs about 30,000/s)
 #   c150_go_caller_env  the caller's and the site's Go settings never reach the build. The implementation has a string
 #                    variable that only a linker flag sets (-ldflags=-X=main.plantedLast=...), and then every step answers
@@ -448,12 +448,12 @@ V="$OUT/c95-impl"
 if ! variant "$V" 's|^\tswitch op % 4 {$|\tif q == 0x5EED5EED5EED5EED \&\& op%4 == 1 { // c95: only Go code compares q with this\n\t\ts.Last = 2\n\t\treturn s\n\t}\n\tswitch op % 4 {|'; then
   echo "c95_go_coverage ERROR setup: variant not made"; fails=1
 else
-GSE=""; FV_NO_CLASSIFY=1 gorun c95_go_coverage "$V" -- --runs 2500000 --time 3600; rc=$?; j="$OUT/c95_go_coverage/run/fuzz.json"
+GSE=""; FV_NO_CLASSIFY=1 gorun c95_go_coverage "$V" -- --runs 20000000 --time 3600; rc=$?; j="$OUT/c95_go_coverage/run/fuzz.json"
 m95=$(mm c95_go_coverage)   # captured first: under pipefail, "mm | grep -q" could read a match as a failure (SIGPIPE)
 if [ -n "$GSE" ]; then
   echo "c95_go_coverage ERROR setup: $GSE"; fails=1
 elif [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null && [[ "$m95" == *'q=6840227782638526189'* ]]; then
-  echo "c95_go_coverage OK the Go-only branch (q == 0x5EED5EED5EED5EED) was reached after $(execs c95_go_coverage) executions (budget 2,500,000): FAIL $(mm c95_go_coverage)"
+  echo "c95_go_coverage OK the Go-only branch (q == 0x5EED5EED5EED5EED) was reached after $(execs c95_go_coverage) executions (budget 20,000,000): FAIL $(mm c95_go_coverage)"
 else
   echo "c95_go_coverage WRONG exit=$rc $(jq -c '{verdict, detail, stats}' "$j" 2>/dev/null | cut -c1-250)"; fails=1
 fi

@@ -503,10 +503,14 @@ wallet_suite c84_ton_tvm_wallet_v1r3 v1r3 new-wallet.fif 587cc789eff1c84f46ec379
   "SETCP0 DUP IFNOTRET>>>SETCP0" "256 STU ENDC c4 POPCTR>>>256 STU STONE ENDC c4 POPCTR"
 
 # --- c85, c86, c87: highload wallet v3, wallet v4 r2 and wallet v5 r1 (FunC, from the source cache) ---
+# A drift that the campaign needs minutes to find (5 to 20 of the 60 that the time guard allows) starts with an input that
+# shows it, catching/ID+LETTER, a reproducer of an earlier run of this suite. The replay of the corpus must then fail on it: an
+# input that shows nothing any more is WRONG, and no reason to search instead.
+CATCH="$ROOT/tests/harness_fv_controls/catching"
 func_suite() { # func_suite ID EXAMPLE PIN NOTE_PREFIX "DESCRIPTION" SPEC...; a SPEC is OPCODE#N>>>REPLACEMENT: the Nth line
   # of the compiled assembly (this run's own func output) whose instruction (before any comment) is OPCODE
   # becomes REPLACEMENT. No source is copied: the variants are patched assembly in this run's directory.
-  local id="$1" ex="$ROOT/examples/$2" pin="$3" note="$4" desc="$5" r="" k spec own n=0 asm ABC=abcdefgh
+  local id="$1" ex="$ROOT/examples/$2" pin="$3" note="$4" desc="$5" r="" k spec own want n=0 asm ABC=abcdefgh
   shift 5
   fresh "$OUT/$id-lock"; "$ROOT/scripts/spec_lock.sh" lock "$ex/lean" "$OUT/$id-lock/l.sha256" > /dev/null 2>&1
   tonf() { # tonf RUNID FUZZDIR IMPLDIR ARGS...: with OWN_PINS=1, FUZZDIR's own coupling pins (own_lock)
@@ -538,8 +542,9 @@ PY
     own=$(code_hash "$OUT/$id$k-impl/wallet-drift.fif")
     fresh "$OUT/$id$k-fuzz"; cp -r "$ex/fuzz/." "$OUT/$id$k-fuzz/"
     sed -i "s|^source = .*|source = \"wallet-drift.fif\"|; s|^expect_code_hash = .*|expect_code_hash = \"$own\"|; /^func = /d" "$OUT/$id$k-fuzz/fv.toml"  # assembly: no FunC version
+    want="oracle/implementation mismatch"; [ ! -f "$CATCH/$id$k" ] || { cp "$CATCH/$id$k" "$OUT/$id$k-fuzz/corpus/catching"; want="regression replay failed on the persisted corpus: $want"; }
     OWN_PINS=1 tonf "$id${k}_drift" "$OUT/$id$k-fuzz" "$OUT/$id$k-impl" --runs 60000 --time 3600; rc=$?
-    { [ $rc -eq 1 ] && [ -n "$own" ] && [ "$own" != "$pin" ] && jq -e --arg h "$own" '(.detail | contains("oracle/implementation mismatch")) and .ton_tvm.code_hash == $h' \
+    { [ $rc -eq 1 ] && [ -n "$own" ] && [ "$own" != "$pin" ] && jq -e --arg h "$own" --arg w "$want" '(.detail | contains($w)) and .ton_tvm.code_hash == $h' \
         "$OUT/$id${k}_drift/run/fuzz.json" > /dev/null; } || r+="($k) exit=$rc own=${own:0:12} [$(jq -r .detail "$OUT/$id${k}_drift/run/fuzz.json" 2>/dev/null | cut -c1-90)]; "
   done
   # pins: drift (a) against the example's own coupling pins (its fv.toml differs from the pinned one): BLOCKED at

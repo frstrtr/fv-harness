@@ -535,7 +535,7 @@ without them. CLOSE carries the record into the closure (`closure.json` `fuzz.jv
 Measured on the gate host (examples/risk-limit-jvm, two cores): about 100,000 executions per second once the JVM
 has started (about 4 s); 200,000 executions take about 6.5 s (Java and Kotlin alike); the drift and wrap variants
 FAIL after about 4,000 executions; the 64-bit equality of c101 was reached after 556,095 executions (budget
-10,000,000).
+50,000,000).
 
 Controls c96–c101 and c151 (`tests/harness_fv_controls/run_jvm_controls.sh`); the runner also prints a note on how
 Jazzer behaves on the other JDK installed (Temurin 8, `jvm_min_jdk`). Not done yet: domain classes for the

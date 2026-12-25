@@ -159,7 +159,7 @@ if [ "$have_rust" = 1 ] && [ "$have_py" = 1 ] && [ -s "$OUT/c68_gap_rust/run/cla
   ea=$(report_err "$OUT/c68_gap_rust" "$T/a.rs" "$rs_sha"); eb=$(report_err "$OUT/c69_gap_py" "$T/b.py")
   ec=$(report_err "$OUT/c68_gap_rust" "$T/c.rs" "$rs_sha"); ed=$(report_err "$OUT/c69_gap_py" "$T/d.py")
   e0=$(report_err "$OUT/c68_gap_rust" "$rs" "$rs_sha"); e1=$(report_err "$OUT/c69_gap_py" "$OUT/ex69/fuzz/classes.py")
-  UNPIN=1 campaign c72f_rust_fail rust "$OUT/ex68" impl-drift diff_risk "$LOCK" "$LEAN" --runs 32000 --time 900; rcf72=$?
+  UNPIN=1 campaign c72f_rust_fail rust "$OUT/ex68" impl-drift diff_risk "$LOCK" "$LEAN" --runs 200000 --time 900; rcf72=$?
   jf72="$OUT/c72f_rust_fail/run/fuzz.json"
   X="$OUT/ex72"; copy_example "$P" "$X"
   cat >> "$X/fuzz/classes.py" <<'PYEOF'

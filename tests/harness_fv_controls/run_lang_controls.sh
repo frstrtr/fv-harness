@@ -4,7 +4,7 @@
 # implementation through fuzz/run_fuzz.sh --lang.
 #
 #   c15_rust_clean     correct Rust implementation, 10^6 runs: PASS, no leak report
-#   c16_rust_drift     a reduction one unit short: FAIL "oracle/implementation mismatch" within 32,000 executions
+#   c16_rust_drift     a reduction one unit short: FAIL "oracle/implementation mismatch" within 200,000 executions
 #   c17_rust_overflow  the limit check adds before comparing (pos + open + q): with overflow checks
 #                      ON (cargo fuzz build -a) it FAILs as "panic: ... overflow"
 #   c18_rust_vendored_tamper  (a) a vendored copy of the harness driver fv_diff.rs passes the vendored
@@ -16,7 +16,7 @@
 #   c52_py_merge       the corpus merge on the Python loop really runs: a campaign that adds units leaves the
 #                      persisted corpus (copied) with more files than before (the merge keeps a subset of the
 #                      new units, so "more", not "by that many"), and the merge reports success in one attempt
-#   c22_py_drift       a reduction one unit short: FAIL "oracle/implementation mismatch" within 26,000 executions
+#   c22_py_drift       a reduction one unit short: FAIL "oracle/implementation mismatch" within 200,000 executions
 #   c23_py_wide        a fill adds 2^64 (a bug that reduction mod 2^64 would hide): FAIL "domain: ..."
 #   c55_py_oracle_error  the Python loop's ByteArray oracle path through run_fuzz.sh: a binding whose
 #                      ORACLE_BYTES names a function the oracle does not export, and one declaring 0 bytes,
@@ -27,11 +27,14 @@
 #   c25_evm_clean      the correct contract (solc 0.8.39, in-process EVM), with fv.toml pinning its
 #                      runtime bytecode sha256: PASS; fuzz.json records the pinned solc sha256; the
 #                      outcome classes include submit reverting LimitExceeded() and none is NOT EXERCISED
-#   c26_evm_drift      a reduction one unit short: FAIL "oracle/implementation mismatch" within 37,000
+#   c26_evm_drift      a reduction one unit short: FAIL "oracle/implementation mismatch" within 200,000
 #                      executions
-# Every control that must FIND something by search runs on an execution budget of at least 5x the worst
-# executions-to-find observed in past runs (--runs), with --time only as a hang guard: a time budget can
-# miss under host load (c27 on the v0.2.1 head did, once).
+# Every control that must FIND something by search either starts with an input that shows it, or has an execution budget
+# (--runs) of at least 20x the mean executions-to-find of past runs: were the finds spread like those of a blind search
+# (exponentially, which is wider than what is seen), it would miss once in e^20 runs. A larger budget costs time only when
+# nothing is found. --time is a hang guard: a time budget can miss under host load (c27 on the v0.2.1 head did, once).
+# Means seen in the suites of v0.4.4 and v0.4.5: c16 4,433, c17 5,368, c22 3,480, c23 2,320, c26 5,955, c27 7,440 and
+# 7,727, c35 31, c49 4,177.
 #   c27_evm_overflow   (a) pos + open + q in checked uint64 arithmetic reverts with Panic(0x11) where
 #                      the model rejects: FAIL mismatch showing "panic 0x11"; (b) the same test inside
 #                      unchecked {} wraps and accepts: FAIL mismatch
@@ -163,19 +166,19 @@ else
   echo "c15_rust_clean WRONG exit=$rc leak_reports=$lsan $(jq -c '{verdict, detail}' "$j" 2>/dev/null) $(classes_why "$j")"; fails=1
 fi
 
-lang_campaign c16_rust_drift rust "$R" impl-drift --runs 32000 --time 600
+lang_campaign c16_rust_drift rust "$R" impl-drift --runs 200000 --time 600
 rc=$?; j="$OUT/c16_rust_drift/run/fuzz.json"
 n=$(execs c16_rust_drift)
 if [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null; then
-  echo "c16_rust_drift OK FAIL after ${n} executions (budget 32,000); $(grep -A4 'diff-oracle: MISMATCH' "$OUT/c16_rust_drift/run/campaign.log" "$OUT/c16_rust_drift/run/replay.log" 2>/dev/null | grep -E 'op |oracle|impl' | sed 's/^[^:]*-//' | tr -s ' ' | tr '\n' ';')"
+  echo "c16_rust_drift OK FAIL after ${n} executions (budget 200,000); $(grep -A4 'diff-oracle: MISMATCH' "$OUT/c16_rust_drift/run/campaign.log" "$OUT/c16_rust_drift/run/replay.log" 2>/dev/null | grep -E 'op |oracle|impl' | sed 's/^[^:]*-//' | tr -s ' ' | tr '\n' ';')"
 else
   echo "c16_rust_drift WRONG exit=$rc $(jq -c '{verdict, detail, campaign_seconds}' "$j" 2>/dev/null)"; fails=1
 fi
 
-lang_campaign c17_rust_overflow rust "$R" impl-overflow --runs 37000 --time 600
+lang_campaign c17_rust_overflow rust "$R" impl-overflow --runs 200000 --time 600
 rc=$?; j="$OUT/c17_rust_overflow/run/fuzz.json"
 if [ $rc -eq 1 ] && jq -e '.detail | startswith("panic:") and contains("overflow")' "$j" > /dev/null; then
-  echo "c17_rust_overflow OK $(jq -r '.detail | .[0:150]' "$j") (after $(execs c17_rust_overflow) executions, budget 37,000)"
+  echo "c17_rust_overflow OK $(jq -r '.detail | .[0:150]' "$j") (after $(execs c17_rust_overflow) executions, budget 200,000)"
 else
   echo "c17_rust_overflow WRONG exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null)"; fails=1
 fi
@@ -241,14 +244,14 @@ if [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j")" = PASS ] && classes_ok "$j"; then
 else
   echo "c21_py_clean WRONG exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null) $(classes_why "$j")"; fails=1
 fi
-lang_campaign c22_py_drift python "$P" impl-drift --runs 26000 --time 600
+lang_campaign c22_py_drift python "$P" impl-drift --runs 200000 --time 600
 rc=$?; j="$OUT/c22_py_drift/run/fuzz.json"; n=$(execs c22_py_drift)
 if [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null; then
-  echo "c22_py_drift OK FAIL after ${n} executions (budget 26,000)"
+  echo "c22_py_drift OK FAIL after ${n} executions (budget 200,000)"
 else
   echo "c22_py_drift WRONG exit=$rc $(jq -c '{verdict, detail, campaign_seconds}' "$j" 2>/dev/null)"; fails=1
 fi
-lang_campaign c23_py_wide python "$P" impl-wide --runs 16000 --time 600
+lang_campaign c23_py_wide python "$P" impl-wide --runs 200000 --time 600
 rc=$?; j="$OUT/c23_py_wide/run/fuzz.json"
 if [ $rc -eq 1 ] && jq -e '.detail | startswith("domain:") and contains("outside [0, 2^64)")' "$j" > /dev/null; then
   echo "c23_py_wide OK $(jq -r .detail "$j")"
@@ -311,19 +314,19 @@ else
 fi
 # The EVM path runs about 10-20x fewer inputs per second than native code under ASan, and that rate
 # depends on the host. The criterion is therefore the number of EXECUTIONS before the drift is found
-# (budget 37,000 = 5x the worst observed 7,350; 900 s only as a hang guard).
-FV_NO_CLASSIFY=1 lang_campaign c26_evm_drift evm "$X" contract-drift --runs 37000 --time 900
+# (budget 200,000; the slowest find seen took 7,328; 900 s only as a hang guard).
+FV_NO_CLASSIFY=1 lang_campaign c26_evm_drift evm "$X" contract-drift --runs 200000 --time 900
 rc=$?; j="$OUT/c26_evm_drift/run/fuzz.json"; t=$(jq -r '.campaign_seconds // ""' "$j" 2>/dev/null)
 n=$(grep -m1 -oE 'stat::number_of_executed_units: *[0-9]+' "$OUT/c26_evm_drift/run/campaign.log" 2>/dev/null | grep -oE '[0-9]+$')
 if [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null \
-   && { [ -z "$t" ] || { [ -n "$n" ] && [ "$n" -le 37000 ]; }; }; then
-  echo "c26_evm_drift OK FAIL after ${n:-replay} executions, ${t:-0} s (budget 37,000 executions; 900 s only as a hang guard)"
+   && { [ -z "$t" ] || { [ -n "$n" ] && [ "$n" -le 200000 ]; }; }; then
+  echo "c26_evm_drift OK FAIL after ${n:-replay} executions, ${t:-0} s (budget 200,000 executions; 900 s only as a hang guard)"
 else
   echo "c26_evm_drift WRONG exit=$rc executions=${n:-?} $(jq -c '{verdict, detail, campaign_seconds}' "$j" 2>/dev/null)"; fails=1
 fi
-FV_NO_CLASSIFY=1 lang_campaign c27_evm_overflow evm "$X" contract-overflow --runs 48000 --time 900
+FV_NO_CLASSIFY=1 lang_campaign c27_evm_overflow evm "$X" contract-overflow --runs 200000 --time 900
 rca=$?; ja="$OUT/c27_evm_overflow/run/fuzz.json"
-FV_NO_CLASSIFY=1 lang_campaign c27b_evm_wrap evm "$X" contract-wrap --runs 48000 --time 900
+FV_NO_CLASSIFY=1 lang_campaign c27b_evm_wrap evm "$X" contract-wrap --runs 200000 --time 900
 rcb=$?; jb="$OUT/c27b_evm_wrap/run/fuzz.json"
 if [ $rca -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$ja" > /dev/null \
    && grep -q 'impl .*panic 0x11' "$OUT/c27_evm_overflow/run/campaign.log" \
@@ -660,7 +663,7 @@ if [ -z "$r64" ] && [ -f "$J34" ]; then
 else
   echo "c64_tron_tvm_record WRONG ${r64:-c34 record missing ($J34)}"; fails=1
 fi
-tron_tvm_campaign c49_tron_tvm_itx_drop "$F" contract --runs 24000 --time 1800 --impl-dir "$ROOT/tests/harness_fv_controls/tron-tvm/contract-itx-drop"
+tron_tvm_campaign c49_tron_tvm_itx_drop "$F" contract --runs 200000 --time 1800 --impl-dir "$ROOT/tests/harness_fv_controls/tron-tvm/contract-itx-drop"
 rc=$?; j="$OUT/c49_tron_tvm_itx_drop/run/fuzz.json"
 if [ $rc -eq 1 ] && jq -e '.verdict == "FAIL" and (.detail | contains("oracle/implementation mismatch"))' "$j" > /dev/null \
    && grep -q 'itx\[call' <<< "$(grep -A8 'diff-oracle: MISMATCH' "$OUT/c49_tron_tvm_itx_drop/run/campaign.log")"; then
