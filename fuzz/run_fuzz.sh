@@ -1335,7 +1335,8 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     oracle_so_kept
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
-    printf '#!/bin/sh\nexec env FV_HARNESS_PY= FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -I %q "$@"\n' \
+    # pycache_prefix, a path that cannot be: Python would run a compiled file in __pycache__ in the place of the source beside it.
+    printf '#!/bin/sh\nexec env FV_HARNESS_PY= FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q %q -B -X pycache_prefix=/dev/null/none -I %q "$@"\n' \
       "$BIN" "$bnd" "$impl_dir" "$so" "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay (fuzz/python/fv_classify.py): its own wrapper, never the implementation.
@@ -1343,7 +1344,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       BIN_CLS="$RUN/classify-$target"
       # Fixed string hashing (PYTHONHASHSEED=0), so that the retained set does not also vary with it; every other PYTHON*
       # variable of the caller is removed (-s -P instead of -I, which would also ignore PYTHONHASHSEED).
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_HARNESS_PY= FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec env FV_HARNESS_PY= FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q %q -B -X pycache_prefix=/dev/null/none -s -P %q "$@"\n' \
         "$bnd" "$so" "$cmake_dir/classes.py" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")
@@ -1450,9 +1451,9 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     BIN="$RUN/fuzz-$target"
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap, and a
     # fresh node store of its own (the outer process's node still holds its store).
-    printf '#!/bin/sh\nFV_TRON_TVM_DB=$(mktemp -d %q) exec %q -B -I %q "$@"\n' "$RUN/tron-tvm/db.XXXXXX" "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
+    printf '#!/bin/sh\nFV_TRON_TVM_DB=$(mktemp -d %q) exec %q -B -X pycache_prefix=/dev/null/none -I %q "$@"\n' "$RUN/tron-tvm/db.XXXXXX" "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
     chmod +x "$BIN.inner"
-    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -I %q "$@"\n' \
+    printf '#!/bin/sh\ndb=$(mktemp -d %q)\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -X pycache_prefix=/dev/null/none -I %q "$@"\n' \
       "$RUN/tron-tvm/db.XXXXXX" "$(offjail_q)" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" "$RUN/tron-tvm/coverage.pcs" "$RUN/tron-tvm/status.jsonl" \
       "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
@@ -1460,7 +1461,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     # store, status and coverage files, so nothing it does counts as the run's TRON-TVM observation.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\ndb=$(mktemp -d %q)\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q FV_TRON_TVM_CMD=%q FV_TRON_TVM_CREATION=%q FV_TRON_TVM_RUNTIME=%q FV_TRON_TVM_DB="$db" FV_TRON_TVM_COVERAGE=%q FV_TRON_TVM_STATUS=%q %q -B -X pycache_prefix=/dev/null/none -s -P %q "$@"\n' \
         "$RUN/tron-tvm/db.XXXXXX" "$(offjail_q)" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/tron-tvm" "$RUN/tron-tvm/driver.sh" "$RUN/tron-tvm/creation.hex" "$RUN/tron-tvm/runtime.hex" \
         "$RUN/classify/tron-tvm-coverage.pcs" "$RUN/classify/tron-tvm-status.jsonl" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
@@ -1618,15 +1619,15 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     tenv() { printf 'FV_TON_TVM_EMULATOR=%q FV_TON_TVM_CONFIG=%q FV_TON_TVM_CONFIG_HASH=%q FV_TON_TVM_CODE=%q FV_TON_TVM_CODE_HASH=%q FV_TON_TVM_NOW=%q FV_TON_TVM_STATUS=%q' \
       "$emu" "$pb" "$(jq -r .config_cell_hash "$pm")" "$RUN/ton-tvm/code.boc" "$chash" "$tnow" "$1"; }
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap.
-    printf '#!/bin/sh\nexec %q -B -I %q "$@"\n' "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
+    printf '#!/bin/sh\nexec %q -B -X pycache_prefix=/dev/null/none -I %q "$@"\n' "$py" "$HERE/python/fv_diff.py" > "$BIN.inner"
     chmod +x "$BIN.inner"
-    printf '#!/bin/sh\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q %s %q -B -I %q "$@"\n' \
+    printf '#!/bin/sh\nexec bwrap %s-- env FV_SELF=%q FV_BINDING=%q FV_IMPL_DIR=%q FV_ORACLE_SO=%q FV_HARNESS_PY=%q %s %q -B -X pycache_prefix=/dev/null/none -I %q "$@"\n' \
       "$(offjail_q)" "$BIN.inner" "$bnd" "$impl_dir" "$so" "$HERE/ton-tvm" "$(tenv "$RUN/ton-tvm/status.jsonl")" "$py" "$HERE/python/fv_diff.py" > "$BIN"
     chmod +x "$BIN"
     # The labels-only replay: the same deployment offline, then the oracle only; its own status file.
     if [ "${FV_NO_CLASSIFY:-0}" != 1 ]; then
       BIN_CLS="$RUN/classify-$target"; mkdir -p "$RUN/classify"
-      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q %s %q -B -s -P %q "$@"\n' \
+      printf '#!/bin/sh\nfor v in $(env | sed -n "s/^\\(PYTHON[A-Za-z0-9_]*\\)=.*/\\1/p"); do unset "$v"; done\nPYTHONHASHSEED=0 exec bwrap %s-- env FV_BINDING=%q FV_ORACLE_SO=%q FV_CLASSES_PY=%q FV_HARNESS_PY=%q %s %q -B -X pycache_prefix=/dev/null/none -s -P %q "$@"\n' \
         "$(offjail_q)" "$bnd" "$so" "$cmake_dir/classes.py" "$HERE/ton-tvm" "$(tenv "$RUN/classify/ton-tvm-status.jsonl")" "$py" "$HERE/python/fv_classify.py" > "$BIN_CLS"
       chmod +x "$BIN_CLS"
       CLS_FILE=(--classes-file "$cmake_dir/classes.py")

@@ -150,6 +150,8 @@
 #                 (tests/harness_fv_controls/c177_expansion.sh).
 #   c180_same_name  an implementation that defines a C name of the oracle, in a form that builds without an error, is ERROR
 #                 before the campaign, which would compare one function with itself (tests/harness_fv_controls/c180_same_name.sh).
+#   c183_python_compiled  a Python campaign runs the implementation's source, not a compiled file in __pycache__ beside it
+#                 (tests/harness_fv_controls/c183_python_compiled.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -962,6 +964,10 @@ grep -E '^c177_expansion ' "$OUT/c177.out" || { echo "c177_expansion WRONG no ve
 # Control 180: one C name on both sides (tests/harness_fv_controls/c180_same_name.sh).
 "$ROOT/tests/harness_fv_controls/c180_same_name.sh" "${OUT:?}/c180" > "$OUT/c180.out" 2>&1 || fails=1
 grep -E '^c180_same_name ' "$OUT/c180.out" || { echo "c180_same_name WRONG no verdict line (see $OUT/c180.out)"; fails=1; }
+
+# Control 183: compiled Python beside the source (tests/harness_fv_controls/c183_python_compiled.sh).
+"$ROOT/tests/harness_fv_controls/c183_python_compiled.sh" "${OUT:?}/c183" > "$OUT/c183.out" 2>&1 || fails=1
+grep -E '^c183_python_compiled ' "$OUT/c183.out" || { echo "c183_python_compiled WRONG no verdict line (see $OUT/c183.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that
