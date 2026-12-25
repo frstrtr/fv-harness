@@ -897,7 +897,8 @@ cargo would have run) and compares while rustc's object files are still there: t
 and the loader's list. A `#[no_mangle]` function of the implementation with a name of the oracle is refused so, and an
 implementation that declares one in an `extern` block, whose calls the oracle would serve. The harness
 turns link-time optimisation off for this build (`CARGO_PROFILE_RELEASE_LTO=off`, over what `Cargo.toml` says), because it
-could put one side's function into the other's caller and drop its name; if it is on all the same, the build is refused.
+could put one side's function into the other's caller and drop its name; if it is on all the same, the build is refused. The
+classify build has the same switch, since it may not link with it.
 
 Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle's shared library while they run, closed to the rest of
 the process, and look its functions up in it. There, at load, every function that the binding names must lie in the
@@ -923,6 +924,21 @@ expand on the release side, which is ERROR.
 | C++ and Go | every C and C++ source whose object the build made, with the compile command that CMake configured | the lines of files in the implementation, fuzz and build directories, except the vendored harness files |
 | Rust and EVM | every crate whose main source lies in the implementation or fuzz directory, with the arguments cargo gives | the whole crate |
 
+**The programs of a Rust or EVM build** are the pinned toolchain's, whatever the project's files name (control c177 (r)
+to (ze)). Both checks above run inside a program that cargo starts, and cargo's configuration can name others. For the
+fuzz build and the classify build the harness sets what cargo puts before those files: the toolchain by its path (a
+`rust-toolchain` file is not followed), `rustc`, no other compiler wrapper, `cc` as the linker, and its own `RUSTFLAGS`.
+A `.cargo/config*` that cargo would read, in the fuzz directory or above it, is ERROR before the build if it holds a key
+that no variable overrides: `include`, `alias.fuzz`, or in `[env]` one of `PATH`, `LD_*`, `LIBRARY_PATH`,
+`GCC_EXEC_PREFIX`, `COMPILER_PATH` and `FV_*`, and a profile's `rustflags`, in a configuration file or in `Cargo.toml`
+there or above it or in the workspace root that its `package.workspace` names, and the switches that allow them
+(`cargo-features = ["profile-rustflags"]`, `[unstable] profile-rustflags`). The compiler wrapper also refuses rustc's
+arguments that name a code generator (`-Z codegen-backend`), an LLVM plugin (`-Z llvm-plugins`), a sysroot, or a linker
+other than `cc`, in each spelling rustc takes: `_` for `-` in an option's name, and in an argument file (`@FILE`,
+`@shell:FILE`); an argument file that cannot be read is an ERROR. Configuration files and manifests are read with a TOML
+1.0 reader: a file in a TOML 1.1 form that cargo takes is an ERROR that says how to write it. So a project's own linker,
+compiler wrapper (a cache), channel and `rustflags` have no effect in the campaign; every other key and variable stays.
+
 **What the two checks do not see:**
 - `cfg(debug_assertions)` whose name a macro makes. Both expansions have the fuzz build's debug assertions and overflow checks,
   because otherwise every `debug_assert!` would be a difference;
@@ -935,7 +951,8 @@ expand on the release side, which is ERROR.
 - in the template's unit, `__INCLUDE_LEVEL__` is one deeper on the release side: code that tests the include depth is
   refused (a false refusal, never a hidden one);
 - in Rust and EVM, the expansion's results are written by cargo's compiler wrapper inside the build, where the
-  implementation's build scripts run too. A build script made to forge them could; like the rest of this section, the check
+  implementation's build scripts run too. A build script made to forge them, or to replace a program of the build, could;
+  like the rest of this section, the check
   guards against fuzz-only code written in good faith or as a shortcut, not against a hostile build (see "Go runs in the same
   process" for the same limit);
 - a directive that runs over several lines, if the first pass takes it for a comment;

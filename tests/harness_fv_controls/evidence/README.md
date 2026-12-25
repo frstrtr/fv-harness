@@ -1,5 +1,115 @@
 # Evidence: the control runs on the release code
 
+The v0.4.5 evidence is one full control suite run on aa7d7bd, made in three parts at the same time, the rehearsals of
+the same commit, which ran beside them, and a second run of one control script on 74a7e91, because one control was WRONG
+in the suite ("The WRONG and the second run", below). Each file is kept as it was printed, except for the substitutions
+named below. Every run was on one gate host (Ubuntu), each part on a clean deployment of its own (`git archive` and its
+`DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each part's
+harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Each part had 2 cores of
+its own, named below. No rehearsal hook was set, and no lock was signed by a rehearsal key: every run used the nine
+locks as signed for v0.4.3, which this release does not change (`locks/`, `fixtures/` and `examples/` are the same
+files).
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from three parts and the second run: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 100 controls | aa7d7bd | 2026-12-24 22:01:43 to 2026-12-25 03:50:27, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 52 and 28 controls | aa7d7bd | 2026-12-24 22:01:43 to 2026-12-25 01:50:42, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | aa7d7bd | 2026-12-24 22:01:43 to 2026-12-25 04:51:39, cores 2-3 |
+| | (4) `c177_expansion.sh` again, whole, and c153, c161 and c166: their four lines stand in place of those of (2) and (1) | 74a7e91 | 2026-12-25 00:16:04 to 00:37:31, cores 8-9 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | aa7d7bd's script | 2026-12-25, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | aa7d7bd | 2026-12-24 22:01:43 to 22:04:11, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | aa7d7bd | 2026-12-24 22:04:11 to 23:27:44, cores 6-7 |
+| `red-v045.txt` | the WRONG lines of (2) and of an earlier suite; the red steps of the new control c180, of the new cases (r) to (ze) of c177 and of (ai) of c175 | named in the file | 2026-12-24 and 2026-12-25 |
+
+**Result: 195 controls, each OK, none skipped, one of them (c177) only in the second run**: 97 lines from (1), 79 from
+(2), 15 from (3) and 4 from (4), each id once. In the suite itself, on aa7d7bd, 194 were OK and c177 was WRONG. The ids
+are v0.4.4's 194 and a new one, c180_same_name; none of v0.4.4's is gone. c114 found nothing new in the harness root or
+the caller's directory. The controls ran with `FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`,
+`XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set, so no language control could SKIP. The state-machine rehearsal
+passed every step (20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the closure naming its language
+and implementation, and every language but the TON-TVM wallets (which have no drift task) took its drift implementation
+to CPP_BUGFIX (18 OK).
+
+**The WRONG and the second run.** In (2), on aa7d7bd, c177_expansion was WRONG in case (t): a Rust project whose
+`rust-toolchain.toml` names a stand-in for the compiler, which would leave a planted drift out of the binary. The case
+wants a FAIL on the drift, since the harness uses its pinned toolchain, and the campaign PASSed. The harness had used
+the pinned toolchain: the fuzz binary of that campaign holds the drift, and two inputs that had shown it in the cases
+(r) and (s) of the same run fail on that binary, and pass on the binary of the honest implementation (u). The campaign
+had missed the drift, which shows only when a held position is reduced: 2000 runs from a random seed, then 200000 of the
+retention pass. The case had left this to chance. In 74a7e91 the corpus of (r) to (u) starts with an input that shows
+the drift, and (u), the honest project, must still PASS with it. Between aa7d7bd and 74a7e91 only this control changes.
+So c177 ran again whole on 74a7e91, with the three controls that read the tracked files, the suite's runner or the
+scripts' modes (c153, c161, c166): 4 controls, each OK. The other controls were not run again. The suite's own line of
+c177 is in `red-v045.txt`, and so is what this chance could mean for the red steps, and how that was checked.
+
+**An earlier suite.** A first suite ran on 4989d41 on 2026-12-24 from 13:55:49. In it c172_fuzz_jail was WRONG in case
+(e4), which asks that every command of `fuzz/run_fuzz.sh` that runs the code under test runs it in the jail: it judged
+one line of a command over three lines alone, whose first line holds the jail's word. The command is in the jail; the
+control was at fault, and had not been run since the commit that brought that command in. 966b978 corrects it, and
+087a3b8 makes it stricter for comments. The same suite showed that a Rust project with `lto = "fat"` PASSed without its
+classify build (c180 (m)). That is a fault of the harness, and a review then found that a Rust project's own files could
+name a program of the build. 37042c5, 087a3b8, ecfd21b and aa7d7bd correct these, so nothing of the first suite counts
+here; its TON-TVM part was stopped by hand after 10 of 15 controls. Its other lines were OK.
+
+**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
+`ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
+their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
+detail, in columns), at the places where those blocks stand in the script. The Go, Java/Kotlin and JavaScript controls
+are in (1). Before the parts started, and again on 74a7e91 before (4), a short job on the same commit checked each of
+the nine locks with `scripts/spec_lock.sh check`: each a good signature by the pinned fixture-only key, and every
+trusted file matching its signed lock.
+
+**The verdict lines.** In (1), 75 of the 100 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (32 files); the other 25 are the controls that `run_controls.sh` runs
+itself and reports directly, the same as in v0.4.4. In (2), (3) and (4) the lines are the scripts' own output. The
+runner also holds a list of the ids that each block must give; c120, c123 and c124, missing from the fuzz block's list
+until v0.4.4, are in it now (c161 (d)).
+
+**Four readings checked by hand.** In c167 (line 362) and c169 (lines 368, 407 and 422) a case asks that a pattern is
+absent, with `! ... | grep -q` under `pipefail`, a form that can take a match for none if the first command is stopped
+by the closed pipe. Each was read again without it: from the logs that the controls keep, and for line 422 by running
+the same query on the kept model. The pattern is absent in all four.
+
+`classes-check.txt` (204 OK, 363 NO): 567 records, of which v0.4.3's and v0.4.4's 532 each have the same answer and the
+same verdict. The 35 new ones are c180's 22, 11 of c177 and two of c175: (ai), an ERROR, and (ad-go). The records of
+c177 are those of the suite, so its case (t) stands there with the PASS that made the control WRONG. One of the new PASS
+records has no classification: c175 (ad-go), whose classify build fails on purpose. Beside the random parts of directory
+names only these reasons differ from v0.4.4's: the text for a classify build that failed, in c175 (ad), which now names
+its log; the count of executions before a time guard in c90 (a) and c108; and the number of classes, 34 or 36, in four
+cases of c175 and c177. What v0.4.3's description below says of the other NO lines holds here.
+
+**The commits.** The suite and the rehearsals ran on aa7d7bd, (4) on 74a7e91. The release head differs from aa7d7bd only
+in `tests/harness_fv_controls/c177_expansion.sh`, `README.md`, `CHANGELOG.md`, `docs/LANGUAGES.md` and this directory,
+and from 74a7e91 only in the last four. Of the harness's scripts and controls only `pretag_check.sh` (c153) reads those
+documents: it looks for a marker in the tracked files, and it was run on the release head.
+
+**How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
+deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
+the runner's own shell (`SigIgn 0000000000000004`), as bash does, which passes the default on to the commands it starts.
+Other work of this repository ran on other cores of the host at the same time, among it single controls on the same
+commit and the red steps of `red-v045.txt`.
+
+**What is changed in the files.** In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT`, the number of
+sockets that c171 counts on the host under `/run` and `/var` as `<n>`, the id of the host's docker group (c171, c172) as
+`<gid>`, and the user id in the runtime directory of c141 as `<uid>`. In `classes-check.txt` and `red-v045.txt` too
+FV_ROOT is written so. `red-v045.txt` is a table made from the logs of the red steps, with notes. Nothing is changed in
+the two rehearsal logs.
+
+## Controls added and changed in v0.4.5
+
+New: c180 (one C function cannot serve the oracle's calls and the implementation's). Changed: c177's new cases (r) to
+(ze), a Rust project whose own files name a program of the build; c175's new case (ai), an input of the link with a
+space in its name; c172 (e4), above; c179 (n), the gate without `USER` and `HOME`; c161 (d), a line of an id that the
+runner's list lacks; c130's (red l2), which asks that the red copy still refuses a name with a blank. `red-v045.txt`
+gives the reds of c180, c177 (r) to (ze) and c175 (ai).
+
+## The v0.4.4 run
+
+v0.4.4's `summary.txt`, `classes-check.txt`, `rehearsal.log` and `lang_rehearsal.log` are those of the tag v0.4.4 of
+this history. `red-v044.txt` is kept here as v0.4.4 left it. v0.4.4's description follows.
+
 The v0.4.4 evidence is one full control suite run on 4fdb9ff, made in three parts at the same time, the rehearsals of
 the same commit, which ran beside them, and a second run of one control script on 071174b, because one of its controls
 was WRONG in the suite ("The WRONG and the second run", below). Each file is kept as it was printed, except for the

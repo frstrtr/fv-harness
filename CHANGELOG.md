@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.4 | this release (the signed tag carries its date) | |
+| v0.4.5 | this release (the signed tag carries its date) | |
+| v0.4.4 | the signed tag carries its date | |
 | v0.4.3 | 2026-12-23 | |
 | v0.4.2 | 2026-12-20 | |
 | v0.4.1 | not tagged | on `main` (c0780fb), but not tagged; v0.4.2 replaces it |
@@ -22,7 +23,7 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
-## Changes in v0.4.5 (not released yet)
+## Changes in v0.4.5
 
 ### Fixed
 
@@ -53,10 +54,25 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   that this input was made from were not judged. A file with a test for a sanitizer, for one, was only listed in fuzz.json
   as not compiled, and the campaign could PASS (control c175 (ai)). Run a campaign with such an input again. The linker's
   list is read by its own rules now, and an input that is no longer there counts as unknown.
+- Rust and EVM: a file of the project could name the compiler that runs behind the harness's checks (v0.4.3 and v0.4.4):
+  `build.rustc` or `build.rustc-workspace-wrapper` in `.cargo/config.toml`, also through an `include`, or a
+  `rust-toolchain.toml` with a path. Such a program could show the check of fuzz-only code one text and compile another,
+  and the campaign PASSed. It takes a project whose own settings name a compiler, a compiler wrapper or a toolchain made
+  for this; no ordinary project is known to PASS wrongly by it. A profile's `rustflags` (a nightly feature) could name a
+  code generator, an LLVM plugin or a sysroot of the project: rustc loaded such a file, but no campaign was run with
+  one. A linker, a `PATH` or an `LD_PRELOAD` in that configuration reached the build as well, and an alias could run
+  another command as `cargo fuzz`. The pinned toolchain is used now whatever these files say, what cannot be overridden
+  is refused, and rustc's arguments may name no code generator, plugin, sysroot or linker but `cc` (control c177 (r) to
+  (ze); `docs/LANGUAGES.md`, "The programs of a Rust or EVM build"). This closes these keys and words only. A build made
+  to deceive the checks has other ways, in every language: README, "Limits". None of the shipped examples has such a
+  file.
 - Go: the harness links the fuzz binary itself, as for C and C++, and it is read-only before the classify build. Until now
   the go command's build made it and it was locked only after the classify build (open since v0.4.3).
 - `scripts/verify_proof.sh` ended at once, with no `verdict.json`, where `USER` or `HOME` is not set, as under `env -i`. It
   takes them from the system then (control c179 (n)).
+- `fuzz.json`: where the classify build failed or was not made, `classes.error` names its log. Until now it guessed at a
+  cause, an older `LeanOracle.cmake`, in every language. As before, such a campaign can PASS without labels and without
+  the retention pass; look at `classes.error` before you rely on a PASS.
 - `run_controls.sh`: a control that printed no line was not missed if the suite's list of ids lacked it; the fuzz block's
   list lacked three (c120, c123, c124; all three had their line in the runs of v0.4.4). They are listed, and a line of an
   id that its list lacks is WRONG (control c161 (d)).
@@ -77,7 +93,18 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   sign the spec again), or remove the option.
 - C, C++, Rust and EVM: the linker's list of its inputs is read in the forms of GNU ld and lld, the two that are known
   here. A list in any other form is ERROR; link with one of the two.
-- Rust: `lto` in the project's `Cargo.toml` is overridden for the fuzz build.
+- Rust and EVM: a project's own linker, compiler wrapper (such as a compiler cache) and `rust-toolchain` file have no
+  effect in the campaign; the build is the pinned toolchain's, linked with `cc`. A `.cargo/config*` in the fuzz
+  directory or above it with `include`, an alias named `fuzz`, or `PATH`, `LD_*`, `LIBRARY_PATH`, `GCC_EXEC_PREFIX`,
+  `COMPILER_PATH` or `FV_*` in `[env]` is an ERROR that names the file and the key, and so is a profile's `rustflags`,
+  also in `Cargo.toml` or in the workspace root that `package.workspace` names, and so are the switches that allow it
+  (`profile-rustflags` in `cargo-features` or in `[unstable]`): take it out. These files are read with a TOML 1.0
+  reader; cargo also takes some TOML 1.1 forms, and a file in one is an ERROR that says how to write it: an inline table
+  on one line and without a comma after its last value, or a `[section]` of its own. A project whose `rust-toolchain`
+  file names a channel that the pinned tree lacks was an ERROR and builds now.
+- Rust: `lto` in the project's `Cargo.toml` is overridden for the fuzz build and the classify build. A project that sets
+  `lto = "fat"` was an ERROR up to v0.4.4, since its fuzz build did not link; its campaign runs now, with labels and the
+  retention pass (control c180 (m)).
 
 ## Changes in v0.4.4
 

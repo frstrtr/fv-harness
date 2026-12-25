@@ -55,6 +55,12 @@ was given. Without one, the result is about the code compiled here, not about a 
 c146).
 
 Limits (`CHANGELOG.md` and `docs/LANGUAGES.md` give the details):
+- **These checks are no defence against a project whose build is made to deceive them.** The checks for fuzz-only code
+  and for a C name on both sides find what a project does by accident or writes in its sources. The project's build code
+  runs in the same jail as the steps that write the checks' records, and its build settings can choose programs that the
+  checks do not run: a compiler plugin, a linker of its own, a build script. Such a build can show the checks one thing
+  and compile another. Before you rely on a campaign of a project that you do not trust, read its build files: its CMake
+  files and compile options, its `build.rs` and Cargo configuration, its Go and Node.js build settings.
 - Code of the implementation that is linked into the fuzz process or runs inside it is not defended against. Where the
   build itself makes the fuzz binary (Rust, EVM and Go, and C and C++ when the harness falls back to the build's own), or
   the oracle's shared object (every lane but C, C++ and Go), that build's steps run around it and are not defended
@@ -154,7 +160,25 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.4
+## Latest release: v0.4.5
+
+- Fixed: up to v0.4.4, one C function could stand for both the oracle and the implementation, and the campaign, which
+  then compared the function with itself, passed. Three forms are an ERROR now before any input runs (control c180;
+  `docs/LANGUAGES.md`, "No C name on both sides", which also says what is not seen).
+- Fixed, C and C++: in v0.4.3 and v0.4.4 the check of code that only the fuzz build compiles passed over an input of the
+  link that no kept compile command made, if its path holds a space (control c175).
+- Fixed, Rust and EVM: a project's `.cargo/config*`, profile `rustflags` or `rust-toolchain` file could name the
+  compiler that runs behind the harness's checks. The pinned toolchain is used whatever they say (control c177;
+  `docs/LANGUAGES.md`, "The programs of a Rust or EVM build"). In every language, the checks for planted code are no
+  defence against a build made to deceive them ("Limits" under "Planted-code checks").
+- Go: the harness links the fuzz binary itself, as for C and C++.
+- Run a campaign again if one of the three faults could have been in it. A campaign that passed before can be refused
+  now, for a shared C name, for an option of its link line, for a binding that does not call the oracle directly, or for
+  a Rust setting that names a program of the build (`CHANGELOG.md`, "Upgrading from v0.4.4").
+- The nine example specs and their signatures are unchanged. Tasks whose AUDIT or COUPLE ran on an earlier version cannot
+  be closed: run them again.
+
+### v0.4.4
 
 - Before you sign: `scripts/spec_check.sh` runs the gate's spec stages on a draft spec that has no lock yet. Its author
   sees which mutants survive, and which statements lack a proof that their hypotheses can hold together, before the owner
@@ -433,7 +457,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.4
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.5
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 

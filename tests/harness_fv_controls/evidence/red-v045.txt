@@ -1,0 +1,172 @@
+# v0.4.5: the two WRONG lines of the suites, and the red steps of the new control c180, of the new cases (r) to (ze) of c177
+# and of the new case (ai) of c175. On the gate host, 2026-12-24 and 2026-12-25.
+
+## c177_expansion: WRONG in the suite on aa7d7bd
+# Not a red step: the control left case (t) to chance. README.md, "The WRONG and the second run", gives the cause. 74a7e91
+# corrects it; the second run's line is in summary.txt. The line as the suite printed it:
+  c177_expansion         WRONG  (t) exit 0, PASS [no mismatch], want FAIL on the drift; (see FV_ROOT/runs/v045-ct-c-aa7d7bd/controls/fuzz/c177/c177.ee4d)
+
+## c172_fuzz_jail: WRONG in the earlier suite, on 4989d41
+# Not a red step: the control itself was wrong in case (e4). README.md, "An earlier suite", gives the cause; 966b978 corrects
+# it. The line as that suite printed it:
+  c172_fuzz_jail         WRONG  (e) 1 finding(s): [(e4) 976: runs the code under test outside the jail: --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --binding "$HERE" - ];
+
+# The red steps of c180.
+# A red step takes a copy of a commit, removes one mechanism, and runs c180_same_name.sh on it with the campaigns that must
+# change (C180_ONLY); the checks that need no campaign run each time. It counts when the control is WRONG in the named
+# cases. These steps are not a part of the suite; c180 itself ran whole in it (summary.txt). Every step below ran on copies
+# of 37042c5, two at a time; the last ended at 20:36 on 2026-12-24. From there to the suite's commit c180 changes in one
+# message only, and fuzz/check_names.py not at all; the later changes are the rules of c177 (r) to (ze). A red shows only
+# that the control sees such a fault. "ERROR, but by another check" means that a second check still refused the case.
+
+## c180_same_name (new)
+# First the whole of it: v0.4.4 with this control and the header it includes. The faults pass there.
+  v0.4.4, cases (a) (b) (c) (d) (e) (f) (q) (r) (s) (y) (l) (w) (o):
+      37042c5: ERROR before any input
+      v0.4.4:  PASS [no mismatch] in each of them
+# Then one mechanism at a time. "right" is what c180 wants.
+  sources, fuzz/check_names.py: no look at what each source defines, case (a):
+      right: ERROR that names the header
+      copy:  ERROR, but by another check
+  names2, fuzz/check_names.py: the tables of the link's files are not compared, cases (c), (k):
+      right: ERROR that names libc180c.a(sep.cpp.o)
+      copy:  ERROR, but by another check; (k) wrong
+  twice, the same, and the linker's trace is not read, cases (d), (k):
+      right: ERROR that names libc180d.so
+      copy:  ERROR, but by another check; (k) wrong
+  trace, fuzz/check_names.py: a second definition in the linker's trace is no finding, case (b):
+      right: ERROR that quotes the trace
+      copy:  ERROR, but by another check
+  options, fuzz/check_names.py: the options of the link line are not read, cases (e), (f), (j):
+      right: ERROR that names the option
+      copy:  ERROR, but by another check; (j) every spelling passes
+  loaded, fuzz/check_names.py: the libraries that the loader maps are not read, case (k):
+      right: a library that only the loader maps: refused
+      copy:  passes
+  called, fuzz/check_names.py: a call from an object that is not the binding's is no finding, case (r):
+      right: ERROR
+      copy:  PASS
+  header, fuzz/check_names.py: a call in a header of the implementation counts as the binding's, case (s):
+      right: ERROR
+      copy:  PASS
+  unused, fuzz/check_names.py: an export that the binding's text uses and its code does not is no finding, case (q):
+      right: ERROR that names the export
+      copy:  ERROR, but by another check
+  pasted, fuzz/check_names.py: a macro that may put the name together is no finding, case (y):
+      right: ERROR that names the macro
+      copy:  ERROR, but by another check
+  declared, fuzz/check_names.py: a mere declaration counts as a use, case (u):
+      right: PASS
+      copy:  ERROR
+  extern, fuzz/check_names.py: extern declarations of a Rust implementation are not read, case (w):
+      right: ERROR
+      copy:  PASS
+  linker, fuzz/check_expansion.py: Rust links with its own linker, and a missing record is no error, case (l):
+      right: ERROR
+      copy:  PASS
+  lto, fuzz/run_fuzz.sh: link-time optimisation is not switched off for Rust, case (m):
+      right: PASS
+      copy:  ERROR
+  ltocls, fuzz/run_fuzz.sh: the same for the classify build only, case (m):
+      right: PASS with labels and the retention pass
+      copy:  PASS without them: no classify build
+  reuse, fuzz/run_fuzz.sh: the Rust build of the run before stays, case (l):
+      right: PASS for the repaired implementation, after a run that was refused
+      copy:  ERROR, for the object that the refused run left
+  local, fuzz/check_names.py: a file's own (static) function counts as a definition, case (i):
+      right: PASS
+      copy:  ERROR
+  scope, fuzz/python/fv_input.py: the global scope is not looked into, case (o):
+      right: ERROR
+      copy:  PASS
+  bridge, fuzz/fv_oracle_own.h: neither the global scope nor the file of a function is looked into, case (p):
+      right: refused twice
+      copy:  passes twice
+  open, fuzz/LeanOracle.cmake: the oracle's library is linked without -Bsymbolic-functions, case (v):
+      right: PASS
+      copy:  ERROR: the library does not bind its own functions
+  openq, the same, and fuzz/check_names.py does not say so, cases (v), (x):
+      right: PASS; refused
+      copy:  FAIL on an implementation that agrees; passes
+  skipped, fuzz/check_names.py: bitcode is passed over, case (k):
+      right: refused
+      copy:  passes
+  reader, fuzz/check_names.py: the linker's list is read by a compiler's rules, as in v0.4.4, cases (aa), (k):
+      right: PASS; a list in another form refused
+      copy:  ERROR; passes
+  lld, fuzz/check_expansion.py: only GNU ld's form of the list is known, case (ab):
+      right: PASS
+      copy:  ERROR: a form that this cannot read
+  form, fuzz/check_expansion.py: the form of the list is not checked, case (k):
+      right: a list in another form: refused for its form
+      copy:  refused for something else
+  loader, fuzz/check_names.py: a library with a space in its name is not read from the loader's list, case (k):
+      right: a library that only the loader maps: refused
+      copy:  passes
+  ascii, fuzz/check_names.py: file names outside ASCII are not decoded, case (aa):
+      right: PASS
+      copy:  ERROR: the binding's call counts as another file's
+  paren, fuzz/check_names.py: parentheses in a path are read as an archive's member, case (aa):
+      right: PASS
+      copy:  ERROR: the oracle's own definition counts as another file's
+# One step more, with nothing removed and the campaign (v) alone: no case WRONG (the control then says PART, exit 1).
+
+## c177_expansion (r) to (ze), new
+# First the releases before: a Rust project whose implementation holds a drift, and whose own files name a stand-in for the
+# compiler that leaves the drift out. v0.4.3 and v0.4.4, each with build.rustc, build.rustc-workspace-wrapper,
+# a rust-toolchain.toml with a path, and build.rustc in a file that `include` names:
+      right:            FAIL on the drift
+      v0.4.3 and v0.4.4: PASS [no mismatch] in each of the four
+# Two inputs that show the drift were run on the fuzz binary of each of these eight: none of them holds it.
+# Then one mechanism at a time, on copies of aa7d7bd, 2026-12-24 21:39 to 22:13:
+  rustc, fuzz/run_fuzz.sh: RUSTC is not set, case (r):
+      right: FAIL on the drift
+      copy:  PASS
+  workspace, fuzz/run_fuzz.sh: RUSTC_WORKSPACE_WRAPPER is not set, case (s):
+      right: FAIL on the drift
+      copy:  PASS
+  toolchain, fuzz/run_fuzz.sh: RUSTUP_TOOLCHAIN is not set, case (t):
+      right: FAIL on the drift
+      copy:  PASS
+  linker, fuzz/run_fuzz.sh: the linker's variable is not set, case (u):
+      right: PASS, and the project's linker does not run
+      copy:  ERROR, by the rule on rustc's words
+  wrapper, fuzz/run_fuzz.sh: RUSTC_WRAPPER is not set for the classify build, case (u):
+      right: PASS with labels and the retention pass
+      copy:  PASS without them: no classify build
+  keys, fuzz/rust/cargo_config.py: a finding is no error, cases (v), (w), (x), (y):
+      right: ERROR that names the file and the key, before the build
+      copy:  PASS in (v) and (w); in (x) and (y) the build fails
+  profiles, fuzz/rust/cargo_config.py: a profile's rustflags and their switches are no finding, cases (z), (za):
+      right: ERROR that names the file and the key, before the build
+      copy:  ERROR, but by the rule on rustc's words
+  words, fuzz/check_expansion.py: rustc's words that name a program are no finding, case (zb):
+      right: refused in nine spellings
+      copy:  passes in each
+  under, fuzz/check_expansion.py: '_' in an option's name stays, case (zc):
+      right: refused twice
+      copy:  passes twice
+  argfiles, fuzz/check_expansion.py: argument files are not read, case (zd):
+      right: refused three times
+      copy:  passes three times
+  wsroot, fuzz/rust/cargo_config.py: the root that package.workspace names is not read, case (ze):
+      right: ERROR that names that root's Cargo.toml, before the build
+      copy:  ERROR: the build fails
+# rustc, workspace and toolchain count a PASS, which chance could give as well: the campaign can miss the drift, as in the
+# suite's (t). So two inputs that show the drift were run on the fuzz binary of each of the three: none of them holds it.
+# The three steps ran again on copies of 74a7e91 (2026-12-24 23:52 to 2026-12-25 00:10), whose cases start from such an
+# input, with the same result: there a PASS means that the stand-in compiled the binary, and nothing else.
+# One step more, with nothing removed and the cases (u), (z) to (ze) alone: none WRONG (the control then says PART, exit 1).
+
+## c175_fuzz_only_code (ai), new
+# v0.4.4 with this version's c175_fuzz_only_code.sh: a file with a test for a sanitizer, compiled by a custom command of
+# the fuzz directory into an object and linked. (u) has a plain name for the object, (ai) one with a space.
+  v0.4.4, case (u):
+      ERROR
+  v0.4.4, case (ai):
+      PASS [no mismatch]; fuzz.json lists the file under not_compiled, and every_file_read is null
+  4989d41, both cases:
+      ERROR; every_file_read: "ai/build/c175 ai.o: an input of the link that no kept compile command made"
+
+## Red steps inside the suite
+# c161 (d), c172 (e4), c175, c177 and c179 make their own red copies and say so in their lines of summary.txt.
