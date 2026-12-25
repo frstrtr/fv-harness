@@ -921,6 +921,10 @@ collect c179 "$OUT/c179.out" $rc179 c179_csimp_oracle
 # Control 181: the freeze table, on a small suite of its own (scripts/freeze_table.py; tests/harness_fv_controls/c181_freeze_table.sh).
 "$ROOT/tests/harness_fv_controls/c181_freeze_table.sh" "$OUT/c181" > "$OUT/c181.out" 2>&1; rc181=$?
 collect c181 "$OUT/c181.out" $rc181 c181_freeze_table
+
+# Control 182: no pipeline ends in grep -q, which under pipefail can read a match as none (c182_pipe_readers.sh).
+"$ROOT/tests/harness_fv_controls/c182_pipe_readers.sh" "$OUT/c182" > "$OUT/c182.out" 2>&1; rc182=$?
+collect c182 "$OUT/c182.out" $rc182 c182_pipe_readers
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

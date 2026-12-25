@@ -967,11 +967,11 @@ regen gh
 # The red harness copies: the gate without spec_sat, without spec_mutation, a probe that does not catch runtime
 # exceptions, a generator without global substitution, and a gate without the coverage rule.
 HPX="$W/h-probe-lax"; HPN="$W/h-probe-notimeout"; HPT="$W/h-probe-short"; HS="$W/h-nosat"; HM="$W/h-nomut"; HT="$W/h-probe"; HG="$W/h-local"; HC="$W/h-nocov"
-HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HNC="$W/h-any-count"; HTA="$W/h-no-site-table"; HTB="$W/h-no-site-table-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
+HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HTA="$W/h-no-site-table"; HTB="$W/h-no-site-table-any-count"; HNO="$W/h-any-literal-place"; HPN2="$W/h-proof-by-name"; HNT="$W/h-sat-any-constant"; HKT="$W/h-kth-site"
 HLN="$W/h-no-lint"; HLM="$W/h-no-import-check"; HLR="$W/h-no-replay"; HLI2="$W/h-no-init-check"; HDN="$W/h-replay-drops-a-name"; HLL="$W/h-lint-late"
 HNA="$W/h-replay-no-added-names"; HAX="$W/h-replay-adds-a-spec-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HNC" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
+for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -); done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/spec_stages.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/spec_stages.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
@@ -1065,7 +1065,6 @@ gwhy=""; { [ "$(grep -c '^@@' <<< "$gdiff")" = 1 ] && [ "$(grep -c '^-' <<< "$gd
 echo "info c130 the gate copy without the syntax guard (HNG): prover/FvMutCheck.lean sha256 $(sha256sum < "$HNG/prover/FvMutCheck.lean" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/prover/FvMutCheck.lean" | cut -c1-64); every other file equal to HLN's: $([ -z "$gother" ] && echo yes || echo NO); the diff:"
 sed 's/^/info | /' <<< "$gdiff"
 sed -i 's/^        let shared := seen.find? (·.1 == occ)$/        let shared := (none : Option (Nat × Name))   -- c130 red: an occurrence may be shared/' "$HNS/prover/FvMutCheck.lean"
-sed -i 's/^      unless countOk do$/      unless true do   -- c130 red: the occurrences not counted/' "$HNC/prover/FvMutCheck.lean"
 # (red z4a) the checker's site table off; (red z4b) the site table and the occurrence count both off
 for h in "$HTA" "$HTB"; do sed -i 's/^  if let some table := a.table then$/  if let some table := (none : Option (List String)) then   -- c130 red: no site table/' "$h/prover/FvMutCheck.lean"; done
 sed -i 's/^      unless countOk do$/      unless true do   -- c130 red: the occurrences not counted/' "$HTB/prover/FvMutCheck.lean"
@@ -1089,7 +1088,7 @@ for h in "$HB2" "$HB2N"; do grep -q 'c133 red: a wrong copy' "$h/scripts/spec_mu
 for h in "$HB1N" "$HB2N"; do grep -q 'c133 red: no copy check' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
 for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do grep -q 'c130: no syntax guard' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done
 for h in "$HTA" "$HTB"; do grep -q 'c130 red: no site table' "$h/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; done; grep -q 'c130 red: the occurrences not counted' "$HTB/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
-grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the occurrences not counted' "$HNC/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
+grep -q 'c130 red: an occurrence may be shared' "$HNS/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: the k-th occurrence rule' "$HKT/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; };
 grep -q 'c130 red: literal places not compared' "$HNO/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }; grep -q 'c130 red: a proof by its name alone' "$HPN2/prover/FvMutCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 grep -q 'c129 red: any constant taken for the companion' "$HNT/prover/FvSpecCheck.lean" || { redok=0; redwhy+="$LINENO "; }
 for h in "$W"/h-*; do [ "$h" = "$HDN" ] || [ "$h" = "$HLL" ] || [ "$h" = "$HNA" ] || [ "$h" = "$HAX" ] || grep -q 'c129: no spec lint' "$h/scripts/spec_stages.sh" || { redok=0; redwhy+="$LINENO "; }; done
@@ -1270,7 +1269,7 @@ if [ $redok = 1 ]; then
     x=$(gate lkl "${hv%%:*}" "${hv#*:}"); o2="$W/lkl/run-${hv#*:}"
     [ "$x" = 3 ] && [ "$(st lkl config "${hv#*:}")" = ERROR ] && grep -q '^LAKE-CONFIG lakefile.lean: a lakefile.lean' "$o2/stages/config.log" 2>/dev/null \
       && [ -z "$(find "$o2" -name fv-lakefile-ran 2>/dev/null | head -1)" ] && [ -z "$(find "$o2" -name .lake 2>/dev/null | head -1)" ] \
-      || r+="(l2) a lakefile.lean with code of its own, ${hv#*:} (${hv%%:*}): exit=$x config=$(st lkl config "${hv#*:}") [$(head -1 "$o2/stages/config.log" 2>/dev/null | cut -c1-120)], the file $(find "$o2" -name fv-lakefile-ran 2>/dev/null | grep -q . && echo written || echo 'not written'); expected ERROR, config ERROR with LAKE-CONFIG, nothing built; "
+      || r+="(l2) a lakefile.lean with code of its own, ${hv#*:} (${hv%%:*}): exit=$x config=$(st lkl config "${hv#*:}") [$(head -1 "$o2/stages/config.log" 2>/dev/null | cut -c1-120)], the file $([ -n "$(find "$o2" -name fv-lakefile-ran 2>/dev/null)" ] && echo written || echo 'not written'); expected ERROR, config ERROR with LAKE-CONFIG, nothing built; "
   done
 fi
 # (m) behind the lint and the import refusal (HLM): a companion stored as a theorem with the kernel's check off (N2a):

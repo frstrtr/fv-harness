@@ -162,7 +162,7 @@ for c in "g other has no section for cpp diff_transfer" "h none the signed lock 
   step close "$T" --unsigned-binding "c174: a reason"
   if is 0 "$CLOSED_STATE" && jq -e --arg w "$why" '.unsigned_binding.reason == "c174: a reason" and (.unsigned_binding.gap | contains($w)) and .binding_signature.state == "none"
        and (.unsigned_binding.uncovered | index("binding.hpp")) and (has("reduced_coverage") | not)' "$TD/closure.json" > /dev/null \
-     && sed '/^# Closure report/,$d' "$TD/closure.md" | grep -q '^BINDING NOT SIGNED: c174: a reason ('; then ok; else say "close with the reason"; fi
+     && grep -q '^BINDING NOT SIGNED: c174: a reason (' <<< "$(sed '/^# Closure report/,$d' "$TD/closure.md")"; then ok; else say "close with the reason"; fi
 done
 new i none clean; jq '.classes.retention.complete = false' "$W/task-h/couple-1/fuzz.json" > "$W/i.json" 2>/dev/null; forge "$W/i.json"
 step close "$T" --unsigned-binding "c174: one"; a1="$rc:$S"; step close "$T" --reduced-coverage "c174: two"; a2="$rc:$S"

@@ -359,7 +359,7 @@ if [ -z "$sy" ]; then x=$(gate y "$HY"); l=$(mut y)
     || why+="(y) fx_mut$k: [$(grep -E "^SPEC-MUT SM\.fx_mut$k " <<< "$l" | cut -c1-200)]; "; done
 fi
 # (w): Lean would read nothing after #exit, and the spec lint refuses it first
-x=$(gate w); { grep -qF "#eval or #exit" "$W/w/run/stages/spec_lint.log" 2>/dev/null && ! mut w | grep -q " KILLED "; } \
+x=$(gate w); { grep -qF "#eval or #exit" "$W/w/run/stages/spec_lint.log" 2>/dev/null && ! grep -q " KILLED " <<< "$(mut w)"; } \
   || why+="(w) gate exit $x, no SPEC-LINT refusal of #exit [$(mut w | head -2 | tr '\n' ' ' | cut -c1-200)]; "
 if [ -z "$sy" ]; then
   x=$(gate z "$HY"); l=$(mut z)

@@ -103,7 +103,7 @@ check_a() { # check_a EXIT TAG: what is wrong with a run on (a), nothing if all 
   local x="$1" r; r=$(rd a "$2")
   [ "$x" = 20 ] || echo -n "exit $x, expected 20 [$(tail -1 "$W/a/$2.txt" | cut -c1-200)]; "
   [ -n "$r" ] && [ -d "$r" ] || { echo -n "no run directory; "; return; }
-  head -1 "$W/a/$2.txt" | grep -q '^DRAFT SPEC CHECK — NOT COUNTABLE' || echo -n "the first line is not the DRAFT line; "
+  grep -q '^DRAFT SPEC CHECK — NOT COUNTABLE' <<< "$(head -1 "$W/a/$2.txt")" || echo -n "the first line is not the DRAFT line; "
   [ ! -e "$r/verdict.json" ] || echo -n "a verdict.json; "
   for s in spec_sat spec_mutation spec_code; do
     cmp -s <(grep '^SPEC-[SMC]' "$C1/run/stages/$s.log") <(grep '^SPEC-[SMC]' "$r/$s.log") || echo -n "$s: other lines than the gate's; "
