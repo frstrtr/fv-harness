@@ -148,6 +148,11 @@ The reference therefore loads a **pinned profile**: a network's `wallet/getchain
 - A Nile profile fetched on the same day is refused by this release (4.8.2.4), because it carries
   proposals that only newer java-tron knows. A Nile reference needs that newer release.
 
+**What a PASS speaks about.** It is a statement about the pinned java-tron (4.8.2.4) under the chain parameters of the pinned
+profile (mainnet on 2026-11-22), not about the network as it is on a later day. A parameter that the network turns on after that is
+not covered until the reference gets a java-tron release that knows it and a profile fetched since: the answer of a node of a
+newer release names that parameter even while it is off, and 4.8.2.4 refuses such a profile (control c36).
+
 ## What the reference does not cover
 
 - **Time.** The per-transaction CPU-time limit is off (`--debug`, as java-tron's own VM tests run),
