@@ -11,7 +11,8 @@ the campaign then compares a function with itself. Called by run_fuzz.sh after i
                  --json OUT
   check_names.py rustlink --oracle-archive LIB.so --lean DIR --crate NAME --impl DIR --json OUT --findings F -- LINKER ARGS...
   check_names.py shared --oracle-archive LIB.so
-      every function that the shared oracle exports is bound inside it: its own calls take no other library's function
+      every function that the shared oracle exports is bound inside it: its own calls take no other library's function; so is
+      an exported constant (Lean makes a definition without parameters a variable, which -Bsymbolic-functions leaves open)
 
 compare reads, in five ways that do not rest on one another:
   1. the link line: an option that lets two definitions pass or that renames a symbol is refused;
@@ -419,8 +420,9 @@ def bound(lib):
         if p.returncode or p.stderr.strip():
             raise Failed(f"readelf cannot read {lib}: {(p.stderr.strip() or f'exit {p.returncode}')[:200]}")
         return p.stdout
-    own = {m.group(2).split("@")[0] for m in re.finditer(r"^ *\d+: [0-9a-f]+ +\S+ (?:FUNC|IFUNC) +(?:GLOBAL|WEAK) +DEFAULT(?: +\[[^\]]*\])? +(\d+) (\S+)", readelf("--dyn-syms"), re.M)}
-    if not exported(own):
+    made = [(m.group(1), m.group(2).split("@")[0]) for m in re.finditer(r"^ *\d+: [0-9a-f]+ +\S+ (FUNC|IFUNC|OBJECT) +(?:GLOBAL|WEAK) +DEFAULT(?: +\[[^\]]*\])? +\d+ (\S+)", readelf("--dyn-syms"), re.M)]
+    own = {n for t, n in made if t != "OBJECT" or not LEANS_OWN.match(n)}
+    if not exported({n for t, n in made if t != "OBJECT"}):
         raise Failed(f"{lib} exports no function")
     left = {m.group(1).split("@")[0] for m in re.finditer(r"^[0-9a-f]{8,} +[0-9a-f]{8,} R_\S+ +[0-9a-f]+ +(\S+)", readelf("--relocs"), re.M)}
     return sorted(own & left), len(own)

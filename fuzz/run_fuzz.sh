@@ -762,7 +762,7 @@ oracle_so_kept() {
   # process with an export's name would take them.
   f="$RUN/build/lib${target}_oracle.so"; [ -f "$f" ] || return 0   # the lane says what is missing
   v=$(capped_off python3 -I -B "$HERE/check_names.py" shared --oracle-archive "$f" 2>&1) \
-    || verdict 3 ERROR "the oracle's library lib${target}_oracle.so does not bind its own functions (another library could take the calls), or cannot be read: $(tail -1 <<< "$v" | cut -c1-200). Is the fuzz directory's LeanOracle.cmake older than v0.4.5?"
+    || verdict 3 ERROR "the oracle's library lib${target}_oracle.so does not bind its own functions (another library could take the calls) or an exported constant (give the definition a Unit parameter), or cannot be read: $(tail -1 <<< "$v" | cut -c1-200). Is the fuzz directory's LeanOracle.cmake older than v0.4.5?"
 }
 so_now() { if [ -L "$1" ]; then echo "-> $(readlink -- "$1")"; else sha256sum < "$1" 2> /dev/null | cut -d' ' -f1; fi; }
 oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them;
