@@ -96,11 +96,11 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   names the file. The copy is one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and
   have its owner sign it.
 - C, C++ and Go: a fuzz directory whose own copy of `LeanOracle.cmake` makes no `<target>_classify` (those from before
-  v0.2.0) gets no labels and no retention pass, now as before: `classes.error` names a log that says `No rule to make
-  target '<target>_classify'`. Take three files, since the first builds from the two beside it: `LeanOracle.cmake` with
-  the line above, and `diff_oracle_template.cpp` and `fv_classify.hpp`, each below the line `// Vendored from fv-harness
-  v0.4.0`; these two have not changed since. If only `LeanOracle.cmake` is updated, there is still no retention pass.
-  All three are signed as above.
+  v0.2.0) gets no labels and no retention pass, now as before: `classes.error` names a log that says
+  `No rule to make target '<target>_classify'`. Take three files, since the first builds from the two beside it:
+  `LeanOracle.cmake` with the line above, and `diff_oracle_template.cpp` and `fv_classify.hpp`, each below the line
+  `// Vendored from fv-harness v0.4.0`; these two have not changed since. If only `LeanOracle.cmake` is updated, there is
+  still no retention pass. All three are signed as above.
 - A C, C++, Go, Rust or EVM campaign can be refused now for a shared C name, or for a link line with `--wrap`, `--defsym`,
   `-z muldefs`, `--allow-multiple-definition`, a linker script, `-flto` or an options file. Rename the spec's export (and
   sign the spec again), or remove the option.
