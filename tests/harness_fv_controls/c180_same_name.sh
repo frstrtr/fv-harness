@@ -32,6 +32,9 @@
 #   read, no archive of the oracle, a list of inputs without it or in another form: exit 2, never "nothing in common"; a library that only the
 #   loader names; without the linker's list: a package file is skipped and listed, bitcode is exit 2, a library that the link
 #   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
+#   (ac) a binding of several files: a macro of the implementation takes the call in one of them, or in one of two sources that compile a
+#   function of the binding's header: refused, and five honest forms pass; (ad) a binding that calls no export: refused; (ae) a
+#   library that the loader lists by a relative path or with a line break: exit 2.
 # The bridges' check alone (fv_oracle_own.h, Java/Kotlin and JavaScript): (p) the oracle's own function; a second definition
 #   in the global scope and a function of a library that the oracle needs: refused.
 # All but (h) change the binding or are followed by its check (c174), so they run on the unpinned spec (lib_unpinned.sh).
@@ -232,8 +235,44 @@ k far --oracle-archive "$K/libo.a" --tree "$K/tree" --link-txt "$K/far.txt"; { [
 x() { python3 -I -B "$ROOT/fuzz/check_names.py" shared --oracle-archive "$K/$1.so" > "$K/$1.said" 2>&1; echo $?; }
 [ "$(x bound)" = 0 ] || r+="(x) a closed library is refused [$(tail -1 "$K/bound.said")]; "
 { [ "$(x open)" = 1 ] && grep -q '^fv_h$' "$K/open.said"; } || r+="(x) a library that leaves its own call to the loader passes; "
+# (ac) a redirect that takes the calls of one file of the binding, or of one of two sources that compile a function of its
+# header, and leaves the others; five honest forms beside it; (ad) a binding that calls no export
+S="$W/ac"; mkdir -p "$S/b" "$S/i"
+(cd "$S" && echo 'int fv_x(int a) { return a; } int fv_y(int a) { return a; }' > o.c && clang -c o.c && ar rcs libo.a o.o
+ echo 'extern "C" int fv_x(int); extern "C" int fv_y(int);' > b/decl.hpp
+ printf '#pragma once\n#include "decl.hpp"\ninline int both(int a) { return fv_y(a); }\n' > b/both.hpp
+ echo 'int main() { extern int f(int), g(int); return f(1) + g(2); }' > b/main.cpp
+ printf 'fv_x(3),\nfv_x(4),\n' > b/calls.inc; echo 'extern "C" int im_x(int a) { return a; }' > i/im.cpp; : > i/none.hpp
+ for f in x y; do printf 'extern "C" int im_x(int);\n#define fv_%s im_x\n' $f > i/red$f.hpp; done) > "$S/make.out" 2>&1 || r+="(ac) setup: $(tail -1 "$S/make.out" | cut -c1-120); "
+ac() { # ac NAME WANT-EXIT TEXT A.CPP LINES OF B.CPP...: the check on the target made of main.cpp, a.cpp, b.cpp and the implementation's im.cpp
+  local n=$1 w=$2 t=$3 s o=() c="" x; printf '%s\n' "$4" > "$S/b/a.cpp"; shift 4; printf '%s\n' "$@" > "$S/b/b.cpp"
+  (cd "$S" || exit 9
+   for s in b/main.cpp b/a.cpp b/b.cpp i/im.cpp; do
+     x="$n-${s#*/}.o"; clang++ -Ib -Ii -c "$s" -o "$x" || exit 9; o+=("$x"); c+=",{\"directory\":\"$S\",\"file\":\"$s\",\"output\":\"$x\",\"arguments\":[\"clang++\",\"-Ib\",\"-Ii\",\"-c\",\"$s\",\"-o\",\"$x\"]}"; done
+   echo "[${c#,}]" > "$n.json"; clang++ "${o[@]}" libo.a -o "$n" || exit 9; deps "$n" "${o[@]}" libo.a > "$n.d"; echo "clang++ ${o[*]} libo.a -o $n" > "$n.txt"
+   python3 -I -B "$ROOT/fuzz/check_names.py" compare --oracle-archive libo.a --lean "$S/none" --binary "$n" --link-txt "$n.txt" --link-dir "$S" --link-deps "$n.d" \
+     --commands "$n.json" --binding "$S/b" --impl "$S/i" --json "$n.rec") > "$S/$n.out" 2>&1; x=$?
+  { [ $x = "$w" ] && grep -F -- "$t" "$S/$n.out" > /dev/null || [ "$x$w" = 00 ]; } || r+="(${n%%-*}) ${n#*-}: exit $x [$(tail -1 "$S/$n.out" | cut -c1-160)], want $w; "
+}
+A2='#include "both.hpp"
+int f(int a) { return fv_x(a) + both(a); }'
+ac ac-file 1 "fv_x, an exported name of the oracle, is used in $S/b/b.cpp, but not by what that file compiles to" "$A2" '#include "redx.hpp"' '#include "both.hpp"' 'int g(int a) { return fv_x(a) + both(a); }'
+ac ac-header 1 "fv_y, an exported name of the oracle, is used by a function of $S/b/both.hpp as $S/b/a.cpp compiles it" "$A2" '#include "decl.hpp"' '#include "redy.hpp"' '#include "both.hpp"' 'int g(int a) { return fv_x(a) + both(a); }'
+ac ac-honest 0 "" "$A2" '#include "none.hpp"' '#include "both.hpp"' 'int g(int a) { return fv_x(a) + both(a); }'
+ac ac-list 0 "" "$A2" '#include "both.hpp"' 'int g(int a) { int t[] = {' '#include "calls.inc"' '0}; return t[a]; }'
+ac ac-pointer 0 "" "$A2" '#include "both.hpp"' 'static int (*const p[])(int) = {fv_x, fv_y};' 'int g(int a) { return p[a & 1](a); }'
+ac ac-lambda 0 "" "$A2" '#include "both.hpp"' 'int g(int a) { auto h = [](int b) { return fv_x(b); }; return h(a) + both(a); }'
+ac ac-macro 0 "" "$A2" '#include "both.hpp"' '#define CALL(a) fv_x(a)' 'int g(int a) { return CALL(a) + both(a); }'
+ac ad-none 1 "the binding calls no exported name of the oracle: there is nothing to compare" 'int f(int a) { return a; }' '#include "decl.hpp"' 'int g(int a) { return a; }'
+# (ae) every line of the loader's list is understood: a library without a SONAME that is linked by a relative path, and one in a
+# directory whose name has a line break, are exit 2 (before v0.4.6 they were passed over)
+(cd "$K" && clang -shared -fPIC -o libplain.so own.c && clang m.o libo.a -Wl,--no-as-needed ./libplain.so -o rel && deps rel m.o libo.a > rel.d
+ d=$'nl\nx'; mkdir "$d" && clang -shared -fPIC -Wl,-soname,libnl.so -o "$d/libnl.so" own.c && clang m.o libo.a -Wl,--no-as-needed "$d/libnl.so" "-Wl,-rpath,$K/$d" -o brk && deps brk m.o libo.a > brk.d) \
+  > "$K/loader.make" 2>&1 || r+="(ae) setup: $(tail -1 "$K/loader.make" | cut -c1-120); "
+for x in rel brk; do ck=0; (cd "$K" && k $x --oracle-archive "$K/libo.a" --link-deps "$K/$x.d" --binary "$K/$x"; exit $ck); ck=$?
+  { [ $ck -eq 2 ] && grep -q "has a line that names no library by its full path" "$K/$x.out"; } || r+="(ae) $x: exit $ck [$(tail -1 "$K/$x.out" | cut -c1-120)], want 2; "; done
 
 if [ -z "$r" ] && [ -n "${C180_ONLY:-}" ]; then echo "c180_same_name PART only the campaigns $C180_ONLY ran, and the checks alone (no verdict)"; exit 1
 elif [ -z "$r" ]; then
-  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (aa) paths with a space, parentheses and a letter outside ASCII, (ab) also in Rust, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, with its labels and retention pass, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls open is refused ($n campaigns${without:+, WITHOUT$without})"
+  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (aa) paths with a space, parentheses and a letter outside ASCII, (ab) also in Rust, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, with its labels and retention pass, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls open is refused; (ac) a redirect in one file of the binding, or in one of two sources that compile a function of its header, is refused, five honest forms pass; (ad) a binding that calls no export is refused; (ae) a line of the loader's list that names no full path is exit 2 ($n campaigns${without:+, WITHOUT$without})"
 else echo "c180_same_name WRONG ${r% } (see $W)"; exit 1; fi

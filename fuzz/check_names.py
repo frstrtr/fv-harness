@@ -30,7 +30,9 @@ Two more questions, for a function that serves both calls though it is defined o
      the library it needs was not linked;
   7. whether the binding calls the oracle: every exported name that the binding's files use must be used, under that name, by
      what they compile to. A header of the implementation can redirect it (a macro, an asm label, a pragma). A name that
-     they only declare is no finding; the record lists every export that the binding does not use (not_used). A name that a
+     they only declare is no finding; the record lists every export that the binding does not use (not_used). It is asked for
+     each file of the binding by itself, and a function of its headers must use the same exports in every source that
+     compiles it: a redirect may take the calls of one file and leave another's. A name that a
      macro of the binding may put together (##) and that the target does not use is a finding, since this cannot be told.
 Lean's own files (--lean) are left out of 2 and 3: the gate's stage spec_code compares the exports with them.
 
@@ -40,7 +42,8 @@ the oracle is the shared library here. For 6 the implementation, which the bindi
 declare an exported name as an external function (its sources are read). Reading 5 is not needed: Rust emits an exported function also where it inlines it,
 and no optimisation at link time is let through. Findings go to F, and the link fails.
 
-Not seen: a library that the implementation opens while it runs (dlopen); in 7, a C++ overload that takes some of the binding's calls and not all.
+Not seen: a library that the implementation opens while it runs (dlopen); in 7, what takes some of the calls
+in one function or file of the binding and not all: a C++ overload, a macro that is defined between two of them.
 
 Exit 0: nothing in common; 1: findings, one a line; 2: the check could not be made (never read as "nothing").
 """
@@ -215,11 +218,19 @@ def loaded(binary):
     p = subprocess.run([interp, "--list", binary], capture_output=True, text=True, errors="surrogateescape", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
     if p.returncode or "not found" in p.stdout:
         raise Failed(f"the loader cannot list the libraries of {binary}: {(p.stderr or p.stdout).strip()[:200]}")
-    return [m.group(1) for m in re.finditer(r"^\s+(?:.*? => )?(/.*?) \(0x[0-9a-f]+\)$", p.stdout, re.M)]
+    out = []
+    for l in p.stdout.split("\n"):
+        m = re.fullmatch(r"\t(?:.*? => )?(/.*) \(0x[0-9a-f]+\)", l)
+        if m and os.path.isfile(m.group(1)):
+            out.append(m.group(1))
+        elif l and not re.fullmatch(r"\tlinux-(?:vdso|gate)\.so\.1 \(0x[0-9a-f]+\)", l):
+            raise Failed(f"the loader's list for {binary} has a line that names no library by its full path (a library without a SONAME, linked by "
+                         f"a relative path, or a line break in a path?): {l.strip()[:200]!r}")
+    return out
 
 
 NAME = r'@(?:"([^"]*)"|([-\w.$]+))'
-Unit = collections.namedtuple("Unit", "source object defines local uses files")
+Unit = collections.namedtuple("Unit", "source object defines local uses files functions")
 
 
 def unquoted(text):
@@ -232,16 +243,17 @@ def names_in(pattern, ir):
 
 
 def users(ir, wanted):
-    """{name of wanted: the files of the functions that use it ("" for one that names none, or a variable)}, from
-    intermediate code with debug information."""
+    """({name of wanted: the files of the functions that use it ("" for one that names none, or a variable)}, {(file, function):
+    the names of wanted that it uses}), from intermediate code with debug information."""
     files = {m.group(1): os.path.join(unquoted(m.group(3)), unquoted(m.group(2))) for m in re.finditer(r'^(!\d+) = !DIFile\(filename: "([^"]*)", directory: "([^"]*)"', ir, re.M)}
     subs = {m.group(1): files.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = distinct !DISubprogram\([^\n]*?\bfile: (!\d+)", ir, re.M)}
-    out, at, where = {}, 0, ""
+    out, functions, now, where = {}, {}, set(), ""
     for l in ir.split("\n"):
         if l.startswith("define "):
-            m = re.search(r" !dbg (!\d+)", l); where = subs.get(m.group(1), "") if m else ""; continue
+            m = re.search(r" !dbg (!\d+)", l); where = subs.get(m.group(1), "") if m else ""
+            m = re.search(NAME + r"\(", l); now = functions.setdefault((where, m and (m.group(1) or m.group(2))), set()); continue
         if l == "}":
-            where = ""; continue
+            where, now = "", set(); continue
         if l.startswith("declare ") or "@" not in l:
             continue
         if l.startswith("@"):   # a variable: what it starts with, less the texts
@@ -249,8 +261,8 @@ def users(ir, wanted):
         for a, b in re.findall(NAME, l):
             n = unquoted((a or b).removeprefix("\\01"))
             if n in wanted:
-                out.setdefault(n, set()).add(where)
-    return out
+                out.setdefault(n, set()).add(where); now.add(n)
+    return out, functions
 
 
 def units(commands, objects, wanted):
@@ -273,7 +285,9 @@ def units(commands, objects, wanted):
         local = names_in(r"^define (?:internal|private)\b[^@\n]*" + NAME + r"\(", ir)
         deps = [w for w in make_words(run(plain(args) + ["-M"], cwd).decode("utf-8", "surrogateescape")) if not w.endswith(":")]
         real = lambda f: os.path.realpath(os.path.join(cwd, f))
-        out.append(Unit(real(src), made, got, local, {n: {f and real(f) for f in fs} for n, fs in users(ir, wanted).items()}, {real(f) for f in deps}))
+        uses, functions = users(ir, wanted)
+        out.append(Unit(real(src), made, got, local, {n: {f and real(f) for f in fs} for n, fs in uses.items()}, {real(f) for f in deps},
+                        {(f and real(f), g): ns for (f, g), ns in functions.items()}))
     if not out or not any(u.defines for u in out):
         raise Failed("no source of the link could be read for the functions it defines")
     return out
@@ -294,16 +308,16 @@ class Owner:
 
 
 def spelled(path, wanted):
-    """(the wanted names that a C or C++ file uses, or may use; [(a pattern, its text)] of the words that its
-    macros put together with ##, a parameter standing for anything). A name
+    """(the wanted names that a C or C++ file uses, or may use, in its code; those in its macros and conditions; [(a pattern,
+    its text)] of the words that its macros put together with ##, a parameter standing for anything). A name
     that stands only where a function is declared, at the file's own level or in a namespace or an extern block, is not used."""
     with open(path, encoding="utf-8", errors="replace") as f:
         text, _ = c_code(f.read())
     text = re.sub(r"'(?:\\.|[^'\\\n])+'", "0", re.sub(r'"(?:\\.|[^"\\\n])*"', '""', re.sub(r"(?<=[0-9a-fA-F])'(?=[0-9a-fA-F])", "", text)))
-    used, pasted, plain_ = set(), [], []
+    used, macros, pasted, plain_ = set(), set(), [], []
     for l in text.split("\n"):
         if l.lstrip().startswith("#"):   # a macro's body, a condition: any name there may be a use
-            used |= set(re.findall(r"[A-Za-z_]\w*", l)) & wanted
+            macros |= set(re.findall(r"[A-Za-z_]\w*", l)) & wanted
             m = re.match(r"\s*#\s*define\s+\w+\(([^)]*)\)", l); of = set(re.findall(r"\w+", m.group(1))) | {"__VA_ARGS__"} if m else set()
             for c in re.findall(r"\w+(?:\s*##\s*\w+)+", l):
                 pasted.append(("".join(".*" if x in of else re.escape(x) for x in re.split(r"\s*##\s*", c)), c))
@@ -323,7 +337,7 @@ def spelled(path, wanted):
             if w in wanted and (code or parens or not before or "=" in before or "return" in before or words[k + 1:k + 2] != ["("]):
                 used.add(w)
             parens = max(0, parens + (w == "(") - (w == ")")); before.append(w)
-    return used, pasted
+    return used, macros, pasted
 
 
 def callers(a, us, wanted):
@@ -342,11 +356,25 @@ def callers(a, us, wanted):
                                  "the oracle would serve the implementation's call too")
     if not objects:
         raise Failed("no source of the binding was found among those of the link")
-    said, paste = {}, []
-    for f in sorted({f for u in us if own.of(u.source) == "binding" for f in u.files if own.of(f) == "binding"}):
-        names_, pasted = spelled(f, wanted)
-        for n in names_:
+    said, paste, ours, many = {}, [], [u for u in us if own.of(u.source) == "binding"], {}
+    for u in ours:
+        for (f, g), ns in u.functions.items():
+            if f and own.of(f) == "binding" and g not in u.local:
+                many.setdefault((f, g), []).append((ns, u.source))
+    for (f, g), xs in sorted(many.items()):   # one function, compiled in several sources
+        ns, src = xs[0]
+        for other, src2 in xs[1:]:
+            for n in sorted(ns ^ other):
+                found.append(f"{n}, an exported name of the oracle, is used by a function of {f} as {src if n in ns else src2} compiles it, and "
+                             f"not as {src2 if n in ns else src} does: a macro, an asm label or a pragma may redirect the call there")
+    for f in sorted({f for u in ours for f in u.files if own.of(f) == "binding"}):
+        code, macros, pasted = spelled(f, wanted); with_ = [u for u in ours if f in u.files]
+        for n in code | macros:
             said.setdefault(n, f)
+        for n in sorted(code & used):   # used somewhere: here too? A file with no function of its own (a list, included in one) has its user's
+            if not any({f, ""} & u.uses.get(n, set()) or n in u.uses and not any(f == f2 for f2, _ in u.functions) for u in with_):
+                found.append(f"{n}, an exported name of the oracle, is used in {f}, but not by what that file compiles to: a macro, an asm label "
+                             "or a pragma may redirect the call there (if nothing calls the code that uses it, remove that code)")
         paste += [(p, c, f) for p, c in pasted if not inside(f, [os.path.dirname(os.path.realpath(__file__))])]   # not the template's
     for n in sorted(wanted - used):
         if n in said:
