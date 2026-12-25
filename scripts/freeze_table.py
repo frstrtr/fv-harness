@@ -29,6 +29,9 @@ opened all that the runner had opened before.
 
 Left out: the digest that formal_task.py takes over all files of the harness at AUDIT, COUPLE and CLOSE. It opens every file, and
 the result of a control does not depend on what is in them. It is known by its order, that of DEPLOYED_MANIFEST.sha256.
+So are the texts (README.md, CHANGELOG.md, THIRD-PARTY.md, docs/*.md) and the evidence directories, which are written after the
+runs: the scripts that copy the whole tree open them, and no control asks what is in them. pretag_check.sh, which does, runs on
+the release commit itself. The table names those that have changed.
 Not seen: a test whether a file exists, and anything outside the harness (toolchains; they are pinned)."""
 import collections
 import ctypes
@@ -44,6 +47,7 @@ import time
 CDIR = "tests/harness_fv_controls/"
 RECORD = CDIR + "evidence/last-runs.txt"
 VERDICT = re.compile(r"^\s*(c\d+[a-z]*_\w+)\s+(OK|WRONG|ERROR|SKIP|SKIPPED|PART)\b")
+TEXT = re.compile(r"(^|/)(README|CHANGELOG|THIRD-PARTY)\.md$|^docs/[^/]+\.md$|^tests/([^/]+/)*evidence/")
 CODE = ("config", "fuzz", "prover", "scripts")   # formal_task.py HARNESS_CODE: listed after the digest
 CLOSE_WRITE, OPEN, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x100, 0x4000, 0x40000000
 
@@ -262,13 +266,13 @@ def record(commit, notes):
     return show(runs)
 
 
-def reasons(script, run, diff):
+def reasons(run, diff):
     """What has changed among the files of a run. DIFF: file -> the letter of git diff --name-status."""
     out = []
     for f, how in sorted(diff.items()):
         up = f.rpartition("/")[0] + "/"
-        if script == "c153_pretag_check.sh" and (f.endswith(".md") or "/evidence/" in f):
-            continue   # it runs pretag_check.sh on a copy of the tree; that check itself is made on the release commit
+        if TEXT.search(f):
+            continue
         if f in run[2]:
             out.append(f)
         elif how in "AD" and up in run[2]:
@@ -291,16 +295,19 @@ def table(rev):
             if c not in diffs:
                 z = git("diff", "--name-status", "--no-renames", "-z", commit_of(c), head).split("\0")
                 diffs[c] = dict(zip(z[1::2], z[0::2]))
-            why = reasons(s, runs[s], diffs[c]) if s in scripts or s.endswith("rehearsal.sh") else []
+            why = reasons(runs[s], diffs[c]) if s in scripts or s.endswith("rehearsal.sh") else []
         again += bool(why)
         print(f"{'AGAIN' if why else 'ok   '} {s}" + (f": last whole run on {runs[s][0][:7]}, {len(runs[s][1])} control(s)" if s in runs else ""))
         for w in why[:12]:
             print(f"        {w}")
         if len(why) > 12:
             print(f"        and {len(why) - 12} more")
+    texts = sorted({f for d in diffs.values() for f in d if TEXT.search(f)})
+    if texts:
+        print(f"left out: {len(texts)} text or evidence file(s) changed: {' '.join(texts[:8])}{' ...' if len(texts) > 8 else ''}")
     opened = set().union(*(r[2] for r in runs.values()))
     for f in sorted({f for d in diffs.values() for f in d} - opened):
-        if not f.endswith(".md") and "/evidence/" not in f and f.rpartition("/")[0] + "/" not in opened:
+        if not TEXT.search(f) and f.rpartition("/")[0] + "/" not in opened:
             print(f"note  {f} has changed, and no run in the record opened it")
     print(f"freeze table: {len(scripts | set(runs))} scripts, {again} to run again")
     return 1 if again else 0

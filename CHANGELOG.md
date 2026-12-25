@@ -43,7 +43,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - Python: a campaign ran a compiled file in the implementation's `__pycache__` in the place of the source beside it, if that file
   says that it need not be checked, or if it names the source's time and size, as Python itself does. Then a PASS was about the
   compiled file, which `source_digests` in fuzz.json lists, and not about the source. The campaign reads the sources alone now,
-  its own drivers' included (control c183). An extension module (`.so`) of the implementation still runs, as Python has it.
+  its own drivers' included (control c183). Every release with the Python lane has the fault: seen by a run in v0.2.0, v0.2.1,
+  v0.3.0, v0.3.5, v0.4.0, v0.4.4 and v0.4.5. There, delete every `__pycache__` in the implementation before a campaign. An extension module (`.so`) of the implementation still runs, as Python has it.
 - A PASS of a campaign without labels, or without a complete retention pass, ended like any other. The last line of its log
   says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
   c108 (g)).
