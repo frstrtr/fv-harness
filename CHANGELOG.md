@@ -91,7 +91,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   `Unit` parameter), another Rust toolchain than the pinned one, or a compiled Python module that has its source's place. The
   message says what to change.
 - A binding of several files can be refused without a redirect: for an inline function that uses an export and that nothing calls
-  (remove it), and for a variable, a field or a function of its own that has an export's name in one of the files (rename the export).
+  (remove it), and for a variable, a field or a function of its own that has an export's name in one of the files (rename the export);
+  and for a header with a function of its own that has an export's name only as a default argument, a constant, a template argument or
+  a member's initial value (write the call in the source).
 - CLOSE asks for a reason if a C, C++ or Go target links a library of the project that no compile command of this build
   made, also one that a custom command of the build made.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.

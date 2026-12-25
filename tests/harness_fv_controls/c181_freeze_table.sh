@@ -19,13 +19,15 @@
 #       empty file, which tar does not open;
 #   (o) a file in a new directory, at any depth below one that c905 listed, and one gone with its directory: c905;
 #   (p) a script that ended before its last control, and one with a WRONG and an OK line for the same control: in no record;
+#   (s) the events of the digest, given to the parser by hand: with the two listings of the top directory joined into one event, as
+#       inotify may do, and on a deployment without config/hosts.env, the digest is left out; without one file or one listing it is not;
 #   (q) a changed file that no run opened has a note although c905 listed its directory, and so do the scripts that no record
 #       has; pretag_check.sh prints the notes when nothing has to run again.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
 # run into the same file ignored (i); lists of directories ignored (c); a control's verdict ignored (g); the commit of the notes
 # ignored (h); the texts counted (a) (j); every .md file left out (k); the
 # parts asked for themselves (a) (l); what a pass that did not come to its end took is not given back (m) (n); a pass not bound
-# to its script (m) (n); a pass at its end without the directories (m) (n); a new directory asked for itself alone (o); the last verdict
+# to its script (m) (n); a pass at its end without the directories (m) (n); a new directory asked for itself alone (o); the listings of the top directory counted, or config/hosts.env always wanted (s); the last verdict
 # of a control kept, or the record before not asked (p); no note for a file whose directory was listed (q); an empty file (r). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -111,6 +113,28 @@ echo 2 > "$G/toy/unread"; t n 1 "c903_t.sh c904_m.sh"
 mkdir -p "$G/toy/new/deep"; echo 1 > "$G/toy/new/deep/x"; t o 1 "c903_t.sh c905_l.sh"; rm -r "$G/toy/gone"; t o2 1 "c903_t.sh c904_m.sh c905_l.sh"
 echo 2 > "$G/toy/empty"; t r 1 "c903_t.sh c904_m.sh c905_l.sh"
 run stop C181_STOP=1; ft record "$C" "$W/stop.json" > "$W/stop.txt" 2> "$W/stop.err"; { grep -q 'c906_f no line' "$W/stop.err" && ! grep -q ' c906_e.sh ' "$W/stop.txt"; } || why+="(p) a script that ended early is in the record: $(tail -1 "$W/stop.err"); "
+# (s) h-one is a deployment of the first suite
+s=$(cd "$W/h-one" && python3 -I -B - "$W" <<'P' 2>&1
+import os, sys
+sys.path.insert(0, "scripts")
+import freeze_table as f
+root = os.getcwd()
+def reads(k, top=2, less=None):
+    out = f"{sys.argv[1]}/s-{k}"; os.mkdir(out); n = f.Notes(root, "run_controls.sh", out); wd = {rel: w for w, (kind, rel) in n.wd.items() if kind == "in"}
+    def opened(rel):   # as inotify tells it: a directory by its parent's watch, the top one by its own
+        d, _, name = rel.rstrip("/").rpartition("/"); n.event(wd[d + "/" if d else ""], f.OPEN | (f.ISDIR if rel.endswith("/") or not rel else 0), name)
+    env = ["config/hosts.env"] if os.path.isfile("config/hosts.env") else []; once = sorted(set(n.dirs) - {""})
+    code = [d for d in once if d.split("/")[0] in f.CODE]
+    for rel in ["DEPLOYED_MANIFEST.sha256", *n.order, *[""] * top, *once, *once, *code, *env, *env]:
+        if rel != less:
+            opened(rel)
+    n.give_back(n.passes); return len(n.units["run_controls.sh"]["reads"])
+got = [reads("two"), reads("one", 1), reads("file", 1, "toy/b"), reads("dir", 1, "toy/dir/")]
+os.unlink("config/hosts.env"); got += [reads("none", 1), reads("none2"), reads("nonefile", 1, "toy/b"), reads("nonedir", 1, "toy/dir/")]
+own = got[0]; print(" ".join("out" if x == own else "in" for x in got), own)
+P
+)
+[ "$s" = "out out in in out out in in 1" ] || why+="(s) the digest's events: [$(tail -c 200 <<< "$s")], want [out out in in out out in in 1]; "
 if [ -z "$why" ]; then
-  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) texts and evidence: 0, named; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file"
+  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) texts and evidence: 0, named; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file; (s) the digest with its two listings of the top joined, and without a hosts.env: left out, without a file or a listing: counted"
 else echo "c181_freeze_table WRONG $why"; exit 1; fi

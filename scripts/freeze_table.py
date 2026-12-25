@@ -68,12 +68,13 @@ class Digest:
     list of every directory, twice (rglob, for files that are not listed), that of each code directory, config/hosts.env last.
     A copy of the harness can begin like one: what a pass that did not come to its end took is given back to the script."""
 
-    def __init__(self, order, dirs, script):
+    def __init__(self, order, dirs, script, sites):   # sites: how often it opens config/hosts.env, 0 if there is none
         self.order, self.dirs, self.pos, self.site, self.at = order, collections.Counter(dirs), 0, 0, time.monotonic()
-        self.script, self.took = script, set()
+        self.script, self.took, self.sites = script, set(), sites
 
     def done(self):
-        return self.site == 2 and not self.dirs
+        # "": the top directory, listed twice in a row; inotify joins two equal events if the first is not read yet
+        return self.pos == len(self.order) and self.site == self.sites and not set(self.dirs) - {""}
 
     def live(self):
         return not self.done() and time.monotonic() - self.at < 20
@@ -138,6 +139,9 @@ class Notes:
             top = self.stack[-1][1]
             self.units[script]["reads"] |= self.units[top]["reads"].union(*(p.took for p in self.passes if p.script == top and not p.done()))
 
+    def sites(self):
+        return 2 if os.path.isfile(os.path.join(self.root, "config/hosts.env")) else 0
+
     def give_back(self, passes):
         for p in passes:
             if not p.done():
@@ -165,7 +169,7 @@ class Notes:
             rel = d + name + ("/" if mask & ISDIR and name else "")
             if rel == "DEPLOYED_MANIFEST.sha256":
                 self.give_back(p for p in self.passes if not p.live())
-                self.passes = [p for p in self.passes if p.live()] + [Digest(self.order, self.dirs, self.stack[-1][1])]
+                self.passes = [p for p in self.passes if p.live()] + [Digest(self.order, self.dirs, self.stack[-1][1], self.sites())]
             elif not any(p.takes(rel, self.stack[-1][1]) for p in self.passes):
                 if rel in self.known or rel.endswith("/") or not rel:
                     self.units[self.stack[-1][1]]["reads"].add(rel or "/")
