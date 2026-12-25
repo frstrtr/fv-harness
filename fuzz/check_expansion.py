@@ -196,35 +196,60 @@ def own_lines(text, cwd, main, own, vendored):
 
 
 def make_words(text):
-    """The words of a Makefile rule as a depfile writes them: a backslash before a line end joins the lines, before a
-    space, a # or a backslash keeps it in the word; $$ is $."""
+    """The words of a Makefile rule as clang and lld write them: a backslash before a line end joins the lines; a space in a
+    word has a backslash before it, and each backslash that stood before the space is doubled; a # has one more backslash
+    before it; any other backslash is itself; $$ is $."""
     words, cur, i, text = [], "", 0, text.replace("\\\r\n", " ").replace("\\\n", " ")
     while i < len(text):
-        c = text[i]
-        if c == "\\" and i + 1 < len(text) and text[i + 1] in " #\\":
-            cur += text[i + 1]; i += 2; continue
-        if c == "$" and text[i + 1:i + 2] == "$":
-            cur += "$"; i += 2; continue
-        if c.isspace():
+        k = i
+        while text[k:k + 1] == "\\":
+            k += 1
+        n, c = k - i, text[k:k + 1]
+        if c == " " and n % 2:
+            cur += "\\" * (n // 2) + " "; i = k + 1; continue
+        if c == "#" and n:
+            cur += "\\" * (n - 1) + "#"; i = k + 1; continue
+        cur += "\\" * n
+        if c == "$" and text[k + 1:k + 2] == "$":
+            cur += "$"; i = k + 2; continue
+        if c.isspace() or not c:
             if cur:
                 words.append(cur)
             cur = ""
         else:
             cur += c
-        i += 1
+        i = k + 1
     return words + ([cur] if cur else [])
 
 
 def depfile_paths(path, cwd):
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
-        words = make_words(f.read())
-    return {os.path.realpath(os.path.join(cwd, w)) for w in words if not w.endswith(":")}
+        return depfile_files(f.read(), cwd)
+
+
+def depfile_files(text, cwd):
+    """The files that clang's Makefile rule names. clang and lld write a backslash in a path as "/": such a list names another
+    file, or none."""
+    out = {os.path.realpath(os.path.join(cwd, w)) for w in make_words(text) if not w.endswith(":")}
+    for p in sorted(out):
+        if not os.path.exists(p):
+            raise Failed(f"clang lists {p}, which is not there (a backslash in the path? clang writes it as /)")
+    return out
+
+
+def no_backslash(dirs):
+    """No file of the project has a backslash in its path: the compiler's and lld's lists would name another one."""
+    for top in dirs:
+        for d, ds, fs in os.walk(top):
+            for x in ds + fs:
+                if "\\" in x:
+                    raise Failed(f"{os.path.join(d, x)}: a name with a backslash, which the lists of the compiler and the linker write as /; rename it")
 
 
 def link_paths(path, cwd):
     """The inputs in a linker's --dependency-file, one a line: first the rule's, each with two spaces before it (GNU ld) or
-    one (lld) and " \\" behind all but the last, then each again as "PATH:". GNU ld writes a space in a path as it is, lld with
-    a backslash before it; which one it was, the file that exists says."""
+    one (lld) and " \\" behind all but the last, then each again as "PATH:". GNU ld writes a path as it is, lld as clang does (make_words);
+    the spaces before the first say which linker it was."""
     with open(path, encoding="utf-8", errors="surrogateescape") as f:
         lines = f.read().split("\n")
     i, listed = 0, []
@@ -234,11 +259,10 @@ def link_paths(path, cwd):
         listed.append(m.group(1) if m else "")
     if not listed or "" in listed or {l for l in lines[i + 1:] if l} != {p + ":" for p in listed}:
         raise Failed("the linker's list of its inputs has a form that this cannot read")
-    out = set()
-    for p in listed:
-        plain_ = re.sub(r"\\([ #\\])", r"\1", p).replace("$$", "$")
-        out.add(os.path.realpath(os.path.join(cwd, p if os.path.exists(os.path.join(cwd, p)) else plain_)))
-    return out
+    gnu = lines[1].startswith("  ")
+    if any(l.startswith("  ") != gnu for l in lines[1:len(listed) + 1]):
+        raise Failed("the linker's list of its inputs has a form that this cannot read")
+    return {os.path.realpath(os.path.join(cwd, p if gnu else " ".join(make_words(p)))) for p in listed}
 
 
 def archive_members(path):
@@ -299,6 +323,8 @@ def all_read_because(a, own, made):
                 if (digest is None and name not in made) or (digest is not None and digest not in made_sums):
                     return f"{rel(p)}: member {os.path.basename(name)} was made by no kept compile command"
             continue
+        if not os.path.exists(p):
+            return f"{rel(p)}: an input of the link that is not there any more"
         return f"{rel(p)}: an input of the link that no kept compile command made"
     return ""
 
@@ -313,6 +339,7 @@ def c_mode(a):
     found, seen, lines, read, made, sources = [], 0, 0, set(), set(), set()
     if a.read_out and not (a.build and a.cmake_list):
         raise Failed("--read-out needs --build and --cmake-list")
+    no_backslash([*own, *([a.build] if a.build else [])])
     tmp = tempfile.mkdtemp(prefix="read-", dir=os.path.dirname(os.path.abspath(a.read_out))) if a.read_out else None
     shims = tempfile.mkdtemp(prefix="shim-")   # the jail's own /tmp: the kept lists lie in a directory it cannot write
     try:

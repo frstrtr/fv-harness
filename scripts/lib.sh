@@ -90,7 +90,7 @@ cargo_home_binds() { local rh="$1" ch="$2" f c r b u g; CARGO_BINDS=()
 # sbx [--rw DIR] [--ro PATH] [--chdir DIR] [--env NAME VALUE] [--share-net] -- CMD ARGS...
 # Unprivileged bwrap jail: whole filesystem read-only, home/tmp masked, no network, no
 # namespaces shared, the Lean toolchain bound back read-only. Only --rw paths are writable.
-# /run and /var are masked as well (as Lake's own sandbox does): a read-only bind does not stop connect() on
+# /run and /var are masked as well (as Lake's own sandbox does, after its workspace step): a read-only bind does not stop connect() on
 # a Unix socket, and the host's sockets there (a container daemon's among them) are no business of the jail.
 # With --share-net the resolver file /etc/resolv.conf points to, when it lies under /run, is bound back alone.
 # Always runs at the CPU and priority caps.

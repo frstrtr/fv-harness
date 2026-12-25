@@ -711,7 +711,7 @@ fi
 # Never an earlier run's copy (its .lake could hold archives built while the copy was writable to that run's project).
 rm -rf -- "${RUN:?}/oracle_project" && [ ! -e "$RUN/oracle_project" ] || verdict 3 ERROR "cannot remove the previous run's $RUN/oracle_project"
 mkdir -p "$RUN/oracle_project"
-(cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents -t "$RUN/oracle_project")
+(cd "$proj" && cut -d' ' -f3- "$lockc" | tr '\n' '\0' | xargs -0 cp --parents --no-preserve=mode -t "$RUN/oracle_project")   # a read-only project's directories stay writable here
 (cd "$RUN/oracle_project" && sha256sum --check --quiet --strict "$lockc") >> "$LOG" 2>&1 \
   || verdict 2 BLOCKED "the oracle copy differs from the lock it was checked against; oracle not built"
 # The oracle, built by the harness from the checked copy before any step of the project runs (control c175 (ab)): every
@@ -965,8 +965,14 @@ oracle_archive_args() { local k; OARGS=(); for k in $(jq -r 'keys[]' <<< "$ORACL
 # No C name of the oracle is also one of anything else in the binary (fuzz/check_names.py; control c180): one function would
 # serve both calls, and the campaign would compare it with itself. Before any input runs; fuzz.json records it (c_names).
 CNAMES_JSON=null
-names_shared() {
-  verdict 3 ERROR "C name check: one function could serve the oracle's calls and the implementation's: $1 Rename the spec's export (a prefix of its own, such as fv_), or link the library that the implementation needs (docs/LANGUAGES.md, \"No C name on both sides\")"
+names_shared() { # names_shared FINDINGS: what to do depends on what was found; a finding of the binding's own files says it itself
+  local fix=""
+  [[ "$1" != "the check failed: "* ]] || verdict 3 ERROR "C name check failed: ${1#the check failed: }"
+  [[ "$1" != *"the link line has "* ]] || fix+=" Take that option out of the project's link line."
+  [[ "$1" != *" is defined by the oracle"* && "$1" != *"met a definition of"* && "$1" != *", is defined in what "* ]] || fix+=" Rename the spec's export (a prefix of its own, such as fv_)."
+  [[ "$1" != *", which is not the binding's: "* && "$1" != *" is declared as an external function in "* ]] \
+    || fix+=" Only the binding may call the oracle: if the implementation means a function of its own, link the library that has it, and if that library has the spec's name, rename the spec's export (a prefix of its own, such as fv_)."
+  verdict 3 ERROR "C name check: one function could serve the oracle's calls and the implementation's: $1$fix See docs/LANGUAGES.md, \"No C name on both sides\""
 }
 names_apart() {
   local a=() out rc
@@ -1259,6 +1265,10 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     [[ "$rtc" == /* ]] && [ -x "$rtc/bin/rustc" ] && [ -x "$rtc/bin/cargo" ] || verdict 3 ERROR "no Rust toolchain under $rh/rustup: rustc --print sysroot gives [$rtc]"
     RENV=(RUSTUP_HOME="$rh/rustup" CARGO_HOME="$rh/cargo" RUSTUP_TOOLCHAIN="$rtc" RUSTC="$rtc/bin/rustc" RUSTC_WRAPPER= RUSTC_WORKSPACE_WRAPPER=
           CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=cc)
+    for w in rustc cargo; do   # the pinned release (config/pins.env)
+      v="FV_${w^^}_VERSION"; got=$(cd / && offjail_args && bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env "${RENV[@]}" "$rtc/bin/$w" --version 2>> "$LOG")
+      [ -n "${!v:-}" ] && [ "$got" = "${!v}" ] || verdict 3 ERROR "the Rust toolchain $rtc is not the pinned one: its $w says [${got:0:120}], pinned [${!v:-nothing}] (config/pins.env, docs/LANGUAGES.md)"
+    done
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS [NAME=VALUE for cargo]
       (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env "${RENV[@]}" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
          FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
@@ -2182,7 +2192,7 @@ if [ -n "$remote" ]; then
   if newer "$need_g" "${!gv:-}" || newer "$need_x" "${!xv:-}"; then
     verdict 2 BLOCKED "the bundle needs glibc ${need_g:-none} / GLIBCXX ${need_x:-none}, worker ${rname:-local} provides ${!gv:-?} / ${!xv:-?} (build with the pinned sysroot: FV_BUILD_SYSROOT)"
   fi
-  (cd "$BD" && find . -type f ! -name MANIFEST.sha256 -printf '%P\n' | LC_ALL=C sort | xargs sha256sum > MANIFEST.sha256)
+  (cd "$BD" && find . -type f ! -name MANIFEST.sha256 -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum -- > MANIFEST.sha256)
   built_sha=$(sha256sum < "$BD/MANIFEST.sha256" | cut -d' ' -f1)
   tar -cf "$RUN/bundle.tar" -C "$RUN" bundle
   [ -z "$bundle_out" ] || cp "$RUN/bundle.tar" "$bundle_out"

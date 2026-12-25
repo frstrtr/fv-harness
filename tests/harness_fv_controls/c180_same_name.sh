@@ -34,7 +34,8 @@
 #   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
 #   (ac) a binding of several files: a macro of the implementation takes the call in one of them, or in one of two sources that compile a
 #   function of the binding's header: refused, and five honest forms pass; (ad) a binding that calls no export: refused; (ae) a
-#   library that the loader lists by a relative path or with a line break: exit 2.
+#   library that the loader lists by a relative path or with a line break: exit 2; (af) paths with a space, # or $ are read
+#   from clang's, GNU ld's and lld's lists as they are, a backslash is refused. Each refusal's message says what to do about that finding, and no more.
 # The bridges' check alone (fv_oracle_own.h, Java/Kotlin and JavaScript): (p) the oracle's own function; a second definition
 #   in the global scope and a function of a library that the oracle needs: refused.
 # All but (h) change the binding or are followed by its check (c174), so they run on the unpinned spec (lib_unpinned.sh).
@@ -71,7 +72,12 @@ said() { jq -r '"\(.verdict) [\(.detail | .[0:200])]"' "$j" 2>/dev/null || tail 
 refused() { # refused KEY TEXT : TEXT in the check's findings
   [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: "))' "$j" > /dev/null 2>&1 \
       && sed -n '/^C name check (exit 1):$/,$p' "$W/$1/fuzz.log" | grep -F -- "$2" > /dev/null && [ ! -s "$W/$1/campaign.log" ]; } \
-    || r+="($1) exit $rc, $(said "$1"), want ERROR with [$2]; "; }
+    || r+="($1) exit $rc, $(said "$1"), want ERROR with [$2]; "
+  [ $rc = out ] || fixed "$1"; }
+fixed() { # fixed KEY : the message says what to do about this finding, and no more
+  local want="" x got; case "$1" in a|b|c|d|l) want=" Rename the spec's export" ;; f) want=" Take that option out" ;; e) want=$' Rename the spec\'s export\n Take that option out' ;; r|s|w) want=" Only the binding may call" ;; esac
+  got=$(jq -r .detail "$j" 2>/dev/null | grep -oE " (Rename the spec's export|Take that option out|Only the binding may call)" | LC_ALL=C sort -u)
+  [ "$got" = "$want" ] || r+="($1) the message's advice is [$got], want [$want]; "; }
 passed() { [ $rc = out ] || { [ $rc -eq 0 ] && [ "$(jq -r .verdict "$j" 2>/dev/null)" = PASS ]; } || r+="($1) exit $rc, $(said "$1"), want PASS; "; }
 
 # The implementation's three C functions with the drift, each with the words $1 before it, under names that begin with $2.
@@ -159,13 +165,13 @@ if [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ]; then
   mkdir "$W/l-impl"; { cat "$RS/impl-drift/lib.rs"; echo 'mod c180 { use super::{step, State};'
     for f in pos open last; do echo "#[no_mangle] pub extern \"C\" fn fv_risk_$f(limit: u64, pos: u64, open: u64, op: u64, q: u64) -> u64 { step(State { limit, pos, open, last: 0 }, op, q).$f }"; done; echo '}'; } > "$W/l-impl/lib.rs"
   run l rust "$W/l-impl" "$RS/fuzz"
-  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/l/campaign.log" ]; } || r+="(l) exit $rc, $(said l), want ERROR; "
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_"))' "$j" > /dev/null 2>&1 && [ ! -s "$W/l/campaign.log" ]; } || r+="(l) exit $rc, $(said l), want ERROR; "; [ $rc = out ] || fixed l
   run l rust "$RS/impl" "$RS/fuzz"; passed l   # honest, in the --out of the refused run
   mkdir "$W/w-impl"; { sed 's|^pub fn step(|fn stepped(|' "$RS/impl/lib.rs"; echo 'extern "C" { fn fv_risk_pos(limit: u64, pos: u64, open: u64, op: u64, q: u64) -> u64; }'
     echo 'pub fn step(s: State, op: u64, q: u64) -> State { State { pos: unsafe { fv_risk_pos(s.limit, s.pos, s.open, op, q) }, ..stepped(s, op, q) } }'; } > "$W/w-impl/lib.rs"
   A=$'ab (1) \303\251'; run "$A" rust "$RS/impl" "$RS/fuzz"; passed "$A"   # as (aa), in --out: Rust's linker is lld, with a list of its own form
   run w rust "$W/w-impl" "$RS/fuzz"
-  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_pos, an exported name of the oracle, is declared as an external function in "))' "$j" > /dev/null 2>&1 && [ ! -s "$W/w/campaign.log" ]; } || r+="(w) exit $rc, $(said w), want ERROR; "
+  [ $rc = out ] || { [ $rc -eq 3 ] && jq -e '.verdict == "ERROR" and (.detail | startswith("C name check: ") and contains("fv_risk_pos, an exported name of the oracle, is declared as an external function in "))' "$j" > /dev/null 2>&1 && [ ! -s "$W/w/campaign.log" ]; } || r+="(w) exit $rc, $(said w), want ERROR; "; [ $rc = out ] || fixed w
   cp -r "$RS/fuzz" "$W/m-fuzz"; printf '\n[profile.release]\nlto = "fat"\n' >> "$W/m-fuzz/Cargo.toml"; run m rust "$RS/impl" "$W/m-fuzz"; passed m
   [ $rc = out ] || jq -e '.c_names | .common == 0 and .exports >= 3 and .traced >= 3 and .files_compared > 1 and .link_line_read' "$j" > /dev/null 2>&1 || r+="(m) the record's c_names: $(jq -c .c_names "$j" 2>/dev/null); "
   # the classify build too is without lto: with it, it does not link, and the campaign has no labels and no retention pass
@@ -273,8 +279,39 @@ ac ad-none 1 "the binding calls no exported name of the oracle: there is nothing
   > "$K/loader.make" 2>&1 || r+="(ae) setup: $(tail -1 "$K/loader.make" | cut -c1-120); "
 for x in rel brk; do ck=0; (cd "$K" && k $x --oracle-archive "$K/libo.a" --link-deps "$K/$x.d" --binary "$K/$x"; exit $ck); ck=$?
   { [ $ck -eq 2 ] && grep -q "has a line that names no library by its full path" "$K/$x.out"; } || r+="(ae) $x: exit $ck [$(tail -1 "$K/$x.out" | cut -c1-120)], want 2; "; done
+# (af) the lists that clang, GNU ld and lld write, of files under directories with a space, a # or a $, are read; a backslash,
+# which clang and lld write as "/", is refused: where the list then names nothing, and beside a decoy that it would name
+at=$(python3 -I -B - "$ROOT/fuzz" "$W/af" <<'P' 2>&1
+import os, subprocess, sys
+sys.path.insert(0, sys.argv[1])
+from check_expansion import Failed, depfile_paths, link_paths, no_backslash
+w = os.path.realpath(sys.argv[2]) if not os.makedirs(sys.argv[2]) else ""; os.chdir(w)
+run = lambda *a: subprocess.run(a, check=True, stdout=subprocess.DEVNULL)
+open("m.c", "w").write("int main(void) { return 0; }\n"); run("clang", "-c", "m.c"); want = {f"{w}/m.o"}
+dirs = ["a b", "a#b", "a$b", " a", "a ", "a  b", "a:b", "a (1)"]
+for i, d in enumerate(dirs):
+    os.mkdir(d); open(f"{d}/h.h", "w").write(f"int f{i};\n"); run("clang", "-xc", "-c", f"{d}/h.h", "-o", f"{d}/x.o"); want.add(f"{w}/{d}/x.o")
+    open("u.c", "w").write('#include "h.h"\n'); run("clang", "-c", "u.c", "-I", d, "-MD", "-MF", "u.d", "-o", "u.o")
+    got = depfile_paths("u.d", w)
+    if got != {f"{w}/u.c", f"{w}/{d}/h.h"}: print("clang", repr(d), sorted(got))
+for ld in ("bfd", "lld"):
+    run("clang", f"-fuse-ld={ld}", "m.o", *(f"{d}/x.o" for d in dirs), "-Wl,--dependency-file=l.d", "-o", "bin")
+    got = {p for p in link_paths("l.d", w) if p.startswith(w + "/")}
+    if got != want: print(ld, "missed", sorted(want - got), "made up", sorted(got - want))
+os.makedirs("s/a\\b"); open("s/a\\b/h.h", "w").write("int g;\n"); run("clang", "-c", "u.c", "-I", "s/a\\b", "-MD", "-MF", "u.d", "-o", "u.o")
+def refused(what, f, *a):
+    try: f(*a); print(what, "is not refused")
+    except Failed as e:
+        if "backslash" not in str(e): print(what, "is refused with", e)
+refused("a list with a file that is not there", depfile_paths, "u.d", w)
+os.makedirs("s/a/b"); open("s/a/b/h.h", "w").write("int h;\n")
+if depfile_paths("u.d", w) != {f"{w}/u.c", f"{w}/s/a/b/h.h"}: print("setup: clang names no decoy")
+refused("a directory with a backslash", no_backslash, ["s"]); no_backslash(["a b"])
+P
+)
+[ -z "$at" ] || r+="(af) lists read wrongly: $(tr '\n' ' ' <<< "$at" | cut -c1-400); "
 
 if [ -z "$r" ] && [ -n "${C180_ONLY:-}" ]; then echo "c180_same_name PART only the campaigns $C180_ONLY ran, and the checks alone (no verdict)"; exit 1
 elif [ -z "$r" ]; then
-  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (aa) paths with a space, parentheses and a letter outside ASCII, (ab) also in Rust, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, with its labels and retention pass, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls or an exported constant open is refused; (ac) a redirect in one file of the binding, or in one of two sources that compile a function of its header, is refused, five honest forms pass; (ad) a binding that calls no export is refused; (ae) a line of the loader's list that names no full path is exit 2 ($n campaigns${without:+, WITHOUT$without})"
+  echo "c180_same_name OK one C function that would serve the oracle's calls and the implementation's is ERROR before any input: both define the name: (a) an inline function in a header, seen only in the compiler's unoptimised output, (b) a weak one, (c) a static library, (d) a shared library, (e) -z muldefs, (f) --wrap, (g) an export of a Go package (the link fails), (l) #[no_mangle] functions in Rust, (o) a library that Python opened for the whole process; one defines it: (q) a header that redirects the binding's calls by a macro, an asm label and a pragma, (y) also where a macro makes the names, the implementation's calls served by the oracle in (r) a library, (s) a header, (w) a Rust extern block; PASS: (z) names made by a macro, (u) a binding that declares three exports and calls one, (h) the same name in a C++ namespace, (i) libraries with names of their own and a static function of an export's name, (aa) paths with a space, parentheses and a letter outside ASCII, (ab) also in Rust, (l) honest code in the --out of the refused run, (m) Rust with lto on in its Cargo.toml, with its labels and retention pass, (v) a process-wide function named as an export that only the oracle calls; (j) the link line's words; (k) what cannot be read is exit 2, a library that only the loader names, and the fallback without the linker's list; (p) the bridges' check; (x) a shared oracle that leaves its own calls or an exported constant open is refused; (ac) a redirect in one file of the binding, or in one of two sources that compile a function of its header, is refused, five honest forms pass; (ad) a binding that calls no export is refused; (ae) a line of the loader's list that names no full path is exit 2; (af) odd paths are read from clang's, GNU ld's and lld's lists; each message has the advice for its finding ($n campaigns${without:+, WITHOUT$without})"
 else echo "c180_same_name WRONG ${r% } (see $W)"; exit 1; fi

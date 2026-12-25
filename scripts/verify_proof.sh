@@ -276,7 +276,7 @@ STORE="$STORE_DIR/$(sha256sum < "$LOCKC" | cut -d' ' -f1)"
   fi
   if [ ! -d "$STORE" ]; then
     mkdir -p "$STORE_DIR"; tmp=$(mktemp -d "$STORE_DIR/.new.XXXXXX")
-    (cd "$proj" && cut -d' ' -f3- "$LOCKC" | tr '\n' '\0' | xargs -0 cp --parents -t "$tmp")
+    (cd "$proj" && cut -d' ' -f3- "$LOCKC" | tr '\n' '\0' | xargs -0 cp --parents --no-preserve=mode -t "$tmp")
     # The files read-only (their content is verified at every use anyway); the directories stay as created.
     if verify_tree "$tmp"; then find "$tmp" -type f -exec chmod a-w {} +; mv -T "$tmp" "$STORE" 2>/dev/null || rm -rf "$tmp"
     else echo "the working tree's trusted files differ from the lock after the check (a writer raced the gate)"; rm -rf "$tmp"; fi

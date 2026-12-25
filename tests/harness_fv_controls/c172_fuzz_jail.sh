@@ -20,7 +20,8 @@
 #   (g) at run time, through fuzz/run_fuzz.sh itself (its own FV_JAIL_RO and FV_JAIL_RW): an implementation of the
 #       conservation fixture whose fee is off by one when its process has NoNewPrivs other than 1 or can see a file
 #       of this control's directory outside the run (a stand-in for the host's files) PASSes with local jobs and with
-#       --remote local:2 (the bundle's worker); each run's fuzz.json is PASS;
+#       --remote local:2 (the bundle's worker); each run's fuzz.json is PASS, with a read-only spec project and a corpus
+#       input whose name has a space (v0.4.5: BLOCKED for either);
 #   (h) a path in FV_JAIL_RO that does not exist: capped_off runs nothing (exit 125) and names the path;
 #   (i) the local worker's output path: with --remote local:2, an implementation that writes a file into the run's
 #       directory outside the worker's own (remote-local) and plants a symbolic link to a host file in out/, both only in
@@ -38,8 +39,8 @@
 #       without the corrected prefix test does not refuse /.
 # Red (before the fuzz jail): capped_off is `bwrap --dev-bind / / --unshare-net`: (a) lists the host's sockets, (b)
 # writes the home, /tmp and harness probes, (e) finds --dev-bind. Red (the jail without the local worker in it): (e)
-# finds the local worker run by plain `capped`, outside the jail; (g) --remote local:2 FAILs (the worker sees the
-# stand-in); (h) the missing path is left out and the command runs. Red (the local worker in the jail, its output read
+# finds the local worker run by plain `capped`, outside the jail; (g) FAILs at the corpus replay, local and
+# --remote local:2 (that jail bound all of FV_ROOT, so the implementation saw the stand-in); (h) the missing path is left out and the command runs. Red (the local worker in the jail, its output read
 # in place): (h) as above; (i) the worker writes the run's directory and the gate reads its out/ with the link in it
 # (PASS).
 # Reds in the control itself: (e4) on three copies of run_fuzz.sh whose C name check, a command over two lines, no longer
@@ -250,16 +251,19 @@ gtx=""
 if ! grep -q 'NoNewPrivs' "$W/g-impl/ledger.hpp" || ! grep -qF "$SEN" "$W/g-impl/ledger.hpp"; then
   why+="(g) the probe implementation was not made (the fixture's fee line changed?); "
 else
+  # a spec project whose directories and files are read-only, and a corpus input whose name has a space (the bundle's manifest)
+  cp -r "$ROOT/fixtures/conservation" "$W/g-lean"; rm -rf "${W:?}/g-lean/.lake"; chmod -R a-w "$W/g-lean"
   for g in local:--jobs:1 remote:--remote:local:2; do
-    tag=${g%%:*}; a=${g#*:}; d="$W/g-$tag"; mkdir -p "$d"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$d/corpus"
+    tag=${g%%:*}; a=${g#*:}; d="$W/g-$tag"; mkdir -p "$d"; cp -r "$ROOT/fixtures/conservation_cpp/fuzz/corpus" "$d/corpus"; printf c172 > "$d/corpus/a seed"
     if [ "$tag" = local ]; then ga=(--jobs 1); else ga=(--jobs 1 --remote local:2); fi
-    "$ROOT/fuzz/run_fuzz.sh" --lean-project "$ROOT/fixtures/conservation" --lock "$ROOT/locks/conservation.sha256" \
+    "$ROOT/fuzz/run_fuzz.sh" --lean-project "$W/g-lean" --lock "$ROOT/locks/conservation.sha256" \
       --cmake-dir "$ROOT/fixtures/conservation_cpp/fuzz" --target diff_transfer --corpus "$d/corpus" --no-merge --out "$d/run" \
       --runs 3000 --impl-dir "$W/g-impl" "${ga[@]}" > "$d/run_fuzz.out" 2>&1; rg=$?
     v=$(jq -r .verdict "$d/run/fuzz.json" 2>/dev/null)
     if [ $rg -eq 0 ] && [ "$v" = PASS ]; then gtx+=" $tag PASS;"
     else why+="(g) $tag: exit $rg, verdict ${v:-none} [$(jq -r '.detail // empty' "$d/run/fuzz.json" 2>/dev/null | cut -c1-160)]; "; fi
   done
+  chmod -R u+w "$W/g-lean"
 fi
 # (i) the local worker writes only its own directory; its out/ comes back through unpack_out.py, which refuses a link.
 d="$W/i-remote"; IW="$d/run/c172-i-write"; IL="$d/run/remote-local/bundle/out/c172-i-link"; mkdir -p "$d" "$W/i-impl"

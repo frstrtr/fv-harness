@@ -59,7 +59,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_expansion import Failed, inside, language_x, link_paths, make_words, plain, run   # noqa: E402
+from check_expansion import Failed, depfile_files, inside, language_x, link_paths, no_backslash, plain, run   # noqa: E402
 from check_fuzz_only import c_code, rust_code   # noqa: E402
 
 LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|initialize_|_)")
@@ -284,10 +284,10 @@ def units(commands, objects, wanted):
         ir = run(plain(args) + ["-g", "-S", "-emit-llvm", "-Xclang", "-disable-llvm-passes", "-o", "-"], cwd).decode("utf-8", "surrogateescape")
         got = names_in(r"^define\b[^@\n]*" + NAME + r"\(", ir) | names_in("^" + NAME + r" = [^\n]*?\b(?:alias|ifunc)\b", ir)
         local = names_in(r"^define (?:internal|private)\b[^@\n]*" + NAME + r"\(", ir)
-        deps = [w for w in make_words(run(plain(args) + ["-M"], cwd).decode("utf-8", "surrogateescape")) if not w.endswith(":")]
+        deps = depfile_files(run(plain(args) + ["-M"], cwd).decode("utf-8", "surrogateescape"), cwd)
         real = lambda f: os.path.realpath(os.path.join(cwd, f))
         uses, functions = users(ir, wanted)
-        out.append(Unit(real(src), made, got, local, {n: {f and real(f) for f in fs} for n, fs in uses.items()}, {real(f) for f in deps},
+        out.append(Unit(real(src), made, got, local, {n: {f and real(f) for f in fs} for n, fs in uses.items()}, deps,
                         {(f and real(f), g): ns for (f, g), ns in functions.items()}))
     if not out or not any(u.defines for u in out):
         raise Failed("no source of the link could be read for the functions it defines")
@@ -446,6 +446,7 @@ def oracle_names(archives):
 
 def compare(a):
     oracle, own = oracle_names(a.oracle_archive), {os.path.realpath(x) for x in a.oracle_archive}
+    no_backslash(d for d in (*a.binding, a.impl, a.build) if d)
     lean, binary = os.path.realpath(a.lean) + os.sep, os.path.realpath(a.binary)
     words, skipped = [], []
     if a.link_txt:   # none: a generator without one; the files are compared all the same, and the record says so
