@@ -43,7 +43,8 @@
 # in place): (h) as above; (i) the worker writes the run's directory and the gate reads its out/ with the link in it
 # (PASS).
 # Reds in the control itself: (e4) on three copies of run_fuzz.sh whose C name check, a command over two lines, no longer
-# has the jail, ends before the line that names the binary, or has a comment there.
+# has the jail, ends before the line that names the binary, or has a comment there; and with one line added that runs the binary
+# but names the jail where bash does not read it as the command's name: each is one finding.
 # Prints one line "c172_fuzz_jail OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -114,10 +115,9 @@ F="$ROOT/fuzz/run_fuzz.sh"
 # (e), in this file so that a red copy of the control carries it: one finding per line, nothing when clean.
 #   e1 no `--dev-bind`; e2 every bwrap call takes the jail's arguments (OFFJ, offjail_args, capped_off, or a wrapper's
 #   `%s` from offjail_q); e3 each generated driver wrapper (`exec bwrap %s-- `): the printf argument that fills that
-#   `%s` is "$(offjail_q)"; e4 every line that runs "$BIN", "$BIN_CLS" or a bundle's fv_worker.sh on this host does so
-#   through $CAP_BIN, $CAP_CLS or capped_off, on that line or, where a command spans lines, before it in the same command
-#   (the forms that only build, test, copy or name the file are listed; the binary lock's hash through stdin, `sha256sum < "$BIN"`, and its tests, `[ -f "$BIN" ]`, `[ ! -f "$BIN_CLS" ]`,
-#   `[ ! -L "$BIN" ]`, `[ -z "$BIN_CLS" ]`, are cut out of the line first, so any other use of "$BIN" on that line is still judged);
+#   `%s` is "$(offjail_q)"; e4 every place that names $BIN, $BIN_CLS or a bundle's fv_worker.sh on this host stands in a command
+#   that begins with $CAP_BIN, $CAP_CLS or capped_off, or in one that only tests, hashes, copies, writes or names the file
+#   (READS below), an assignment or a redirection to it; the line is read as bash reads it, with the lines it goes on from;
 #   e5 $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
 #   check, and no other line calls plain `capped` but on bwrap with the jail.
 check_e() { python3 -I -B - "$1" 2>&1 <<'PY_END'
@@ -152,30 +152,46 @@ for i, (no, l) in enumerate(code):
     if idx >= len(args) or args[idx] != '"$(offjail_q)"':
         out.append(f"(e3) {no}: the wrapper's bwrap %s is filled with {args[idx] if idx < len(args) else 'nothing'}, not \"$(offjail_q)\"")
 # e4
-NOEXEC = re.compile(r'\[ -x "\$BIN"|> "\$BIN(_CLS)?"|chmod |\bcp |objdump|for w in "\$BIN"|jwrap "\$BIN|js_wrapper "\$BIN|'
-                    r'JS_DIG\+=|JS_RW\+=|\bBIN=|--bin "\$BIN_CLS"|"\$\(offjail_q\)" "\$BIN\.inner"|"\$BIN\.inner"|'
-                    r'\[ -n "\$BIN_CLS" \]|CAP_BIN=|libleanshared\.so" "\$BIN" \$\{BIN_CLS:\+"\$BIN_CLS"\}; do$')
-RUNS = re.compile(r'"\$BIN"|"\$BIN_CLS"|fv_worker\.sh"')
-HASHTEST = re.compile(r'sha256sum < "\$BIN"|\[ (?:! )?-[fLzn] "\$BIN(?:_CLS)?" \]')   # the binary lock: reads or tests the file or its name
-CAP = re.compile(r'\$CAP_BIN |\$CAP_CLS |capped_off ')
-def jailed(no, l):
-    """A line that goes on from the lines before it (each ends in an odd number of backslashes and is no comment, which bash
-    does not continue) is judged with them: the last $CAP_BIN, $CAP_CLS or capped_off before the name, and between the two
-    nothing that ends the command, begins a comment or starts another command."""
-    if CAP.search(l): return True
+RUNS = re.compile(r'\$\{?BIN(?:_CLS)?(?![A-Za-z0-9_])|fv_worker\.sh')
+WORD = r"""(?:[^\s"'\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")"""
+LEAD = re.compile(rf'(?:(?:if|then|elif|else|while|until|do|time|!|\{{)\s+|[A-Za-z_]\w*\+?={WORD}*\s+)*')   # before a command's name
+CAP = re.compile(r'(?:\$CAP_BIN|\$CAP_CLS|capped_off)\s')
+READS = re.compile(r'(?:\[|for \w+ in|sha256sum|chmod|cp|printf|verdict|set|jwrap|js_wrapper)\s')   # they test, hash, copy, write or name the file
+def command(t):
+    """The simple command that the end of t stands in, from its first word: t is read as bash reads it (quotes, backslashes, $( )
+    and backquotes, also inside double quotes). None in a comment; "=(" in an array's list."""
+    st, i = [["", 0]], 0   # [what closes this level, where its last command starts]
+    while i < len(t):
+        c, end = t[i], st[-1][0]
+        if end == "'":
+            if c == "'": st.pop()
+        elif c == "\\": i += 1
+        elif t.startswith("$(", i): i += 1; st.append([")", i + 1])
+        elif c == "`": st.pop() if end == "`" else st.append(["`", i + 1])
+        elif end == '"':
+            if c == '"': st.pop()
+        elif c in "\"'": st.append([c, st[-1][1]])
+        elif c == "(": st.append(["=(" if t[i - 1:i] == "=" else ")", i + 1])
+        elif c == ")" and end in (")", "=("): st.pop()
+        elif c == "#" and (i == 0 or t[i - 1] in " \t;&|("): return None
+        elif c in ";|)" or c == "&" and t[i - 1:i] not in (">", "<") and t[i + 1:i + 2] != ">": st[-1][1] = i + 1
+        i += 1
+    if "=(" in (st[-1][0], st[-2][0] if len(st) > 1 and st[-1][0] in "\"'" else ""): return "=("
+    return t[st[-1][1]:].lstrip()
+def jailed(no, l, at):
+    """The code under test is named at l[at:]: its command runs in the jail or only reads, writes or names the file. A line that
+    goes on from the lines before it (each ends in an odd number of backslashes and is no comment, which bash does not
+    continue) is read with them."""
     first = no - 1
     while first > 0 and re.search(r"(?<!\\)(?:\\\\)*\\$", src[first - 1]) and not re.match(r"\s*#", src[first - 1]): first -= 1
-    if first == no - 1: return False
-    t = " ".join(x[:-1] for x in src[first:no - 1]) + " " + l[:list(RUNS.finditer(l))[-1].start()]
-    m = list(CAP.finditer(t))
-    if not m: return False
-    rest = t[m[-1].end():]
-    return "$(" not in rest and "`" not in rest and not re.search(r"[;&|()]|(?:^|\s)#", re.sub(r'"[^"]*"|\'[^\']*\'', "", rest))
+    c = command("".join(x[:-1] for x in src[first:no - 1]) + l[:at])
+    if c is None: return False
+    if c == "=(": return True
+    rest = c[LEAD.match(c).end():]
+    return bool(CAP.match(rest) or READS.match(rest) or re.search(r'>\s*"?$', c) or re.fullmatch(rf'[A-Za-z_]\w*\+?={WORD}*(?:"(?:[^"\\]|\\.)*)?', rest))
 for no, l in code:
-    if not RUNS.search(HASHTEST.sub("", l)): continue
-    if jailed(no, l): continue
     if '"$RD/bundle/fv_worker.sh"' in l: continue   # the ssh worker's command line, run on the leased host
-    if NOEXEC.search(l): continue
+    if all(jailed(no, l, m.start()) for m in RUNS.finditer(l)): continue
     out.append(f"(e4) {no}: runs the code under test outside the jail: {l.strip()[:90]}")
 # e5
 for i, (no, l) in enumerate(code):
@@ -208,6 +224,21 @@ if [ -z "$e" ]; then
   red_e e1 'capped_off python3 -I -B "$HERE/check_names.py" compare' 'python3 -I -B "$HERE/check_names.py" compare'
   red_e e3 $'--lean "$LEAN_TC" \\\n        --binary "$BIN"' $'--lean "$LEAN_TC" \\\n        # --old x \\\n        --binary "$BIN"'
   red_e e2 $'--lean "$LEAN_TC" \\\n        --binary "$BIN"' $'--lean "$LEAN_TC"; \\\n        --binary "$BIN"'
+fi
+red_l() { # red_l NAME LINES: the script with these lines added has one finding, (e4), at the last of them
+  local f="$W/red-$1.sh" x; { cat "$F"; printf '%s\n' "$2"; } > "$f"; x=$(check_e "$f")
+  [[ "$x" == "(e4) $(wc -l < "$f"): "* && "$x" != *$'\n'* ]] || why+="(red $1) [$(head -3 <<< "$x" | tr '\n' ' ' | cut -c1-240)], expected one finding (e4) at the last line; "
+}
+if [ -z "$e" ]; then
+  red_l e4 '"$BIN" -runs=0   # not through $CAP_BIN here'
+  red_l e5 $'X=capped_off \\\n  "$BIN" -runs=0'
+  red_l e6 'capped_off echo \"; "$BIN" \"'
+  red_l e7 'sh -s sha256sum < "$BIN"'
+  red_l e8 '$BIN -runs=0'
+  red_l e9 'x=$(${BIN_CLS} -runs=0)'
+  red_l e10 '[ ! -x "$BIN" ] || "$BIN" -runs=0'
+  red_l e12 'X=y "$BIN" -runs=0'
+  red_l e11 'echo "capped_off $("$BIN" -runs=0)"'
 fi
 [ -z "$e" ] || why+="(e) $(wc -l <<< "$e") finding(s): [$(head -4 <<< "$e" | tr '\n' ' ' | cut -c1-300)]; "
 # (g) the jail as run_fuzz.sh sets it up, at run time.
