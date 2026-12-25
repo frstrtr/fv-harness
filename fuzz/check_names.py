@@ -244,10 +244,12 @@ def names_in(pattern, ir):
 
 
 def users(ir, wanted):
-    """({name of wanted: the files of the functions that use it ("" for one that names none, or a variable)}, {(file, function):
+    """({name of wanted: the files of the functions and variables that use it ("" for one that names none)}, {(file, function):
     the names of wanted that it uses}), from intermediate code with debug information."""
     files = {m.group(1): os.path.join(unquoted(m.group(3)), unquoted(m.group(2))) for m in re.finditer(r'^(!\d+) = !DIFile\(filename: "([^"]*)", directory: "([^"]*)"', ir, re.M)}
     subs = {m.group(1): files.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = distinct !DISubprogram\([^\n]*?\bfile: (!\d+)", ir, re.M)}
+    of_var = {m.group(1): files.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = (?:distinct )?!DIGlobalVariable\([^\n]*?\bfile: (!\d+)", ir, re.M)}
+    variables = {m.group(1): of_var.get(m.group(2), "") for m in re.finditer(r"^(!\d+) = !DIGlobalVariableExpression\(var: (!\d+)", ir, re.M)}
     out, functions, now, where = {}, {}, set(), ""
     for l in ir.split("\n"):
         if l.startswith("define "):
@@ -257,12 +259,14 @@ def users(ir, wanted):
             where, now = "", set(); continue
         if l.startswith("declare ") or "@" not in l:
             continue
+        at = where
         if l.startswith("@"):   # a variable: what it starts with, less the texts
+            m = re.search(r", !dbg (!\d+)", l); at = variables.get(m.group(1), "") if m else ""
             l = re.sub(r'\bc"[^"]*"', "", l.partition(" = ")[2])
         for a, b in re.findall(NAME, l):
             n = unquoted((a or b).removeprefix("\\01"))
             if n in wanted:
-                out.setdefault(n, set()).add(where); now.add(n)
+                out.setdefault(n, set()).add(at); now.add(n)
     return out, functions
 
 
@@ -308,14 +312,18 @@ class Owner:
         return max(fits)[2] if fits else None
 
 
+BEFORE = {"return", "else", "do", "case", "throw", "co_return", "co_yield", "co_await", "and", "or", "not", "xor", "sizeof"}   # and no scope's name
+
+
 def spelled(path, wanted):
-    """(the wanted names that a C or C++ file uses, or may use, in its code; those in its macros and conditions; [(a pattern,
+    """(the wanted names that a C or C++ file uses, or may use, in its code; those of them that stand by themselves somewhere, not only
+    as a member's or a scope's name (x.NAME, x->NAME, SCOPE::NAME); those in its macros and conditions; [(a pattern,
     its text)] of the words that its macros put together with ##, a parameter standing for anything). A name
     that stands only where a function is declared, at the file's own level or in a namespace or an extern block, is not used."""
     with open(path, encoding="utf-8", errors="replace") as f:
         text, _ = c_code(f.read())
     text = re.sub(r"'(?:\\.|[^'\\\n])+'", "0", re.sub(r'"(?:\\.|[^"\\\n])*"', '""', re.sub(r"(?<=[0-9a-fA-F])'(?=[0-9a-fA-F])", "", text)))
-    used, macros, pasted, plain_ = set(), set(), [], []
+    used, alone, macros, pasted, plain_ = set(), set(), set(), [], []
     for l in text.split("\n"):
         if l.lstrip().startswith("#"):   # a macro's body, a condition: any name there may be a use
             macros |= set(re.findall(r"[A-Za-z_]\w*", l)) & wanted
@@ -336,9 +344,15 @@ def spelled(path, wanted):
             before = []
         else:
             if w in wanted and (code or parens or not before or "=" in before or "return" in before or words[k + 1:k + 2] != ["("]):
-                used.add(w)
+                used.add(w); p = words[max(0, k - 3):k]
+                if not (p[-1:] == ["."] or p[-2:] == ["-", ">"] or p[-2:] == [":", ":"] and re.match(r"[A-Za-z_]", "".join(p[:-2])) and p[0] not in BEFORE):
+                    alone.add(w)
             parens = max(0, parens + (w == "(") - (w == ")")); before.append(w)
-    return used, macros, pasted
+    return used, alone, macros, pasted
+
+
+# Functions that the compiler makes, or numbers, for one source at a time: their names say nothing about another source's.
+MADE = re.compile(r"__cxx_global_|_GLOBAL__|__tls_init$|.*\$_|.*\.\d+$")
 
 
 def callers(a, us, wanted):
@@ -360,7 +374,7 @@ def callers(a, us, wanted):
     said, paste, ours, many = {}, [], [u for u in us if own.of(u.source) == "binding"], {}
     for u in ours:
         for (f, g), ns in u.functions.items():
-            if f and own.of(f) == "binding" and g not in u.local:
+            if f and own.of(f) == "binding" and g and not MADE.match(g):
                 many.setdefault((f, g), []).append((ns, u.source))
     for (f, g), xs in sorted(many.items()):   # one function, compiled in several sources
         ns, src = xs[0]
@@ -369,13 +383,14 @@ def callers(a, us, wanted):
                 found.append(f"{n}, an exported name of the oracle, is used by a function of {f} as {src if n in ns else src2} compiles it, and "
                              f"not as {src2 if n in ns else src} does: a macro, an asm label or a pragma may redirect the call there")
     for f in sorted({f for u in ours for f in u.files if own.of(f) == "binding"}):
-        code, macros, pasted = spelled(f, wanted); with_ = [u for u in ours if f in u.files]
+        code, alone, macros, pasted = spelled(f, wanted); with_ = [u for u in ours if f in u.files]
         for n in code | macros:
             said.setdefault(n, f)
-        for n in sorted(code & used):   # used somewhere: here too? A file with no function of its own (a list, included in one) has its user's
+        for n in sorted(alone & used):   # used somewhere: here too? A file with no function of its own (a list, included in one) has its user's
             if not any({f, ""} & u.uses.get(n, set()) or n in u.uses and not any(f == f2 for f2, _ in u.functions) for u in with_):
                 found.append(f"{n}, an exported name of the oracle, is used in {f}, but not by what that file compiles to: a macro, an asm label "
-                             "or a pragma may redirect the call there (if nothing calls the code that uses it, remove that code)")
+                             "or a pragma may redirect the call there (if nothing calls the code that uses it, remove that code; if the file means something "
+                             "else by this name, rename the spec's export)")
         paste += [(p, c, f) for p, c in pasted if not inside(f, [os.path.dirname(os.path.realpath(__file__))])]   # not the template's
     for n in sorted(wanted - used):
         if n in said:
@@ -446,7 +461,6 @@ def oracle_names(archives):
 
 def compare(a):
     oracle, own = oracle_names(a.oracle_archive), {os.path.realpath(x) for x in a.oracle_archive}
-    no_backslash(d for d in (*a.binding, a.impl, a.build) if d)
     lean, binary = os.path.realpath(a.lean) + os.sep, os.path.realpath(a.binary)
     words, skipped = [], []
     if a.link_txt:   # none: a generator without one; the files are compared all the same, and the record says so
@@ -501,6 +515,7 @@ def compare(a):
             for n in sorted((u.defines if side.of(u.source) == "binding" else u.defines - u.local) & set(oracle)):
                 found.append(f"{n}, an exported name of the oracle, is defined in what {u.source} compiles (it or a header it includes)")
         callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
+    no_backslash(d for d in (*a.binding, a.impl, a.build) if d)   # after the lists are read
     if a.trace:
         with open(a.trace, encoding="utf-8", errors="surrogateescape") as f:
             said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\(([^()]*)\))?: (?:\w+ )?(definition of|reference to) (\S+)$", f.read(), re.M)

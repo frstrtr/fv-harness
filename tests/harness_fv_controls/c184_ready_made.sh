@@ -5,6 +5,8 @@
 #   (a) beside risk.py: ERROR that names both files and the two remedies;
 #   (b) the same, named in [python] shipped_modules of a fv.toml that is not signed: ERROR;
 #   (c) the same under the owner's signature (spec/coupling.pins): PASS, and the line behind it and fuzz.json name it as shipped;
+#   (l) risk/__init__.pyc, (m) risk/__init__.cpython-*.so in a directory beside risk.py, which run in its place: ERROR, both files named;
+#   (n) risk.pyc without a source: PASS, named; beside risk.py, which runs then, the drift is found and nothing is named: FAIL;
 #   (d) shipped_modules names a file that is not there: ERROR;  (e) a module without a source beside it: PASS, named, no word of CLOSE.
 # C++ (check_expansion.py --ready-out), libledger.a or an object, beside ledger.cpp:
 #   (f) a library in the implementation, linked by its own CMakeLists.txt; (g) an object in the fuzz directory; (h) a library that
@@ -14,7 +16,7 @@
 #   (k) the fixture as it is: PASS, ready_made is empty, no such line.
 # What CLOSE does with the record: control c108 (h). Reds: the fuzz directory before this check: (a) to (i) PASS
 # without a word; the signature not asked for: (b).
-# Without the Python toolchain (a) to (e) are left out, or WRONG if FV_REQUIRE_LANGS names python. Prints one line "c184_ready_made OK|WRONG ...".
+# Without the Python toolchain (a) to (e), (l) to (n) are left out, or WRONG if FV_REQUIRE_LANGS names python. Prints one line "c184_ready_made OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; . "$ROOT/scripts/lib.sh"; . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
 OUT="${1:?usage: c184_ready_made.sh OUTDIR}"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c184.XXXX")" && pwd); r=""; ran=""
@@ -54,13 +56,20 @@ bad() { r+="($1) exit $x, $(cut -c1-220 <<< "$v"), said [$(cut -c30-300 <<< "$sa
 has() { jq -e "$1" "$j" > /dev/null 2>&1; }
 if [ $havepy = 1 ]; then
   run a python risk diff_risk "$W/py-impl" "$PE/fuzz"
-  { [ $x = 3 ] && [[ "$v" == *"risk$suf lies beside risk.py"*"delete risk$suf"*"shipped_modules"* ]]; } || bad a "ERROR, both files and the two remedies named"
+  { [ $x = 3 ] && [[ "$v" == *"risk$suf has the place of risk.py"*"delete risk$suf"*"shipped_modules"* ]]; } || bad a "ERROR, both files and the two remedies named"
   run b python risk diff_risk "$W/py-impl" "$W/py-fuzz"; { [ $x = 3 ] && [[ "$v" == *"fv.toml is not signed with the spec"* ]]; } || bad b "ERROR, not signed"
   run c python signed diff_risk "$W/py-impl" "$W/py-fuzz"
   { [ $x = 0 ] && has '.binding_signature.state == "signed" and (.ready_made | length == 1 and .[0].kind == "shipped module" and .[0].in_place_of == "risk.py" and (.[0].sha256 | length == 64))' \
     && [[ "$said" == *"implementation/risk$suf (the owner names it as shipped, in the place of risk.py)" ]]; } || bad c "PASS that names the shipped module"
-  run d python risk diff_risk "$W/py-alone" "$W/py-stale"; { [ $x = 3 ] && [[ "$v" == *"names 'gone$suf', which is no extension module beside a source"* ]]; } || bad d "ERROR, a statement about no file"
+  run d python risk diff_risk "$W/py-alone" "$W/py-stale"; { [ $x = 3 ] && [[ "$v" == *"names 'gone$suf', which is no compiled module that has a source"* ]]; } || bad d "ERROR, a statement about no file"
   run e python risk diff_risk "$W/py-alone" "$PE/fuzz"; { [ $x = 0 ] && [[ "$said" == *"implementation/risk$suf (extension module)" ]]; } || bad e "PASS that names the module"
+  comp() { "$py" -I -c 'import py_compile, sys; py_compile.compile(sys.argv[1], sys.argv[2], doraise=True)' "$PE/impl/risk.py" "$1" || setup "py_compile"; }
+  for k in l m n n2; do mkdir "$W/$k-impl"; cp "$PE/impl-drift/risk.py" "$W/$k-impl/"; done; mkdir "$W/l-impl/risk" "$W/m-impl/risk"
+  comp "$W/l-impl/risk/__init__.pyc"; cp "$W/py-impl/risk$suf" "$W/m-impl/risk/__init__$suf"; comp "$W/n-impl/risk.pyc"; rm "$W/n-impl/risk.py"; comp "$W/n2-impl/risk.pyc"
+  for k in "l:.pyc" "m:$suf"; do run ${k%%:*} python risk diff_risk "$W/${k%%:*}-impl" "$PE/fuzz"
+    { [ $x = 3 ] && [[ "$v" == *"risk/__init__${k#*:} has the place of risk.py"*"delete risk/__init__${k#*:}"* ]]; } || bad ${k%%:*} "ERROR, both files named"; done
+  run n python risk diff_risk "$W/n-impl" "$PE/fuzz"; { [ $x = 0 ] && [[ "$said" == *"implementation/risk.pyc (compiled module)" ]]; } || bad n "PASS that names risk.pyc"
+  run n2 python risk diff_risk "$W/n2-impl" "$PE/fuzz" --runs 200000; { [ $x = 1 ] && has '.ready_made == []' && [ -z "$said" ]; } || bad n2 "FAIL on the drift, no file named"
 fi
 
 # C++: a header that declares transfer, ledger.cpp with the drift, and the right code compiled.
@@ -91,5 +100,5 @@ cc i; echo 'target_link_libraries(diff_transfer PRIVATE "${C184_LIB}")' >> "$C";
 cc j; printf 'add_library(ledger STATIC "${IMPL_DIR}/ledger.cpp")\ntarget_link_libraries(diff_transfer PRIVATE ledger)\n' >> "$C"; run j cpp conservation diff_transfer "$W/j-impl" "$W/j-fuzz" --runs 200000
 { [ $x = 1 ] && has '.ready_made == []' && [ -z "$said" ]; } || bad j "FAIL on the drift, no file named"
 run k cpp conservation diff_transfer "$CE/impl" "$CE/fuzz"; { [ $x = 0 ] && has '.ready_made == []' && [ -z "$said" ]; } || bad k "PASS, no file named"
-if [ -z "$r" ]; then echo "c184_ready_made OK $([ $havepy = 1 ] && echo "a Python extension module beside a source with a drift: (a) ERROR with both remedies, (b) named as shipped without a signature: ERROR, (c) with it: PASS that says so, (d) a statement about no file: ERROR; (e) one without a source: named" || echo "(no Python toolchain: a to e left out)"); C++, compiled files that no command built: PASS that names (f) the implementation's library, (g) the binding's object, (h) a copy in the build directory, each with the question at CLOSE, (i) a library elsewhere, without it; (j) a library built here: the drift is found, nothing named; (k) the fixture: nothing named"
+if [ -z "$r" ]; then echo "c184_ready_made OK $([ $havepy = 1 ] && echo "a Python extension module beside a source with a drift: (a) ERROR with both remedies, (b) named as shipped without a signature: ERROR, (c) with it: PASS that says so, (d) a statement about no file: ERROR; (e) one without a source: named; (l) a compiled __init__ (.pyc), (m) (.so) in a directory beside the source: ERROR; (n) a .pyc file alone: named, beside its source: the source runs, and the drift is found" || echo "(no Python toolchain: a to e, l to n left out)"); C++, compiled files that no command built: PASS that names (f) the implementation's library, (g) the binding's object, (h) a copy in the build directory, each with the question at CLOSE, (i) a library elsewhere, without it; (j) a library built here: the drift is found, nothing named; (k) the fixture: nothing named"
 else echo "c184_ready_made WRONG ${r}(cases run: ${ran}see $W)"; exit 1; fi

@@ -183,7 +183,10 @@
 #                 at the head of closure.md, whose coverage section says "not classified"); (b) the same through
 #                 run; (c) the retention time guard (c90 (a)) and (d) a retention budget at or below its corpus
 #                 (retain_runs = 10) are refused (their campaigns changed fv.toml, so ran on the unpinned spec: the
-#                 task gets c90 (b)'s record with that campaign's classification); (e) a record with a test hook is ERROR even with the flag.
+#                 task gets c90 (b)'s record with that campaign's classification); (e) a record with a test hook is ERROR even with the flag;
+#                 (f) a target that the harness could not link itself is refused; (g) the campaign says itself when its PASS is of less
+#                 than a full one; (h) a library of the project that nothing built here is refused, then closed with the reason and
+#                 named in closure.json and closure.md.
 #   c59_merge_inner_start  the inner merge process exits at start, before any input (no input to blame;
 #                 libFuzzer exits 0 having merged nothing): ERROR "did not complete in one attempt".
 #   c30_draft_not_countable  a draft (an UNSIGNED spec_lock.sh manifest) can be validated with
@@ -1020,7 +1023,7 @@ fi
 # generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage; (f) c1's record, complete, but of a
 # campaign whose target the harness could not link itself (link.relinked false): refused, and the same record as it was closes,
 # with the C name check in closure.md. (g) The campaign itself says when a PASS is of less than a full one, and why: c90b's, and
-# one whose labels do not compile; c1's, which is full, says nothing.
+# one whose labels do not compile, and (d)'s; c1's, which is full, says nothing.
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
 # A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copy committed.
 (cd "$D108/proj" && git init -q && git add -A && git -c user.name=c108 -c user.email=c108@localhost commit -qm c108)
@@ -1061,7 +1064,7 @@ tg=$(mk108 g "$OUT/c1_fuzz/run"); "${FT[@]}" close "$tg" $U108 >> "$D108/task.ou
 B108="$OUT/c108_nolabels"; rm -rf "${B108:?}"; mkdir -p "$B108"; cp -r "$CPP"/. "$B108"/; echo '#error c108: labels that do not compile' >> "$B108/classes.hpp"
 UNPIN=1 CMAKE_DIR="$B108" campaign c108_nolab --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcg=$?
 less108() { grep -F 'THIS PASS IS OF LESS THAN A FULL CAMPAIGN' "$OUT/$1/run_fuzz.out" | grep -cF -- "$2"; }
-rg="$rcg:$(less108 c90b_no_classify 'FV_NO_CLASSIFY=1'):$(less108 c108_nolab 'no classify build: it failed: '):$(less108 c1_fuzz '')"
+rg="$rcg:$(less108 c90b_no_classify 'FV_NO_CLASSIFY=1'):$(less108 c108_nolab 'no classify build: it failed: '):$(less108 c1_fuzz ''):$(less108 c108_small 'generated nothing: its budget of 10 executions')"
 # (h) a library of the project that nothing built here (c184): refused, and the closure names it; one elsewhere and a module that the owner
 # signed as shipped: closed without a reason, both named.
 rm108() { mkdir -p "$D108/$1"; jq --argjson r "$2" '.ready_made = $r' "$OUT/c1_fuzz/run/fuzz.json" > "$D108/$1/fuzz.json"; echo "$D108/$1"; }
@@ -1087,9 +1090,10 @@ if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_
    && [ "$rf2" = "0:$CLOSED_STATE:closure" ] && grep -q '^- C name check: [0-9]* exported name(s) of the oracle, .*; link line read; [0-9]* traced' "$D108/$tg/closure.md" \
    && [ "$rh1" = "11:CLOSE:none" ] && refused "$th" "not built from source here: implementation/libx.a (library)" && [ "$rh2" = "0:$CLOSED_STATE:closure" ] \
    && grep -q '^- COMPILED FILE taken as it is, not built from source here: implementation/libx.a (library, sha256' "$D108/$th/closure.md" \
+   && jq -e '.fuzz.ready_made[0].file == "libx.a" and .fuzz.c_names.files_compared > 0' "$D108/$th/closure.json" > /dev/null \
    && [ "$rh3" = "0:$CLOSED_STATE:closure" ] && grep -q '^- COMPILED FILE .*: /ext/liby.a (library' "$D108/$ti/closure.md" \
    && grep -q "^- COMPILED FILE .*m.so .*in the place of m.py, and the owner's signed binding names it as shipped" "$D108/$ti/closure.md" \
-   && [ "$rg" = 0:1:1:0 ] && [ "$re1" = "3:ERROR:none" ] && grep -q 'CLOSE refused: the campaign ran with test hooks FV_TEST_HOOK_REPLAY_STATUS' "$D108/$te/state.json"; then
+   && [ "$rg" = 0:1:1:0:1 ] && [ "$re1" = "3:ERROR:none" ] && grep -q 'CLOSE refused: the campaign ran with test hooks FV_TEST_HOOK_REPLAY_STATUS' "$D108/$te/state.json"; then
   echo "c108_no_classify_close OK reduced coverage read from the record: (a) close refused, the task stays in CLOSE (exit 11), then close --reduced-coverage closes it (reason right after the signer in closure.json, at the head of closure.md, coverage \"not classified\"); (b) the same through run; refused too: (c) the retention time guard, (d) a retention budget of 10 (generated nothing); (e) a test hook: ERROR even with the flag; (f) a target the harness could not link itself: refused, the same record with its link closes; (g) the campaign says that its PASS is of less than a full one, and why; (h) a library of the project that nothing built here: refused, then closed with the reason and named; one elsewhere, a module signed as shipped: named, closed"
 else
   echo "c108_no_classify_close WRONG (a) $ra1 then $ra2; (b) $rb1 then $rb2; (c) $rc1; (d) small run exit=$rcs, $rd1; (e) $re1; (f) $rf1, with the link $rf2; (g) $rg; (h) $rh1 then $rh2, $rh3; keys=$(jq -c 'keys_unsorted[0:3]' "$cj" 2>/dev/null) [$(tail -2 "$D108/task.out" | tr '\n' ' ' | cut -c1-200)]"; fails=1

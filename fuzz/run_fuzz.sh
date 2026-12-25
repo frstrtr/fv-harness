@@ -991,7 +991,7 @@ names_apart() {
 }
 # What the campaign ran without building it from its source here (control c184): in C, C++ and Go the libraries and objects of
 # the harness's link that no kept compile command made, other than the system's, the toolchains' and the harness's own; in
-# Python the implementation's extension modules. fuzz.json "ready_made" and a line behind the PASS name them. CLOSE asks for a reason if
+# Python the implementation's compiled modules. fuzz.json "ready_made" and a line behind the PASS name them. CLOSE asks for a reason if
 # a library or an object lies in the project's directories. "null": not known, or a lane without such a list.
 READY_JSON=null
 ready_made_said() { # the line behind a PASS, or nothing
@@ -1345,7 +1345,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     if grep -qE '^[^#]*(def[[:space:]]+TestOneInput|atheris\.(Setup|Fuzz))' "$bnd"; then
       verdict 3 ERROR "the Python binding must not define TestOneInput or call atheris.Setup/Fuzz (fuzz/python/fv_diff.py drives the fuzzer)"
     fi
-    # An extension module runs in the place of the source beside it: refused, unless the owner's signed fv.toml names it as shipped.
+    # A compiled module runs in the place of the source of its name: refused, unless the owner's signed fv.toml names it as shipped.
     ready_signed=$(jq -r 'if .state == "signed" or (.state == "partial" and (.uncovered | index("fv.toml") | not)) then "yes" else "no" end' <<< "$BSIG_JSON" 2> /dev/null)
     READY_JSON=$("$py" -I -B "$HERE/python/compiled_modules.py" --impl "$impl_dir" --fv-toml "$cmake_dir/fv.toml" --signed "${ready_signed:-no}" 2> "$RUN/compiled-modules.err"); rc=$?
     cat -- "$RUN/compiled-modules.err" >> "$LOG"
@@ -2003,7 +2003,8 @@ no_classify_why() { # why there is no binary for the labels, from its build's lo
 less_than_full() { # what this campaign did not do of a full one, from CLASSES_JSON, or nothing (CLOSE asks for a reason then)
   jq -r 'if . == null then "no classification record" else ((.retention // {}) as $r
     | [.skipped, .error, (if .skipped or .error then null elif $r.skipped then "retention: " + $r.skipped
-        elif $r.complete != true then "the retention pass is not complete" else null end)] | map(select(. != null)) | join("; ")) end' <<< "${CLASSES_JSON:-null}" 2> /dev/null; }
+        elif $r.complete != true then "the retention pass is not complete"
+        elif ($r.runs // 0) <= ((.inputs // 0) - (($r.retained // []) | length)) then "the retention pass generated nothing: its budget of \($r.runs // 0) executions is not above the number of inputs that it replays first" else null end)] | map(select(. != null)) | join("; ")) end' <<< "${CLASSES_JSON:-null}" 2> /dev/null; }
 classify() { # classify corpus|findings — labels only; sets CLASSES_JSON, never the verdict
   # FV_NO_CLASSIFY=1 is recorded, never silent: no labels, and no retention inputs were generated or compared.
   [ "${FV_NO_CLASSIFY:-0}" = 1 ] && { CLASSES_JSON='{"labels_only": true, "skipped": "FV_NO_CLASSIFY=1 in the environment: no classification, and the class-guided retention pass did not run (no retained inputs were compared)", "retention": {"runs": 0, "skipped": "FV_NO_CLASSIFY=1"}}'; return 0; }

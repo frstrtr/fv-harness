@@ -1223,7 +1223,7 @@ def cmd_close(a):
     if link.get("relinked") is False:
         gaps.append(f"the harness could not link the fuzz target itself: {str(link.get('why') or 'no cause recorded')[:200]}")
     # A library or an object of the project that nothing built here: what is in it, the campaign compared, but not its source.
-    ready = [r for r in fz.get("ready_made") or [] if r.get("where") != "elsewhere" and r.get("kind") not in ("extension module", "shipped module")]
+    ready = [r for r in fz.get("ready_made") or [] if r.get("where") != "elsewhere" and r.get("kind") not in ("extension module", "compiled module", "shipped module")]
     if ready:
         gaps.append("not built from source here: " + ", ".join(f"{r.get('where')}/{r.get('file')} ({r.get('kind')})" for r in ready[:6])
                     + (f" and {len(ready) - 6} more" if len(ready) > 6 else ""))
@@ -1309,7 +1309,7 @@ def cmd_close(a):
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
                                         "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "jvm", "js", "env",
-                                        "fuzz_only", "link")},
+                                        "fuzz_only", "link", "c_names", "ready_made")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),

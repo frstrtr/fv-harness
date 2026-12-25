@@ -363,7 +363,8 @@ implementation's results mod 2^64. Every value the binding lists in `u64_values`
 2^64. State the assumption in the project's review note.
 
 **The source runs, not a compiled file beside it.** The campaign never reads `__pycache__` (control c183). An extension module, such as
-`risk.cpython-314-x86_64-linux-gnu.so`, beside `risk.py` would run in its place: ERROR. If that is what the project ships (Cython
+`risk.cpython-314-x86_64-linux-gnu.so`, beside `risk.py` would run in its place, and so would a compiled `__init__` (`.so` or `.pyc`) in a
+directory `risk/` there: ERROR. If that is what the project ships (Cython
 and mypyc leave both files), its owner says so in the binding's `fv.toml`, with the path in the implementation directory:
 
 ```toml
@@ -373,8 +374,8 @@ shipped_modules = ["risk.cpython-314-x86_64-linux-gnu.so"]
 
 It counts only if `fv.toml` is signed with the spec (`spec/coupling.pins`). The line behind the PASS, `ready_made` in fuzz.json (with the
 sha256) and closure.md then name the file and the source that it stands for. The campaign compares the compiled file and gets no
-coverage from it; whether it was made from that source, the harness does not know. An extension module without a source beside it is
-named in the same places (control c184).
+coverage from it; whether it was made from that source, the harness does not know. A compiled module, an extension module or a `.pyc` file outside `__pycache__`, that
+stands for no source is named in the same places (control c184).
 
 Measured on the risk-limit example:
 - the correct implementation PASSes at about 13,000 runs/s;
@@ -902,8 +903,9 @@ of these is ERROR:
 - an exported name that the binding's files use but the fuzz target does not, under that name: a macro, an asm label or a
   pragma may have redirected the call. The same if a macro of the binding may put the name together (`##`): write the name out
   if it is refused. A name that is only declared is no finding. A binding that calls no export at all is refused. This is
-  asked for each file of the binding by itself, and a function of its headers must use the same exports in every source that
-  compiles it, so a redirect that takes the calls of one file and leaves another's is refused too;
+  asked for each file of the binding by itself, and a function of its headers, static or not, must use the same exports in every
+  source that compiles it, so a redirect that takes the calls of one file and leaves another's is refused too. For this question a
+  name behind `.`, `->` or `SCOPE::` is another one; a variable or a field of its own that a file declares under an export's name is not told from a use;
 - on the link line, what renames or defines a symbol or lets two definitions pass: `--wrap`, `--defsym`, `-z muldefs`,
   `--allow-multiple-definition`, a linker script, `--just-symbols`; also options read from a file, `-flto` and a linker given
   by its path.
@@ -913,14 +915,16 @@ target, every object, archive and library under the build, implementation and fu
 that the link line names; there is no linker's trace then, and files for another machine are skipped and listed (`skipped`).
 `not_used` lists the exports that the binding does not use. Not seen: a library that the implementation opens while it runs
 (`dlopen`), a library that only a remote worker's host has, a redirect that takes some of the uses of an export in one file
-of the binding and not all: a C++ overload, or a macro that is defined between two uses; and a call of an export
+of the binding and not all: a C++ overload, a macro that is defined between two uses, or, beside a table of functions inside a
+function, a header's use (the table has no file of its own in the compiler's output); an export that one file declares in a namespace
+and calls by that name, if it is redirected there and used in another file; and a call of an export
 in a header that the implementation generates into the build directory, which counts as the binding's. A C++ function that is
 not declared `extern "C"` has no C name and is never refused. The remedy for a shared name is a prefix for the spec's
 exports that the implementation does not use; the ERROR says what to do about each finding.
 
 Paths are read from the lists of the compiler, the linker and the loader. A line of the loader's list that names no library
 by its full path is ERROR (a library without a SONAME, linked by a relative path). clang and lld write a backslash in a path
-as `/`, so a file of the project whose name has one is ERROR.
+as `/`, so a file of the project with one in its path is ERROR if such a list names it; so is a file of lld's list that is not there.
 
 In the rust and evm lanes the same program is the linker of the fuzz target (rustc's `-C linker`; it runs the linker that
 cargo would have run) and compares while rustc's object files are still there: the names, the linker's trace, the link line

@@ -213,7 +213,7 @@ def make_words(text):
         cur += "\\" * n
         if c == "$" and text[k + 1:k + 2] == "$":
             cur += "$"; i = k + 2; continue
-        if c.isspace() or not c:
+        if not c or c in " \t\r\n":   # no other space: clang and lld write one of another kind as it is
             if cur:
                 words.append(cur)
             cur = ""
@@ -221,6 +221,17 @@ def make_words(text):
             cur += c
         i = k + 1
     return words + ([cur] if cur else [])
+
+
+LISTED = set()   # what the lists of clang and lld named, as they wrote it and with links resolved
+
+
+def listed_paths(words, cwd):
+    out = {os.path.join(cwd, w) for w in words}
+    LISTED.update(os.path.normpath(p) for p in out)
+    out = {os.path.realpath(p) for p in out}
+    LISTED.update(out)
+    return out
 
 
 def depfile_paths(path, cwd):
@@ -231,7 +242,7 @@ def depfile_paths(path, cwd):
 def depfile_files(text, cwd):
     """The files that clang's Makefile rule names. clang and lld write a backslash in a path as "/": such a list names another
     file, or none."""
-    out = {os.path.realpath(os.path.join(cwd, w)) for w in make_words(text) if not w.endswith(":")}
+    out = listed_paths([w for w in make_words(text) if not w.endswith(":")], cwd)
     for p in sorted(out):
         if not os.path.exists(p):
             raise Failed(f"clang lists {p}, which is not there (a backslash in the path? clang writes it as /)")
@@ -239,12 +250,16 @@ def depfile_files(text, cwd):
 
 
 def no_backslash(dirs):
-    """No file of the project has a backslash in its path: the compiler's and lld's lists would name another one."""
-    for top in dirs:
+    """No file of the project with a backslash in its path is in the lists of clang and lld that were read: they write it as "/",
+    so they name another file, or none. A file in no list (a systemd unit, dev-disk-by\\x2dlabel.mount) was not read by either."""
+    def read(p):
+        p = os.path.normpath(p.replace("\\", "/"))
+        return p in LISTED or any(x.startswith(p + "/") for x in LISTED)
+    for top in {t for d in dirs for t in (os.path.abspath(d), os.path.realpath(d))}:
         for d, ds, fs in os.walk(top):
-            for x in ds + fs:
-                if "\\" in x:
-                    raise Failed(f"{os.path.join(d, x)}: a name with a backslash, which the lists of the compiler and the linker write as /; rename it")
+            for p in [os.path.join(d, x) for x in ds + fs if "\\" in x] + ([top] if d == top and "\\" in top else []):
+                if read(p):
+                    raise Failed(f"{p}: a name with a backslash, which the lists of the compiler and the linker write as /; they name it: rename it")
 
 
 def link_paths(path, cwd):
@@ -263,7 +278,13 @@ def link_paths(path, cwd):
     gnu = lines[1].startswith("  ")
     if any(l.startswith("  ") != gnu for l in lines[1:len(listed) + 1]):
         raise Failed("the linker's list of its inputs has a form that this cannot read")
-    return {os.path.realpath(os.path.join(cwd, p if gnu else " ".join(make_words(p)))) for p in listed}
+    if gnu:
+        return {os.path.realpath(os.path.join(cwd, p)) for p in listed}
+    out = listed_paths([" ".join(make_words(p)) for p in listed], cwd)
+    for p in sorted(out):
+        if not os.path.exists(p):
+            raise Failed(f"lld lists {p}, which is not there (a backslash in the path? lld writes it as /)")
+    return out
 
 
 def archive_members(path):
@@ -367,7 +388,6 @@ def c_mode(a):
     found, seen, lines, read, made, sources = [], 0, 0, set(), set(), set()
     if a.read_out and not (a.build and a.cmake_list):
         raise Failed("--read-out needs --build and --cmake-list")
-    no_backslash([*own, *([a.build] if a.build else [])])
     tmp = tempfile.mkdtemp(prefix="read-", dir=os.path.dirname(os.path.abspath(a.read_out))) if a.read_out else None
     shims = tempfile.mkdtemp(prefix="shim-")   # the jail's own /tmp: the kept lists lie in a directory it cannot write
     try:
@@ -406,6 +426,9 @@ def c_compare(a, commands, own, vendored, found, seen, lines, read, made, source
             read.add(os.path.realpath(os.path.join(cwd, src)))
         seen += 1; lines += len(x)
         found += [f for f in report(x, y) if f not in found]
+    if not a.link_why and a.link_dir and a.link_deps and os.path.isfile(a.link_deps):
+        link_paths(a.link_deps, a.link_dir)
+    no_backslash([*own, *([a.build] if a.build else [])])   # after the lists are read, the linker's too
     if not lines:
         raise Failed(f"no line of the project's own code in {seen} expanded source(s)")
     if a.ready_out:

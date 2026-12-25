@@ -30,14 +30,16 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of the binding's files, or
   in one of two sources that compile a function of its header, and pass, if another file still called the oracle (a stated
-  limit of v0.4.5). Each file is asked by itself now, and a header's function must use the same exports in every source
-  (control c180 (ac)). The shipped examples have one file each and are not concerned.
+  limit of v0.4.5). Each file is asked by itself now, and a header's function, a static one too, must use the same exports in
+  every source (control c180 (ac)). A name that the file has only as a member's or a scope's (`x.NAME`, `ledger::NAME`) is
+  another one. The shipped examples have one file each and are not concerned.
 - C, C++, Go, Rust and EVM: a library that the loader lists by a relative path, or whose path has a line break, was passed
   over when C names were compared (a stated limit of v0.4.5). Such a line is an ERROR now (control c180 (ae)).
-- C and C++: clang, and lld in every language, write a backslash in a path as `/`. A file of the project under such a path was
-  not among the files read, so a finding of the check for fuzz-only code in it was only listed, not judged. A backslash in
-  the name of a project's file is an ERROR now (control c180 (af)).
-- Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript: an exported definition without parameters is a variable of the
+- C, C++, Go, Rust and EVM: clang and lld write a backslash in a path as `/`. In C and C++, a file of the project under such a
+  path was not among the files read, so a finding of the check for fuzz-only code in it was only listed, not judged. A
+  project's file with a backslash in its path is an ERROR now if the list of the compiler or of lld names it (controls c180 (af), (ah)).
+  One that neither reads, such as a systemd unit, is no matter ((ag)).
+- Python, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript, Rust and EVM: an exported definition without parameters is a variable of the
   oracle's library, which another library of the process could replace. It is refused (control c180 (x)); none of the
   shipped specs exports one.
 - Python: a campaign ran a compiled file in the implementation's `__pycache__` in the place of the source beside it, if that file
@@ -46,21 +48,22 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   its own drivers' included (control c183). Every release with the Python lane has the fault: seen by a run in v0.2.0, v0.2.1,
   v0.3.0, v0.3.5, v0.4.0, v0.4.4 and v0.4.5. There, delete every `__pycache__` in the implementation before a campaign.
 - Python: an extension module (`risk.cpython-314-x86_64-linux-gnu.so`) beside `risk.py` runs in its place, so a drift in the
-  source could pass (seen by a run in v0.4.4 and v0.4.5; earlier releases were not run). It is an ERROR now. A
+  source could pass (seen by a run in v0.4.4 and v0.4.5; earlier releases were not run). So does a compiled `__init__` (`.so` or
+  `.pyc`) in a directory `risk/` beside it. Both are an ERROR now. A
   project that ships the compiled module (Cython, mypyc) names it in `[python] shipped_modules` of the binding's `fv.toml`,
-  which its owner signs with the spec; the PASS and the closure then say so. Every other extension module of the implementation
-  is named there too (control c184 (a) to (e)).
+  which its owner signs with the spec; the PASS and the closure then say so. Every other compiled module of the
+  implementation that could run is named there too (control c184 (a) to (e), (l) to (n)).
 - C, C++ and Go: a library or an object that lay ready in the project was linked beside a source that says something else, and
   the PASS did not say it (seen by a run in C++ in v0.4.4 and v0.4.5; the closure had one line). A line behind the PASS names
   each one that no command of this build made, `ready_made` in fuzz.json and the closure have its sha256, and CLOSE asks for
   `--reduced-coverage REASON` if it lies in the implementation's, the binding's or the build directory (controls c184 (f) to (k),
   c108 (h)). It is not refused: a project may well link a library that was built before.
-- A PASS of a campaign without labels, or without a complete retention pass, ended like any other. The last line of its log
-  says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
+- A PASS of a campaign without labels, or without a complete retention pass, or with one that generated nothing, ended like any other. A
+  line behind it says now that it is of less than a full campaign, why, and that CLOSE will ask for `--reduced-coverage REASON` (control
   c108 (g)).
 - CLOSE asks for that reason too when the harness could not link the fuzz target itself (`link.relinked` false): the checks of
-  the link fall back then to files that the project's build has written (control c108 (f)). The closure receipt has the
-  record of the C name check.
+  the link fall back then to files that the project's build has written (control c108 (f)). The closure receipt and
+  `closure.md` have the record of the C name check.
 - Rust and EVM: the toolchain's rustc and cargo are compared with their pins (`config/pins.env`) before the build (control c177
   (zf)). Until now the version was only recorded.
 - Messages: the C name check says what to do about each kind of finding; a check that failed is no longer worded as a finding
@@ -73,7 +76,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - A copy of a harness file in a fuzz directory may cite a release again: `fuzz/VENDORED.sha256` has a line of v0.4.6 for every
   such file (`fuzz/check_vendored.sh --release`), and `scripts/pretag_check.sh` asks for them.
 - `scripts/freeze_table.py` records which files each control script opened in its last whole run, and names the scripts that
-  must run again on a changed tree; `scripts/pretag_check.sh` asks it (controls c153 (i) to (k), c181).
+  must run again on a changed tree; `scripts/pretag_check.sh` asks it (controls c153, c181).
 - Controls that plant a drift and want it found no longer depend on chance: seven TON-TVM drifts start from an input that shows
   them, and the budgets of the others are at least 20 times the mean number of executions to the find
   (`run_lang_controls.sh`). Control c182 refuses a pipeline that ends in `grep -q`; c172 (e) reads the commands of
@@ -84,9 +87,13 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - No vendored file has changed; a header that names the commit 07c12be stays valid. The nine example specs and their
   signatures are unchanged.
 - A campaign can be refused now for a redirect in one of several files of the binding, a library without a SONAME that is
-  linked by a relative path, a backslash in a file's name, an exported constant (give it a `Unit` parameter), another
-  Rust toolchain than the pinned one, or a Python extension module beside its source. The message says what to change.
-- CLOSE asks for a reason if a C, C++ or Go target links a library of the project that this build did not make.
+  linked by a relative path, a backslash in the path of a file that is compiled or linked, an exported constant (give it a
+  `Unit` parameter), another Rust toolchain than the pinned one, or a compiled Python module that has its source's place. The
+  message says what to change.
+- A binding of several files can be refused without a redirect: for an inline function that uses an export and that nothing calls
+  (remove it), and for a variable, a field or a function of its own that has an export's name in one of the files (rename the export).
+- CLOSE asks for a reason if a C, C++ or Go target links a library of the project that no compile command of this build
+  made, also one that a custom command of the build made.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
 ## Changes in v0.4.5

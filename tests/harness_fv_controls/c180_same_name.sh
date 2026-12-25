@@ -33,9 +33,10 @@
 #   loader names; without the linker's list: a package file is skipped and listed, bitcode is exit 2, a library that the link
 #   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
 #   (ac) a binding of several files: a macro of the implementation takes the call in one of them, or in one of two sources that compile a
-#   function of the binding's header: refused, and five honest forms pass; (ad) a binding that calls no export: refused; (ae) a
+#   function of the binding's header, static or not, or of a header beside a table of functions: refused, and seven honest forms pass; (ad) a binding that calls no export: refused; (ae) a
 #   library that the loader lists by a relative path or with a line break: exit 2; (af) paths with a space, # or $ are read
-#   from clang's, GNU ld's and lld's lists as they are, a backslash is refused. Each refusal's message says what to do about that finding, and no more.
+#   from clang's, GNU ld's and lld's lists as they are, a backslash is refused if a list names the file. Run: (ag) a systemd unit with a
+#   backslash in its name beside the code: PASS; (ah) a header in a directory with one: ERROR. Each refusal's message says what to do about that finding, and no more.
 # The bridges' check alone (fv_oracle_own.h, Java/Kotlin and JavaScript): (p) the oracle's own function; a second definition
 #   in the global scope and a function of a library that the oracle needs: refused.
 # All but (h) change the binding or are followed by its check (c174), so they run on the unpinned spec (lib_unpinned.sh).
@@ -106,6 +107,9 @@ run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "${X}a, an exported name of the ora
 # (aa) a space, parentheses and a letter that is no ASCII in the paths of the implementation, the fuzz directory and --out: each
 # program whose list is read here writes them in its own way
 A=$'aa (1) \303\251'; cp -r "$CPP/impl" "$W/$A impl"; cp -r "$CPP/fuzz" "$W/$A fuzz"; run "$A" cpp "$W/$A impl" "$W/$A fuzz"; passed "$A"
+cp -r "$CPP/impl" "$W/ag-impl"; echo '[Mount]' > "$W/ag-impl/dev-disk-by\\x2dlabel.mount"; run ag cpp "$W/ag-impl" "$CPP/fuzz"; passed ag
+mkdir -p "$W/ah-impl/v\\x2d1"; cp "$CPP/impl/ledger.hpp" "$W/ah-impl/v\\x2d1/"; echo '#include "v\x2d1/ledger.hpp"' > "$W/ah-impl/ledger.hpp"; run ah cpp "$W/ah-impl" "$CPP/fuzz"
+[ $rc = out ] || { [ $rc = 3 ] && [[ "$(said ah)" == *backslash* ]]; } || r+="(ah) exit $rc, $(said ah), want ERROR, a backslash; "
 { echo '#pragma once'; model; functions '__attribute__((weak, noinline))' $X; calls $X; } > "$W/b-impl/ledger.hpp"
 run b cpp "$W/b-impl" "$CPP/fuzz"; refused b "the linker met a definition of the oracle's ${X}a in "
 planted c $X; before c 'add_library(c180c STATIC "${IMPL_DIR}/sep.cpp")'; echo 'target_link_libraries(conservation_oracle PUBLIC c180c)' >> "$W/c-fuzz/CMakeLists.txt"
@@ -244,13 +248,15 @@ x() { python3 -I -B "$ROOT/fuzz/check_names.py" shared --oracle-archive "$K/$1.s
 { [ "$(x open)" = 1 ] && grep -q '^fv_h$' "$K/open.said"; } || r+="(x) a library that leaves its own call to the loader passes; "
 { [ "$(x const)" = 1 ] && grep -q '^fv_c$' "$K/const.said"; } || r+="(x) an exported constant that is left to the loader passes [$(tail -1 "$K/const.said")]; "
 # (ac) a redirect that takes the calls of one file of the binding, or of one of two sources that compile a function of its
-# header, and leaves the others; five honest forms beside it; (ad) a binding that calls no export
+# header, a static one too, or of a header beside a table of functions, and leaves the others; seven honest forms beside it; (ad) a binding that calls no export
 S="$W/ac"; mkdir -p "$S/b" "$S/i"
 (cd "$S" && echo 'int fv_x(int a) { return a; } int fv_y(int a) { return a; }' > o.c && clang -c o.c && ar rcs libo.a o.o
  echo 'extern "C" int fv_x(int); extern "C" int fv_y(int);' > b/decl.hpp
  printf '#pragma once\n#include "decl.hpp"\ninline int both(int a) { return fv_y(a); }\n' > b/both.hpp
  echo 'int main() { extern int f(int), g(int); return f(1) + g(2); }' > b/main.cpp
  printf 'fv_x(3),\nfv_x(4),\n' > b/calls.inc; echo 'extern "C" int im_x(int a) { return a; }' > i/im.cpp; : > i/none.hpp
+ printf '#pragma once\nnamespace led { inline int fv_x(int a) { return a; } struct S { int fv_y; }; }\n' > i/led.hpp
+ printf '#include "decl.hpp"\nstatic int one(int a) { auto h = [](int b) { return fv_x(b); }; return h(a) + fv_x(a); }\n' > b/st.hpp
  for f in x y; do printf 'extern "C" int im_x(int);\n#define fv_%s im_x\n' $f > i/red$f.hpp; done) > "$S/make.out" 2>&1 || r+="(ac) setup: $(tail -1 "$S/make.out" | cut -c1-120); "
 ac() { # ac NAME WANT-EXIT TEXT A.CPP LINES OF B.CPP...: the check on the target made of main.cpp, a.cpp, b.cpp and the implementation's im.cpp
   local n=$1 w=$2 t=$3 s o=() c="" x; printf '%s\n' "$4" > "$S/b/a.cpp"; shift 4; printf '%s\n' "$@" > "$S/b/b.cpp"
@@ -271,6 +277,14 @@ ac ac-list 0 "" "$A2" '#include "both.hpp"' 'int g(int a) { int t[] = {' '#inclu
 ac ac-pointer 0 "" "$A2" '#include "both.hpp"' 'static int (*const p[])(int) = {fv_x, fv_y};' 'int g(int a) { return p[a & 1](a); }'
 ac ac-lambda 0 "" "$A2" '#include "both.hpp"' 'int g(int a) { auto h = [](int b) { return fv_x(b); }; return h(a) + both(a); }'
 ac ac-macro 0 "" "$A2" '#include "both.hpp"' '#define CALL(a) fv_x(a)' 'int g(int a) { return CALL(a) + both(a); }'
+ac ac-scope 0 "" "$A2" '#include "led.hpp"' 'int g(int a) { led::S s{a}, *p = &s; return led::fv_x(a) + s.fv_y + p->fv_y; }'
+ac ac-global 1 "fv_x, an exported name of the oracle, is used in $S/b/b.cpp, but not by what that file compiles to" "$A2" '#include "redx.hpp"' '#include "both.hpp"' 'int g(int a) { return ::fv_x(a) + both(a); }'
+A3='#include "st.hpp"
+int f(int a) { return one(a) + fv_y(a); }'
+ac ac-static 1 "fv_x, an exported name of the oracle, is used by a function of $S/b/st.hpp as $S/b/a.cpp compiles it" "$A3" '#include "redx.hpp"' '#include "st.hpp"' 'int g(int a) { return one(a); }'
+ac ac-staticsame 0 "" "$A3" 'static auto k = [](int a) { return a; };' '#include "st.hpp"' 'int g(int a) { return one(k(a)); }'
+ac ac-table 1 "fv_y, an exported name of the oracle, is used in $S/b/both.hpp, but not by what that file compiles to" 'int f(int a) { return a; }' '#include "redy.hpp"' '#include "both.hpp"' '#undef fv_y' \
+  'extern "C" int fv_y(int);' 'static int (*const p[])(int) = {fv_y};' 'int g(int a) { return p[a & 0](a) + both(a); }'
 ac ad-none 1 "the binding calls no exported name of the oracle: there is nothing to compare" 'int f(int a) { return a; }' '#include "decl.hpp"' 'int g(int a) { return a; }'
 # (ae) every line of the loader's list is understood: a library without a SONAME that is linked by a relative path, and one in a
 # directory whose name has a line break, are exit 2 (before v0.4.6 they were passed over)
@@ -288,7 +302,7 @@ from check_expansion import Failed, depfile_paths, link_paths, no_backslash
 w = os.path.realpath(sys.argv[2]) if not os.makedirs(sys.argv[2]) else ""; os.chdir(w)
 run = lambda *a: subprocess.run(a, check=True, stdout=subprocess.DEVNULL)
 open("m.c", "w").write("int main(void) { return 0; }\n"); run("clang", "-c", "m.c"); want = {f"{w}/m.o"}
-dirs = ["a b", "a#b", "a$b", " a", "a ", "a  b", "a:b", "a (1)"]
+dirs = ["a b", "a#b", "a$b", " a", "a ", "a  b", "a:b", "a (1)", "a\u3000b", "a\u00a0b"]
 for i, d in enumerate(dirs):
     os.mkdir(d); open(f"{d}/h.h", "w").write(f"int f{i};\n"); run("clang", "-xc", "-c", f"{d}/h.h", "-o", f"{d}/x.o"); want.add(f"{w}/{d}/x.o")
     open("u.c", "w").write('#include "h.h"\n'); run("clang", "-c", "u.c", "-I", d, "-MD", "-MF", "u.d", "-o", "u.o")
@@ -307,6 +321,11 @@ refused("a list with a file that is not there", depfile_paths, "u.d", w)
 os.makedirs("s/a/b"); open("s/a/b/h.h", "w").write("int h;\n")
 if depfile_paths("u.d", w) != {f"{w}/u.c", f"{w}/s/a/b/h.h"}: print("setup: clang names no decoy")
 refused("a directory with a backslash", no_backslash, ["s"]); no_backslash(["a b"])
+os.mkdir("v"); open("v/dev-disk-by\\x2dlabel.mount", "w").close(); no_backslash(["v"])   # a systemd unit: no list has it
+os.mkdir("t"); os.symlink("../a b", "t/l\\k"); run("clang", "-c", "u.c", "-I", "t/l\\k", "-MD", "-MF", "u.d", "-o", "u.o"); os.makedirs("s2/k"); open("s2/k/h.h", "w").close(); os.symlink("../s2", "t/l")   # t/l/k/h.h is there, and is s2/k/h.h
+depfile_paths("u.d", w); refused("a link with a backslash", no_backslash, ["t"])
+run("clang", "-fuse-ld=lld", "m.o", "a#b/x.o", "-Wl,--dependency-file=l.d", "-o", "bin"); link_paths("l.d", w); os.unlink("a#b/x.o")
+refused("lld's list with a file that is not there", link_paths, "l.d", w)
 P
 )
 [ -z "$at" ] || r+="(af) lists read wrongly: $(tr '\n' ' ' <<< "$at" | cut -c1-400); "

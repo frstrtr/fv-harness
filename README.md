@@ -167,13 +167,13 @@ your project".
   of the binding, unseen (a limit that v0.4.5 stated; control c180). A binding of one file, as in the examples, is not
   concerned.
 - Fixed, Python: a compiled file in the implementation's `__pycache__` could run in the place of the source (control c183), and so
-  could an extension module beside it (c184): an ERROR now, unless the owner signs that it is what the project ships.
+  could an extension module or a compiled package beside it (c184): an ERROR now, unless the owner signs that it is what the project ships.
 - C, C++, Go: a PASS names each library and object of the project that was linked ready-made, and CLOSE asks for a reason (c184).
-- A PASS of less than a full campaign (no labels, no complete retention pass) says so in the last line of its log, and why.
+- A PASS of less than a full campaign (no labels, no complete retention pass) says so in a line behind it, and why.
   CLOSE asks for a reason also when the harness could not link the fuzz target itself.
 - Rust and EVM: a toolchain other than the pinned one is an ERROR before the build.
-- Refused now: a library that the loader lists by a relative path, a backslash in the name of a project's file, and, in the
-  languages that open the oracle as a library, an exported constant (`CHANGELOG.md`, "Upgrading from v0.4.5").
+- Refused now: a library that the loader lists by a relative path, a backslash in the path of a file that is compiled or linked, and, in every
+  language but C, C++ and Go, an exported constant (`CHANGELOG.md`, "Upgrading from v0.4.5").
 - No vendored file, example spec or signature has changed. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
   closed: run them again.
 
@@ -509,11 +509,13 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
 - **Stated limits (open):**
   - one C function on both sides (control c180) is not seen in these cases: a library that the implementation opens
     while the campaign runs (`dlopen`); a header of the implementation that redirects some of the uses of an export in
-    one file of the binding and not all, by a C++ overload, or by a macro that is defined between two uses; a call of an
+    one file of the binding and not all, by a C++ overload, by a macro that is defined between two uses, or beside a table
+    of functions inside a function; a redirect of an export that the file calls by a namespace's name; a call of an
     export in a header that the implementation generates into the build directory, which counts as the binding's; a library
     that only a remote worker's host has. Give the exports a prefix that the implementation does not use, such as `fv_` (the harness
     keeps `fv_bytes_` for itself). Refused though harmless, and rare: a source of the binding that is generated into the
-    build directory, or compiled into a static library, and calls an export; list files that only lld knows, a
+    build directory, or compiled into a static library, and calls an export; a variable or a field with an export's name in one of
+    several files; list files that only lld knows, a
     toolchain's own linker scripts outside the system's directories, a link line that rustc puts into a file for its
     length;
   - files read outside the recorded directories (an absolute include path, Rust `include!` of an outside file, a
@@ -521,6 +523,7 @@ v0.3.5 were signed with the release host's commit key (see the CHANGELOG).
     code or flags, non-Go sources and a libfuzzer-only file are refused (`docs/LANGUAGES.md`, Go);
   - Go: files the fuzz build leaves out by build tag (`!cgo`, other platforms) are not fuzzed, and the Go runtime's
     own packages may not be instrumented (`docs/LANGUAGES.md`, Go);
+  - Rust and EVM: a library that lay ready and that a build script links is not named behind the PASS, as it is in C, C++ and Go;
   - the Cargo registry and Cargo/rustup configuration outside the recorded directories;
   - the gate records neither FV_ROOT nor the paths of the checkers it selects: the Lean toolchain tree (the kernel and
     the bundled checkers) is compared with the host's pin only when FV_LEAN_TC_TREE_SHA256 is set, and con-leche master
