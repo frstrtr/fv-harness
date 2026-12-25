@@ -109,7 +109,7 @@ run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "${X}a, an exported name of the ora
 A=$'aa (1) \303\251'; cp -r "$CPP/impl" "$W/$A impl"; cp -r "$CPP/fuzz" "$W/$A fuzz"; run "$A" cpp "$W/$A impl" "$W/$A fuzz"; passed "$A"
 cp -r "$CPP/impl" "$W/ag-impl"; echo '[Mount]' > "$W/ag-impl/dev-disk-by\\x2dlabel.mount"; run ag cpp "$W/ag-impl" "$CPP/fuzz"; passed ag
 mkdir -p "$W/ah-impl/v\\x2d1"; cp "$CPP/impl/ledger.hpp" "$W/ah-impl/v\\x2d1/"; echo '#include "v\x2d1/ledger.hpp"' > "$W/ah-impl/ledger.hpp"; run ah cpp "$W/ah-impl" "$CPP/fuzz"
-[ $rc = out ] || { [ $rc = 3 ] && [[ "$(said ah)" == *backslash* ]]; } || r+="(ah) exit $rc, $(said ah), want ERROR, a backslash; "
+[ $rc = out ] || { [ $rc = 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("/ah-impl/v/x2d1/ledger.hpp, which is not there (a backslash in the path?"))' "$j" > /dev/null 2>&1; } || r+="(ah) exit $rc, $(said ah), want ERROR, a backslash; "
 { echo '#pragma once'; model; functions '__attribute__((weak, noinline))' $X; calls $X; } > "$W/b-impl/ledger.hpp"
 run b cpp "$W/b-impl" "$CPP/fuzz"; refused b "the linker met a definition of the oracle's ${X}a in "
 planted c $X; before c 'add_library(c180c STATIC "${IMPL_DIR}/sep.cpp")'; echo 'target_link_libraries(conservation_oracle PUBLIC c180c)' >> "$W/c-fuzz/CMakeLists.txt"
