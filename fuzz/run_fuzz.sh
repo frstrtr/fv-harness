@@ -659,6 +659,8 @@ verdict() { # verdict EXIT VERDICT DETAIL
          note "fuzz verdict ERROR (exit 3): fuzz.json not written (intended $v)"; exit 3; }
   rm -rf "$RUN"/tron-tvm/db.* 2> /dev/null  # the TRON-TVM node stores of this run's processes
   note "fuzz verdict $v (exit $1): $3"
+  local less; if [ "$1" -eq 0 ] && less=$(less_than_full) && [ -n "$less" ]; then
+    note "THIS PASS IS OF LESS THAN A FULL CAMPAIGN (labels, class-guided inputs): $less. CLOSE will ask for --reduced-coverage REASON"; fi
   exit "$1"
 }
 
@@ -1958,10 +1960,19 @@ export LSAN_OPTIONS="detect_leaks=1"
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
 export FV_FUZZ_ARTIFACT_DIR="$RUN/artifacts"
 
+no_classify_why() { # why there is no binary for the labels, from its build's log
+  local l="$RUN/build-classify.log"
+  if grep -qE "(No rule to make target|unknown target|no such target).*${target}_classify" "$l" 2> /dev/null; then
+    echo "the project's build has no target ${target}_classify; add_diff_fuzzer makes it, unless the project carries an older copy of LeanOracle.cmake (then bring its copies of the harness's files up to date, fuzz/check_vendored.sh lists them)"
+  else echo "it failed: $(grep -m1 -iE 'error' "$l" 2> /dev/null | cut -c1-160)"; fi; }
+less_than_full() { # what this campaign did not do of a full one, from CLASSES_JSON, or nothing (CLOSE asks for a reason then)
+  jq -r 'if . == null then "no classification record" else ((.retention // {}) as $r
+    | [.skipped, .error, (if .skipped or .error then null elif $r.skipped then "retention: " + $r.skipped
+        elif $r.complete != true then "the retention pass is not complete" else null end)] | map(select(. != null)) | join("; ")) end' <<< "${CLASSES_JSON:-null}" 2> /dev/null; }
 classify() { # classify corpus|findings — labels only; sets CLASSES_JSON, never the verdict
   # FV_NO_CLASSIFY=1 is recorded, never silent: no labels, and no retention inputs were generated or compared.
   [ "${FV_NO_CLASSIFY:-0}" = 1 ] && { CLASSES_JSON='{"labels_only": true, "skipped": "FV_NO_CLASSIFY=1 in the environment: no classification, and the class-guided retention pass did not run (no retained inputs were compared)", "retention": {"runs": 0, "skipped": "FV_NO_CLASSIFY=1"}}'; return 0; }
-  [ -n "$BIN_CLS" ] || { CLASSES_JSON=$(jq -nc --arg l "$RUN/build-classify.log" '{labels_only: true, error: "no classify build (see \($l))"}'); return 0; }
+  [ -n "$BIN_CLS" ] || { CLASSES_JSON=$(jq -nc --arg l "$RUN/build-classify.log" --arg w "$(no_classify_why)" '{labels_only: true, error: "no classify build: \($w) (see \($l))"}'); return 0; }
   local C="$RUN/classify" hdr=() src=() fnd=() rrc=0
   mkdir -p "$C"; rm -f "$C/log.jsonl"
   [ -f "$cmake_dir/classes.hpp" ] && hdr=(--classes-header "$cmake_dir/classes.hpp")

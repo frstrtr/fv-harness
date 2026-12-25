@@ -1217,6 +1217,11 @@ def cmd_close(a):
             # number generated nothing, though the pass "completed"
             gaps.append(f"class-guided retention generated nothing: a budget of {rt['runs']} executions, at or below "
                         f"the {retention_seeds(ec)} corpus inputs it replays first")
+    # The checks of the link (one C name on both sides, what was compiled) read the harness's own link; without it they fall back
+    # to every file of the build directory, which the project's build has written.
+    link = fz.get("link") or {}
+    if link.get("relinked") is False:
+        gaps.append(f"the harness could not link the fuzz target itself: {str(link.get('why') or 'no cause recorded')[:200]}")
     # A binding outside the signature, wholly or partly: the same kind of question with an option and a receipt line of its
     # own. A task with both gaps needs both reasons.
     reduced = unsigned = bgap = None
@@ -1372,7 +1377,7 @@ def cmd_close(a):
                                                       and k not in ("contract_coverage",))[:2000]]
     md += [f"- vendored {k}: harness {v.get('cited_commit')}, body sha256 {v.get('body_sha256')}, match={v.get('match')}"
            for k, v in (fz.get("vendored") or {}).items()]
-    md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link"))
+    md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link")) + c_names_md(fz.get("c_names"))
     ec = fz.get("classes") or {}
     md += ["", "## Edge-case coverage (labels only; never part of the verdict)"]
     if not ec:
@@ -1726,6 +1731,20 @@ def fuzz_only_md(fo, link):
                    + "; ".join(nc)[:2000]] if nc else ["- fuzz-only code check: no finding in a file the build did not read"])
 
 
+def c_names_md(cn) -> list:
+    """closure.md's lines for the C name check (check_names.py): what it read, and what it could not or need not judge."""
+    if not cn:
+        return []
+    out = [f"- C name check: {cn.get('exports')} exported name(s) of the oracle, {cn.get('files_compared')} file(s) compared ({cn.get('inputs')}), "
+           f"{cn.get('common')} in common; link line {'read' if cn.get('link_line_read') else 'NOT READ'}"
+           + (f"; {cn['traced']} traced by the linker" if cn.get("traced") is not None else "; NO linker trace")]
+    if cn.get("not_used"):
+        out.append("- C name check: exported names of the oracle that the binding does not call: " + ", ".join(cn["not_used"])[:2000])
+    if cn.get("skipped"):
+        out.append(f"- C name check: {len(cn['skipped'])} file(s) passed over, no object code of this machine: " + "; ".join(cn["skipped"])[:2000])
+    return out
+
+
 def unmutated_md(sites) -> list:
     """closure.md's lines for the gate's unmutated sites (an && or || the generator did not mutate)."""
     return [f"- spec_mutation, unmutated site (would reparse): {u['function']} {u['kind']} at {u['at']}" for u in sites]
@@ -1755,7 +1774,7 @@ def main():
                                     help="close a task whose binding the spec owner did not sign, or signed in part (no section for it "
                                          "in the locked spec/coupling.pins); REASON is recorded near the signer in the closure")
         sub.choices[c].add_argument("--reduced-coverage", metavar="REASON",
-                                    help="close a campaign whose record shows reduced coverage (no classification, a "
+                                    help="close a campaign whose record shows reduced coverage (the harness's own link failed, no classification, a "
                                          "classification error, or a class-guided retention pass that was skipped, incomplete "
                                          "or generated nothing); REASON is recorded right after the signer in the closure")
     p = sub.add_parser("decompose"); p.add_argument("task"); p.add_argument("--by", required=True)

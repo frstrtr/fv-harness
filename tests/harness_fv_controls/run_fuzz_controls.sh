@@ -1004,7 +1004,10 @@ fi
 # right after the signer in closure.json and at the head of closure.md, whose coverage section says "not classified";
 # (b) the same through `run`: refused, then `run --reduced-coverage`: CLOSED; (c) the retention time guard (c90 (a)):
 # refused; (d) a retention budget at or below the corpus it starts from (retain_runs = 10): refused as having
-# generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage.
+# generated nothing; (e) a record with a test hook: ERROR even with --reduced-coverage; (f) c1's record, complete, but of a
+# campaign whose target the harness could not link itself (link.relinked false): refused, and the same record as it was closes,
+# with the C name check in closure.md. (g) The campaign itself says when a PASS is of less than a full one, and why: c90b's, and
+# one whose labels do not compile; c1's, which is full, says nothing.
 D108="$OUT/c108"; rm -rf "$D108"; mkdir -p "$D108/audit"; cp -r "$FIX" "$D108/proj"; rm -rf "$D108/proj/.lake"
 # A tree CLOSE can record (it refuses a project in no repository and without .source-commit): the copy committed.
 (cd "$D108/proj" && git init -q && git add -A && git -c user.name=c108 -c user.email=c108@localhost commit -qm c108)
@@ -1039,8 +1042,15 @@ tb=$(mk108 b "$OUT/c90b_no_classify/run"); "${FT[@]}" run "$tb" $U108 >> "$D108/
 craft108() { mkdir -p "$D108/$1"; jq --slurpfile x "$2/fuzz.json" '.classes = $x[0].classes' "$OUT/c90b_no_classify/run/fuzz.json" > "$D108/$1/fuzz.json"; echo "$D108/$1"; }
 tc=$(mk108 c "$(craft108 crafted-c "$OUT/c90a_retain_guard/run")"); "${FT[@]}" close "$tc" $U108 >> "$D108/task.out" 2>&1; rc1=$(st108 $? "$tc")
 td=$(mk108 d "$(craft108 crafted-d "$OUT/c108_small/run")"); "${FT[@]}" close "$td" $U108 >> "$D108/task.out" 2>&1; rd1=$(st108 $? "$td")
+jq '.link.relinked = false | .link.why = "c108: no link line"' "$OUT/c1_fuzz/run/fuzz.json" > "$(mkdir -p "$D108/crafted-f"; echo "$D108/crafted-f")/fuzz.json"
+tf=$(mk108 f "$D108/crafted-f"); "${FT[@]}" close "$tf" $U108 >> "$D108/task.out" 2>&1; rf1=$(st108 $? "$tf")
+tg=$(mk108 g "$OUT/c1_fuzz/run"); "${FT[@]}" close "$tg" $U108 >> "$D108/task.out" 2>&1; rf2=$(st108 $? "$tg")
+B108="$OUT/c108_nolabels"; rm -rf "${B108:?}"; mkdir -p "$B108"; cp -r "$CPP"/. "$B108"/; echo '#error c108: labels that do not compile' >> "$B108/classes.hpp"
+UNPIN=1 CMAKE_DIR="$B108" campaign c108_nolab --runs 200 --impl-dir "$ROOT/fixtures/conservation_cpp/impl"; rcg=$?
+less108() { grep -F 'THIS PASS IS OF LESS THAN A FULL CAMPAIGN' "$OUT/$1/run_fuzz.out" | grep -cF -- "$2"; }
+rg="$rcg:$(less108 c90b_no_classify 'FV_NO_CLASSIFY=1'):$(less108 c108_nolab 'no classify build: it failed: '):$(less108 c1_fuzz '')"
 te=$(mk108 e "$D108/hooked"); "${FT[@]}" close "$te" $U108 --reduced-coverage "c108" >> "$D108/task.out" 2>&1; re1=$(st108 $? "$te")
-for tk in "$ta" "$tb" "$tc" "$td" "$te" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
+for tk in "$ta" "$tb" "$tc" "$td" "$te" "$tf" "$tg" "$T108"; do cp -r "$FV_ROOT/tasks/$tk" "$D108/" 2>/dev/null; rm -rf "${FV_ROOT:?}/tasks/${tk:?}"; done
 cj="$D108/$ta/closure.json"; cm="$D108/$ta/closure.md"
 refused() { jq -e --arg w "$2" '[.history[] | select(.event == "close refused" and (.note | contains($w)))] | length >= 1' "$D108/$1/state.json" > /dev/null; }
 if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_CLASSIFY=1" && [ "$ra2" = "0:$CLOSED_STATE:closure" ] \
@@ -1053,10 +1063,12 @@ if [ "$ra1" = "11:CLOSE:none" ] && refused "$ta" "classification skipped: FV_NO_
    && jq -e '.reduced_coverage.reason == "c108: through run"' "$D108/$tb/closure.json" > /dev/null \
    && [ "$rc1" = "11:CLOSE:none" ] && refused "$tc" "class-guided retention incomplete: the generation stopped" \
    && [ $rcs -eq 0 ] && [ "$rd1" = "11:CLOSE:none" ] && refused "$td" "class-guided retention generated nothing: a budget of 10 executions" \
-   && [ "$re1" = "3:ERROR:none" ] && grep -q 'CLOSE refused: the campaign ran with test hooks FV_TEST_HOOK_REPLAY_STATUS' "$D108/$te/state.json"; then
-  echo "c108_no_classify_close OK reduced coverage read from the record: (a) close refused, the task stays in CLOSE (exit 11), then close --reduced-coverage closes it (reason right after the signer in closure.json, at the head of closure.md, coverage \"not classified\"); (b) the same through run; refused too: (c) the retention time guard, (d) a retention budget of 10 (generated nothing); (e) a test hook: ERROR even with the flag"
+   && [ "$rf1" = "11:CLOSE:none" ] && refused "$tf" "the harness could not link the fuzz target itself: c108: no link line" \
+   && [ "$rf2" = "0:$CLOSED_STATE:closure" ] && grep -q '^- C name check: [0-9]* exported name(s) of the oracle, .*; link line read; [0-9]* traced' "$D108/$tg/closure.md" \
+   && [ "$rg" = 0:1:1:0 ] && [ "$re1" = "3:ERROR:none" ] && grep -q 'CLOSE refused: the campaign ran with test hooks FV_TEST_HOOK_REPLAY_STATUS' "$D108/$te/state.json"; then
+  echo "c108_no_classify_close OK reduced coverage read from the record: (a) close refused, the task stays in CLOSE (exit 11), then close --reduced-coverage closes it (reason right after the signer in closure.json, at the head of closure.md, coverage \"not classified\"); (b) the same through run; refused too: (c) the retention time guard, (d) a retention budget of 10 (generated nothing); (e) a test hook: ERROR even with the flag; (f) a target the harness could not link itself: refused, the same record with its link closes; (g) the campaign says that its PASS is of less than a full one, and why"
 else
-  echo "c108_no_classify_close WRONG (a) $ra1 then $ra2; (b) $rb1 then $rb2; (c) $rc1; (d) small run exit=$rcs, $rd1; (e) $re1; keys=$(jq -c 'keys_unsorted[0:3]' "$cj" 2>/dev/null) [$(tail -2 "$D108/task.out" | tr '\n' ' ' | cut -c1-200)]"; fails=1
+  echo "c108_no_classify_close WRONG (a) $ra1 then $ra2; (b) $rb1 then $rb2; (c) $rc1; (d) small run exit=$rcs, $rd1; (e) $re1; (f) $rf1, with the link $rf2; (g) $rg; keys=$(jq -c 'keys_unsorted[0:3]' "$cj" 2>/dev/null) [$(tail -2 "$D108/task.out" | tr '\n' ' ' | cut -c1-200)]"; fails=1
 fi
 
 D65="${OUT:?}/c65"; rm -rf "${D65:?}"; mkdir -p "$D65"
