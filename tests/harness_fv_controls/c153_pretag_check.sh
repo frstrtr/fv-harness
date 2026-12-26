@@ -24,7 +24,7 @@ case "$(cd "$OUT" && pwd)/" in "$ROOT"/*) echo "c153_pretag_check WRONG OUTDIR i
 W=$(cd "$(mktemp -d "$OUT/c153.XXXX")" && pwd); why=""
 copy() { # copy NAME: a git repository holding the harness's files
   local d="$W/$1"; mkdir -p "$d"
-  (cd "$ROOT" && tar -c --exclude=./.git --exclude=./config/hosts.env .) | tar -x -C "$d"
+  bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$d" --exclude=./.git --exclude=./config/hosts.env
   (cd "$d" && git init -q && git add -A && git -c user.name=c153 -c user.email=c153@localhost commit -qm c153) || return 1
   rec "$d" "$(git -C "$d" rev-parse HEAD)" && echo "$d"
 }

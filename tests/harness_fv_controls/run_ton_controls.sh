@@ -210,7 +210,7 @@ patch_src "$OUT/c78a-impl" wallet-drift.fif "ENDS SWAP INC>>>ENDS SWAP"; variant
 ton c78a_code_pin "$OUT/c78a-fuzz" "$OUT/c78a-impl" --runs 100; rc=$?; j="$OUT/c78a_code_pin/run/fuzz.json"
 { [ $rc -eq 2 ] && jq -e '.detail | contains("differs from expect_code_hash")' "$j" > /dev/null && [ ! -e "$OUT/c78a_code_pin/run/build" ]; } \
   || r+="(a) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-90)] build=$([ -e "$OUT/c78a_code_pin/run/build" ] && echo yes || echo no); "
-hcopy() { fresh "$1"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$1" && tar -xf -); }
+hcopy() { fresh "$1"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$1" --exclude=./tests/harness_fv_controls/logs; }
 hrun() { # hrun HARNESS ID ENV... : the example through another harness copy's run_fuzz.sh
   local h="$1" id="$2"; shift 2
   fresh "$OUT/$id"; cp -r "$EX/lean" "$OUT/$id/lean"; rm -rf "${OUT:?}/${id:?}/lean/.lake"; cp -r "$EX/fuzz/corpus" "$OUT/$id/corpus"
@@ -503,7 +503,7 @@ wallet_suite c84_ton_tvm_wallet_v1r3 v1r3 new-wallet.fif 587cc789eff1c84f46ec379
   "SETCP0 DUP IFNOTRET>>>SETCP0" "256 STU ENDC c4 POPCTR>>>256 STU STONE ENDC c4 POPCTR"
 
 # --- c85, c86, c87: highload wallet v3, wallet v4 r2 and wallet v5 r1 (FunC, from the source cache) ---
-# A drift that the campaign needs minutes to find (5 to 20 of the 60 that the time guard allows) starts with an input that
+# A drift that the campaign needs minutes to find (3 to 20 of the 60 that the time guard allows) starts with an input that
 # shows it, catching/ID+LETTER, a reproducer of an earlier run of this suite. The replay of the corpus must then fail on it: an
 # input that shows nothing any more is WRONG, and no reason to search instead.
 CATCH="$ROOT/tests/harness_fv_controls/catching"

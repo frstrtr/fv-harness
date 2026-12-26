@@ -123,7 +123,7 @@ variant() { # variant DIR SED_EXPR: a copy of the correct implementation with on
 }
 hcopy() { # hcopy DIR LINE...: a copy of this harness whose site file (config/hosts.env) ends with the given lines
   case "$(realpath -m -- "$1")/" in "$(realpath -m -- "$ROOT")"/*) echo "hcopy: $1 lies inside the harness root $ROOT (it would copy itself)" >&2; return 1 ;; esac
-  rm -rf "${1:?}"; mkdir -p "$1" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$1" && tar -xf -) || return 1
+  rm -rf "${1:?}"; mkdir -p "$1" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$1" --exclude=./tests/harness_fv_controls/logs || return 1
   local h="$1"; shift
   # The copy's site file may be read-only (a deployment's hosts.env is): it is this control's own copy, made writable.
   touch "$h/config/hosts.env" 2>/dev/null || [ -f "$h/config/hosts.env" ] || return 1

@@ -540,10 +540,10 @@ FV_TEST_HOOK_FREE_KB=$(( (SG126 + 10) * 1048576 )) "$DG" start > "$D126/a-above.
 { [ $ra40 -eq 2 ] && grep -q "below $SG126 GiB" "$D126/a-below.out" && [ $ra60 -eq 0 ]; } \
   || r126+="(a) $((SG126 - 1))G exit=$ra40 $((SG126 + 10))G exit=$ra60 (start floor $SG126); "
 echo $(( (FG126 + 5) * 1048576 )) > "$D126/free"
-bash -c 'sleep 300 & sleep 300; wait' & tree=$!; sleep 1; kid=$(pgrep -P $tree | head -1)
+bash -c 'sleep 300 & sleep 300; wait' & tree=$!; kid=""; for _ in $(seq 600); do kid=$(pgrep -P $tree | head -1); [ -z "$kid" ] || break; sleep 0.1; done
 FV_TEST_HOOK_FREE_KB_FILE="$D126/free" FV_DISK_INTERVAL_S=1 "$DG" watch $tree "$D126/NOT-COUNTABLE" & wpid=$!
 sleep 2; [ -e "$D126/NOT-COUNTABLE" ] && r126+="(b) marked at $((FG126 + 5)) GiB free (floor $FG126); "
-echo $(( (FG126 - 1) * 1048576 )) > "$D126/free"; for _ in $(seq 1 20); do kill -0 $wpid 2>/dev/null || break; sleep 1; done
+echo $(( (FG126 - 1) * 1048576 )) > "$D126/free"; for _ in $(seq 1 60); do kill -0 $wpid 2>/dev/null || break; sleep 1; done
 wait $wpid 2>/dev/null; rw=$?
 { [ $rw -eq 2 ] && grep -q "^not countable: disk guard: $((FG126 - 1)) GiB free" "$D126/NOT-COUNTABLE" && ! kill -0 $tree 2>/dev/null \
   && { [ -z "$kid" ] || ! kill -0 "$kid" 2>/dev/null; }; } || { r126+="(b) watch exit=$rw marker=[$(cat "$D126/NOT-COUNTABLE" 2>/dev/null)]; "; kill $tree $kid 2>/dev/null; }
@@ -603,7 +603,7 @@ FV_LEAN_TC_TREE_SHA256="$(printf '0%.0s' $(seq 64))" "$ROOT/fuzz/run_fuzz.sh" --
   --runs 10 > "$D127/c.out" 2>&1; rc=$?
 { [ $rc -eq 3 ] && jq -e '(.detail | contains("not the host'"'"'s pin")) and .env.trees.lean.match == "no"' "$D127/c/run/fuzz.json" > /dev/null \
   && [ ! -e "$D127/c/run/build" ]; } || r127+="(c) exit=$rc [$(jq -r .detail "$D127/c/run/fuzz.json" 2>/dev/null | cut -c1-100)]; "
-H127="$D127/harness"; mkdir -p "$H127"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H127" && tar -xf -)
+H127="$D127/harness"; mkdir -p "$H127"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$H127" --exclude=./tests/harness_fv_controls/logs
 sed -i 's@^if \[ "\$tc_match" = no \]; then$@if false; then   # c127 (d) red: the toolchain check removed@' "$H127/scripts/verify_proof.sh"
 if grep -q 'c127 (d) red' "$H127/scripts/verify_proof.sh"; then
   p127d=$(new_project c127d)

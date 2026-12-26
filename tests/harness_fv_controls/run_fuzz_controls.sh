@@ -996,7 +996,7 @@ fi
 # recorded too: a harness copy whose hosts.env sets FV_TEST_HOOK_C113 (a name no code reads) without export:
 # fuzz.json test_hooks names it.
 H113="$OUT/c113-harness"; rm -rf "$H113"; mkdir -p "$H113"; s113=""
-(cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H113" && tar -xf -) || s113+="the harness copy failed; "
+bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$H113" --exclude=./tests/harness_fv_controls/logs || s113+="the harness copy failed; "
 # The copy's hosts.env is this control's own file; an installed hosts.env may be read-only (0444), and tar keeps
 # that mode. A copy, chmod or append that fails is a setup failure (ERROR), never a verdict on the hook.
 [ -z "$s113" ] && [ -e "$H113/config/hosts.env" ] && { chmod u+w "$H113/config/hosts.env" || s113+="chmod u+w on the copy's hosts.env failed; "; }

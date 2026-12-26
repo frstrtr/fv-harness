@@ -141,7 +141,7 @@ for v in a b c; do sed -i '1s|^|import Mutants\n|' "$W/$v/project/$S" || se+="($
 # (d), (e) a model definition with a doc comment on its line, not declared
 ST='/-- the step -/ def st1 (n : Nat) : Nat := n + 1'
 variant d; before_end "$W/d/project/$M" "$ST"; regen d; seal d
-HZ="$W/h-v041-head"; mkdir -p "$HZ"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HZ" && tar -xf -) || se+="copy $HZ; "; chmod -R u+w "$HZ"
+HZ="$W/h-v041-head"; mkdir -p "$HZ"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HZ" --exclude=./tests/harness_fv_controls/logs || se+="copy $HZ; "
 python3 -I -B - "$HZ/scripts/spec_mutate.py" <<'PY'
 import re, sys
 p = sys.argv[1]; s = open(p).read()
@@ -172,7 +172,7 @@ variant j; before_end "$W/j/project/$M" "$(printf 'structure Box where\n  v : Na
 regen j; seal j
 mkdir -p "$W/jr" && cp -r "$W/j/project" "$W/jr/project" || se+="copy jr; "; seal jr   # (j) red: the same model, its own run
 # (j) red: a harness copy whose checker reads no instance from the modules' entries
-HJ="$W/h-no-instances"; mkdir -p "$HJ"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HJ" && tar -xf -) || se+="copy $HJ; "; chmod -R u+w "$HJ"
+HJ="$W/h-no-instances"; mkdir -p "$HJ"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HJ" --exclude=./tests/harness_fv_controls/logs || se+="copy $HJ; "
 sed -i 's/^  let (ienv, insts) := ownInstances ienv own$/  let (ienv, insts) := (ienv, ({} : NameSet))   -- c169 (j) red: no instance read/' "$HJ/prover/FvMutCheck.lean"
 # a checker without ownInstances reads none already: no patch needed
 sj=""; grep -q 'c169 (j) red: no instance read' "$HJ/prover/FvMutCheck.lean" || ! grep -q 'ownInstances ienv own' "$HJ/prover/FvMutCheck.lean" \
@@ -184,7 +184,7 @@ H1='def bump.«x--» : Nat := 7 def bump.extra (n cap : Nat) : Nat := if n < cap
 H2='def bump.«a"» : Nat := 7 def bump.extra (n cap : Nat) : Nat := if n < cap then n + 1 else n def bump.«b"» : Nat := 8'
 variant k; before_end "$W/k/project/$M" "$H1"; variant l; before_end "$W/l/project/$M" "$H2"; variant m; before_end "$W/m/project/$M" "$H1"
 for v in k l; do python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/$v/project" > "$W/$v/project/spec/challenge/Mutants.lean" 2> "$W/$v/gen.err"; seal $v; done
-HM="$W/h-quoted-names"; mkdir -p "$HM"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HM" && tar -xf -) || se+="copy $HM; "; chmod -R u+w "$HM"
+HM="$W/h-quoted-names"; mkdir -p "$HM"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HM" --exclude=./tests/harness_fv_controls/logs || se+="copy $HM; "
 sed -i 's/^    q = next((i for i, ch in enumerate(src) if ch == "«" and mask\[i\]), None)$/    q = None   # c169 (m): quoted names not refused/' "$HM/scripts/spec_mutate.py"
 # a generator without the refusal of quoted names needs no patch
 sed -i 's/^    r = next((m.start() for m in re.finditer(r"(?<!\[\\w.'"'"'\])r#\*\\"", src) if mask\[m.start()\]), None)$/    r = None   # c169 (p): raw strings not refused/' "$HM/scripts/spec_mutate.py"

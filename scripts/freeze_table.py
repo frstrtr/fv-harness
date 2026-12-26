@@ -29,32 +29,42 @@ creation of that file to its last close, what is opened is that script's. inotif
 too, and needs no privilege. A script that is given a result of its runner (c1's directory, c39's bundle) counts as having
 opened all that the runner had opened before.
 
-Left out: the digest that formal_task.py takes over all files of the harness at AUDIT, COUPLE and CLOSE. It opens every file, and
-the result of a control does not depend on what is in them. It is known by its order, that of DEPLOYED_MANIFEST.sha256, and
-only if it comes to its end; anything else, such as a copy of the harness made in that order, counts as opened by its script.
-So are the texts (README.md, CHANGELOG.md, THIRD-PARTY.md, docs/*.md) and the evidence directories, which are written after the
-runs: the scripts that copy the whole tree open them, and no control asks what is in them. pretag_check.sh, which does, runs on
-the release commit itself. The table names those that have changed.
+A copy of the harness is no reading, if tests/harness_fv_controls/lib_copy.sh made it. Under "watch" that script takes the files from
+a second copy of the tree, which "watch" makes before the start and compares at its end, and it waits until the new copy is
+watched too. What is opened in the copy then counts as opened, under the name that the file has in the harness, whoever wrote it
+last; so do all files of a directory that is made anew there. A copy made in any other way counts as reading every file.
+
+Left out: the digest that formal_task.py takes over all files of the harness, or of a copy, at AUDIT, COUPLE and CLOSE. It opens
+every file, and the result of a control does not depend on what is in them. It is known by its order, that of
+DEPLOYED_MANIFEST.sha256, and only if it comes to its end; anything else, such as a copy of the harness made in that order, counts
+as opened by its script. So are the evidence directories, which are written after the runs. A text (README.md, CHANGELOG.md,
+THIRD-PARTY.md, docs/*.md) counts for a script that opened it, unless the script opened every one of them, as one does that copies the
+whole tree in another way. The table names the changed files that it leaves out.
 Not seen: a test whether a file exists, and anything outside the harness (toolchains; they are pinned)."""
 import collections
 import ctypes
+import hashlib
 import json
 import os
 import re
 import select
+import shutil
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 
 CDIR = "tests/harness_fv_controls/"
 RECORD = CDIR + "evidence/last-runs.txt"
 VERDICT = re.compile(r"^\s*(c\d+[a-z]*_\w+)\s+(OK|WRONG|ERROR|SKIP|SKIPPED|PART)\b")
-TEXT = re.compile(r"(^|/)(README|CHANGELOG|THIRD-PARTY)\.md$|^docs/[^/]+\.md$|^tests/([^/]+/)*evidence/")
+EVIDENCE = re.compile(r"^tests/([^/]+/)*evidence/")
+TEXT = re.compile(r"(^|/)(README|CHANGELOG|THIRD-PARTY)\.md$|^docs/[^/]+\.md$|" + EVIDENCE.pattern)
 # Started by another control script alone, inside its run: that script answers for them, if its run opened them.
 PART_OF = {"c132_probe.sh": "c132_rehearsal.sh", "c132_probe_write.sh": "c132_rehearsal.sh"}
 CODE = ("config", "fuzz", "prover", "scripts")   # formal_task.py HARNESS_CODE: listed after the digest
-CLOSE_WRITE, OPEN, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x100, 0x4000, 0x40000000
+CLOSE_WRITE, OPEN, MOVED_TO, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x80, 0x100, 0x4000, 0x40000000
 
 
 class Failed(Exception):
@@ -63,14 +73,38 @@ class Failed(Exception):
 
 # ---- watch
 
+class Tree:
+    """The harness, or a copy of it: the files that its manifest lists, in the order of the digest, and its directories, each as
+    often as the digest lists it."""
+
+    def __init__(self, root, copy):
+        self.root, self.copy, self.order, self.dirs = root, copy, [], []
+        self.all = [x[0] for x in os.walk(root)]   # the whole list before the first watch: the walk itself opens the directories
+        for d in self.all:
+            rel = self.name(d)
+            self.dirs += [rel] * (3 if rel.split("/")[0] in CODE else 2)
+        m = os.path.join(root, "DEPLOYED_MANIFEST.sha256")
+        if os.path.isfile(m):
+            with open(m) as f:
+                self.order = sorted(ln[66:].rstrip("\n") for ln in f)
+
+    def name(self, d):
+        rel = os.path.relpath(d, self.root)
+        return "" if rel == "." else rel + "/"
+
+    def has(self, rel):
+        return os.path.isfile(os.path.join(self.root, rel))
+
+
 class Digest:
-    """One pass of formal_task.py over the harness (harness_state), made by one script: the listed files in their order, the
+    """One pass of formal_task.py over a tree (harness_state), made by one script: the listed files in their order, the
     list of every directory, twice (rglob, for files that are not listed), that of each code directory, config/hosts.env last.
     A copy of the harness can begin like one: what a pass that did not come to its end took is given back to the script."""
 
-    def __init__(self, order, dirs, script, sites):   # sites: how often it opens config/hosts.env, 0 if there is none
-        self.order, self.dirs, self.pos, self.site, self.at = order, collections.Counter(dirs), 0, 0, time.monotonic()
-        self.script, self.took, self.sites = script, set(), sites
+    def __init__(self, tree, script):   # sites: how often it opens config/hosts.env, 0 if there is none
+        self.tree, self.order = tree, tree.order if not tree.copy else [f for f in tree.order if tree.has(f)]
+        self.dirs, self.pos, self.site, self.at = collections.Counter(tree.dirs), 0, 0, time.monotonic()
+        self.script, self.took, self.others, self.sites = script, set(), set(), 2 if tree.has("config/hosts.env") else 0
 
     def done(self):
         # "": the top directory, listed twice in a row; inotify joins two equal events if the first is not read yet
@@ -79,9 +113,21 @@ class Digest:
     def live(self):
         return not self.done() and time.monotonic() - self.at < 20
 
-    def takes(self, name, script):
-        if script != self.script or not self.live():
+    def takes(self, name, script, tree, joined=False):
+        """JOINED: two passes at one place open the same file one after the other, and inotify joins two equal events; so this one
+        may have had the files up to NAME that another pass has taken meanwhile. Not so the directories: each pass needs its own."""
+        if script != self.script or tree is not self.tree or not self.live():
             return False
+        if joined:
+            pos = self.pos
+            while pos < len(self.order) and self.order[pos] != name and self.order[pos] in self.others:
+                pos += 1
+            if pos == self.pos or name != (self.order[pos] if pos < len(self.order) else name):
+                return False
+            if pos == len(self.order) and name != "config/hosts.env" and name not in self.dirs:
+                return False
+            self.took.update(self.order[self.pos:pos])
+            self.pos = pos
         if self.pos < len(self.order) and name == self.order[self.pos]:
             self.pos += 1
         elif self.pos == len(self.order) and name == "config/hosts.env":
@@ -97,7 +143,7 @@ class Digest:
 
 
 class Notes:
-    def __init__(self, root, top, out):
+    def __init__(self, root, top, out, ask=None):   # ask: the directory in which lib_copy.sh asks for notes on a copy
         self.root, self.out, self.bad = root, out, []
         self.handed = set()   # the scripts that a runner gives a result of its own (c1's directory, c39's bundle)
         self.starts = {}   # an output file's name -> the script that a runner sends there
@@ -109,20 +155,28 @@ class Notes:
                         self.starts[o + ".out"] = s
                         if len(re.findall(r"\$OUT/|\$\{OUT:\?\}/|\$X39/", args)) > 1:
                             self.handed.add(s)
-        with open(os.path.join(root, "DEPLOYED_MANIFEST.sha256")) as f:
-            self.order = sorted(ln[66:].rstrip("\n") for ln in f)
-        self.known, self.dirs = set(self.order), []
+        self.tree = Tree(root, False)
+        self.order, self.dirs = self.tree.order, self.tree.dirs
+        self.known = set(self.order)
         self.stack, self.units, self.passes = [(None, top)], collections.OrderedDict(), []
         self.unit(top, None)
         self.libc = ctypes.CDLL(None, use_errno=True)
         self.fd = self.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
         self.wd = {}
-        for d in [x[0] for x in os.walk(root)]:   # the whole list first: the walk itself opens the directories
-            rel = os.path.relpath(d, root)
-            rel = "" if rel == "." else rel + "/"
-            self.dirs += [rel] * (3 if rel.split("/")[0] in CODE else 2)
-            self.add(d, OPEN, ("in", rel))
-        self.add(out, CREATE | CLOSE_WRITE, ("out", out))
+        for d in self.tree.all:
+            self.add(d, OPEN, ("in", self.tree.name(d), self.tree))
+        self.add(out, CREATE | CLOSE_WRITE, ("out", out, None))
+        if ask:
+            self.add(ask, MOVED_TO, ("ask", ask, None))
+
+    def copied(self, ask, name):
+        """lib_copy.sh has made a copy of the harness and waits: notes on each directory of the copy, then the answer."""
+        with open(os.path.join(ask, name)) as f:
+            tree = Tree(f.read(), True)
+        for d in tree.all:
+            self.add(d, OPEN | CREATE | MOVED_TO, ("in", tree.name(d), tree))
+        with open(os.path.join(ask, "ok" + name[3:]), "x"):
+            pass
 
     def add(self, d, mask, what):
         w = self.libc.inotify_add_watch(self.fd, os.fsencode(d), mask)
@@ -139,9 +193,6 @@ class Notes:
             top = self.stack[-1][1]
             self.units[script]["reads"] |= self.units[top]["reads"].union(*(p.took for p in self.passes if p.script == top and not p.done()))
 
-    def sites(self):
-        return 2 if os.path.isfile(os.path.join(self.root, "config/hosts.env")) else 0
-
     def give_back(self, passes):
         for p in passes:
             if not p.done():
@@ -151,12 +202,12 @@ class Notes:
         if mask & OVERFLOW:
             self.bad.append("the kernel's queue of events ran over")
             return
-        kind, d = self.wd.get(w, (None, None))
+        kind, d, tree = self.wd.get(w, (None, None, None))
         if kind == "out":
             path = os.path.join(d, name)
             if mask & CREATE and mask & ISDIR:
                 if name == "fuzz":   # run_fuzz_controls.sh inside run_controls.sh starts scripts of its own
-                    self.add(path, CREATE | CLOSE_WRITE, ("out", path))
+                    self.add(path, CREATE | CLOSE_WRITE, ("out", path, None))
             elif mask & CREATE and name in self.starts:
                 self.unit(self.starts[name], path)
                 self.stack.append((path, self.starts[name]))
@@ -165,14 +216,27 @@ class Notes:
                     self.bad.append(f"{self.starts[name]} ran twice")
                 self.units[self.starts[name]]["ended"] = True
                 self.stack = [x for x in self.stack if x[0] != path]
+        elif kind == "ask" and name.startswith("ask."):
+            try:
+                self.copied(d, name)
+            except (Failed, OSError, ValueError) as e:
+                self.bad.append(f"no notes on a copy of the harness: {e}")
+        elif kind == "in" and mask & (CREATE | MOVED_TO):   # in a copy: a directory made anew has no notes, so all its files count
+            if mask & ISDIR and d + name + "/" in self.dirs:
+                self.units[self.stack[-1][1]]["reads"] |= {f for f in [*self.known, *self.dirs] if f.startswith(d + name + "/")}
         elif kind == "in" and mask & OPEN and (name or not d):   # the open of a directory is told by its parent's watch too
-            rel = d + name + ("/" if mask & ISDIR and name else "")
+            rel, script = d + name + ("/" if mask & ISDIR and name else ""), self.stack[-1][1]
             if rel == "DEPLOYED_MANIFEST.sha256":
                 self.give_back(p for p in self.passes if not p.live())
-                self.passes = [p for p in self.passes if p.live()] + [Digest(self.order, self.dirs, self.stack[-1][1], self.sites())]
-            elif not any(p.takes(rel, self.stack[-1][1]) for p in self.passes):
-                if rel in self.known or rel.endswith("/") or not rel:
-                    self.units[self.stack[-1][1]]["reads"].add(rel or "/")
+                self.passes = [p for p in self.passes if p.live()] + [Digest(tree, script)]
+                return
+            took = next((p for joined in (False, True) for p in self.passes if p.takes(rel, script, tree, joined)), None)
+            if took:
+                for p in self.passes:
+                    if p is not took and p.tree is tree:
+                        p.others.add(rel)
+            elif rel in self.known or not rel or rel.endswith("/"):
+                self.units[script]["reads"].add(rel or "/")
 
     def drain(self, wait):
         while select.select([self.fd], [], [], wait)[0]:
@@ -193,23 +257,48 @@ def verdicts(path):
     return out
 
 
+def contents(root):
+    """Each file of a tree with its mode and digest, each link with its target, each directory."""
+    out = {}
+    for d, dirs, files in os.walk(root):
+        for f in [*dirs, *files]:
+            p = os.path.join(d, f)
+            rel, st = os.path.relpath(p, root), os.lstat(p)
+            if stat.S_ISREG(st.st_mode):
+                with open(p, "rb") as fh:
+                    out[rel] = (st.st_mode, hashlib.file_digest(fh, "sha256").hexdigest())
+            else:
+                out[rel] = (st.st_mode, os.readlink(p) if stat.S_ISLNK(st.st_mode) else "")
+    return out
+
+
 def watch(to, top, out, log, cmd):
     root = os.path.realpath(".")
     if os.path.exists(to) or os.path.exists(out):
         raise Failed(f"{to} or {out} exists")
     if not os.path.isfile("DEPLOYED_MANIFEST.sha256"):
         raise Failed("the current directory is no deployment (no DEPLOYED_MANIFEST.sha256)")
-    if (os.path.realpath(out) + "/").startswith(root + "/"):
-        raise Failed("OUTDIR lies in the harness")
+    if any((os.path.realpath(x) + "/").startswith(root + "/") for x in (to, out)):
+        raise Failed("OUTDIR or TO lies in the harness")
     os.makedirs(out)
-    n = Notes(root, top, os.path.realpath(out))
+    ask = tempfile.mkdtemp(prefix=os.path.basename(to) + ".copies.", dir=os.path.dirname(os.path.realpath(to)))
+    twin = os.path.join(ask, "tree")
+    shutil.copytree(root, twin, symlinks=True)
+    with open(os.path.join(ask, "root"), "x") as f:
+        f.write(root)
+    state = contents(twin)
+    if state != contents(root):
+        raise Failed("the copy that lib_copy.sh takes the files from is not the harness")
+    n = Notes(root, top, os.path.realpath(out), ask)
     with open(log, "wb") as lf:
-        p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT)
+        p = subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env={**os.environ, "HARNESS_COPIES": ask})
         while p.poll() is None:
             n.drain(0.2)
     n.drain(0.5)
     n.give_back(n.passes)
     n.bad += [f"{s} did not end" for s, u in n.units.items() if not u["ended"]]
+    n.bad += ["the tree that lib_copy.sh takes the files from has changed"] if contents(twin) != state else []
+    shutil.rmtree(ask)
     own = {i for s, u in n.units.items() if u["log"] for i in verdicts(u["log"])}
     for s, u in n.units.items():
         v = verdicts(u["log"] or log)
@@ -308,16 +397,18 @@ def record(commit, notes):
 
 
 def tree(rev):
-    """The directories of a commit ("/": the top, "a/b/"), and its empty files."""
-    dirs, empty = {"/"}, set()
+    """The directories of a commit ("/": the top, "a/b/"), its empty files and its texts."""
+    dirs, empty, texts = {"/"}, set(), set()
     for x in filter(None, git("ls-tree", "-r", "-l", "-z", rev).split("\0")):
         head, f = x.split("\t", 1)
         if head.split()[3] == "0":
             empty.add(f)
+        if TEXT.search(f) and not EVIDENCE.search(f):
+            texts.add(f)
         while "/" in f:
             f = f.rpartition("/")[0]
             dirs.add(f + "/")
-    return dirs, empty
+    return dirs, empty, texts
 
 
 def reasons(run, diff, then, now):
@@ -325,7 +416,7 @@ def reasons(run, diff, then, now):
     the run's commit and of this one."""
     out = []
     for f, how in sorted(diff.items()):
-        if TEXT.search(f):
+        if EVIDENCE.search(f) or TEXT.search(f) and (f not in run[2] or then[2] <= run[2]):
             continue
         if f in run[2]:
             out.append(f)
@@ -366,7 +457,7 @@ def table(rev):
             print(f"        {w}")
         if len(why) > 12:
             print(f"        and {len(why) - 12} more")
-    texts = sorted({f for d in diffs.values() for f in d if TEXT.search(f)})
+    texts = sorted({f for d in diffs.values() for f in d if TEXT.search(f)} - told)
     if texts:
         print(f"left out: {len(texts)} text or evidence file(s) changed: {' '.join(texts[:8])}{' ...' if len(texts) > 8 else ''}")
     opened = set().union(*(r[2] for r in runs.values()))

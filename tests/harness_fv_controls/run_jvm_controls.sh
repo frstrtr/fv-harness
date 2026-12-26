@@ -109,7 +109,7 @@ variant() { # variant DIR SED_EXPR: a copy of the correct Java implementation wi
   rm -rf "${1:?}"; cp -r "$X/impl" "$1" && sed -i "$2" "$1/risk/Risk.java" && { cmp -s "$X/impl/risk/Risk.java" "$1/risk/Risk.java"; [ $? -eq 1 ]; }
 }
 hcopy() { # a copy of the harness; its site file writable (a deployment may install it read-only), as the controls edit it
-  rm -rf "${1:?}"; mkdir -p "$1" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$1" && tar -xf -) \
+  rm -rf "${1:?}"; mkdir -p "$1" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$1" --exclude=./tests/harness_fv_controls/logs \
     && [ -x "$1/fuzz/run_fuzz.sh" ] && { [ ! -e "$1/config/hosts.env" ] || chmod u+w "$1/config/hosts.env"; }
 }
 # A JVM tool for the control's own fixtures (the agent and planted jars): a clean environment, offline, its own /tmp.

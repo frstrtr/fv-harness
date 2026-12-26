@@ -28,6 +28,11 @@ check() { # check LABEL JQ-EXPR TASK: the expression must be true on the task's 
   else echo "WRONG $1: $2 is false"; jq -c '{stubs, tier2_stats}' "$TASKS/$3/state.json"; fails=1; fi
 }
 mock() { python3 -I "$ROOT/tests/prover_mock_endpoint.py" "$@" > /dev/null 2>&1 & echo $!; }  # detach stdout, or $(mock) waits forever
+ready() { # ready PID: until the mock answers on its port
+  for _ in $(seq 600); do (exec 3<> /dev/tcp/127.0.0.1/8099) 2> /dev/null && kill -0 "$1" 2> /dev/null && return; sleep 0.1; done
+  echo "WRONG the mock endpoint does not answer on port 8099"; fails=1
+}
+end() { kill "$1"; while kill -0 "$1" 2> /dev/null; do sleep 0.1; done; }   # no child of this shell: wait does not know it
 
 rm -rf "$W" "$TASKS/rehearse-loop" "$TASKS/rehearse-tamper"; mkdir -p "$TASKS"
 cp -r "$ROOT/fixtures/conservation" "$W"; cp "$ROOT/tests/dry_run/skeleton/Solution.lean" "$W/spec/solution/"
@@ -45,24 +50,24 @@ $FT init $T --project "$W" --lock "$ROOT/locks/conservation.sha256" --cmake-dir 
   --target diff_transfer --budget 2 --max-attempts 3 --fuzz-time 10 > /dev/null
 expect 0 DECOMPOSE $T spec-lock $FT spec-lock $T
 expect 0 DISCHARGE $T decompose-1 $FT decompose $T --by rehearsal
-pid=$(mock 8099 fail); sleep 1
+pid=$(mock 8099 fail); ready "$pid"
 expect 10 DECOMPOSE $T discharge-same-failure-wall $FT discharge $T
-kill "$pid"; wait "$pid" 2>/dev/null
+end "$pid"
 check "same-failure wall after 1 of 3 attempts" \
   '([.stubs[] | .attempts == 1 and (.wall_reason | startswith("same failure in every sample: no-code"))] | all)
    and .tier2_stats.walls_same_failure == 2 and .tier2_stats.attempts_saved == 4 and .tier2_stats.walls_budget == 0' $T
 expect 0 DISCHARGE $T decompose-2 $FT decompose $T --by rehearsal
 expect 0 DISCHARGE $T set-budget $FT set $T --max-attempts 2 --budget 2
-pid=$(mock 8099 vary); sleep 1
+pid=$(mock 8099 vary); ready "$pid"
 TIER2_ROUNDS=1 expect 10 DECOMPOSE $T discharge-budget-wall $FT discharge $T
-kill "$pid"; wait "$pid" 2>/dev/null
+end "$pid"
 check "budget wall after 2 of 2 attempts (samples failed differently)" \
   '([.stubs[] | .attempts == 2 and (.wall_reason | startswith("budget spent: 2 x K=2"))] | all)
    and .tier2_stats.walls_budget == 2 and .tier2_stats.dispatches == 6' $T
 expect 0 DISCHARGE $T decompose-3 $FT decompose $T --by rehearsal
-pid=$(mock 8099); sleep 1
+pid=$(mock 8099); ready "$pid"
 expect 0 "$CLOSED_STATE" $T run-to-close $FT run $T $(ub "$W" cpp diff_transfer state-machine-rehearsal)
-kill "$pid"; wait "$pid" 2>/dev/null
+end "$pid"
 [ -s "$TASKS/$T/closure.json" ] && [ -s "$TASKS/$T/closure.md" ] && echo "OK    closure bundle present" || { echo "WRONG closure bundle missing"; fails=1; }
 jq -e '.tier2.stats.closed == 2 and .tier2.stats.walls_same_failure == 2 and .tier2.stats.walls_budget == 2' \
   "$TASKS/$T/closure.json" > /dev/null && grep -q '^## Tier 2' "$TASKS/$T/closure.md" \

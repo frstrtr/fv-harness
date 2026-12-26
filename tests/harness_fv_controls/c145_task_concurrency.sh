@@ -88,8 +88,8 @@ if [ -z "$why" ]; then
   { [ "$rb" = 1 ] && grep -q "task name '$BAD' refused" "$W/init-bad.out" && [ ! -e "$FV_ROOT/tasks/$BAD" ]; } \
     || why+="(c) init of the name $BAD: exit $rb, task directory $([ -e "$FV_ROOT/tasks/$BAD" ] && echo made || echo absent) (want 1, refused, absent): $(tail -1 "$W/init-bad.out" | cut -c1-120); "
   ln -s "$TD" "$FV_ROOT/tasks/$LNK"; s0=$(sha256sum < "$TD/state.json")
-  env --default-signal=HUP,INT,QUIT python3 -I -c 'import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); time.sleep(900)' \
-    "$TD/step.lock" & HOLD=$!; sleep 1
+  env --default-signal=HUP,INT,QUIT python3 -I -c 'import fcntl, os, sys, time; fd = os.open(sys.argv[1], os.O_RDWR); fcntl.flock(fd, fcntl.LOCK_EX); open(sys.argv[2], "x"); time.sleep(900)' \
+    "$TD/step.lock" "$W/held" & HOLD=$!; for _ in $(seq 600); do [ -e "$W/held" ] && break; sleep 0.1; done   # until it has the lock
   (cd "$W" && "${FT[@]}" audit "$T") > "$W/audit-held.out" 2>&1; rh=$?   # the holder really holds the lock
   { [ "$rh" = 4 ] && kill -0 "$HOLD" 2>/dev/null; } || why+="(c) the lock holder does not hold the step lock: a step on the task gave exit $rh (want 4): $(tail -1 "$W/audit-held.out" | cut -c1-120); "
   (cd "$W" && timeout 600 "${FT[@]}" couple "$LNK") > "$W/couple-link.out" 2>&1; rl=$?

@@ -100,7 +100,7 @@ v af; printf '\ndef main : IO Unit := pure ()\n' >> "$W/af/project/$O"
 v ag; edit "$W/ag/project/$O" end - 'def f1._unsafe_rec (x : Nat) : Nat := x'$'\n''def f2.«_impl» (x : Nat) : Nat := x'$'\n''def f3._override (x : Nat) : Nat := x'$'\n''@[inline,'$'\n''  export lean_x] def f4_impl (x : UInt64) : UInt64 := x'
 
 red() { # red NAME FILE OLD NEW: a copy of the harness (without its tests) with the one occurrence of OLD in FILE replaced
-  mkdir "$W/$1" && (cd "$ROOT" && tar --exclude=./tests --exclude=./examples --exclude=./fuzz -cf - .) | (cd "$W/$1" && tar -xf -) \
+  mkdir "$W/$1" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$W/$1" --exclude=./tests --exclude=./examples --exclude=./fuzz \
     && python3 -I - "$W/$1/$2" "$3" "$4" <<'PY' || err "the red $1 did not apply"
 import sys
 p, a, b = sys.argv[1:]; s = open(p, encoding="utf-8").read()

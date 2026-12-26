@@ -149,7 +149,7 @@ FV_GUARDS=1 campaign c45_no_readings --jobs 1 --remote local:1 --runs 1000; nrc=
   && [ ! -e "$OUT/c45_no_readings/run/build" ] || nd="exit=$nrc [$(jq -r .detail "$NJ" 2>/dev/null | cut -c1-120)]"
 # Second: the guards set in a site file without export (a copy of the harness): they must reach the worker, whose guard
 # then refuses the start (the chain reading has no timestamp).
-se45=""; H45="$OUT/c45-h"; rm -rf "${H45:?}"; mkdir -p "$H45" && (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$H45" && tar -xf -) || se45="the copy of the harness failed"
+se45=""; H45="$OUT/c45-h"; rm -rf "${H45:?}"; mkdir -p "$H45" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$H45" --exclude=./tests/harness_fv_controls/logs || se45="the copy of the harness failed"
 # a deployment's hosts.env may be read-only
 [ ! -e "$H45/config/hosts.env" ] || chmod u+w "$H45/config/hosts.env" || se45="the copy's hosts.env cannot be made writable"
 printf '%s\n' '' 'FV_GUARDS=1' 'FV_GUARD_TRON_CMD="echo {}"' 'FV_GUARD_NTP_CMD="echo no"' 'FV_GUARD_INFER_CMD=true' 'FV_GUARD_INTERVAL=1' 'FV_GUARD_START_WAIT=3' >> "$H45/config/hosts.env" \

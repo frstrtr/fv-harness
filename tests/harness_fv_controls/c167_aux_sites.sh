@@ -216,7 +216,7 @@ for k in 1 2; do before_end "$P/$C" "theorem Pt.kill_step_mut$k : ¬ Pt.step_mut
 regen m; seal m
 # (g): a harness copy whose generator gives every mutant a where-helper of its own; (h): a checker that keeps _sunfold.
 HG="$W/h-mutant-helper"; HS="$W/h-sunfold-kept"
-for h in "$HG" "$HS"; do mkdir -p "$h"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$h" && tar -xf -) || se+="copy $h; "; chmod -R u+w "$h"; done
+for h in "$HG" "$HS"; do mkdir -p "$h"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$h" --exclude=./tests/harness_fv_controls/logs || se+="copy $h; "; done
 python3 -I -B - "$HG/scripts/spec_mutate.py" <<'PY' || se+="(g) patch; "
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -236,7 +236,7 @@ PY
 # a copy whose patch did not apply leaves its case unjudged (ERROR), the other cases still run
 sg=""; grep -q 'c167 (g): a helper' "$HG/scripts/spec_mutate.py" || sg="(g) the generator patch was not applied; "
 sh=""; grep -q 'c167 (h) red: _sunfold kept' "$HS/prover/FvMutCheck.lean" || sh="(h) the checker patch was not applied (no auxDefs here); "
-HI="$W/h-two-pairs"; mkdir -p "$HI"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HI" && tar -xf -) || se+="copy $HI; "; chmod -R u+w "$HI"
+HI="$W/h-two-pairs"; mkdir -p "$HI"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HI" --exclude=./tests/harness_fv_controls/logs || se+="copy $HI; "
 python3 -I -B - "$HI/scripts/spec_mutate.py" <<'PY' || se+="(i) patch; "
 import sys
 p = sys.argv[1]; s = open(p).read()
@@ -251,7 +251,7 @@ thm "$W/i/project" sp_zero "sp_zero : sp 0 = 2" "decide"
 for k in 1 2 3 4; do before_end "$W/i/project/$C" "theorem kill_sp_mut$k : ¬ sp_mut$k 0 = 2 :=
   by decide"; done
 regen i "$HI"; seal i
-HN="$W/h-no-callers"; mkdir -p "$HN"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HN" && tar -xf -) || se+="copy $HN; "; chmod -R u+w "$HN"
+HN="$W/h-no-callers"; mkdir -p "$HN"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HN" --exclude=./tests/harness_fv_controls/logs || se+="copy $HN; "
 sed -i 's/^        cl = callers(src, allf, fn)$/        cl = []   # c167 (n): no caller copied/' "$HN/scripts/spec_mutate.py"
 sn=""; grep -q 'c167 (n): no caller copied' "$HN/scripts/spec_mutate.py" || sn="(n) the generator patch was not applied; "
 variant n; model "$W/n/project" '["fa"]' "$(printf 'def fa (n : Nat) : Nat := go n\nwhere @[simp] go (k : Nat) : Nat := k + 1\n\ndef ga (n : Nat) : Nat := fa.go n * 3')"
@@ -276,7 +276,7 @@ regen v; seal v; regen w; seal w
 # (x), (y) the (q) model with gq's helper named match_1 (a name Lean's matchers have): (x) the generator refuses the
 # name; (y) a harness copy whose generator does not refuse it: the copy check compares every auxiliary but the
 # registered matchers, so the helper is compared: BADCOPY COPY (before, excluded by its name: a false KILLED)
-HY="$W/h-no-name-refusal"; mkdir -p "$HY"; (cd "$ROOT" && tar --exclude=./tests/harness_fv_controls/logs -cf - .) | (cd "$HY" && tar -xf -) || se+="copy $HY; "; chmod -R u+w "$HY"
+HY="$W/h-no-name-refusal"; mkdir -p "$HY"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HY" --exclude=./tests/harness_fv_controls/logs || se+="copy $HY; "
 sed -i 's/^    refuse_compiler_names(src, allf, TOP_DECLS)$/    pass   # c167 (y): names not refused/' "$HY/scripts/spec_mutate.py"
 sed -i 's/^    refuse_misread_text(src)$/    pass   # c167 (y): the text refusals off too (the «quoted» name of (z))/' "$HY/scripts/spec_mutate.py"
 sy=""; grep -q 'c167 (y): names not refused' "$HY/scripts/spec_mutate.py" || ! grep -q 'refuse_compiler_names(' "$HY/scripts/spec_mutate.py" \

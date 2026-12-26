@@ -45,7 +45,7 @@ ex() { cat "$W/$1/${2:-out}.exit" 2>/dev/null || echo none; }
 rd() { sed -n 's/^run //p' "$W/$1/${2:-out}.txt"; }        # the run directory of a check
 tree() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum); }
 red() { # red NAME FILE OLD NEW: a copy of the harness with the one occurrence of OLD in FILE replaced
-  mkdir "$W/$1" && (cd "$ROOT" && tar --exclude=./tests --exclude=./examples --exclude=./fuzz -cf - .) | (cd "$W/$1" && tar -xf -) \
+  mkdir "$W/$1" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$W/$1" --exclude=./tests --exclude=./examples --exclude=./fuzz \
     && python3 -I - "$W/$1/$2" "$3" "$4" <<'PY' || err "the red $1 did not apply"
 import sys
 p, a, b = sys.argv[1:]; s = open(p, encoding="utf-8").read()

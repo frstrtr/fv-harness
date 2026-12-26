@@ -11,7 +11,8 @@
 #       every file: the digest is left out;
 #   (g) a script whose control was not OK is in no record: it has to run again;
 #   (h) notes of another commit are refused: exit 2; (i) so are notes when two runs of one script were seen, exit 125;
-#   (j) a text and a file of evidence that c901 read, or whose directory it listed: exit 0, and the table names them;
+#   (j) a file of evidence that c901 read, or whose directory it listed: exit 0, and the table names it; (j2) a text that c901 read:
+#       c901; (j3) one that no script read: exit 0, named;
 #   (k) another .md file that c901 read: c901;
 #   (l) a script that another control script alone starts (c132_probe.sh, by c132_rehearsal.sh): that one, not the part itself.
 #   (m) c903, c904 copy the harness, by tar and in the order of DEPLOYED_MANIFEST.sha256 (as tests/presign_rehearsal.sh does): each
@@ -19,8 +20,16 @@
 #       empty file, which tar does not open;
 #   (o) a file in a new directory, at any depth below one that c905 listed, and one gone with its directory: c905;
 #   (p) a script that ended before its last control, and one with a WRONG and an OK line for the same control: in no record;
+#   (t) c907 to c912 make their copies with lib_copy.sh: a file of the harness that such a copy only holds is not read, (u) one
+#       that is opened in the copy, at once when lib_copy.sh has returned, is read by its script alone, in a copy with some
+#       directories left out too; (v) so are all files of a directory made anew in a copy; (w) the digest taken in a copy is left
+#       out; (x) two digests at a time, one a little behind the other, are left out, both; (y) lib_copy.sh without the watcher
+#       copies the tree itself, and every file counts; (z) a text counts for no script that opened every text;
+#   (aa) if the watcher cannot set its notes on a copy, it says so: exit 125, and lib_copy.sh ends with 1; (ab) lib_copy.sh makes the
+#       same copy with the watcher and without, run from a copy it copies that one, and it refuses a directory that is not empty; (ac) the tree it copies from changed: exit 125;
 #   (s) the events of the digest, given to the parser by hand: with the two listings of the top directory joined into one event, as
-#       inotify may do, and on a deployment without config/hosts.env, the digest is left out; without one file or one listing it is not;
+#       inotify may do, and on a deployment without config/hosts.env, the digest is left out, and so are two at a time whose
+#       events are joined; without one file or one listing it is not;
 #   (q) a changed file that no run opened has a note although c905 listed its directory, and so do the scripts that no record
 #       has; pretag_check.sh prints the notes when nothing has to run again.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
@@ -28,14 +37,17 @@
 # ignored (h); the texts counted (a) (j); every .md file left out (k); the
 # parts asked for themselves (a) (l); what a pass that did not come to its end took is not given back (m) (n); a pass not bound
 # to its script (m) (n); a pass at its end without the directories (m) (n); a new directory asked for itself alone (o); the listings of the top directory counted, or config/hosts.env always wanted (s); the last verdict
-# of a control kept, or the record before not asked (p); no note for a file whose directory was listed (q); an empty file (r). Prints one line "c181_freeze_table OK|WRONG ...".
+# of a control kept, or the record before not asked (p); no note for a file whose directory was listed (q); an empty file (r); lib_copy.sh taking the files from the harness (t), not waiting (u) (aa) or not looking whose copy it is (ab);
+# no notes on a copy (u); a new directory in a copy ignored (v); the digest of a copy held against the harness's own tree (w) (x); joined events not
+# looked for (s); texts counted for all, or for none (z) (j2); the watcher silent about notes that it cannot set (aa); the tree to copy from not
+# compared, or left behind (ac); a directory that is not empty taken (ab). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
 case "$(cd "$OUT" && pwd)/" in "$ROOT"/*) echo "c181_freeze_table WRONG OUTDIR is inside the harness"; exit 1 ;; esac
 W=$(cd "$(mktemp -d "$OUT/c181.XXXX")" && pwd); why=""; declare -A miss=(); G=$W/repo; T=tests/harness_fv_controls; R=$T/evidence/last-runs.txt
-mkdir "$G"; (cd "$ROOT" && tar -c config docs prover scripts) | tar -x -C "$G"; rm -f "$G/config/hosts.env"
-mkdir -p "$G/$T/evidence" "$G/toy/dir"; for f in b jail early dir/one dir/quiet unread rule.md; do echo 1 > "$G/toy/$f"; done; echo 1 > "$G/docs/T.md"; echo 1 > "$G/$T/evidence/old.txt"
+mkdir "$G"; (cd "$ROOT" && tar -c config docs prover scripts "$T/lib_copy.sh") | tar -x -C "$G"; rm -f "$G/config/hosts.env"
+mkdir -p "$G/$T/evidence" "$G/toy/dir"; for f in b jail early dir/one dir/quiet unread rule.md; do echo 1 > "$G/toy/$f"; done; echo 1 > "$G/docs/T.md"; echo 1 > "$G/docs/U.md"; echo 1 > "$G/$T/evidence/old.txt"
 cat > "$G/$T/run_controls.sh" <<'S'
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT=$1
 mkdir "$OUT/c1"; cat "$ROOT/toy/early" > "$OUT/c1/x"; echo "c899_runner OK"
@@ -75,8 +87,9 @@ echo 2 > "$G/toy/dir/two"; t c 1 "c900_a.sh"
 echo 2 > "$G/toy/jail"; t d 1 "c900_a.sh"
 echo 2 > "$G/toy/early"; t e 1 "c902_c.sh run_controls.sh"
 echo 2 > "$G/toy/unread"; t f 0 ""; grep -q '^note  toy/unread has changed' "$W/f.out" || why+="(f) no note; "
-echo 2 > "$G/docs/T.md"; echo 2 > "$G/$T/evidence/old.txt"; echo 2 > "$G/$T/evidence/new.txt"; t j 0 ""
-grep -q '^left out: 4 .*docs/T.md .*evidence/last-runs.txt .*evidence/new.txt .*evidence/old.txt' "$W/j.out" || why+="(j) not named: $(grep '^left out' "$W/j.out"); "
+echo 2 > "$G/$T/evidence/old.txt"; echo 2 > "$G/$T/evidence/new.txt"; t j 0 ""
+grep -q '^left out: 3 .*evidence/last-runs.txt .*evidence/new.txt .*evidence/old.txt' "$W/j.out" || why+="(j) not named: $(grep '^left out' "$W/j.out"); "
+echo 2 > "$G/docs/T.md"; t j2 1 "c901_b.sh"; echo 2 > "$G/docs/U.md"; t j3 0 ""; grep -q '^left out: 2 .*docs/U.md' "$W/j3.out" || why+="(j3) not named: $(grep '^left out' "$W/j3.out"); "
 echo 2 > "$G/toy/rule.md"; t k 1 "c901_b.sh"
 echo '# 2' >> "$G/$T/c132_probe.sh"; t l 1 "c132_rehearsal.sh"
 run bad C181_B=WRONG; ft record "$C" "$W/bad.json" > "$G/$R" 2> /dev/null; t g 1 "c901_b.sh"
@@ -88,7 +101,7 @@ echo 2 > "$G/toy/dir/quiet"; mkdir -p "$G/tests/new"; echo : > "$G/tests/x_rehea
 grep -q '^note  toy/dir/quiet has changed' "$W/q.out" && grep -q '^note  not asked for.* tests/x_rehearsal.sh' "$W/q.out" || why+="(q) no note [$(grep ^note "$W/q.out" | tr '\n' ' ')]; "
 run two C181_B=$'WRONG\nc901_b OK'; ft record "$C" "$W/two.json" > "$G/$R" 2> /dev/null; t p 1 "c901_b.sh"
 # the second suite: scripts that copy the harness, one that lists it, one with two controls
-S=run_copy_controls.sh; mkdir -p "$G/toy/gone/deep"; echo 1 > "$G/toy/gone/deep/x"; : > "$G/toy/empty"
+S=run_copy_controls.sh; mkdir -p "$G/toy/gone/deep" "$G/toy/made"; echo 1 > "$G/toy/gone/deep/x"; echo 1 > "$G/toy/made/x"; : > "$G/toy/empty"
 cat > "$G/$T/$S" <<'S'
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT=$1; echo "c898_runner OK"
 bash "$ROOT/tests/harness_fv_controls/c903_t.sh" "$OUT/c903" > "$OUT/c903.out" 2>&1
@@ -113,6 +126,64 @@ echo 2 > "$G/toy/unread"; t n 1 "c903_t.sh c904_m.sh"
 mkdir -p "$G/toy/new/deep"; echo 1 > "$G/toy/new/deep/x"; t o 1 "c903_t.sh c905_l.sh"; rm -r "$G/toy/gone"; t o2 1 "c903_t.sh c904_m.sh c905_l.sh"
 echo 2 > "$G/toy/empty"; t r 1 "c903_t.sh c904_m.sh c905_l.sh"
 run stop C181_STOP=1; ft record "$C" "$W/stop.json" > "$W/stop.txt" 2> "$W/stop.err"; { grep -q 'c906_f no line' "$W/stop.err" && ! grep -q ' c906_e.sh ' "$W/stop.txt"; } || why+="(p) a script that ended early is in the record: $(tail -1 "$W/stop.err"); "
+# the third suite: copies made by lib_copy.sh. c907 changes a file in its copy, c908 opens one there, c909 makes a directory anew,
+# c910 takes the digest in its copy, c911 takes two at a time, c912 runs lib_copy.sh without the watcher
+S=run_made_controls.sh; cat > "$G/$T/$S" <<'S'
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT=$1; echo "c897_runner OK"
+bash "$ROOT/tests/harness_fv_controls/c907_c.sh" "$OUT/c907" > "$OUT/c907.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c908_o.sh" "$OUT/c908" > "$OUT/c908.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c909_n.sh" "$OUT/c909" > "$OUT/c909.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c910_d.sh" "$OUT/c910" > "$OUT/c910.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c911_p.sh" "$OUT/c911" > "$OUT/c911.out" 2>&1
+bash "$ROOT/tests/harness_fv_controls/c912_w.sh" "$OUT/c912" > "$OUT/c912.out" 2>&1
+cat "$OUT"/c9??.out
+S
+LC='cd "$(dirname "$0")/../.." && bash tests/harness_fv_controls/lib_copy.sh "$1"'; FT='python3 -I -B "$1/scripts/formal_task.py" harness > /dev/null'
+echo "$LC"' && echo 3 >> "$1/toy/b" && echo "c907_c OK"' > "$G/$T/c907_c.sh"
+echo "$LC"' --exclude=./docs --exclude=./toy/dir && cat "$1/toy/unread" > /dev/null && [ ! -e "$1/docs" ] && echo "c908_o OK"' > "$G/$T/c908_o.sh"
+echo "$LC"' && mv "$1/toy/made" "$1/old" && mkdir "$1/toy/made" && echo "c909_n OK"' > "$G/$T/c909_n.sh"
+echo "$LC && $FT"' && echo "c910_d OK"' > "$G/$T/c910_d.sh"
+echo "$LC && { $FT & sleep 0.02; $FT; wait; }"' && echo "c911_p OK"' > "$G/$T/c911_p.sh"
+echo "unset HARNESS_COPIES; $LC"' && echo "c912_w OK"' > "$G/$T/c912_w.sh"
+C=$(save); run made; x=$?; [ $x = 0 ] || why+="the third suite: exit $x [$(tail -c 200 "$W/made.out") $(tail -c 200 "$W/made.log" 2>/dev/null)]; "
+ft record "$C" "$W/made.json" > "$W/rec4.txt" 2> "$W/rec4.err" || why+="the third record: $(tail -c 200 "$W/rec4.err"); "
+ft merge "$W/rec3.txt" "$W/rec4.txt" > "$W/rec5.txt" && cp "$W/rec5.txt" "$G/$R"; B=$(save)
+CP="c903_t.sh c904_m.sh"   # the two that copy in another way
+echo 2 > "$G/toy/jail"; t t 1 "c900_a.sh $CP c912_w.sh"
+echo 2 > "$G/toy/unread"; t u 1 "$CP c908_o.sh c912_w.sh"
+echo 2 > "$G/toy/b"; t t2 1 "c901_b.sh $CP c907_c.sh c912_w.sh"
+echo 2 > "$G/toy/made/x"; t v 1 "$CP c909_n.sh c912_w.sh"
+echo '# 2' >> "$G/scripts/spec_lint.py"; t w 1 "$CP c912_w.sh"   # (w), (x): c910, c911 took the digest over it
+echo 2 > "$G/docs/U.md"; t z 1 "c903_t.sh"   # for the new scripts, whose directory it had listed
+grep -q '^left out: .*docs/U.md' "$W/z.out" && ! grep -q '^  .*docs/U.md' "$W/z.out" || why+="(z) a text read by none but the scripts that opened every text: [$(grep U.md "$W/z.out" | tr '\n' ' ')]; "
+# (aa), (ab), (ac): the watcher without lib_copy.sh's directory, and both ways to copy
+h=$W/h-made; cat > "$W/aa.sh" <<'S'
+bash tests/harness_fv_controls/lib_copy.sh "$1/x" > "$1/x.log" 2>&1; echo "$?" > "$1/x.rc"
+echo 1 > "$1/x/toy/own" && bash "$1/x/tests/harness_fv_controls/lib_copy.sh" "$1/y" > "$1/y.log" 2>&1 && mv "$1/x/toy/own" "$1/own"
+S
+aa() { (cd "$h" && python3 -I -B - "$W/$1" "$1" "$W/aa.sh" <<'P'
+import sys
+sys.path.insert(0, "scripts")
+import freeze_table as f
+to, how, sh = sys.argv[1:]
+real = f.Notes.copied
+def copied(self, ask, name):
+    if how == "aa":
+        raise OSError("planted")
+    real(self, ask, name)
+    if how == "ac":
+        with open(ask + "/tree/toy/b", "a") as t:
+            t.write("x")
+f.Notes.copied = copied
+sys.exit(f.watch(to + ".json", "run_controls.sh", to + ".o", to + ".log", ["bash", sh, to + ".o"]))
+P
+) > "$W/$1.out" 2>&1; }
+sed -i 's/seq 600/seq 20/; s/in 60 s/in time/' "$h/$T/lib_copy.sh"; (cd "$h" && rm DEPLOYED_* && bash scripts/deploy_manifest.sh "$C") > /dev/null
+aa aa; x=$?; [ $x = 125 ] && grep -q 'no notes on a copy of the harness: planted' "$W/aa.out" && [ "$(cat "$W/aa.o/x.rc")" = 1 ] || why+="(aa) no notes on a copy: exit $x, lib_copy.sh $(cat "$W/aa.o/x.rc") [$(tail -c 200 "$W/aa.out")]; "
+aa ac; x=$?; [ $x = 125 ] && grep -q 'takes the files from has changed' "$W/ac.out" || why+="(ac) the tree to copy from has changed: exit $x [$(tail -c 200 "$W/ac.out")]; "
+aa ab; x=$?; (cd "$h" && bash $T/lib_copy.sh "$W/plain") > "$W/plain.log" 2>&1; p=$?; [ $x$p = 00 ] && [ -e "$W/plain/toy/b" ] && [ -e "$W/ab.o/y/toy/own" ] && diff -r "$W/ab.o/x" "$W/plain" > "$W/ab.diff" 2>&1 || why+="(ab) the two copies: exit $x, $p [$(head -c 200 "$W/ab.diff") $(tail -c 200 "$W/ab.out")]; "
+(cd "$h" && bash $T/lib_copy.sh "$W/plain") > "$W/again.log" 2>&1 && why+="(ab) a directory that is not empty: not refused; "
+[ -z "$(ls -d "$W"/*.copies.* 2>/dev/null)" ] || why+="(ac) watch left its copies: $(ls -d "$W"/*.copies.* | head -2 | tr '\n' ' '); "
 # (s) h-one is a deployment of the first suite
 s=$(cd "$W/h-one" && python3 -I -B - "$W" <<'P' 2>&1
 import os, sys
@@ -120,21 +191,26 @@ sys.path.insert(0, "scripts")
 import freeze_table as f
 root = os.getcwd()
 def reads(k, top=2, less=None):
-    out = f"{sys.argv[1]}/s-{k}"; os.mkdir(out); n = f.Notes(root, "run_controls.sh", out); wd = {rel: w for w, (kind, rel) in n.wd.items() if kind == "in"}
+    out = f"{sys.argv[1]}/s-{k}"; os.mkdir(out); n = f.Notes(root, "run_controls.sh", out); wd = {rel: w for w, (kind, rel, _) in n.wd.items() if kind == "in"}
     def opened(rel):   # as inotify tells it: a directory by its parent's watch, the top one by its own
         d, _, name = rel.rstrip("/").rpartition("/"); n.event(wd[d + "/" if d else ""], f.OPEN | (f.ISDIR if rel.endswith("/") or not rel else 0), name)
     env = ["config/hosts.env"] if os.path.isfile("config/hosts.env") else []; once = sorted(set(n.dirs) - {""})
     code = [d for d in once if d.split("/")[0] in f.CODE]
-    for rel in ["DEPLOYED_MANIFEST.sha256", *n.order, *[""] * top, *once, *once, *code, *env, *env]:
+    ends = [*[""] * top, *once, *once, *code, *env, *env]
+    if k.startswith("pair"):   # two digests at a time: every other file is opened by both before its event is read, so told once
+        rels = ["DEPLOYED_MANIFEST.sha256"] * 2 + [x for i, f in enumerate(n.order) for x in [f] * (1 + i % 2)] + ends * 2
+    else:
+        rels = ["DEPLOYED_MANIFEST.sha256", *n.order, *ends]
+    for rel in rels:
         if rel != less:
             opened(rel)
     n.give_back(n.passes); return len(n.units["run_controls.sh"]["reads"])
-got = [reads("two"), reads("one", 1), reads("file", 1, "toy/b"), reads("dir", 1, "toy/dir/")]
+got = [reads("two"), reads("one", 1), reads("file", 1, "toy/b"), reads("dir", 1, "toy/dir/"), reads("pair"), reads("pairfile", 2, "toy/b")]
 os.unlink("config/hosts.env"); got += [reads("none", 1), reads("none2"), reads("nonefile", 1, "toy/b"), reads("nonedir", 1, "toy/dir/")]
 own = got[0]; print(" ".join("out" if x == own else "in" for x in got), own)
 P
 )
-[ "$s" = "out out in in out out in in 1" ] || why+="(s) the digest's events: [$(tail -c 200 <<< "$s")], want [out out in in out out in in 1]; "
+[ "$s" = "out out in in out in out out in in 1" ] || why+="(s) the digest's events: [$(tail -c 200 <<< "$s")], want [out out in in out in out out in in 1]; "
 if [ -z "$why" ]; then
-  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) texts and evidence: 0, named; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file; (s) the digest with its two listings of the top joined, and without a hosts.env: left out, without a file or a listing: counted"
+  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) evidence, and a text that no script read: 0, named; a text that a script read: that script; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file; (s) the digest with its two listings of the top joined, and without a hosts.env: left out, two at a time too, without a file or a listing: counted; copies by lib_copy.sh: (t) a file that the copy only holds is not read, (u) one opened there is, (v) as is a directory made anew there, (w) the digest taken there left out, (x) two at a time too; (y) without the watcher every file counts; (z) a text for no script that opened them all; (aa) no notes on a copy: 125 and no copy; (ab) the same copy with and without the watcher; (ac) the tree it copies from changed: 125"
 else echo "c181_freeze_table WRONG $why"; exit 1; fi
