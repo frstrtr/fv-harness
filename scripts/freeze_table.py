@@ -32,7 +32,11 @@ opened all that the runner had opened before.
 A copy of the harness is no reading, if tests/harness_fv_controls/lib_copy.sh made it. Under "watch" that script takes the files from
 a second copy of the tree, which "watch" makes before the start and compares at its end, and it waits until the new copy is
 watched too. What is opened in the copy then counts as opened, under the name that the file has in the harness, whoever wrote it
-last; so do all files of a directory that is made anew there. A copy made in any other way counts as reading every file.
+last; so do all files of a directory that is made anew there or moved in, and whatever is moved out of its place there. A copy
+made in any other way counts as reading every file. The kernel holds one watch for each directory of the harness and of each such
+copy (the notes name their number): 201 for the harness, with c129's 56 copies about 11,500, and the parts of the suite that run
+beside each other share the user's limit (fs.inotify.max_user_watches; below 20,000 a suite can fail). If the limit is
+reached, or more events wait than fs.inotify.max_queued_events, the notes are not complete, and "watch" says why.
 
 Left out: the digest that formal_task.py takes over all files of the harness, or of a copy, at AUDIT, COUPLE and CLOSE. It opens
 every file, and the result of a control does not depend on what is in them. It is known by its order, that of
@@ -40,9 +44,11 @@ DEPLOYED_MANIFEST.sha256, and only if it comes to its end; anything else, such a
 as opened by its script. So are the evidence directories, which are written after the runs. A text (README.md, CHANGELOG.md,
 THIRD-PARTY.md, docs/*.md) counts for a script that opened it, unless the script opened every one of them, as one does that copies the
 whole tree in another way. The table names the changed files that it leaves out.
-Not seen: a test whether a file exists, and anything outside the harness (toolchains; they are pinned)."""
+Not seen: a test whether a file exists, its mode or its size; a file of a copy that is opened through a hard link outside it; and
+anything outside the harness (toolchains; they are pinned)."""
 import collections
 import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -64,7 +70,7 @@ TEXT = re.compile(r"(^|/)(README|CHANGELOG|THIRD-PARTY)\.md$|^docs/[^/]+\.md$|" 
 # Started by another control script alone, inside its run: that script answers for them, if its run opened them.
 PART_OF = {"c132_probe.sh": "c132_rehearsal.sh", "c132_probe_write.sh": "c132_rehearsal.sh"}
 CODE = ("config", "fuzz", "prover", "scripts")   # formal_task.py HARNESS_CODE: listed after the digest
-CLOSE_WRITE, OPEN, MOVED_TO, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x80, 0x100, 0x4000, 0x40000000
+CLOSE_WRITE, OPEN, MOVED_FROM, MOVED_TO, CREATE, OVERFLOW, ISDIR = 0x8, 0x20, 0x40, 0x80, 0x100, 0x4000, 0x40000000
 
 
 class Failed(Exception):
@@ -73,13 +79,20 @@ class Failed(Exception):
 
 # ---- watch
 
+def walk(root):
+    """os.walk that does not pass over a directory it cannot read, or a root that is not there: no notes on it is no "nothing"."""
+    def stop(e):
+        raise e
+    return os.walk(root, onerror=stop)
+
+
 class Tree:
     """The harness, or a copy of it: the files that its manifest lists, in the order of the digest, and its directories, each as
     often as the digest lists it."""
 
     def __init__(self, root, copy):
         self.root, self.copy, self.order, self.dirs = root, copy, [], []
-        self.all = [x[0] for x in os.walk(root)]   # the whole list before the first watch: the walk itself opens the directories
+        self.all = [x[0] for x in walk(root)]   # the whole list before the first watch: the walk itself opens the directories
         for d in self.all:
             rel = self.name(d)
             self.dirs += [rel] * (3 if rel.split("/")[0] in CODE else 2)
@@ -142,6 +155,14 @@ class Digest:
         return True
 
 
+def limit(name):
+    try:
+        with open(f"/proc/sys/fs/inotify/{name}") as f:
+            return f.read().strip()
+    except OSError:
+        return "not known"
+
+
 class Notes:
     def __init__(self, root, top, out, ask=None):   # ask: the directory in which lib_copy.sh asks for notes on a copy
         self.root, self.out, self.bad = root, out, []
@@ -162,6 +183,8 @@ class Notes:
         self.unit(top, None)
         self.libc = ctypes.CDLL(None, use_errno=True)
         self.fd = self.libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        if self.fd < 0:
+            raise Failed(f"inotify: {os.strerror(ctypes.get_errno())} (the user's limit fs.inotify.max_user_instances is {limit('max_user_instances')})")
         self.wd = {}
         for d in self.tree.all:
             self.add(d, OPEN, ("in", self.tree.name(d), self.tree))
@@ -174,14 +197,16 @@ class Notes:
         with open(os.path.join(ask, name)) as f:
             tree = Tree(f.read(), True)
         for d in tree.all:
-            self.add(d, OPEN | CREATE | MOVED_TO, ("in", tree.name(d), tree))
+            self.add(d, OPEN | CREATE | MOVED_TO | MOVED_FROM, ("in", tree.name(d), tree))
         with open(os.path.join(ask, "ok" + name[3:]), "x"):
             pass
 
     def add(self, d, mask, what):
         w = self.libc.inotify_add_watch(self.fd, os.fsencode(d), mask)
         if w < 0:
-            raise Failed(f"inotify: {d}: {os.strerror(ctypes.get_errno())}")
+            e = ctypes.get_errno()
+            raise Failed(f"inotify: {d}: {os.strerror(e)}" + (f" (the user's limit fs.inotify.max_user_watches is {limit('max_user_watches')}, this "
+                         f"run has {len(self.wd)}, other runs beside it have theirs)" if e == errno.ENOSPC else ""))
         self.wd[w] = what
 
     def unit(self, script, path):
@@ -200,7 +225,7 @@ class Notes:
 
     def event(self, w, mask, name):
         if mask & OVERFLOW:
-            self.bad.append("the kernel's queue of events ran over")
+            self.bad.append(f"the kernel's queue of events ran over (fs.inotify.max_queued_events is {limit('max_queued_events')})")
             return
         kind, d, tree = self.wd.get(w, (None, None, None))
         if kind == "out":
@@ -221,7 +246,9 @@ class Notes:
                 self.copied(d, name)
             except (Failed, OSError, ValueError) as e:
                 self.bad.append(f"no notes on a copy of the harness: {e}")
-        elif kind == "in" and mask & (CREATE | MOVED_TO):   # in a copy: a directory made anew has no notes, so all its files count
+        elif kind == "in" and mask & MOVED_FROM and not mask & ISDIR:   # in a copy: opened under another name, it has no notes
+            self.units[self.stack[-1][1]]["reads"] |= {d + name} & self.known
+        elif kind == "in" and mask & (CREATE | MOVED_TO | MOVED_FROM):   # a directory made anew has none either, so all its files count
             if mask & ISDIR and d + name + "/" in self.dirs:
                 self.units[self.stack[-1][1]]["reads"] |= {f for f in [*self.known, *self.dirs] if f.startswith(d + name + "/")}
         elif kind == "in" and mask & OPEN and (name or not d):   # the open of a directory is told by its parent's watch too
@@ -260,7 +287,7 @@ def verdicts(path):
 def contents(root):
     """Each file of a tree with its mode and digest, each link with its target, each directory."""
     out = {}
-    for d, dirs, files in os.walk(root):
+    for d, dirs, files in walk(root):
         for f in [*dirs, *files]:
             p = os.path.join(d, f)
             rel, st = os.path.relpath(p, root), os.lstat(p)
@@ -298,7 +325,6 @@ def watch(to, top, out, log, cmd):
     n.give_back(n.passes)
     n.bad += [f"{s} did not end" for s, u in n.units.items() if not u["ended"]]
     n.bad += ["the tree that lib_copy.sh takes the files from has changed"] if contents(twin) != state else []
-    shutil.rmtree(ask)
     own = {i for s, u in n.units.items() if u["log"] for i in verdicts(u["log"])}
     for s, u in n.units.items():
         v = verdicts(u["log"] or log)
@@ -307,7 +333,14 @@ def watch(to, top, out, log, cmd):
     with open("DEPLOYED_COMMIT") as f:
         commit = f.read().strip()
     with open(to, "x") as f:
-        json.dump({"commit": commit, "exit": p.returncode, "bad": n.bad, "units": n.units}, f, indent=1)
+        json.dump({"commit": commit, "exit": p.returncode, "bad": n.bad, "watches": len(n.wd), "units": n.units}, f, indent=1)
+    try:   # after the notes: a tree that cannot be removed does not cost the run
+        for x in [ask, *(os.path.join(d, x) for d, dirs, _ in os.walk(ask) for x in dirs)]:
+            if not os.path.islink(x):
+                os.chmod(x, 0o700)
+        shutil.rmtree(ask)
+    except OSError as e:
+        print(f"freeze_table: {ask} is left behind: {e}", file=sys.stderr)
     for b in n.bad:
         print(f"freeze_table: the notes are not complete: {b}", file=sys.stderr)
     return 125 if n.bad else p.returncode

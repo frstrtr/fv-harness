@@ -123,7 +123,7 @@ mm() { grep -h -A4 -m1 'diff-oracle: \(MISMATCH\|DOMAIN\)' "$OUT/$1/run/campaign
 variant() { # variant DIR SED_EXPR: a copy of the correct implementation with one change
   rmrf "$1"; cp -r "$X/impl" "$1"; sed -i "$2" "$1/risk.js"; ! cmp -s "$X/impl/risk.js" "$1/risk.js"
 }
-hcopy() { rmrf "$1"; mkdir -p "$1"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$1" --exclude=./tests/harness_fv_controls/logs; }
+hcopy() { rmrf "$1"; mkdir -p "$1"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$1" --exclude=./tests/harness_fv_controls/logs || { echo "run_js_controls WRONG no copy of the harness in $1"; exit 1; }; }
 sha() { sha256sum < "$1" 2>/dev/null | cut -d' ' -f1; }
 # c102g's private copy of the Lean toolchain (1.4 GB) goes on every exit path: an EXIT trap (INT, TERM and HUP exit
 # through it) stops the case's run first, then removes the copy, only while it is no link and lies inside OUT.

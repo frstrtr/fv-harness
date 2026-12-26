@@ -32,7 +32,10 @@ ready() { # ready PID: until the mock answers on its port
   for _ in $(seq 600); do (exec 3<> /dev/tcp/127.0.0.1/8099) 2> /dev/null && kill -0 "$1" 2> /dev/null && return; sleep 0.1; done
   echo "WRONG the mock endpoint does not answer on port 8099"; fails=1
 }
-end() { kill "$1"; while kill -0 "$1" 2> /dev/null; do sleep 0.1; done; }   # no child of this shell: wait does not know it
+end() { # end PID: stops the mock and sees it gone (no child of this shell: wait does not know it)
+  kill "$1"; for _ in $(seq 600); do kill -0 "$1" 2> /dev/null || return; sleep 0.1; done
+  echo "WRONG the mock endpoint does not end (pid $1)"; fails=1
+}
 
 rm -rf "$W" "$TASKS/rehearse-loop" "$TASKS/rehearse-tamper"; mkdir -p "$TASKS"
 cp -r "$ROOT/fixtures/conservation" "$W"; cp "$ROOT/tests/dry_run/skeleton/Solution.lean" "$W/spec/solution/"

@@ -971,7 +971,7 @@ HNG="$W/h-no-syntax-guard"; HNS="$W/h-any-site"; HTA="$W/h-no-site-table"; HTB="
 HLN="$W/h-no-lint"; HLM="$W/h-no-import-check"; HLR="$W/h-no-replay"; HLI2="$W/h-no-init-check"; HDN="$W/h-replay-drops-a-name"; HLL="$W/h-lint-late"
 HNA="$W/h-replay-no-added-names"; HAX="$W/h-replay-adds-a-spec-name"
 HIX="$W/h-instances-exempt"; HMX="$W/h-any-matcher-entry"; HNE="$W/h-no-eta"; HMD="$W/h-first-difference"; HEA="$W/h-eta-unchecked"; HRG="$W/h-eta-recursive"; HRQ="$W/h-proofs-not-required"; HTI="$W/h-any-toolchain-term"; HSP="$W/h-search-path-kept"; HPC="$W/h-reference-unchecked"; HRP="$W/h-resolved-path-only"; HSX="$W/h-string-prefix"; HBG="$W/h-budget-1"; HCT="$W/h-line-dropped"; HNL="$W/h-dollar-anchor"; HVO="$W/h-values-only"; HLI="$W/h-late-import"; HNI="$W/h-no-import-check"; HMS="$W/h-no-mutant-check"; HHL="$W/h-no-helper-check"; HEQ="$W/h-equiv-unchecked"; HSC="$W/h-matchers-only"; HGC="$W/h-local-checked"; HPF="$W/h-prefix"; HDR="$W/h-direct"; HU="$W/h-unscoped"; HB1="$W/h-nocaller"; HB2="$W/h-badcopy"; HB1N="$W/h-nocaller-nocheck"; HB2N="$W/h-badcopy-nocheck"
-for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$h" --exclude=./tests/harness_fv_controls/logs; done
+for h in "$HLN" "$HLL" "$HNA" "$HAX" "$HLM" "$HLR" "$HLI2" "$HDN" "$HNG" "$HNS" "$HTA" "$HTB" "$HNO" "$HPN2" "$HNT" "$HKT" "$HPX" "$HPN" "$HPT" "$HS" "$HM" "$HT" "$HG" "$HRQ" "$HTI" "$HSP" "$HPC" "$HRP" "$HSX" "$HBG" "$HVO" "$HCT" "$HNL" "$HLI" "$HIX" "$HMX" "$HNE" "$HMD" "$HEA" "$HRG" "$HNI" "$HMS" "$HHL" "$HEQ" "$HSC" "$HGC" "$HPF" "$HDR" "$HC" "$HU" "$HB1" "$HB2" "$HB1N" "$HB2N"; do mkdir -p "$h"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$h" --exclude=./tests/harness_fv_controls/logs || { echo "c129_spec_sat WRONG no copy of the harness in $h"; exit 1; }; done
 sed -i 's@^if jq -e '"'"'(.spec_methods // \[\]) | index("sat")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c129 red: spec_sat removed@' "$HS/scripts/spec_stages.sh"
 sed -i 's@^if jq -e '"'"'((.spec_methods // \[\]) | index("mutation")) and (.mutation | type == "object")'"'"' "\$cfg" > /dev/null 2>&1; then$@if false; then   # c130 red: spec_mutation removed@' "$HM/scripts/spec_stages.sh"
 sed -i 's/^  tryCatchRuntimeEx$/  tryCatch   -- c129 red: runtime exceptions not caught/' "$HT/prover/FvSatProbe.lean"
@@ -1104,7 +1104,7 @@ grep -q 'c133 red: no added names' "$HNA/scripts/spec_stages.sh" || { redok=0; r
 for x in gar:ga:"$HG" gac:ga:"$HGC" gdu:gd:"$HU" ge1:gd:"$HB1" ge2:gd:"$HB2" gg:gg0:"$HB1"; do
   n=${x%%:*}; y=${x#*:}; src=${y%%:*}; h=${y#*:}; variant "$n"; cp -r "$W/$src/project/." "$W/$n/project/"; regen "$n" "$h"
 done
-HUR="$W/h-unread-def"; mkdir -p "$HUR"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HUR" --exclude=./tests/harness_fv_controls/logs
+HUR="$W/h-unread-def"; mkdir -p "$HUR"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HUR" --exclude=./tests/harness_fv_controls/logs || { echo "c130_spec_mutation WRONG no copy of the harness in $HUR"; exit 1; }
 python3 -I -B - "$HUR/scripts/spec_mutate.py" <<'PY'
 import re, sys
 p = sys.argv[1]; s = open(p).read()
@@ -1114,7 +1114,7 @@ s = s.replace("\n    refuse_unread_defs(src)\n", "\n    pass   # c130 (zc): unre
 open(p, "w").write(s)
 PY
 regen rbx "$HUR"; regen dof "$HUR"; regen dio "$HUR"
-HRZ="$W/h-rangeless-v042"; mkdir -p "$HRZ"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HRZ" --exclude=./tests/harness_fv_controls/logs
+HRZ="$W/h-rangeless-v042"; mkdir -p "$HRZ"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$HRZ" --exclude=./tests/harness_fv_controls/logs || { echo "c130_spec_mutation WRONG no copy of the harness in $HRZ"; exit 1; }
 python3 -I -B - "$HRZ/prover/FvMutCheck.lean" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p).read()

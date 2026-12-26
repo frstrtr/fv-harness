@@ -27,7 +27,7 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"; W=$(cd "$(mktemp -d "$OUT/c154.XXXX")" && pwd); why=""
-H="$W/h"; mkdir -p "$H"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$H" --exclude=./.git; rm -f "$H/config/hosts.env"
+H="$W/h"; mkdir -p "$H"; bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$H" --exclude=./.git || { echo "c154_cpuset_scope WRONG no copy of the harness in $H"; exit 1; }; rm -f "$H/config/hosts.env"
 mkdir -p "$W/bin"; printf '#!/bin/sh\necho "taskset $*" >> "%s/taskset.log"\nexit 0\n' "$W" > "$W/bin/taskset"; chmod +x "$W/bin/taskset"
 : > "$W/taskset.log"
 C=$(sed -n 's/^Cpus_allowed_list:[[:space:]]*//p' /proc/self/status | tr ',' '\n' | tail -1); C=${C##*-}
