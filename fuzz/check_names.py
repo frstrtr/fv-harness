@@ -315,9 +315,24 @@ class Owner:
 BEFORE = {"return", "else", "do", "case", "throw", "co_return", "co_yield", "co_await", "and", "or", "not", "xor", "sizeof"}   # and no scope's name
 
 
+def scope_before(words, k):
+    """Whether "::" stands before word k, and a scope's name before that: NAME::, or NAME<ARGUMENTS>:: with plain arguments."""
+    if words[max(0, k - 2):k] != [":", ":"]:
+        return False
+    j = k - 3
+    if j >= 0 and words[j] == ">":
+        depth = 1
+        while depth and j > 0:
+            j -= 1; w = words[j]; depth += (w == ">") - (w == "<")
+            if not re.fullmatch(r"\w+|[<>,:*&]", w) or w == "&" == words[j - 1] or w in BEFORE:
+                return False
+        j -= 1
+    return j >= 0 and re.match(r"[A-Za-z_]", words[j]) is not None and words[j] not in BEFORE
+
+
 def spelled(path, wanted):
     """(the wanted names that a C or C++ file uses, or may use, in its code; those of them that stand by themselves somewhere, not only
-    as a member's or a scope's name (x.NAME, x->NAME, SCOPE::NAME); those in its macros and conditions; [(a pattern,
+    as a member's or a scope's name (x.NAME, x->NAME, SCOPE::NAME, SCOPE<int>::NAME); those in its macros and conditions; [(a pattern,
     its text)] of the words that its macros put together with ##, a parameter standing for anything). A name
     that stands only where a function is declared, at the file's own level or in a namespace or an extern block, is not used."""
     with open(path, encoding="utf-8", errors="replace") as f:
@@ -344,8 +359,8 @@ def spelled(path, wanted):
             before = []
         else:
             if w in wanted and (code or parens or not before or "=" in before or "return" in before or words[k + 1:k + 2] != ["("]):
-                used.add(w); p = words[max(0, k - 3):k]
-                if not (p[-1:] == ["."] or p[-2:] == ["-", ">"] or p[-2:] == [":", ":"] and re.match(r"[A-Za-z_]", "".join(p[:-2])) and p[0] not in BEFORE):
+                used.add(w); p = words[max(0, k - 2):k]
+                if not (p[-1:] == ["."] or p == ["-", ">"] or scope_before(words, k)):
                     alone.add(w)
             parens = max(0, parens + (w == "(") - (w == ")")); before.append(w)
     return used, alone, macros, pasted
@@ -381,7 +396,8 @@ def callers(a, us, wanted):
         for other, src2 in xs[1:]:
             for n in sorted(ns ^ other):
                 found.append(f"{n}, an exported name of the oracle, is used by a function of {f} as {src if n in ns else src2} compiles it, and "
-                             f"not as {src2 if n in ns else src} does: a macro, an asm label or a pragma may redirect the call there")
+                             f"not as {src2 if n in ns else src} does: a macro, an asm label or a pragma may redirect the call there (if a macro of "
+                             "yours writes this function, once for each export, give the function another name in each source)")
     for f in sorted({f for u in ours for f in u.files if own.of(f) == "binding"}):
         code, alone, macros, pasted = spelled(f, wanted); with_ = [u for u in ours if f in u.files]
         for n in code | macros:
@@ -395,7 +411,8 @@ def callers(a, us, wanted):
     for n in sorted(wanted - used):
         if n in said:
             found.append(f"{n}, an exported name of the oracle, is used in {said[n]}, but not by the fuzz target under that name: a macro, "
-                         "an asm label or a pragma may redirect the call (if nothing calls the code that uses it, remove that code)")
+                         "an asm label or a pragma may redirect the call (if nothing calls the code that uses it, remove that code; if the file "
+                         "means something else by this name, rename the spec's export)")
             continue
         for p, c, f in paste:
             if re.fullmatch(p, n):

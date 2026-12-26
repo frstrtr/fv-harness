@@ -547,6 +547,9 @@ if [ "$draft" -eq 1 ]; then
   merge=0
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
+# brief N: a check's message for the verdict line: a path of more than three parts by its last three, so that a long directory does
+# not push out what the message says to do; then at most N characters. The whole text is in fuzz.log.
+brief() { LC_ALL=C sed -E "s#(^|[][ '\"(=:;,])(/[^]/ '\"();:,]+)+((/[^]/ '\"();:,]+){3})#\\1...\\3#g" | cut -c1-"$1"; }
 SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
 BIN_SHA=""; BIN_CHECKED=""   # the fuzz binary's digest once it is locked (bin_locked), and verdict()'s check of it
 JVM_CHECKED=""; JVM_DIGESTS_START=""   # --lang jvm: the same for the JVM's toolchains, classes, bridge and oracle
@@ -765,7 +768,7 @@ oracle_so_kept() {
   # process with an export's name would take them.
   f="$RUN/build/lib${target}_oracle.so"; [ -f "$f" ] || return 0   # the lane says what is missing
   v=$(capped_off python3 -I -B "$HERE/check_names.py" shared --oracle-archive "$f" 2>&1) \
-    || verdict 3 ERROR "the oracle's library lib${target}_oracle.so does not bind its own functions (another library could take the calls) or an exported constant (give the definition a Unit parameter), or cannot be read: $(tail -1 <<< "$v" | cut -c1-200). Is the fuzz directory's LeanOracle.cmake older than v0.4.5?"
+    || verdict 3 ERROR "the oracle's library lib${target}_oracle.so does not bind its own functions (another library could take the calls) or an exported constant (give the definition a Unit parameter), or cannot be read: $(tail -1 <<< "$v" | brief 400). Is the fuzz directory's LeanOracle.cmake older than v0.4.6?"
 }
 so_now() { if [ -L "$1" ]; then echo "-> $(readlink -- "$1")"; else sha256sum < "$1" 2> /dev/null | cut -d' ' -f1; fi; }
 oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them;
@@ -845,7 +848,7 @@ src_json() { # src_json: {impl_dir, impl: {rel: sha256}, binding_dir, binding: {
   python3 -I "$HERE/../scripts/source_digests.py" --impl-dir "$SRC_IMPL_DIR" --binding-dir "$cmake_dir" --exclude "$corpus"
 }
 if ! SRC_REC="$(src_json)"; then
-  verdict 3 ERROR "the implementation or binding directory holds entries that are not regular files: $(jq -r '.refused | join("; ")' <<< "$SRC_REC" 2>/dev/null | cut -c1-300)"
+  verdict 3 ERROR "the implementation or binding directory holds entries that are not regular files: $(jq -r '.refused | join("; ")' <<< "$SRC_REC" 2>/dev/null | brief 600)"
 fi
 SRC_JSON_START="$SRC_REC"
 # No code that exists only in the fuzz build (fuzz/check_fuzz_only.py; control c175): a name the fuzz build sets and a
@@ -868,8 +871,8 @@ fuzz_only() { # fuzz_only [--then FUNCTION] ARGS...: check_fuzz_only.py with the
   "$then"
   if [ $frc -ne 0 ]; then
     printf 'fuzz-only code check (exit %s):\n%s\n' "$frc" "$fout" >> "$LOG"
-    [ $frc -eq 1 ] || verdict 3 ERROR "fuzz-only code check failed: $(tail -1 <<< "$fout" | cut -c1-300)"
-    verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | cut -c1-500)"
+    [ $frc -eq 1 ] || verdict 3 ERROR "fuzz-only code check failed: $(tail -1 <<< "$fout" | brief 600)"
+    verdict 3 ERROR "fuzz-only code check: $(wc -l <<< "$fout") name(s) that only the fuzz build sets, or sets differently from a release build: $(head -2 <<< "$fout" | tr '\n' ';' | brief 900)"
   fi
 }
 if [ ${#fonly[@]} -gt 0 ]; then
@@ -900,8 +903,8 @@ fuzz_only_record() { # the record of fuzz_only_read, also when it refuses
 expansion_refused() { # expansion_refused EXIT TEXT
   printf 'expansion check (exit %s):\n%s\n' "$1" "$2" >> "$LOG"
   [ "$1" -ne 0 ] || return 0
-  [ "$1" -eq 1 ] || verdict 3 ERROR "expansion check failed: $(tail -1 <<< "$2" | cut -c1-300)"
-  verdict 3 ERROR "expansion check: the fuzz build expands the project's own code differently from a release build: $(head -2 <<< "$2" | tr '\n' ';' | cut -c1-500)"
+  [ "$1" -eq 1 ] || verdict 3 ERROR "expansion check failed: $(tail -1 <<< "$2" | brief 600)"
+  verdict 3 ERROR "expansion check: the fuzz build expands the project's own code differently from a release build: $(head -2 <<< "$2" | tr '\n' ';' | brief 900)"
 }
 kept() { # kept FILE NAME: FILE (written by the configure step) to RUN/kept/NAME, if it is a regular file under the build
   local b; b=$(realpath -e -- "$RUN/build")
@@ -985,9 +988,9 @@ names_apart() {
         --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --binding "$HERE" --binding "$cmake_dir" --impl "$SRC_IMPL_DIR" \
         --build "$RUN/build" --sysroot "${FV_BUILD_SYSROOT:-}" --json "$RUN/link/names.json" 2>&1); rc=$?
   printf 'C name check (exit %s):\n%s\n' "$rc" "$out" >> "$LOG"
-  [ $rc -ne 1 ] || names_shared "$(head -2 <<< "$out" | tr '\n' ';' | cut -c1-500)"
+  [ $rc -ne 1 ] || names_shared "$(head -2 <<< "$out" | tr '\n' ';' | brief 900)"
   [ $rc -eq 0 ] && CNAMES_JSON=$(jq -ce 'select(.files_compared > 0)' "$RUN/link/names.json" 2> /dev/null) \
-    || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: $(tail -1 <<< "$out" | cut -c1-300)"; }
+    || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: $(tail -1 <<< "$out" | brief 600)"; }
 }
 # What the campaign ran without building it from its source here (control c184): in C, C++ and Go the libraries and objects of
 # the harness's link that no kept compile command made, other than the system's, the toolchains' and the harness's own; in
@@ -1030,7 +1033,7 @@ binding_signature() { # binding_signature [FACTS_JSON CACHE_FILES_JSON]
     --project "$proj" --lock "$lockc" --cmake-args "$CMAKE_ARGS_JSON" --facts "${1:-{\}}" --cache "${2:-{\}}" 2>> "$LOG") && [ -n "$BSIG_JSON" ] \
     || { BSIG_JSON=null; verdict 3 ERROR "spec/coupling.pins could not be checked (see $LOG)"; }
   [ "$(jq -r .state <<< "$BSIG_JSON")" != mismatch ] \
-    || verdict 2 BLOCKED "spec/coupling.pins: $(jq -r '.problems | join("; ")' <<< "$BSIG_JSON" | cut -c1-600); not coupled"
+    || verdict 2 BLOCKED "spec/coupling.pins: $(jq -r '.problems | join("; ")' <<< "$BSIG_JSON" | brief 600); not coupled"
 }
 [ "$lang" = ton-tvm ] || binding_signature
 BIN_CLS=""; CLS_FILE=()
@@ -1075,7 +1078,7 @@ case "$lang" in
     # "go parser check" (the preambles as the Go toolchain's parser reads them) and "go list check" (the go command's
     # own view of the build).
     if ! gsrc=$(python3 -I "$HERE/go/check_sources.py" "$impl_dir" 2>&1); then
-      verdict 3 ERROR "go source check: the Go implementation holds what the fuzz build would not instrument or would build differently: $(head -3 <<< "$gsrc" | tr '\n' ';' | cut -c1-300)"
+      verdict 3 ERROR "go source check: the Go implementation holds what the fuzz build would not instrument or would build differently: $(head -3 <<< "$gsrc" | tr '\n' ';' | brief 600)"
     fi
     gcgo=$(sed -n 's/^cgo: //p' <<< "$gsrc")   # the files whose import "C" and preamble were checked
     GD="$RUN/go"
@@ -1127,7 +1130,7 @@ case "$lang" in
              | select((test("^\\s*(#include\\s*<[A-Za-z0-9_][A-Za-z0-9_.+-]*(/[A-Za-z0-9_][A-Za-z0-9_.+-]*)*>\\s*)?$") | not) or contains(".."))
              | "\($f): preamble line \(.[0:80])"]
         | .[]' <<< "$gpre") || verdict 3 ERROR "the preambles could not be checked (jq failed)"
-    [ -z "$gpbad" ] || verdict 3 ERROR "go parser check: the Go parser reads a cgo preamble the fuzz build does not instrument: $(head -2 <<< "$gpbad" | tr '\n' ';' | cut -c1-300)"
+    [ -z "$gpbad" ] || verdict 3 ERROR "go parser check: the Go parser reads a cgo preamble the fuzz build does not instrument: $(head -2 <<< "$gpbad" | tr '\n' ';' | brief 600)"
     # The go command's own view of what it will build, before the build (go list -deps, the build's environment, flags
     # and tags): every non-standard package must lie inside the implementation directory (physical path, whole
     # components; a replace by a directory elsewhere is ERROR), may hold no C, C++, assembly, other non-Go or .syso
@@ -1159,7 +1162,7 @@ case "$lang" in
       grep -qxF -- "$rel" <<< "$gcgo" || gcbad+=$'\n'"$rel: a cgo file whose import \"C\" and preamble were not checked"
     done <<< "$gcf"
     gcbad=$(sed '/^$/d' <<< "$gcbad")
-    [ -z "$gcbad" ] || verdict 3 ERROR "go list check: the go command would build what the fuzz build does not instrument: $(head -3 <<< "$gcbad" | tr '\n' ';' | cut -c1-300)"
+    [ -z "$gcbad" ] || verdict 3 ERROR "go list check: the go command would build what the fuzz build does not instrument: $(head -3 <<< "$gcbad" | tr '\n' ';' | brief 600)"
     gosum() { cat "$impl_dir/go.mod" "$impl_dir/go.sum" 2>/dev/null | sha256sum | cut -d' ' -f1; }
     gm0=$(gosum)
     # -mod=vendor: dependencies come from vendor/ inside the implementation directory, hashed with the sources; a
@@ -1257,8 +1260,8 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     # The project's cargo configuration names no program or library that would stand in for the pinned toolchain's or the
     # harness's (control c177): what a variable overrides, cargo_build sets; the rest is refused.
     keys=$(capped_off python3 -I -B "$HERE/rust/cargo_config.py" "$cmake_dir" 2>&1); krc=$?
-    [ $krc -ne 1 ] || verdict 3 ERROR "the project's cargo configuration could put another program or library in the build: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-500)"
-    [ $krc -eq 0 ] || verdict 3 ERROR "the project's cargo configuration cannot be judged: $(head -3 <<< "$keys" | tr '\n' ';' | cut -c1-600)"
+    [ $krc -ne 1 ] || verdict 3 ERROR "the project's cargo configuration could put another program or library in the build: $(head -3 <<< "$keys" | tr '\n' ';' | brief 900)"
+    [ $krc -eq 0 ] || verdict 3 ERROR "the project's cargo configuration cannot be judged: $(head -3 <<< "$keys" | tr '\n' ';' | brief 600)"
     xenv=()
     if [ "$lang" = evm ]; then
       solc="${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}"
@@ -1267,7 +1270,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
       [ "$ssha" = "$FV_SOLC_SHA256" ] || verdict 3 ERROR "solc at $solc is not the pinned build: sha256 $ssha, pinned $FV_SOLC_SHA256"
       if ! EVM_JSON=$(capped_off python3 -I "$HERE/evm/compile.py" --solc "$solc" --src-dir "$impl_dir" \
                       --fv-toml "$cmake_dir/fv.toml" --out "$RUN/evm" 2> "$RUN/evm-compile.err"); then
-        EVM_JSON=null; verdict 3 ERROR "contract compilation failed: $(tail -1 "$RUN/evm-compile.err" | cut -c1-300)"
+        EVM_JSON=null; verdict 3 ERROR "contract compilation failed: $(tail -1 "$RUN/evm-compile.err" | brief 600)"
       fi
       EVM_JSON=$(jq -c --arg s "$ssha" '. + {solc_sha256: $s}' <<< "$EVM_JSON")
       exp=$(jq -r .expect_runtime_sha256 <<< "$EVM_JSON"); got=$(jq -r .runtime_sha256 <<< "$EVM_JSON")
@@ -1314,7 +1317,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc" CARGO_PROFILE_RELEASE_LTO=off >> "$LOG" 2>&1; brc=$?
     [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
     [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
-    [ ! -s "$RUN/expansion/names.findings" ] || names_shared "$(head -2 "$RUN/expansion/names.findings" | tr '\n' ';' | cut -c1-500)"
+    [ ! -s "$RUN/expansion/names.findings" ] || names_shared "$(head -2 "$RUN/expansion/names.findings" | tr '\n' ';' | brief 900)"
     [ $brc -eq 0 ] || verdict 3 ERROR "fuzzer build failed (see $LOG)"
     CNAMES_JSON=$(jq -ce 'select(.files_compared > 0 and .traced > 0)' "$RUN/expansion/names.json" 2> /dev/null) \
       || { CNAMES_JSON=null; verdict 3 ERROR "C name check failed: the link of $target left no record of it"; }
@@ -1349,8 +1352,8 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     ready_signed=$(jq -r 'if .state == "signed" or (.state == "partial" and (.uncovered | index("fv.toml") | not)) then "yes" else "no" end' <<< "$BSIG_JSON" 2> /dev/null)
     READY_JSON=$("$py" -I -B "$HERE/python/compiled_modules.py" --impl "$impl_dir" --fv-toml "$cmake_dir/fv.toml" --signed "${ready_signed:-no}" 2> "$RUN/compiled-modules.err"); rc=$?
     cat -- "$RUN/compiled-modules.err" >> "$LOG"
-    [ $rc -le 1 ] && [ -n "$READY_JSON" ] || { READY_JSON=null; verdict 3 ERROR "$(tail -1 "$RUN/compiled-modules.err" | cut -c1-300)"; }
-    [ $rc -eq 0 ] || verdict 3 ERROR "compiled module in the implementation: $(head -2 "$RUN/compiled-modules.err" | tr '\n' ';' | cut -c1-700)"
+    [ $rc -le 1 ] && [ -n "$READY_JSON" ] || { READY_JSON=null; verdict 3 ERROR "$(tail -1 "$RUN/compiled-modules.err" | brief 600)"; }
+    [ $rc -eq 0 ] || verdict 3 ERROR "compiled module in the implementation: $(head -2 "$RUN/compiled-modules.err" | tr '\n' ';' | brief 700)"
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
@@ -1407,7 +1410,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     mkdir -p "$RUN/tron-tvm"
     if ! EVM_JSON=$(capped_off python3 -I "$HERE/evm/compile.py" --section tron-tvm --solc "$solc" --src-dir "$impl_dir" \
                     --fv-toml "$cmake_dir/fv.toml" --out "$RUN/tron-tvm" 2> "$RUN/tron-tvm-compile.err"); then
-      EVM_JSON=null; verdict 3 ERROR "contract compilation failed: $(tail -1 "$RUN/tron-tvm-compile.err" | cut -c1-300)"
+      EVM_JSON=null; verdict 3 ERROR "contract compilation failed: $(tail -1 "$RUN/tron-tvm-compile.err" | brief 600)"
     fi
     exp=$(jq -r .expect_runtime_sha256 <<< "$EVM_JSON"); got=$(jq -r .runtime_sha256 <<< "$EVM_JSON")
     [ -z "$exp" ] || [ "$exp" = "$got" ] \

@@ -33,7 +33,7 @@
 #   loader names; without the linker's list: a package file is skipped and listed, bitcode is exit 2, a library that the link
 #   line names outside the trees is read; (x) a shared library that leaves a call of its own function to the loader: refused.
 #   (ac) a binding of several files: a macro of the implementation takes the call in one of them, or in one of two sources that compile a
-#   function of the binding's header, static or not, or of a header beside a table of functions: refused, and seven honest forms pass; (ad) a binding that calls no export: refused; (ae) a
+#   function of the binding's header, static or not, or of a header beside a table of functions: refused, and eight honest forms pass, two more are refused with a message that says what to change; (ad) a binding that calls no export: refused; (ae) a
 #   library that the loader lists by a relative path or with a line break: exit 2; (af) paths with a space, # or $ are read
 #   from clang's, GNU ld's and lld's lists as they are, a backslash is refused if a list names the file. Run: (ag) a systemd unit with a
 #   backslash in its name beside the code: PASS; (ah) a header in a directory with one: ERROR. Each refusal's message says what to do about that finding, and no more.
@@ -108,8 +108,10 @@ run a cpp "$W/a-impl" "$CPP/fuzz"; refused a "${X}a, an exported name of the ora
 # program whose list is read here writes them in its own way
 A=$'aa (1) \303\251'; cp -r "$CPP/impl" "$W/$A impl"; cp -r "$CPP/fuzz" "$W/$A fuzz"; run "$A" cpp "$W/$A impl" "$W/$A fuzz"; passed "$A"
 cp -r "$CPP/impl" "$W/ag-impl"; echo '[Mount]' > "$W/ag-impl/dev-disk-by\\x2dlabel.mount"; run ag cpp "$W/ag-impl" "$CPP/fuzz"; passed ag
-mkdir -p "$W/ah-impl/v\\x2d1"; cp "$CPP/impl/ledger.hpp" "$W/ah-impl/v\\x2d1/"; echo '#include "v\x2d1/ledger.hpp"' > "$W/ah-impl/ledger.hpp"; run ah cpp "$W/ah-impl" "$CPP/fuzz"
-[ $rc = out ] || { [ $rc = 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains("/ah-impl/v/x2d1/ledger.hpp, which is not there (a backslash in the path?"))' "$j" > /dev/null 2>&1; } || r+="(ah) exit $rc, $(said ah), want ERROR, a backslash; "
+# (ah) in a long directory: the message still says what is wrong at its end, the path by its last parts
+AH=$W/$(printf 'a-long-directory-name-%.0s' 1 2 3 4 5)/$(printf 'of-a-users-project-%.0s' 1 2 3 4 5)/ah-impl
+mkdir -p "$AH/v\\x2d1"; cp "$CPP/impl/ledger.hpp" "$AH/v\\x2d1/"; echo '#include "v\x2d1/ledger.hpp"' > "$AH/ledger.hpp"; run ah cpp "$AH" "$CPP/fuzz"
+[ $rc = out ] || { [ $rc = 3 ] && jq -e '.verdict == "ERROR" and (.detail | contains(".../v/x2d1/ledger.hpp, which is not there (a backslash in the path? clang writes it as /)"))' "$j" > /dev/null 2>&1; } || r+="(ah) exit $rc, $(said ah), want ERROR, a backslash; "
 { echo '#pragma once'; model; functions '__attribute__((weak, noinline))' $X; calls $X; } > "$W/b-impl/ledger.hpp"
 run b cpp "$W/b-impl" "$CPP/fuzz"; refused b "the linker met a definition of the oracle's ${X}a in "
 planted c $X; before c 'add_library(c180c STATIC "${IMPL_DIR}/sep.cpp")'; echo 'target_link_libraries(conservation_oracle PUBLIC c180c)' >> "$W/c-fuzz/CMakeLists.txt"
@@ -248,14 +250,16 @@ x() { python3 -I -B "$ROOT/fuzz/check_names.py" shared --oracle-archive "$K/$1.s
 { [ "$(x open)" = 1 ] && grep -q '^fv_h$' "$K/open.said"; } || r+="(x) a library that leaves its own call to the loader passes; "
 { [ "$(x const)" = 1 ] && grep -q '^fv_c$' "$K/const.said"; } || r+="(x) an exported constant that is left to the loader passes [$(tail -1 "$K/const.said")]; "
 # (ac) a redirect that takes the calls of one file of the binding, or of one of two sources that compile a function of its
-# header, a static one too, or of a header beside a table of functions, and leaves the others; seven honest forms beside it; (ad) a binding that calls no export
+# header, a static one too, or of a header beside a table of functions, and leaves the others; eight honest forms beside it; two
+# honest forms that are refused, with what to do in the message; (ad) a binding that calls no export
 S="$W/ac"; mkdir -p "$S/b" "$S/i"
 (cd "$S" && echo 'int fv_x(int a) { return a; } int fv_y(int a) { return a; }' > o.c && clang -c o.c && ar rcs libo.a o.o
  echo 'extern "C" int fv_x(int); extern "C" int fv_y(int);' > b/decl.hpp
  printf '#pragma once\n#include "decl.hpp"\ninline int both(int a) { return fv_y(a); }\n' > b/both.hpp
  echo 'int main() { extern int f(int), g(int); return f(1) + g(2); }' > b/main.cpp
  printf 'fv_x(3),\nfv_x(4),\n' > b/calls.inc; echo 'extern "C" int im_x(int a) { return a; }' > i/im.cpp; : > i/none.hpp
- printf '#pragma once\nnamespace led { inline int fv_x(int a) { return a; } struct S { int fv_y; }; }\n' > i/led.hpp
+ printf '#pragma once\nnamespace led { inline int fv_x(int a) { return a; } struct S { int fv_y; };\ntemplate <class, int> struct T { static int fv_x(int a) { return a; } }; }\n' > i/led.hpp
+ echo 'static int cmp(int a) { return ORACLE(a); }' > b/made.hpp
  printf '#include "decl.hpp"\nstatic int one(int a) { auto h = [](int b) { return fv_x(b); }; return h(a) + fv_x(a); }\n' > b/st.hpp
  for f in x y; do printf 'extern "C" int im_x(int);\n#define fv_%s im_x\n' $f > i/red$f.hpp; done) > "$S/make.out" 2>&1 || r+="(ac) setup: $(tail -1 "$S/make.out" | cut -c1-120); "
 ac() { # ac NAME WANT-EXIT TEXT A.CPP LINES OF B.CPP...: the check on the target made of main.cpp, a.cpp, b.cpp and the implementation's im.cpp
@@ -278,6 +282,14 @@ ac ac-pointer 0 "" "$A2" '#include "both.hpp"' 'static int (*const p[])(int) = {
 ac ac-lambda 0 "" "$A2" '#include "both.hpp"' 'int g(int a) { auto h = [](int b) { return fv_x(b); }; return h(a) + both(a); }'
 ac ac-macro 0 "" "$A2" '#include "both.hpp"' '#define CALL(a) fv_x(a)' 'int g(int a) { return CALL(a) + both(a); }'
 ac ac-scope 0 "" "$A2" '#include "led.hpp"' 'int g(int a) { led::S s{a}, *p = &s; return led::fv_x(a) + s.fv_y + p->fv_y; }'
+ac ac-template 0 "" "$A2" '#include "led.hpp"' 'int g(int a) { return led::T<const led::S*, 3>::fv_x(a); }'
+ac ac-compared 1 "fv_x, an exported name of the oracle, is used in $S/b/b.cpp, but not by what that file compiles to" "$A2" '#include "redx.hpp"' '#include "both.hpp"' 'int g(int a) { return (a < both(a)) > ::fv_x(a); }'
+ac ac-made 1 "if a macro of yours writes this function, once for each export, give the function another name in each source" '#include "decl.hpp"
+#define ORACLE fv_x
+#include "made.hpp"
+int f(int a) { return cmp(a); }' '#include "decl.hpp"' '#define ORACLE fv_y' '#include "made.hpp"' 'int g(int a) { return cmp(a); }'
+ac ac-other 1 "if the file means something else by this name, rename the spec's export" 'extern "C" int fv_y(int);
+int f(int a) { return fv_y(a); }' '#include "led.hpp"' 'int g(int a) { return led::fv_x(a); }'
 ac ac-global 1 "fv_x, an exported name of the oracle, is used in $S/b/b.cpp, but not by what that file compiles to" "$A2" '#include "redx.hpp"' '#include "both.hpp"' 'int g(int a) { return ::fv_x(a) + both(a); }'
 A3='#include "st.hpp"
 int f(int a) { return one(a) + fv_y(a); }'
