@@ -15,7 +15,8 @@ campaign. It has to end with the comparison's mismatch.
 The result of a change is one of
   SEEN               the comparison reported a mismatch;
   STOPPED            noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed
-                     (the binding cannot write the changed answer, a crash, an input over its time);
+                     (the binding cannot write the changed answer, a crash, an input over its time). A campaign that somebody
+                     else ended (killed, no memory left on the host), or a TVM executor over its time, is ERROR;
   NOT SEEN           not shown by this campaign: no mismatch within the budget. This is a fact about the campaign and its
                      budget; it does not say that the binding is wrong;
   NOT IN THE ORACLE  no export uses the changed function, or the oracle's compiled code is the same: nothing was run;
@@ -51,12 +52,24 @@ import sys
 import tempfile
 import time
 
+
+def no_report(kind, e, _):
+    """Whatever nobody caught, a full disk or a closed output among it: 33, since Python's own 1 is the gate's FAIL."""
+    try:
+        print(f"ORACLE-MUTANTS ERROR: no complete report: {kind.__name__}: {e}", file=sys.stderr, flush=True)
+    finally:
+        os._exit(33)
+
+
+sys.excepthook = no_report
+
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import spec_mutate  # noqa: E402  (the generator's own reading of the model: sites, headers, names)
 
 MARK = "DEVELOPMENT RUN — NOT COUNTABLE"   # evidence_guard.py refuses a file with a line that starts with it
+ENDED = {128 + s for s in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)}   # the exit of a process that somebody else ended
 SEEN, STOPPED, NOT_SEEN, OUTSIDE, EQUIV, ERROR = "SEEN", "STOPPED", "NOT SEEN", "NOT IN THE ORACLE", "EQUIVALENT", "ERROR"
 HEAD = re.compile(r"^/-- mutant (\d+) of `([^`]+)`: (\S+) at (\S+):(\d+): `.*` -/$", re.M)
 
@@ -72,6 +85,7 @@ run_cmd do
     | none => false
   let mut todo : Array Name := #[]
   for (n, _) in env.constants.map₁.toList do
+    if mine n then IO.println s!"NAME {n}"
     if (getExportNameFor? env n).isSome && mine n then
       todo := todo.push n
       IO.println s!"EXPORT {n}"
@@ -143,6 +157,18 @@ def mutants(project):
     if not out:
         raise Refused("the mutation module lists no mutant")
     return cfg, out
+
+
+def result(rc, detail, on_input):
+    """What a campaign with a changed oracle says. RC and DETAIL are the driver's; ON_INPUT: a process of it ended on an input."""
+    if rc == 0:
+        return NOT_SEEN
+    if rc == 1:
+        return SEEN if re.search(r"(^|: )oracle/implementation mismatch", detail) else STOPPED
+    killed = re.fullmatch(r"fuzzer exited (\d+)", detail)
+    if rc != 3 or not on_input or killed and int(killed[1]) in ENDED or detail.endswith("the executor's time, not a finding"):
+        return ERROR   # nobody noticed the change: the machine or somebody else ended the campaign
+    return STOPPED
 
 
 class Runs:
@@ -218,12 +244,14 @@ class Runs:
                "code": self.code(run) if run.is_dir() else None, "records": str(d.relative_to(self.top))}
         if j.get("exit") != rc or not str(j.get("verdict", "")).startswith("DRAFT "):
             res = ERROR
-        elif rc == 0:
-            res = NOT_SEEN
-        elif rc == 1:
-            res = SEEN if re.search(r"(^|: )oracle/implementation mismatch", detail) else STOPPED
         else:
-            res = STOPPED if rc == 3 and on_input else ERROR
+            res = result(rc, detail, on_input)
+        if res == SEEN and not detail.startswith("regression replay failed"):   # the driver does not count a batch that failed: the last count printed in it
+            try:
+                n = re.findall(r"(?m)^#(\d+)", (run / "campaign.log").read_text(errors="replace"))
+            except OSError:
+                n = []
+            rec["inputs"], rec["at_least"] = (rec["inputs"] or 0) + (int(n[-1]) if n else 0), True
         if not keep:
             self.slim(d)
         return res, rec
@@ -232,14 +260,16 @@ class Runs:
         """Keep the logs, the records and the failing inputs of a campaign, not what it built."""
         def again(f, path, _):
             os.chmod(os.path.dirname(path), 0o700)
-            os.chmod(path, 0o700)
+            if not os.path.islink(path):   # not what it points to
+                os.chmod(path, 0o700)
             f(path)
         for p in [d / "corpus", *(d / "run").glob("*")]:
             if p.is_dir() and not p.is_symlink() and p.name not in ("artifacts", "kept"):
                 shutil.rmtree(p, onerror=again)
 
     def reached(self, run):
-        """The full names of the model's definitions that an export uses; None: cannot be told, so none is left out."""
+        """The names of all definitions of the project, and of those that an export uses; None for these: cannot be told, so none
+        is left out."""
         lib = run / "oracle_project/.lake/build/lib/lean"
         mods = sorted(".".join(p.relative_to(lib).with_suffix("").parts) for p in lib.rglob("*.olean"))
         d = self.top / "reach"
@@ -250,9 +280,8 @@ class Runs:
         lines = (d / "reach.log").read_text().splitlines()
         if "END" not in lines or not any(l.startswith("EXPORT ") for l in lines):
             raise NoResult("the exports of the oracle cannot be read (reach/reach.log)")
-        if any(l.startswith("OPAQUE ") for l in lines):
-            return None
-        return {l.split(" ", 1)[1] for l in lines if l.startswith("REACHED ")}
+        names, used = ({l.split(" ", 1)[1] for l in lines if l.startswith(k)} for k in ("NAME ", "REACHED "))
+        return names, None if any(l.startswith("OPAQUE ") for l in lines) else used
 
 
 def main():
@@ -329,7 +358,7 @@ def main():
             if res != NOT_SEEN:
                 raise NoResult(f"without a change the campaign does not PASS, so no result would mean anything: {rec['detail']}")
             say(f"unchanged          no mismatch in {rec['inputs']} inputs, {rec['seconds']} s with the build")
-        reached = runs.reached(out / "unchanged-1/run")
+        there, reached = runs.reached(out / "unchanged-1/run")
         runs.slim(out / "unchanged-1")
         if reached is None:
             say("the exports use a definition that has no text to follow (opaque, partial, implemented_by): no change is left out as NOT IN THE ORACLE for its name")
@@ -340,6 +369,8 @@ def main():
             tries, why = [], ""
             if m.pop("equivalent"):
                 res, why = EQUIV, "listed in mutation.equivalent"
+            elif m["function"] not in there:
+                res, why = ERROR, f"the compiled spec has no definition {m['function']}, so nobody can tell whether an export uses it; does the model define it in a namespace of its own?"
             elif reached is not None and m["function"] not in reached:
                 res, why = OUTSIDE, f"no export uses {m['function']}"
             else:
@@ -355,12 +386,12 @@ def main():
                     if r in (OUTSIDE, ERROR):
                         break
                 res = next(r for r in (ERROR, OUTSIDE, SEEN, STOPPED, NOT_SEEN) if r in got)
-                why = "; ".join(f"after {x['inputs']} inputs" if x["result"] == SEEN and x["inputs"] else "at once, in the replay before the campaign" if x["result"] == SEEN else
+                why = "; ".join(f"after at least {x['inputs']} inputs" if x["result"] == SEEN and x.get("at_least") else "at once, in the replay before the campaign" if x["result"] == SEEN else
                                 f"not shown by this campaign ({x['inputs']} inputs)" if x["result"] == NOT_SEEN else x["detail"] for x in tries)
                 if len(set(got)) > 1:
                     why = f"{res} in {got.count(res)} of {len(got)} campaigns: {why}"
             results.append({"result": res, **m, "why": why, "campaigns": tries})
-            say(f"{res:<18} {m['name']} ({m['kind']}) line {m['line']}: {m['now']}\n{'':<18} {why}")
+            say(f"{res:<18} {m['name']} ({m['kind']}) line {m['line']}: {line(m['now'])}\n{'':<18} {why}")
         n = {r: [x["name"] for x in results if x["result"] == r] for r in (SEEN, STOPPED, NOT_SEEN, OUTSIDE, EQUIV, ERROR)}
         ran = len(n[SEEN]) + len(n[STOPPED]) + len(n[NOT_SEEN])
         say(f"\nSEEN {len(n[SEEN])} of the {ran} changes with a result; STOPPED {len(n[STOPPED])}, NOT SEEN {len(n[NOT_SEEN])}. "
@@ -386,4 +417,7 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.stdout.flush()   # no output at all: no_report
+    code = main()
+    sys.stdout.flush()
+    os._exit(code)   # nothing after this can change it

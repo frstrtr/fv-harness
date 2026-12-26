@@ -28,13 +28,13 @@ the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_co
 ## How long a wallet campaign has to be
 
 `run_fuzz.sh` sets no budget for you. On wallet v3 r2 the rarest changes that a campaign can see are those of the action phase's
-rule for a send. From an empty corpus they took 10,000 to 16,500 inputs, about 13,000 on average. If a find takes that long on
-average, then
+rule for a send. From an empty corpus they took 10,000 to 16,500 inputs in ten campaigns, and two more found nothing in 20,000. All twelve
+together: about 17,000 inputs for a find, on average. Then
 
 | `--runs` | Time, at 11 to 13 inputs a second | Chance to miss such a fault |
 |---|---|---|
-| 20,000 (what the green controls use) | about half an hour | about 1 in 5 |
-| 260,000 (20 times the average) | 5.5 to 7 hours | about 1 in 500 million |
+| 20,000 (what the green controls use) | about half an hour | about 3 in 10 |
+| 260,000 (15 times the average) | 5.5 to 7 hours | about 1 in 5 million |
 
 20,000 inputs show that the setup works. Use 260,000 for a campaign that you rely on. A longer one does not help with the places
 under "Not covered". A corpus kept from earlier runs makes the search shorter, since its inputs are replayed first.

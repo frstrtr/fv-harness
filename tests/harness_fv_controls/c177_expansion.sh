@@ -226,7 +226,7 @@ X
   own za; printf '[unstable]\nprofile-rustflags = true\n[profile.release]\nrustflags = ["-Zllvm-plugins=%s"]\n' "$P/lib/x" > "$C"; UNPIN=1 run za rust "$RS/impl" "$W/za-fuzz"; keyed za unstable.profile-rustflags
   own ze; mkdir "$P/root"; sed -i '0,/^\[package\]$/s//[package]\nworkspace = "own\/root"/' "$W/ze-fuzz/Cargo.toml"; grep -qx 'workspace = "own/root"' "$W/ze-fuzz/Cargo.toml" || r+="(ze) setup: no package.workspace; "
   printf 'cargo-features = ["profile-rustflags"]\n[workspace]\nmembers = ["../.."]\n[profile.release]\nrustflags = ["-Zcodegen_backend=%s"]\n' "$P/lib/x" > "$P/root/Cargo.toml"
-  UNPIN=1 run ze rust "$RS/impl" "$W/ze-fuzz"; keyed ze profile.release.rustflags /ze-fuzz/own/root/Cargo.toml
+  UNPIN=1 run ze rust "$RS/impl" "$W/ze-fuzz"; keyed ze profile.release.rustflags /own/root/Cargo.toml   # a message shows the last three parts of a path
 elif [[ " ${FV_REQUIRE_LANGS:-} " == *" rust "* ]]; then r+="(i to k, r to za, ze, zf) no Rust toolchain, but FV_REQUIRE_LANGS names rust; "
 else rust="WITHOUT (i) to (k), (r) to (za), (ze) and (zf): no Rust toolchain"; fi
 # (zb) rustc's words that name a program, given to the wrapper alone (fuzz/check_expansion.py rustc): each refused; cargo-fuzz's own pass
