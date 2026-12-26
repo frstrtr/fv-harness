@@ -32,7 +32,8 @@ What it does not show: a mistake that the model and the implementation share; a 
 rule is explored, since one input is enough for SEEN.
 
 Exit, never one of the gate's (0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR):
-  30  every change that reaches the oracle was SEEN
+  30  every change that reaches the oracle was SEEN; with --only, every one of those asked for, and the last line and
+      report.json ("asked") say how many of the module's mutants that is
   31  the report is complete, and at least one change is NOT SEEN or STOPPED
   32  REFUSED before anything ran: usage, or a project without a mutation module that is up to date
   33  ERROR: the unchanged campaign did not PASS, at least one change has no result, or the command was stopped
@@ -281,9 +282,11 @@ def main():
             signal.signal(s, signal.SIG_IGN)
         if runs:
             runs.stop()
-        say(f"ORACLE-MUTANTS {({30: 'ALL SEEN', 31: 'COMPLETE', 32: 'REFUSED'}).get(code, 'ERROR')}: {why}")
+        part = f" OF THOSE ASKED FOR ({len(todo)} of {listed} mutants)" if code in (30, 31) and len(todo) < listed else ""
+        say(f"ORACLE-MUTANTS {({30: 'ALL SEEN', 31: 'COMPLETE', 32: 'REFUSED'}).get(code, 'ERROR')}{part}: {why}")
         if out:
             (out / "report.json").write_text(json.dumps({"development": {"countable": False, "kind": "oracle mutants"}, "exit": code, "why": why,
+                "asked": {"mutants": len(todo), "of": listed, "all": len(todo) == listed},
                 "budget": {"runs": a.runs, "time": a.time, "tries": a.tries, "corpus": str(a.corpus) if a.corpus else None}, "lang": a.lang, "target": a.target,
                 "unchanged": base, "changes": results}, indent=1, ensure_ascii=False) + "\n")
             print(f"report {out}/report.txt")

@@ -411,7 +411,8 @@ rule matters? Is the case rare (more `--runs`, more `--tries`)? Is the changed m
 check does not see it either. We tried it on this fixture: 6 of 6 changes were NOT SEEN, while the real binding sees 6 of 6.
 The command then prints a line of its own: does the binding compare with the oracle at all?
 
-It costs a build and a campaign for each mutant: minutes for a C++ target, many hours for a TVM wallet (`--only` picks some).
+It costs a build and a campaign for each mutant: minutes for a C++ target, many hours for a TVM wallet (`--only` picks some,
+and the last line then says how many: `ALL SEEN OF THOSE ASKED FOR (3 of 29 mutants)`).
 It gives a report and no verdict, and changes nothing in the project. It cannot find a mistake that model and
 implementation share, or a rule that the model does not have (control c185).
 

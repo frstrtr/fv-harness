@@ -15,7 +15,8 @@
 #       it, with different seeds;
 #   (i) refused, exit 32, before any campaign: a mutation module that is not up to date, an unknown name for --only, --out inside
 #       the project, no --runs, a project without a mutation section; a mutant in mutation.equivalent is listed and not run;
-#   (j) a TERM during a campaign: exit 33, and none of its processes is left.
+#   (j) a TERM during a campaign: exit 33, and none of its processes is left;
+#   (k) one mutant of the eight, SEEN: exit 30, and the last line and report.json say that 1 of 8 was asked for; so does (c) with two.
 # Red, one line of oracle_mutants.py broken at a time: any FAIL counted as SEEN (e); an ERROR passed over (f); the unchanged campaign not
 # asked (g); the change not put into the model (a); every mutant run (a); a reader of the exports that does not say what it cannot
 # follow (h); the module not compared with the generator (i); the child left running (j); the line of (b) left out.
@@ -48,7 +49,7 @@ mkdir "$W/a"; b0="$(tree "$SPEC") $(tree "$CPP")"
 "$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 20000 --corpus "$CPP/fuzz/corpus" --out "$W/a" > "$W/a.txt" 2>&1; rc=$?
 [ $rc = 30 ] || why+="(a) exit $rc, want 30: $(tail -2 "$W/a.txt" | tr '\n' ' ' | cut -c1-300); "
 has a '^DEVELOPMENT RUN — NOT COUNTABLE' '^SEEN +feeOf_mut1 ' '^SEEN +transfer_mut1 ' '^SEEN +transfer_mut2 ' '^SEEN +transfer_mut3 ' '^SEEN +transfer_mut4 ' '^SEEN +transfer_mut5 ' \
-  '^NOT IN THE ORACLE +Ledger.total_mut1 ' '^NOT IN THE ORACLE +Ledger.total_mut2 ' '^SEEN 6 of the 6 changes'
+  '^NOT IN THE ORACLE +Ledger.total_mut1 ' '^NOT IN THE ORACLE +Ledger.total_mut2 ' '^SEEN 6 of the 6 changes' '^ORACLE-MUTANTS ALL SEEN: '
 [ "$b0" = "$(tree "$SPEC") $(tree "$CPP")" ] || why+="(a) the fixture has changed; "
 for f in report.txt report.json; do python3 -I "$ROOT/scripts/evidence_guard.py" "$W"/a/oracle-mutants.*/$f > "$W/guard.txt" 2>&1; rc=$?
   { [ $rc = 1 ] && grep -q "^REFUSED .*/$f: " "$W/guard.txt"; } || why+="(a) evidence_guard.py on $f: exit $rc; "; done
@@ -58,7 +59,7 @@ project b; edit "$W/b/cpp/fuzz/binding.hpp" "$SELF" '  (void)fv_oracle_transfer_
   (void)fv_oracle_transfer_fee(s.a, s.b, s.fee, op.amt, op.bps); return ledger::transfer(s, op.amt, op.bps);'
 om b 31 --only transfer_mut2; has b '^NOT SEEN +transfer_mut2 ' 'not shown by this campaign' '^NO CHANGE OF THE MODEL WAS NOTICED'
 project c; edit "$W/c/cpp/fuzz/binding.hpp" ' && x.fee == y.fee;' ';'
-om c 31 --only transfer_mut2,transfer_mut5; has c '^SEEN +transfer_mut2 ' '^NOT SEEN +transfer_mut5 '
+om c 31 --only transfer_mut2,transfer_mut5; has c '^SEEN +transfer_mut2 ' '^NOT SEEN +transfer_mut5 ' '^ORACLE-MUTANTS COMPLETE OF THOSE ASKED FOR \(2 of 8 mutants\): '
 ! grep -q '^NO CHANGE' "$W/c.txt" || why+="(c) the line of (b), although a change was seen; "
 project d; edit "$W/d/cpp/fuzz/binding.hpp" 'return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};' 'return Op{fvfuzz::pick_u64(in), 10000};'
 om d 31 --only feeOf_mut1; has d '^NOT SEEN +feeOf_mut1 '
@@ -96,6 +97,9 @@ kill -TERM $p 2>/dev/null; wait $p; rc=$?
 [ $rc = 33 ] || why+="(j) exit $rc after a TERM, want 33; "; has j 'stopped by SIGTERM'
 for _ in $(seq 100); do left=$(here); [ -z "$left" ] && break; sleep 0.1; done; [ -z "$left" ] || why+="(j) processes left: $(tr '\n' ' ' <<< "$left"); "
 
+project k; om k 30 --only transfer_mut2; has k '^SEEN +transfer_mut2 ' '^ORACLE-MUTANTS ALL SEEN OF THOSE ASKED FOR \(1 of 8 mutants\): '
+[ "$(jq -c .asked "$W"/k/oracle-mutants.*/report.json) $(jq -c .asked.all "$W"/a/oracle-mutants.*/report.json)" = '{"mutants":1,"of":8,"all":false} true' ] || why+="(k) report.json does not say what was asked for; "
+
 if [ -z "$why" ]; then
-  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process"
+  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process; (k) with --only the last line says how many of the mutants were asked for"
 else echo "c185_oracle_mutants WRONG $why"; exit 1; fi
