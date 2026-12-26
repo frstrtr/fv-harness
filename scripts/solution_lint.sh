@@ -38,8 +38,10 @@ while IFS= read -r -d '' f; do
   rc=0; masked=$(python3 -I -B "$(dirname "$0")/lean_lex.py" "$f" 2> /dev/null) || rc=$?
   [ $rc -eq 0 ] || { flag "$rel: the lexer (scripts/lean_lex.py) failed, exit $rc"; continue; }
   hits=$(printf '%s\n' "$masked" | sed 's/[«»]//g' |
-    grep -nE '\b(sorry|admit|axiom|native_decide|implemented_by|extern|unsafe|trustCompiler|ofReduceBool|ofReduceNat|reduceBool|reduceNat|skipKernelTC|debug\.skip|elab|elab_rules|macro|macro_rules|syntax|notation|infix|infixl|infixr|prefix|postfix|declare_syntax_cat|initialize|builtin_initialize|run_cmd|run_elab|run_meta|run_tac|by_elab|docs_to_verso|doc\.verso[A-Za-z_.]*|import\s+(all\s+)?(Lean|Lake))\b|#eval|#exit|(@\[|attribute *\[)[^]]*\b(extern|implemented_by|export|csimp|init|builtin_init|command_elab|term_elab|tactic|delab|builtin_[a-z_]+)\b' || true)
+    grep -nE '\b(sorry|admit|axiom|native_decide|implemented_by|extern|unsafe|trustCompiler|ofReduceBool|ofReduceNat|reduceBool|reduceNat|skipKernelTC|debug\.skip|elab|elab_rules|macro|macro_rules|syntax|notation|infix|infixl|infixr|prefix|postfix|declare_syntax_cat|initialize|builtin_initialize|run_cmd|run_elab|run_meta|run_tac|docs_to_verso|doc\.verso[A-Za-z_.]*|import\s+(all\s+)?(Lean|Lake))\b|#eval|#exit|(@\[|attribute *\[)[^]]*\b(extern|implemented_by|export|csimp|init|builtin_init|command_elab|term_elab|tactic|delab|builtin_[a-z_]+)\b' || true)
   [ -z "$hits" ] || while IFS= read -r h; do flag "$rel:$h"; done <<< "$hits"
+  hits=$(printf '%s\n' "$masked" | sed 's/[«»]//g' | grep -nE '\b(unif_hint|binder_predicate|include_str|by_elab|(builtin_)?(cbv_)?d?simproc(_[A-Za-z0-9_]+)?)\b' || true)
+  [ -z "$hits" ] || while IFS= read -r h; do flag "$rel:$h (changes how later text is read or proved, or reads a file, and the statement does not show it)"; done <<< "$hits"
 done < <(find "$sol" -mindepth 1 ! -type d -print0)
 
 [ -f "$sol/Solution.lean" ] || flag "Solution.lean missing"

@@ -22,7 +22,7 @@
 #   `#'` of `open BitVec`) and hash tokens (`#check`, `#print`, `#guard_expr`) followed by `'` or `r#"`, each hiding an
 #   #eval from a lexer with no token table: each refused by both lints; (h1) honest `xs[0]'h`: refused with the `]'`
 #   finding (no `]'` is read); (il) a solution with `import Lake` (Lake's syntax): LINT.
-#   (k7)-(k11), (v1)-(v3), (i1)-(i3), (w1)-(w2): see the block below; each refused by both lints.
+#   (k7)-(k11), (v1)-(v3), (i1)-(i3), (w1)-(w8): see the block below; each refused by both lints.
 #   Green: honest «…» names with spaces, strings holding -- and /- -/, the characters '"' and '\u0041', a name's prime,
 #   `kq 1 '"'`, a nested block comment, a doc comment and a hex number: both lints clean.
 #   Through the gate (the conservation fixture): (g1) a Challenge hiding #eval between «» names: the gate ERROR,
@@ -34,7 +34,7 @@
 # rule, import allow list or doc.verso rule, (k7)-(k11), (v1)-(v3), (i1)-(i3) and (w1)-(w2) clean. With no rule on
 # tokens ending in `'` or on hash tokens, and no spec lint at the early stop, (r1)-(r4) and (il) clean, (g3) FAIL. With
 # the first lexical lints, most of (b1)-(b12), (bs), (bn) and (u) clean, and (g2) builds the solution. v0.4.1 c0780fb
-# (no spec lint) also (s1)-(s3), (o1)-(o3) clean, and through the gate the hidden #eval runs.
+# (no spec lint) also (s1)-(s3), (o1)-(o3) clean, and through the gate the hidden #eval runs. v0.4.6: (w3)-(w8) clean.
 # Prints one line "c170_lint_lexer OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -139,7 +139,7 @@ RCASES="R1A R1B R1C R2A R2B R2C R2D R3 R4 H1"
 for v in $RCASES; do spectree "s$v" "${!v}"; soltree "o$v" "${!v}"; done
 soltree oil 'import Lake
 def a : Nat := 0'
-# (k7)-(k11), (v1)-(v3), (i1)-(i3), (w1)-(w2): a declaration keyword followed by no name (Lean
+# (k7)-(k11), (v1)-(v3), (i1)-(i3), (w1)-(w8): a declaration keyword followed by no name (Lean
 # skips the raw text to the next space, so a string or comment there opens nothing), the option doc.verso and the command
 # docs_to_verso (Lean elaborates the code blocks of doc comments), imports outside Init, Std and the project (`«Lean»`, a
 # line end or a comment in the header), run_tac and by_elab. Each refused by both lints.
@@ -203,7 +203,15 @@ W1='theorem t : True := by
 W2='def x : Nat := by_elab do
   IO.println "pwn"
   return Lean.mkNatLit 0'
-DCASES="K7 K8 K9 K10 K11 V1 V2 V3 I1 I2 I3 W1 W2"
+# (w3)-(w8): words that change how later text is read or proved, or read a file, and the statement does not show it.
+W3='unif_hint (n : Nat) where
+  |- Nat.succ n =?= n + 1'
+W4="binder_predicate x \" ≈≈ \" y:term => \`(\$x = \$y)"
+W5='def x : String := include_str "/etc/hostname"'
+W6='simproc fvPlant (Nat.succ _) := fun _ => return .continue'
+W7='dsimproc_decl fvPlant (Nat.succ _) := fun _ => return .continue'
+W8='builtin_cbv_simproc fvPlant (Nat.succ _) := fun _ => return .continue'
+DCASES="K7 K8 K9 K10 K11 V1 V2 V3 I1 I2 I3 W1 W2 W3 W4 W5 W6 W7 W8"
 for v in $DCASES; do spectree "s$v" "${!v}"; soltree "o$v" "${!v}"; done
 # (x1)-(x4), (x6), (x7), (h2): a keyword or `_` where the name goes (Lean skips the raw text up
 # to whitespace or ( ) : { } |, so the name must end there); an import outside the allow list and nothing else to
@@ -226,7 +234,8 @@ def x : Nat := 0'
 H2='import Std.Data.HashMap
 import Init
 
-def x : Nat := 0'
+def x : Nat := 0
+def simprocs : Nat := by simp only [simprocs]; exact include_strs.my_unif_hint'
 H3='import X.Other
 
 def y : Nat := 0'
@@ -257,7 +266,8 @@ lo=$(olint "$W/u/oH1"); grep -q "^LINT: Solution.lean:1: \`\]'\`" <<< "$lo" || r
 lo=$(olint "$W/u/oil"); grep -q '^LINT: Solution.lean:1:import Lake' <<< "$lo" || r+="(il) import Lake [$(head -1 <<< "$lo" | cut -c1-120)], expected LINT; "
 # Each case's own finding (an ERE on the finding's text), so that another rule cannot stand in for the one named.
 own() { case "$1" in K*|X1|X2|X3|X4) echo 'after `[a-z]+`: ' ;; V*) echo 'doc\.verso|docs_to_verso' ;; I*|X6|X7) echo 'import Lean \(allowed' ;;
-  W1) echo 'run_tac' ;; W2) echo 'by_elab' ;; esac; }
+  W1) echo 'run_tac' ;; W2) echo 'by_elab.*the statement does not show it' ;; W3) echo 'unif_hint.*the statement does not show it' ;; W4) echo 'binder_predicate.*the statement does not show it' ;;
+  W5) echo 'include_str.*the statement does not show it' ;; W[678]) echo 'simproc.*the statement does not show it' ;; esac; }
 for v in $DCASES X1 X2 X3 X4 X6 X7; do e=$(own "$v")
   lo=$(slint "$W/u/s$v"); grep -qE "^SPEC-LINT spec/challenge/X.lean:[0-9]*: .*($e)" <<< "$lo" || r+="($v) spec lint [$(head -1 <<< "$lo" | cut -c1-120)], expected its own finding /$e/; "
   lo=$(olint "$W/u/o$v"); grep -qE "^LINT: Solution.lean:[0-9]*:.*($e)" <<< "$lo" || r+="($v) solution lint [$(head -1 <<< "$lo" | cut -c1-120)], expected its own finding /$e/; "
@@ -310,5 +320,5 @@ x=$(gate g3); v=$(jq -r .verdict "$W/g3/run/verdict.json" 2>/dev/null)
   && [ "$(cat "$W/g3/run/stages/export.status" 2>/dev/null)" = SKIP ] && [ -z "$(ran g3 C170-g3-EVAL-RAN)" ] \
   || r+="(g3) a refused spec and a solution the lint FAILs: exit=$x verdict=$v refused=$([ -e "$W/g3/run/stages/spec_lint.refused" ] && echo yes || echo no) lint=$(cat "$W/g3/run/stages/lint.status" 2>/dev/null) export=$(cat "$W/g3/run/stages/export.status" 2>/dev/null) ran=[$(ran g3 C170-g3-EVAL-RAN)]; "
 if [ -z "$r" ]; then
-  echo "c170_lint_lexer OK both lints refuse every form the reviews found: (s1) #eval, run_cmd and a computed field between «x/-» and «-/», (s2) #eval after «y--» on its line, (s3) an interpolated string: SPEC-LINT; (o1) #eval and sorry between «» names, (o2) an axiom between \"/-\" and \"-/\" strings, (o3) #eval after «y--»: solution LINT; (b1)-(b12) the review's twelve texts: both lints refuse each; (bs) a declared token +--: LINT; (bn) a NUL before axiom: LINT; (u1)-(u9) unterminated forms, a bad escape, '', a tab, U+202E: both lints; (r1)-(r4) tokens ending in ' (×' ⊕' Σ' ]' #') and hash tokens before ' or r#: both lints; (h1) xs[0]'h: the ]' finding; (il) import Lake: LINT; (k7)-(k11), (x1)-(x4) no name, or a name not ended by whitespace or ( ) : { } |, after a declaration keyword, (v1)-(v3) doc.verso and docs_to_verso, (i1)-(i3), (x6), (x7) imports outside the allow list, (w1)-(w2) run_tac and by_elab: each its own finding in both lints; (h2), (h3) Init, Std and a project module: clean; honest «…» names, strings with -- and /- -/, chars, primes, a doc comment, a hex number: both clean; through the gate (g1) the Challenge: ERROR SPEC-LINT #eval, the #eval not run; (g2) the Solution: lint FAIL, FAIL before any build (audit stages SKIP), the #eval not run; (g3) a refused spec with a solution the lint FAILs: ERROR, not FAIL"
+  echo "c170_lint_lexer OK both lints refuse every form the reviews found: (s1) #eval, run_cmd and a computed field between «x/-» and «-/», (s2) #eval after «y--» on its line, (s3) an interpolated string: SPEC-LINT; (o1) #eval and sorry between «» names, (o2) an axiom between \"/-\" and \"-/\" strings, (o3) #eval after «y--»: solution LINT; (b1)-(b12) the review's twelve texts: both lints refuse each; (bs) a declared token +--: LINT; (bn) a NUL before axiom: LINT; (u1)-(u9) unterminated forms, a bad escape, '', a tab, U+202E: both lints; (r1)-(r4) tokens ending in ' (×' ⊕' Σ' ]' #') and hash tokens before ' or r#: both lints; (h1) xs[0]'h: the ]' finding; (il) import Lake: LINT; (k7)-(k11), (x1)-(x4) no name, or a name not ended by whitespace or ( ) : { } |, after a declaration keyword, (v1)-(v3) doc.verso and docs_to_verso, (i1)-(i3), (x6), (x7) imports outside the allow list, (w1)-(w2) run_tac and by_elab, (w3)-(w8) unif_hint, binder_predicate, include_str and the simproc family: each its own finding in both lints; (h2), (h3) Init, Std and a project module: clean; honest «…» names, strings with -- and /- -/, chars, primes, a doc comment, a hex number: both clean; through the gate (g1) the Challenge: ERROR SPEC-LINT #eval, the #eval not run; (g2) the Solution: lint FAIL, FAIL before any build (audit stages SKIP), the #eval not run; (g3) a refused spec with a solution the lint FAILs: ERROR, not FAIL"
 else echo "c170_lint_lexer WRONG $r"; exit 1; fi

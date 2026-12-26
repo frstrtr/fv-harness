@@ -567,7 +567,9 @@ The security boundary of the gate is these four parts:
 The two policy lints (`scripts/solution_lint.sh`, `scripts/spec_lint.py`) help the signer and the solution's author.
 They are not part of that boundary. They refuse the forms of build-time code they know: `#eval`, `run_cmd`, `run_tac`,
 macros and notation, initializers, imports outside Init, Std and the project, and the doc-comment code blocks of
-`doc.verso`. They also refuse text whose reading they cannot be sure of, such as a comment marker or a quote right
+`doc.verso`. They refuse `unif_hint`, `binder_predicate`, `include_str`, `by_elab` and the `simproc` commands too: each
+changes how later text is read or proved, or reads a file, and the statement does not show it. The list is not
+complete. They also refuse text whose reading they cannot be sure of, such as a comment marker or a quote right
 after a symbol. Lean's parser recovers from errors in ways that only Lean's own reading reproduces, so a text with no
 finding may still hide code. The gate does not build a solution that the solution lint refuses.
 

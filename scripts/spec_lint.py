@@ -25,6 +25,9 @@ comments:
   computed_field                   a field computed by the author's function under a type, with no `def` the
                                    mutation generator reads: its logic would be neither mutated nor listed
   syntax macro macro_rules elab elab_rules notation infix infixl infixr prefix postfix declare_syntax_cat
+  unif_hint binder_predicate include_str by_elab simproc (and dsimproc, simproc_decl, ...)
+                                   each changes how later text is read or proved, or reads a file, and the statement does
+                                   not show it. The list helps the signer; it is not complete
 
 The build's own configuration is the spec author's as well, and runs or steers the build:
 
@@ -49,7 +52,7 @@ import os, re, sys
 
 WORDS = ["run_cmd", "run_elab", "run_meta", "initialize", "builtin_initialize", "skipKernelTC", "implemented_by",
          "extern", "unsafe", "computed_field", "syntax", "macro", "macro_rules", "elab", "elab_rules", "notation", "infix", "infixl",
-         "infixr", "prefix", "postfix", "declare_syntax_cat", "run_tac", "by_elab", "docs_to_verso"]
+         "infixr", "prefix", "postfix", "declare_syntax_cat", "run_tac", "docs_to_verso"]
 RULES = [(re.compile(r"(?<![\w.'])import\s+(?:all\s+)?(?:Lean|Lake)"), "import of the compiler's own modules (Lean*, Lake*)"),
          (re.compile(r"#eval|#exit"), "#eval or #exit"),
          (re.compile(r"set_option\s+debug\."), "set_option debug.*"),
@@ -58,6 +61,8 @@ RULES = [(re.compile(r"(?<![\w.'])import\s+(?:all\s+)?(?:Lean|Lake)"), "import o
          (re.compile(r"(?<![\w'])doc\.verso"), "the option doc.verso* (Lean elaborates the code blocks of doc comments)"),
          (re.compile(r"(?:@\[|attribute\s*\[)[^\]]*?(?<![\w.'])(init|builtin_init|command_elab|term_elab|tactic|delab|builtin_\w+)(?![\w'])"),
           "an attribute that registers code Lean runs while it elaborates or loads (init, *_elab, tactic, delab, builtin_*)"),
+         (re.compile(r"(?<![\w'])(unif_hint|binder_predicate|include_str|by_elab|(?:builtin_)?(?:cbv_)?d?simproc(?:_\w+)?)(?![\w'])"),
+          "%s: changes how later text is read or proved, or reads a file, and the statement does not show it"),
          (re.compile(r"(?<![\w'])(" + "|".join(WORDS) + r")(?![\w'])"), None)]
 
 
@@ -91,7 +96,7 @@ def lint(path, rel):
         code = code.replace("«", "").replace("»", "")   # `«doc».verso` is the name doc.verso
         for rx, what in RULES:
             m = rx.search(code)
-            if m: found.append((no, what or m.group(1)))
+            if m: found.append((no, (what or "%s").replace("%s", m.group(m.lastindex or 0))))
     joined = "\n".join(lines).replace("«", "").replace("»", "")   # an attribute list may go over several lines
     for at in re.finditer(r"(?:@\[|attribute\s*\[)([^\]]*)", joined):
         for e in re.finditer(r"(?<![\w.'])export\s+([^\s,\]]+)", at.group(1)):
