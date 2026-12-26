@@ -41,8 +41,8 @@ a recorded reason:
   again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
   line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
   binary, and every file counts as read (fuzz.json `link.relinked` false).
-- **One C function on both sides (v0.4.5).** One function can serve the oracle's calls and the implementation's, and the
-  campaign would compare it with itself: both define one C name; a header of the implementation redirects the binding's
+- **One C function on both sides (new since v0.4.4).** One function can serve the oracle's calls and the
+  implementation's, and the campaign would compare it with itself: both define one C name; a header of the implementation redirects the binding's
   call; or the oracle supplies a function that the implementation's own link lacks. The harness looks for each of these
   and refuses before any input runs (control c180; `docs/LANGUAGES.md`, "No C name on both sides", which also says what
   is not seen).
@@ -177,10 +177,12 @@ your project".
 - Refused now: a library that the loader lists by a relative path, a backslash in the path of a file that is compiled or
   linked, and, in every language but C, C++ and Go, an exported constant. What to do about each refusal, and which earlier
   campaigns to run again: `CHANGELOG.md`, "Upgrading from v0.4.5".
-- No vendored file, example spec or signature has changed. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
-  closed: run them again.
+- v0.4.5 was not tagged, so v0.4.6 follows v0.4.4 and contains the changes of v0.4.5, listed next. From v0.4.4, read
+  "Upgrading from v0.4.4" in `CHANGELOG.md` as well.
+- No example spec or signature has changed. No vendored file has changed since v0.4.5; since v0.4.4, `LeanOracle.cmake` and
+  `fv_input.py` have. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
-### v0.4.5
+### v0.4.5 (not tagged)
 
 - Fixed: up to v0.4.4, one C function could stand for both the oracle and the implementation, and the campaign, which
   then compared the function with itself, passed. Three forms are an ERROR now before any input runs (control c180;

@@ -17,7 +17,7 @@
 # Not a red step: the control sent one signal where the guard repeats it. The same section gives the cause; 3d8684c corrects it.
 # The line as that suite printed it:
   c137_worker_stop WRONG (a) WRONG batch 0 not recorded as paused []; (1 guard readings); (b) stop as batch 0 started (its SIGINT lost in the 8 s start): BLOCKED after 9s [BLOCKED: stop requested (guard.stop) while batch 0 started; ], no batch 1, worker-env "test_hooks": ["FV_TEST_HOOK_WORKER_STOP_AT_START"]; (c) stop_worker 1 s into batch 0's 8 s start: the worker ended after 9s, batch 0 exit 72, no batch 1 [BLOCKED: stop requested (guard.stop) during batch 0; batches]
-# How often one SIGINT, sent some time after the fuzzer's start, was lost (tries with the loss of all tries):
+# How often one SIGINT, sent some time after the fuzzer's start, was lost (lost signals of all tries):
   bundle read before, idle host:          up to 20 ms: 10 of 10;  from 40 ms: 1 of 65
   new bundle, idle host:                  40 ms: 3 of 10;         from 80 ms: 0 of 50
   new bundle, every core busy:            40 and 80 ms: 24 of 24; 120 ms: 1 of 12; from 160 ms: 0 of 36

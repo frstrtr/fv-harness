@@ -63,12 +63,13 @@ and (h) twice). Of the new PASS records without a classification, that of `c108_
 and those of c184 leave the classification out, since they ask only which files are named. Beside the random parts of
 directory names and the length of c141's long one, only these reasons differ from v0.4.5's: the text for the classify
 build that failed in c175 (ad) and (ad-go), which now gives the build's own error; the count of executions before a time
-guard in c90 (a) and c108; and the number of classes, 34 or 36, in seven cases of c175, c177 and c180. What v0.4.3's
-description below says of the other NO lines holds here.
+guard in c90 (a) and c108; and the number of classes, 34 or 36, in seven cases of c175, c177 and c180, and 3 instead of 18
+in c177 (t), whose campaign now ends at the drift. What v0.4.3's description below says of the other NO lines holds here.
 
-**The commits.** Everything ran on 3d8684c. The release head differs from it only in `CHANGELOG.md` and this directory.
-Of the harness's scripts and controls only `pretag_check.sh` (c153) and `scripts/freeze_table.py` read those: c153, c161
-and c166 were run on the evidence commit, and the freeze table asks for no script to run again.
+**The commits.** Everything ran on 3d8684c. The release head differs from it only in `README.md`, `CHANGELOG.md`,
+`docs/LANGUAGES.md` and this directory. Of the harness's scripts and controls only `pretag_check.sh` (c153) and
+`scripts/freeze_table.py` read those: c153, c161 and c166 were run on the evidence commit and on the release head, and the
+freeze table asks for no script to run again.
 
 **How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
 deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in

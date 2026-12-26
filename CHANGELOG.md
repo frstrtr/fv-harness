@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.6 | this release (the signed tag carries its date) | |
-| v0.4.5 | see the signed tag | |
+| v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
 | v0.4.4 | 2026-12-24 | |
 | v0.4.3 | 2026-12-23 | |
 | v0.4.2 | 2026-12-20 | |
@@ -86,8 +86,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Upgrading from v0.4.5
 
-- No vendored file has changed; a header that names the commit 07c12be stays valid. The nine example specs and their
-  signatures are unchanged.
+- v0.4.5 was not tagged. From v0.4.4, read "Upgrading from v0.4.4" below as well: v0.4.6 contains all of v0.4.5.
+- No vendored file has changed since v0.4.5; a header that names the commit 07c12be stays valid. Since v0.4.4 two have changed:
+  `LeanOracle.cmake` ("Upgrading from v0.4.4" says who needs the new one) and `fv_input.py` (a campaign always runs the
+  harness's own). The nine example specs and their signatures are the same as in v0.4.4 and v0.4.5.
 - Run an earlier campaign again if one of these faults could have been in it: a `.pyc` or `.so` file in the implementation or the
   fuzz directory of a Python, TRON-TVM or TON-TVM target (`source_digests` in fuzz.json lists them, from v0.3.4 on); a C or C++
   binding of several files; a C, C++ or Go target that links a library which was not built from the source under review.
@@ -109,6 +111,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 
 ## Changes in v0.4.5
+
+Not tagged; v0.4.6 contains these changes.
 
 ### Fixed
 
@@ -176,10 +180,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   into the fuzz target. A source generated into the build directory, or compiled into a static library, is reported as not
   the binding's: move it, or list it in the target's `SOURCES`.
 - A fuzz directory with its own copy of `LeanOracle.cmake` needs this version's, if it uses `lean_oracle_shared` (every
-  language but C, C++ and Go). Above the file as it stands in this version, put one line that names the commit and not
-  the release: `# Vendored from fv-harness 07c12be`. With any other id, v0.4.5 included, the campaign is a FAIL that
-  names the file. The copy is one of the files that `spec/coupling.pins` signs: update the pins, lock the spec again and
-  have its owner sign it.
+  language but C, C++ and Go). Above the file as it stands in this version, put one line:
+  `# Vendored from fv-harness v0.4.6` (or the commit, 07c12be). With an id that has no line for this file in
+  `fuzz/VENDORED.sha256`, v0.4.5 included, the campaign is a FAIL that names the file. The copy is one of the files that
+  `spec/coupling.pins` signs: update the pins, lock the spec again and have its owner sign it.
 - C, C++ and Go: a fuzz directory whose own copy of `LeanOracle.cmake` makes no `<target>_classify` (those from before
   v0.2.0) gets no labels and no retention pass, now as before: `classes.error` names a log that says
   `No rule to make target '<target>_classify'`. Take three files, since the first builds from the two beside it:

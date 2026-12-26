@@ -375,8 +375,9 @@ shipped_modules = ["risk.cpython-314-x86_64-linux-gnu.so"]
 It counts only if `fv.toml` is signed with the spec (`spec/coupling.pins`). The line behind the PASS, `ready_made` in fuzz.json (with the
 sha256) and closure.md then name the file and the source that it stands for. The campaign compares the compiled file and gets no
 coverage from it. A campaign in which only compiled modules run ends in ERROR, because libFuzzer sees no coverage: some part of the
-implementation has to run as Python source. Whether it was made from that source, the harness does not know. A compiled module, an extension module or a `.pyc` file outside `__pycache__`, that
-stands for no source is named in the same places (control c184).
+implementation has to run as Python source. Whether the compiled file was made from the source that it stands for, the harness does
+not know. A compiled module, an extension module or a `.pyc` file outside `__pycache__`, that stands for no source is named in the
+same places (control c184).
 
 Measured on the risk-limit example:
 - the correct implementation PASSes at about 13,000 runs/s;
