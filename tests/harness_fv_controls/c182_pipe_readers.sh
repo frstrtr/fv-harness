@@ -5,7 +5,8 @@
 # off, lines that a \ or a | joins are one, and -q is found among the other words too (--quiet, -e X -q, |&); one line of fuzz/run_fuzz.sh is a command for the remote shell, which sets no pipefail.
 # (a) the harness's scripts hold no such line; (b) the red: the same reading of a copy with seven planted lines names each, and not
 # the honest ones between them;
-# (c) what it is about, run: with a long writer the form reads a match as a failure, and the other form does not.
+# (c) what it is about, run: with a long writer the form reads a match as a failure, and the other form does not. Run twice, with SIGPIPE at
+# its default and ignored, whatever the caller of this control does: ignored, the writer ends with an error of its own and not with 141.
 # Prints one line "c182_pipe_readers OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -58,8 +59,11 @@ n="$(seq 9 | grep -c 3)"; [ "$n" = 1 ] || grep -q 3 "$0"
 S
 want=$(for k in 0 1 2 3 4 5 6; do echo "./scripts/lib.sh:$((l + k))"; done | tr '\n' ' ')
 x=$(scan "$W/b" | tr '\n' ' '); [ "$x" = "$want" ] || why+="(b) the planted lines: [$x], want $want; "
-c1=match; seq 2000000 | grep -q 3 || c1="none ($?)"; c2=match; grep -q 3 <<< "$(seq 2000000)" || c2="none ($?)"
-[ "$c1" = "none (141)" ] && [ "$c2" = match ] || why+="(c) the piped form: $c1, want none (141); the other: $c2, want match; "
+piped='set -o pipefail; if seq 2000000 | grep -q 3; then echo match; else echo "none ($?)"; fi' other='set -o pipefail; if grep -q 3 <<< "$(seq 2000000)"; then echo match; else echo "none ($?)"; fi' got=""
+for how in default ignore; do
+  c1=$(env --$how-signal=PIPE bash -c "$piped" 2> /dev/null); c2=$(env --$how-signal=PIPE bash -c "$other" 2> /dev/null); got+="${got:+, }SIGPIPE $how $c1"
+  [[ "$c1" =~ ^none\ \([1-9][0-9]*\)$ ]] && [ "$c2" = match ] || why+="(c) SIGPIPE $how: the piped form: ${c1:-nothing}, want none; the other: ${c2:-nothing}, want match; "
+done
 if [ -z "$why" ]; then
-  echo "c182_pipe_readers OK (a) $n scripts, no pipeline ends in grep -q; (b) seven planted in a copy are named, the honest lines beside them not; (c) run: the piped form reads a match as none (141), the other form finds it"
+  echo "c182_pipe_readers OK (a) $n scripts, no pipeline ends in grep -q; (b) seven planted in a copy are named, the honest lines beside them not; (c) run: the piped form reads a match as none ($got), the other form finds it both times"
 else echo "c182_pipe_readers WRONG $why"; exit 1; fi
