@@ -26,7 +26,8 @@
 #       out; (x) two digests at a time, one a little behind the other, are left out, both; (y) lib_copy.sh without the watcher
 #       copies the tree itself, and every file counts; (z) a text counts for no script that opened every text;
 #   (aa) if the watcher cannot set its notes on a copy, it says so: exit 125, and lib_copy.sh ends with 1; (ab) lib_copy.sh makes the
-#       same copy with the watcher and without, run from a copy it copies that one, and it refuses a directory that is not empty; (ac) the tree it copies from changed: exit 125;
+#       same copy with the watcher and without, run from a copy it copies that one, and it refuses a directory that
+#       is not empty; (ac) the tree it copies from changed: exit 125;
 #   (s) the events of the digest, given to the parser by hand: with the two listings of the top directory joined into one event, as
 #       inotify may do, and on a deployment without config/hosts.env, the digest is left out, and so are two at a time whose
 #       events are joined; without one file or one listing it is not;
@@ -36,18 +37,20 @@
 # run into the same file ignored (i); lists of directories ignored (c); a control's verdict ignored (g); the commit of the notes
 # ignored (h); the texts counted (a) (j); every .md file left out (k); the
 # parts asked for themselves (a) (l); what a pass that did not come to its end took is not given back (m) (n); a pass not bound
-# to its script (m) (n); a pass at its end without the directories (m) (n); a new directory asked for itself alone (o); the listings of the top directory counted, or config/hosts.env always wanted (s); the last verdict
-# of a control kept, or the record before not asked (p); no note for a file whose directory was listed (q); an empty file (r); lib_copy.sh taking the files from the harness (t), not waiting (u) (aa) or not looking whose copy it is (ab);
-# no notes on a copy (u); a new directory in a copy ignored (v); the digest of a copy held against the harness's own tree (w) (x); joined events not
-# looked for (s); texts counted for all, or for none (z) (j2); the watcher silent about notes that it cannot set (aa); the tree to copy from not
-# compared, or left behind (ac); a directory that is not empty taken (ab). Prints one line "c181_freeze_table OK|WRONG ...".
+# to its script (m) (n); a pass at its end without the directories (m) (n); a new directory asked for itself alone (o); the listings of the
+# top directory counted, or config/hosts.env always wanted (s); the last verdict
+# of a control kept, or the record before not asked (p); no note for a file whose directory was listed (q); an empty file (r);
+# lib_copy.sh taking the files from the harness (t), not waiting (u) (aa) or not looking whose copy it is (ab); no notes on a copy
+# (u); a new directory in a copy ignored (v); the digest of a copy held against the harness's own tree (w) (x); joined events not
+# looked for (s); texts counted for all, or for none (z) (j2); the watcher silent about notes that it cannot set (aa); the tree to
+# copy from not compared, or left behind (ac); a directory that is not empty taken (ab). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
 case "$(cd "$OUT" && pwd)/" in "$ROOT"/*) echo "c181_freeze_table WRONG OUTDIR is inside the harness"; exit 1 ;; esac
 W=$(cd "$(mktemp -d "$OUT/c181.XXXX")" && pwd); why=""; declare -A miss=(); G=$W/repo; T=tests/harness_fv_controls; R=$T/evidence/last-runs.txt
-mkdir "$G"; (cd "$ROOT" && tar -c config docs prover scripts "$T/lib_copy.sh") | tar -x -C "$G"; rm -f "$G/config/hosts.env"
-mkdir -p "$G/$T/evidence" "$G/toy/dir"; for f in b jail early dir/one dir/quiet unread rule.md; do echo 1 > "$G/toy/$f"; done; echo 1 > "$G/docs/T.md"; echo 1 > "$G/docs/U.md"; echo 1 > "$G/$T/evidence/old.txt"
+mkdir "$G"; (cd "$ROOT" && tar -c config prover scripts "$T/lib_copy.sh") | tar -x -C "$G"; rm -f "$G/config/hosts.env"
+mkdir -p "$G/$T/evidence" "$G/toy/dir" "$G/docs"; for f in b jail early dir/one dir/quiet unread rule.md; do echo 1 > "$G/toy/$f"; done; echo 1 > "$G/docs/T.md"; echo 1 > "$G/docs/U.md"; echo 1 > "$G/$T/evidence/old.txt"
 cat > "$G/$T/run_controls.sh" <<'S'
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"; OUT=$1
 mkdir "$OUT/c1"; cat "$ROOT/toy/early" > "$OUT/c1/x"; echo "c899_runner OK"
