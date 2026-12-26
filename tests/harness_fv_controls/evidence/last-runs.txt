@@ -1,0 +1,895 @@
+# The last whole run of each control script, and what it opened: scripts/freeze_table.py (its head says how to read this).
+S 1 c128_falsify.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c128_falsify
+S 2 c129_spec_methods.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global c134_spec_mutation_coverage
+S 3 c132_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c132_rehearsal
+S 4 c137_worker_stop.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c137_worker_stop
+S 5 c143_task_tmp.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c143_task_tmp
+S 6 c144_fetch_pinned.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c144_fetch_pinned
+S 7 c145_task_concurrency.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c145_task_concurrency
+S 8 c146_close_ton_pins.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c146_close_ton_pins
+S 9 c147_step_group.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c147_step_group
+S 10 c149_signal_ignore.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c149_signal_ignore
+S 11 c153_pretag_check.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c153_pretag_check
+S 12 c154_cpuset_scope.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c154_cpuset_scope
+S 13 c155_tty_job.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c155_tty_foreground c155b_tty_background
+S 14 c161_collect_error.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c161_collect_error
+S 15 c165_close_lang_records.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c165_close_lang_records
+S 16 c166_runner_modes.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c166_runner_modes
+S 17 c167_aux_sites.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c167_aux_sites
+S 18 c168_mutate_reparse.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c168_mutate_reparse
+S 19 c169_stmt_model_defs.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c169_stmt_model_defs
+S 20 c170_lint_lexer.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c170_lint_lexer
+S 21 c171_sbx_run_var.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c171_sbx_run_var
+S 22 c172_fuzz_jail.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c172_fuzz_jail
+S 23 c173_harness_record.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c173_harness_record
+S 24 c174_signed_binding.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c174_signed_binding
+S 25 c175_fuzz_only_code.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c175_fuzz_only_code
+S 26 c176_deployed_code.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c176_deployed_code
+S 27 c177_expansion.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c177_expansion
+S 28 c178_spec_check.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c178_spec_check
+S 29 c179_csimp_oracle.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c179_csimp_oracle
+S 30 c180_same_name.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c180_same_name
+S 31 c181_freeze_table.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c181_freeze_table
+S 32 c182_pipe_readers.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c182_pipe_readers
+S 33 c183_python_compiled.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c183_python_compiled
+S 34 c184_ready_made.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c184_ready_made
+S 35 c20_go_required.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c20b_go_required_lang
+S 36 c40_guards.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c40_guards
+S 37 c48_record_failure.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c48_record_failure
+S 38 c50_bytes_abi.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c50_bytes_abi
+S 39 c66_chain_unreachable.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c66_chain_unreachable
+S 40 c67_restart_window.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c67_restart_window
+S 41 c88_sysroot_lock.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c88_sysroot_lock
+S 42 lang_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29
+S 43 multihost_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c141_ssh_control_path c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c47_run_name c58_remote_same_name c60_runs_time c61_out_unpack
+S 44 run_classify_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c73_py_retention_keeps c73_retention_keeps c74_retention_replay_fails c75_py_classify_isolation
+S 45 run_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c114_no_stray_files c115_gate_held_out c117_lint_staged_copy c118_inner_rechecks c119_close_audited c121_close_sources c122_close_whole_tree c125_git_rewrites c126_disk_guard c127_toolchain_tree c135_gate_child_env c136_gate_tmpdir c1_clean c20_required_lang c2_sorry c31_hosts_env c3a_axiom c3b_trustcompiler c3c_native_decide c4a_weakened c4b_shadow_def c5a_sandbox_write c5b_tamper c5c_unsigned_relock c5d_key_swap
+S 46 run_fuzz_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c108_no_classify_close c10_leak_class c112_retain_paths c113_hook_hosts_env c116_retain_uncaptured c11_hang c120_source_record c123_clean_env c124_env_guard c12_growth c138_topup c139_fuzz_tmpdir c13_classify_env c140_rehearsal_overrides c142_seed_replay c14_zero_limits c1_fuzz c30_draft_not_countable c32_len_limits c38_jobs c39_remote_bundle c42_cmake_args c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock c65_bundle_target c6_cpp_drift c7_lsan_leak c89_retain_artifact c8_vendored_tamper c90_retention_recorded c9_edge_not_exercised
+S 47 run_go_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c150_go_caller_env c91_go_clean c91b_go_close_record c92_go_drift c92b_go_failure_modes c92c_go_exit c93_go_wrap c94_go_pins c95_go_coverage
+S 48 run_js_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env
+S 49 run_jvm_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c100_jvm_pins c101_jvm_coverage c151_jvm_env c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap
+S 50 run_lang_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c109_tron_tvm_replay_drivers c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins c33_tron_tvm_trc10 c34_tron_tvm_clean c35_tron_tvm_drift c36_tron_tvm_refusals c37_tron_tvm_vendored_tamper c41_tron_tvm_coverage c49_tron_tvm_itx_drop c51_tron_tvm_guidance c52_py_merge c55_py_oracle_error c56_tron_tvm_roundtrip c57_tron_tvm_build_pins c64_tron_tvm_record
+S 51 run_ton_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c110_ton_tvm_action_phase c111_ton_tvm_classes_seen c148_ton_tvm_func_pin c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c87_ton_tvm_wallet_v5r1
+S 52 state_machine_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29
+F .gitattributes 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F .github/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
+F .github/without-docker-group.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 32 43 45-49 51-52
+F .github/workflows/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
+F .github/workflows/controls.yml 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F .gitignore 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F / 2-9 11-13 17-30 32-52
+F CHANGELOG.md 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F LICENSE 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F NOTICE 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F README.md 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F THIRD-PARTY.md 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F agent-config/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
+F agent-config/README.md 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F agent-config/settings.synthesis.json 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F agent-config/synthesis-policy.md 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F config/ 2-3 8-9 11-12 17 19 22-24 26 28-29 31-32 43 45-52
+F config/hosts.env 3 9
+F config/hosts.example.env 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-52
+F config/lean-lsp-mcp.freeze.txt 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-52
+F config/pins.env 1-5 7-13 15 17-31 33-40 42-52
+F config/signer_pins.txt 1-5 7-13 17 19 22-29 31 33 35-37 39-40 42-52
+F config/tier2.env 1-5 7-13 15 17 19 23-24 26 28-29 31 36 39-40 42-43 45-52
+F docs/ 2-3 8-9 11-12 17 19 22-24 26 28-29 31-32 43 45-49 51-52
+F docs/APPLICATIONS.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/CASE-STUDIES.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/CASE-STUDY-SUPERBLOCK-SUM.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/DESIGN-NOTES.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/DRY-RUN-REPORT-FV-01.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/HARDWARE.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/LANGUAGES.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/TON-TVM-REFERENCE.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/TRON-TVM-REFERENCE.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/USAGE.md 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F docs/release-signers 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F examples/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/fuzz/corpus/seed-empty 2-3 9 51
+F examples/highload-v3-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/HighloadV3Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/HighloadV3Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/HighloadV3Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/HighloadV3Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/highload-v3-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/risk-limit-evm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-evm/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-evm/contract-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-evm/contract-drift/RiskLimit.sol 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-evm/contract-overflow/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-evm/contract-overflow/RiskLimit.sol 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-evm/contract-wrap/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-evm/contract-wrap/RiskLimit.sol 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-evm/contract/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-evm/contract/RiskLimit.sol 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-evm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/Cargo.lock 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/Cargo.toml 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/build.rs 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-evm/fuzz/corpus/.gitkeep 2-3 9 22 25 42 44 50
+F examples/risk-limit-evm/fuzz/fuzz_targets/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-evm/fuzz/fuzz_targets/diff_risk.rs 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-evm/fuzz/fv.toml 2-3 8-9 11-12 17 19 22-26 28 42-52
+F examples/risk-limit-go/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-go/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/ 2-3 8-9 11-12 17 19 22-26 28 30 32 35 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-26 28 30 35 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/binding.hpp 2-3 8-9 11-12 17 19 23-26 28 30 35 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/classes.hpp 2-3 8-9 11-12 17 19 23-26 28 30 35 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-26 28 30 32 35 42-43 45-49 51-52
+F examples/risk-limit-go/fuzz/corpus/.gitkeep 2-3 9 25 30 35 42 47
+F examples/risk-limit-go/impl-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-go/impl-drift/go.mod 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-go/impl-drift/risk.go 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-go/impl-wrap/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-go/impl-wrap/go.mod 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-go/impl-wrap/risk.go 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-go/impl/ 2-3 8-9 11-12 17 19 22-26 28 32 35 42-43 45-49 51-52
+F examples/risk-limit-go/impl/go.mod 2-3 8-9 11-12 17 19 23-26 28 30 35 42-43 45-49 51-52
+F examples/risk-limit-go/impl/risk.go 2-3 8-9 11-12 17 19 23-26 28 30 35 42-43 45-49 51-52
+F examples/risk-limit-js/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/binding.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/classes.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/fuzz/corpus/.gitkeep 2-3 9 42 48
+F examples/risk-limit-js/impl-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/impl-drift/risk.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/impl-number/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/impl-number/risk.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-js/impl/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-js/impl/risk.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/fuzz/RiskBinding.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/fuzz/corpus/.gitkeep 2-3 9 42 49
+F examples/risk-limit-jvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-drift/risk/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-drift/risk/Risk.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-kotlin/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-kotlin/Risk.kt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-wrap/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-wrap/risk/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl-wrap/risk/Risk.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl/risk/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit-jvm/impl/risk/Risk.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit-py/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-py/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-py/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 30 32-34 42-52
+F examples/risk-limit-py/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F examples/risk-limit-py/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F examples/risk-limit-py/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F examples/risk-limit-py/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 30 32-34 42-52
+F examples/risk-limit-py/fuzz/corpus/.gitkeep 2-3 9 30 33-34 42 44 50
+F examples/risk-limit-py/impl-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-py/impl-drift/risk.py 2-3 8-9 11-12 17 19 23-24 26 28 33-34 42-52
+F examples/risk-limit-py/impl-wide/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/risk-limit-py/impl-wide/risk.py 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-py/impl/ 2-3 8-9 11-12 17 19 22-24 26 28 30 32 42-52
+F examples/risk-limit-py/impl/risk.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F examples/risk-limit-rust/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-rust/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/risk-limit-rust/fuzz/ 2-3 8-9 11-12 17 19 22-28 30 32 42-52
+F examples/risk-limit-rust/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/fuzz/Cargo.lock 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/fuzz/Cargo.toml 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/fuzz/build.rs 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-28 30 32 42-52
+F examples/risk-limit-rust/fuzz/corpus/.gitkeep 2-3 9 25 27 30 42 44 50
+F examples/risk-limit-rust/fuzz/fuzz_targets/ 2-3 8-9 11-12 17 19 22-28 30 32 42-52
+F examples/risk-limit-rust/fuzz/fuzz_targets/diff_risk.rs 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/impl-drift/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-rust/impl-drift/lib.rs 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit-rust/impl-overflow/ 2-3 8-9 11-12 17 19 22-26 28 32 42-52
+F examples/risk-limit-rust/impl-overflow/lib.rs 2-3 8-9 11-12 17 19 23-26 28 42-52
+F examples/risk-limit-rust/impl/ 2-3 8-9 11-12 17 19 22-28 30 32 42-52
+F examples/risk-limit-rust/impl/lib.rs 2-3 8-9 11-12 17 19 23-28 30 42-52
+F examples/risk-limit/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/risk-limit/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit/cpp/ 2-3 8-9 11-12 17 19 22-26 28 32 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/ 2-3 8-9 11-12 17 19 22-26 28 32 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-26 28 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/binding.hpp 2-3 8-9 11-12 17 19 23-26 28 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/classes.hpp 2-3 8-9 11-12 17 19 23-26 28 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-26 28 32 42-43 45-49 51-52
+F examples/risk-limit/cpp/fuzz/corpus/.gitkeep 2-3 9 42
+F examples/risk-limit/cpp/impl-buggy/ 2-3 8-9 11-12 17 19 22-26 28 32 42-43 45-49 51-52
+F examples/risk-limit/cpp/impl-buggy/risk.hpp 2-3 8-9 11-12 17 19 23-26 28 42-43 45-49 51-52
+F examples/risk-limit/cpp/impl/ 2-3 8-9 11-12 17 19 22-26 28 32 42-43 45-49 51-52
+F examples/risk-limit/cpp/impl/risk.hpp 2-3 8-9 11-12 17 19 23-26 28 42-43 45-49 51-52
+F examples/risk-limit/lean/ 2-3 8-9 11-12 17 19 22-28 30 32-35 42-52
+F examples/risk-limit/lean/.gitignore 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/comparator.json 2-3 8-9 11-12 17-19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/lake-manifest.json 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/lakefile.toml 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/lean-toolchain 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/ 2-3 8-9 11-12 17 19 22-28 30 32-35 42-52
+F examples/risk-limit/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-28 30 32-35 42-52
+F examples/risk-limit/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/challenge/RiskSpec.lean 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/challenge/RiskSpec/ 2-3 8-9 11-12 17 19 22-28 30 32-35 42-52
+F examples/risk-limit/lean/spec/challenge/RiskSpec/Model.lean 2-3 8-9 11-12 17-19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/challenge/RiskSpec/Oracle.lean 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 22-28 30 33-35 42-52
+F examples/risk-limit/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-28 30 32 34-35 42-52
+F examples/risk-limit/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 22-28 30 34-35 42-52
+F examples/risk-limit/reference-run.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/risk-limit/run.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 42-43 45-49 51-52
+F examples/token-faucet-tron-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/contract-drift/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/contract-drift/CappedFaucet.sol 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/contract/CappedFaucet.sol 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/fuzz/corpus/.gitkeep 2-3 9 42 44 50
+F examples/token-faucet-tron-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/FaucetSpec.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/FaucetSpec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/FaucetSpec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/FaucetSpec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/token-faucet-tron-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-52
+F examples/token-faucet-tron-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F examples/wallet-v1r3-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/fuzz/corpus/seed-empty 2-3 9 51
+F examples/wallet-v1r3-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/WalletV1R3Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/WalletV1R3Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/WalletV1R3Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/challenge/WalletV1R3Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v1r3-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/corpus/seed-after64-fill 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/corpus/seed-after64-over 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/fuzz/corpus/seed-empty 2-3 9 51
+F examples/wallet-v2r2-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/WalletV2R2Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/WalletV2R2Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/WalletV2R2Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/challenge/WalletV2R2Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v2r2-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/corpus/seed-after64-fill 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/corpus/seed-after64-over 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/fuzz/corpus/seed-empty 2-3 8-9 42 51
+F examples/wallet-v3r2-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/WalletV3Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/WalletV3Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/WalletV3Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/challenge/WalletV3Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v3r2-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/corpus/seed-after64-fill 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/corpus/seed-after64-over 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/fuzz/corpus/seed-empty 2-3 9 42 51
+F examples/wallet-v4r2-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/WalletV4R2Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/WalletV4R2Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/WalletV4R2Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/challenge/WalletV4R2Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 42-43 45-49 51-52
+F examples/wallet-v4r2-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/contract/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/contract/README.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/binding.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/classes.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/corpus/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/fuzz/corpus/seed-empty 2-3 9 51
+F examples/wallet-v5r1-ton-tvm/fuzz/fv.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/lake-manifest.json 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/Challenge.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/WalletV5R1Spec.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/WalletV5R1Spec/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/WalletV5R1Spec/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/challenge/WalletV5R1Spec/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/coupling.pins 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/solution/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F examples/wallet-v5r1-ton-tvm/lean/spec/solution/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F fixtures/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
+F fixtures/conservation/ 1-5 7-13 15 17 19-20 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/.gitignore 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/comparator.json 1-5 7-13 15 17-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/lake-manifest.json 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/lakefile.toml 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/lean-toolchain 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/ 1-5 7-13 15 17 19-20 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/ 1-5 7-13 15 17 19-20 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/Challenge.lean 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/FVSpec.lean 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/FVSpec/ 1-5 7-13 15 17 19-20 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/FVSpec/Ledger.lean 1-5 7-13 15 17-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/FVSpec/Oracle.lean 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/challenge/Mutants.lean 1-5 7-13 15 17-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/coupling.pins 1-5 7-13 15 17 19-20 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation/spec/solution/ 1-5 7-13 15 17 19-20 22-30 32 34 36 39-40 43-49 51-52
+F fixtures/conservation/spec/solution/Solution.lean 1-5 7-13 15 17 19-20 22-30 34 36 39-40 43-49 51-52
+F fixtures/conservation_cpp/ 2-5 7-13 15 17 19 22-24 26 28-29 32 36 39-40 43 45-49 51-52
+F fixtures/conservation_cpp/fuzz/ 2-5 7-13 15 17 19 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/CMakeLists.txt 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/binding.hpp 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/classes.hpp 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ 2-5 7-13 15 17 19 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/08288a62acd46e99d83478ee3ab00d155e198b87 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/08d18dbc69de2e4c95a717b5cde0dfd5d94cc44b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/0c49e8c360e0e8a14a563e9e25b54d5b4533a6d5 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/10aadb185b27c352360fbae4b1a56529042925c5 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/11448d7d7e02f45b1024e517722e4967e6826328 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/1b65822a407e232af470f646c7c5aaf1154d5354 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/1bb8b00dce806b58ad3c7f032cb471c59073591b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/247a1841a1df8f09fc719901eaa32921dfd09fb4 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/273519a0b7394fcbdcecb3857ff24c6453e0a085 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2887552d9cbf17f4f973bc39f62726b240d48c4e 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2af24cd17b97be077d1fd033b190dbaae314ee68 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2b2f742697deeaabfd63905d62052d57c9584ff4 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2c886bff9d0384b006e2b56fd278133c071d2a77 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2cea94b50a96e0e4449d05e7d39902c8aa9b6597 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/2f0cfa196f35e192b5747230caf1d27b3508a449 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/3041e8d67b1ce2352fdc13871fb19fa28b1e1b39 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/32551b7d613eb5b86da06f4566b2ab36f7634099 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/3a043594c187ec4b7c4adce40b173d018ad0c57a 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/3b625ae870d31a04f27068d70598ef67644640f2 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/3d44fd9df36b12ed6cbd9c32769f3643519b6ef8 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/3f76bac21efcb95f420e8b036b076c86a9cafbc9 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/4714a419da05f18743eeaaa490aa2099ce3eed1f 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/48301c2897ca28db8467b723dd1a48725901f49b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/49594bfbf3a97620aa5dea68d4440b39b6bede04 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/496b4b87cb36b4579cc3b4c0acee22426c4cbdbe 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/4b4c111eab8d64c9acb2a73a59e371a3bcb332ec 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/4ca162ce8ff45aa9e9c7ef0fc0d6259d83d898e0 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/4da8bfff9ff504354edc4ffccfba343f8b650078 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/4e0140dfa8fc154cfea17e6faa5efecb6184cd49 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/521c50acd941db6320e42af54819079bc54331c5 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/55a0c930a804665fd0ae2aa914e39ec2898babaf 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/5dc6e65c9211d4fb8181144e9f469dba936ce941 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/5ef00c40de70043d18039c9510a65c74cc1a932f 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/619d2097c0fb928f2efbef0eba27dd63930eb8ce 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/62a283afc94c671a93a2018b167da1641ef7fe37 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/63fdca3ac15deeb2df4d0d6755ce96d5ef21a1c2 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/65032cdb9f436597d40464f6440031377112bf5e 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/65d4d9033fc7b17bb6a8b7781b16e7c1b783d813 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/660df2fdf9b9ed36ede6866b4df3602b428aebe0 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/66dd4c6ba9075c3c15a196d67c239831f84f8fdb 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/6b6738baae341dd706b4541a059222667f97e9bb 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/73802a3e3e2e50845e8dbf370aa0ee1e7784a716 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/748bd3a8feff3c55c68a6720b8338d7f8dadc698 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/7d173939f36d67fa1f0351391a3df8988e6218d8 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/7e2c3172fffe5ad7fb43e8985449dee5465189ff 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/7e5fc97f11f3deb6537c240de94205a62ab98795 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/7f019544dfeb837763ba8a42f3303cb74469bca9 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/823991a5a0747ba7399bff600f9d399fabb03cf2 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/84846c9dfb4faf02b3efd9a1924d4fbb3b5525c7 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/85e53271e14006f0265921d02d4d736cdc580b0b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/87b2961b4ff14749e5b44ec32f67eee850d4e061 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/87b8e4ee3504bb752d33805cf214a03a394a4e23 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/8aaa3f5789355b305f75b1a2634a4c06f8a0d28b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/8b18ee9bb6a0f73835f6be7ef3e7b97c4d31884e 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/8e7482ddc954ea2adee3a501cbb641c24c011c4f 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/8ea53077fc85740450248b4843ceee0b16346f04 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/95c354cdeb4edd96c4973f26d7778833bdd80850 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/984e5be4959f4ded52a8334baffa2d70b51f4d0c 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/98f8e6627fd5e488dbf8c627413df017c9c6b86d 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/99649bddb00cdfbb0087df283685f3003f63fcb9 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/99e5f6740ba69b1a60eb7cb89d9a989c5eb31786 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/9aab2cf8fd0d732a6f1e3f521843bd751e1133e1 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/9c0ab189fa9a7ab2a2b3badcc5edb4c660808bca 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/9df10cb0a95b16e2f536d8639bcb6bb0bc0d9978 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a0d09f8a98bc6f45ecd2c485ebb1366e086d83d9 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a15f89e4196d248a72af0b582ee0018bf87d8885 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a17cf8389d69b7b674046824d3a080c4a9339c1a 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a19f987b885f5a96069f4bc7f12b9e84ceba7dfa 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a1b98d6b37554054c088872b70059bd25b3b95ab 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a1ccb2504a002319c36910c183579bdfd92268ff 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a5a495420036e6e8d724488728e9d443e482c560 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/a97725bc9fa9acac78f9612bd3c59a3dcc2037fc 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/aa31d4e5a24165af36891e10f1f878568d8f3c3f 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ac1d8156695b5da744c130fe787a693f99c5c174 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ac5cc61d02a732b9f4f03fcdaa28fcf8664ff8fc 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/b59ad84ba69a5fb120d9f0adeb5bef819522e8e4 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/b68542373c05c0ed25231d09955b2c699d37c45b 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/b8b42ea4921cdf98337a1b981a688bd5ddfb5001 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/bb01319317281b82049b737ddd8fe56cfc93417c 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/bcea5dadb6041220cc914c69ab668922914aaf01 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c1af2b44a37442a699633735fec174021625f247 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c429b4c7dae4ea5cba5d93f237d46c5612779777 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c4e7bd66010a13f9f088902910be154210271b38 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c538cf3e64643903d409c7fce8ba5dfb9932f9a7 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c66be7210915f39e91456fc2eac9441012a0a3ea 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/c68c2a1e2ec0b3487e6bf4c7616412689304fcbc 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ca7c435649793d65c953dfcbdcecb968772b3d82 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ce5d50c9c61b84adb153bd9d30808a603648666a 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ceb6801d8fc08535466ca2c53e4d93c4a5222bf9 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/cfb60d04d0a96c5dbde025e72b27654baf86cdc6 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/cff80c27a3af0e52e99ac6c6dc6d0dee7da54ecb 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/d20b2ac56281a74c41eb275d9254bcd9477981e8 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/d22c503279392ecf2bcd22aab5ef097567689020 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/d395e88e7586002fcdddb3c40927792e3d8d5178 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/d96617375817159df779c63fdc15918888b7689f 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/dacc99469c6f87c4e9e75df8a1b9a0db1d3d4d0e 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/de098c09774342a22b97b2aca9704a7d743fc708 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/de1b558dfea62a8c7b62e0d0a1d8119aaec83bbb 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/e1476f926eddb0aaa63fc5ee42d2b6abaf0078ed 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/e9ba366594b1f9b27f79e9471760cef122da8ef2 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/ed04e976e01db765f04410f13d953be56ad9f466 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/efff94c5725cc1b85be2190db5606d7888158584 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/f227090996f117d218bfad13b7b3085bce226dac 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/f29b739745895d834fc874200321297244d6e50a 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/seed-saturation-ff 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/corpus/seed-zero 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/fuzz/fv.toml 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/impl/ 2-5 7-13 15 17 19 22-30 32 34 36-37 39-40 43-49 51-52
+F fixtures/conservation_cpp/impl/ledger.hpp 2-5 7-13 15 17 19 22-30 34 36-37 39-40 43-49 51-52
+F fuzz/ 2-5 8-9 11-12 17 19 22-28 30 32-34 36-37 39-40 42-52
+F fuzz/LeanOracle.cmake 2-5 8-9 11-12 17 19 22-28 30 33-34 36-40 42-52
+F fuzz/VENDORED.sha256 2-4 8-9 11-12 17 19 23-28 36 39-40 43 45-52
+F fuzz/check_expansion.py 2-5 8-9 11-12 17 19 22-28 30 33-34 36-37 39-40 42-52
+F fuzz/check_fuzz_only.py 2-5 8-9 11-12 17 19 22-28 30 33-37 39-40 42-52
+F fuzz/check_names.py 2-5 8-9 11-12 17 19 22-28 30 33-34 36-37 39-40 42-52
+F fuzz/check_vendored.sh 2-5 8-9 11-12 16-17 19 22-28 30 32-37 39-40 42-52
+F fuzz/classify_report.py 2-5 8-9 11-12 17 19 22-28 30 33 36-37 39-40 42-52
+F fuzz/diff_oracle_template.cpp 2-5 8-9 11-12 17 19 22-28 30 34 36-37 39-40 42-52
+F fuzz/env-allowlist 2-5 8-9 11-12 17 19 22-28 30 33-37 39-40 42-52
+F fuzz/evm/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/evm/compile.py 2-3 8-9 11-12 17 19 22-24 26 28 42-52
+F fuzz/evm/fv_evm.rs 2-3 8-9 11-12 17 19 22-24 26 28 42-52
+F fuzz/fv_classify.hpp 2-5 8-9 11-12 17 19 22-28 30 34 36-37 39-40 42-52
+F fuzz/fv_oracle_own.h 2-3 8-9 11-12 17 19 23-24 26 28 30 42-43 45-52
+F fuzz/go/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/go/cgo_preamble.go 2-3 8-9 11-12 17 19 23-26 28 30 42-43 45-52
+F fuzz/go/check_sources.py 2-3 8-9 11-12 17 19 23-26 28 30 42-43 45-52
+F fuzz/js/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/js/fv_classify.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/fv_diff.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/fv_esm_guard.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/fv_input.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/fv_oracle_napi.c 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/fv_sink.js 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/npm/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/js/npm/package-lock.json 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/js/npm/package.json 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/jvm/fv/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/jvm/fv/Binding.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv/FvClassify.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv/FvDiff.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv/Input.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv/Oracle.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv/Sink.java 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/jvm/fv_oracle_jni.c 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/python/ 2-5 8-9 11-12 17 19 22-28 30 32-34 36-40 42-52
+F fuzz/python/compiled_modules.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F fuzz/python/fv_classify.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33 42-52
+F fuzz/python/fv_diff.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F fuzz/python/fv_input.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33-34 42-52
+F fuzz/python/fv_oracle_bytes.py 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-52
+F fuzz/python/fv_sink.py 2-3 8-9 11-12 17 19 23-24 26 28 30 33 42-52
+F fuzz/run_fuzz.sh 2-5 8-9 11-12 16-17 19 22-28 30 32-37 39-40 42-52
+F fuzz/rust/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/rust/cargo_config.py 2-3 8-9 11-12 17 19 22-28 30 42-52
+F fuzz/rust/fv_diff.rs 2-3 8-9 11-12 17 19 22-28 30 42-52
+F fuzz/sysroot/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/sysroot/install_sysroot.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-52
+F fuzz/sysroot/make_lock.py 2-3 8-9 11-12 17 19 23-24 26 28 41 43 45-52
+F fuzz/sysroot/noble-2.39.lock 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F fuzz/ton-tvm/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/ton-tvm/fv_ton_tvm.py 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/ton-tvm/profiles/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/ton-tvm/profiles/mainnet-key107303851.boc 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/ton-tvm/profiles/mainnet-key107303851.meta.json 2-3 8-9 11-12 17 19 23-24 26 28 42-43 45-52
+F fuzz/ton-tvm/tycho-driver/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/ton-tvm/tycho-driver/Cargo.lock 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F fuzz/ton-tvm/tycho-driver/Cargo.toml 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F fuzz/ton-tvm/tycho-driver/src/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/ton-tvm/tycho-driver/src/main.rs 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F fuzz/tron-tvm/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/tron-tvm/FvTronTvmDriver.java 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F fuzz/tron-tvm/contract_coverage.py 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F fuzz/tron-tvm/fv_tron_tvm.py 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F fuzz/tron-tvm/profiles/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/tron-tvm/profiles/mainnet-20261122.json 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F fuzz/tron-tvm/profiles/mainnet-20261122.meta.json 2-3 8-9 11-12 17 19 23-24 26 28 42-52
+F fuzz/worker/ 2-5 8-9 11-12 17 19 22-28 30 32 34 36-37 39-40 42-52
+F fuzz/worker/fv_guard.sh 2-4 8-9 11-12 17 19 22-24 26 28 32 36 39-40 43 45-52
+F fuzz/worker/fv_worker.sh 2-4 8-9 11-12 17 19 22-24 26 28 32 36 39-40 43 45-52
+F fuzz/worker/merge.py 2-5 8-9 11-12 17 19 22-28 30 33-34 36-37 39-40 42-52
+F fuzz/worker/unpack_out.py 2-4 8-9 11-12 17 19 22-24 26 28 36 39-40 43 45-52
+F locks/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
+F locks/conservation.allowed_signers 1-5 7-13 17 19 22-29 36-37 39-40 43 45-49 51-52
+F locks/conservation.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/conservation.sha256 1-5 7-13 15 17 19 22-29 36-37 39-40 43 45-49 51-52
+F locks/conservation.sha256.sig 1-5 7-13 17 19 22-29 36-37 39-40 43 45-49 51-52
+F locks/highload-v3.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/highload-v3.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/highload-v3.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/highload-v3.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/risk-limit.allowed_signers 2-3 8-9 11-12 17 19 22-29 33 35 42-52
+F locks/risk-limit.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/risk-limit.sha256 2-3 8-9 11-12 17 19 22-29 33 35 42-52
+F locks/risk-limit.sha256.sig 2-3 8-9 11-12 17 19 22-29 33 35 42-52
+F locks/token-faucet.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-52
+F locks/token-faucet.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/token-faucet.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-52
+F locks/token-faucet.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-52
+F locks/wallet-v1r3.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v1r3.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v1r3.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v1r3.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v2r2.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v2r2.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v2r2.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v2r2.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v3r2.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v3r2.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v3r2.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v3r2.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v4r2.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v4r2.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v4r2.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v4r2.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 42-43 45-49 51-52
+F locks/wallet-v5r1.allowed_signers 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v5r1.history 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v5r1.sha256 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F locks/wallet-v5r1.sha256.sig 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
+F prover/ 2-3 8-9 11-12 17 19 22-24 26 28-29 31-32 43 45-49 51-52
+F prover/FvCodeCheck.lean 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-49 51-52
+F prover/FvFalsify.lean 1-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F prover/FvInitNames.lean 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-49 51-52
+F prover/FvMutCheck.lean 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-49 51-52
+F prover/FvSatProbe.lean 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-49 51-52
+F prover/FvSpecCheck.lean 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-49 51-52
+F prover/dispatch.sh 1-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F prover/dispatch_local_prover.py 1-5 7-13 15 17-19 23-24 26 28-29 31 36 39-40 42-43 45-52
+F prover/falsify.sh 1-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F prover/relay/ 2-3 8-9 11-12 17 19 22-24 26 28-29 31-32 43 45-49 51-52
+F prover/relay/fv-tier2-relay.service 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F prover/relay/relay.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F prover/remote/ 2-3 8-9 11-12 17 19 22-24 26 28-29 31-32 43 45-49 51-52
+F prover/remote/fetch.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F prover/remote/fv-tier2@.service.in 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F prover/remote/install.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F prover/remote/instance.example.env 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-49 51-52
+F prover/tier2_server.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-49 51-52
+F scripts/ 2-3 8-9 11-12 17-19 22-24 26 28-29 31-32 43 45-52
+F scripts/coupling.py 1-5 7-13 15 17-19 22-31 33-37 39-40 42-52
+F scripts/coupling_pins.sh 2-3 8-9 11-12 16-17 19 23-24 26 28-29 31-32 34 43 45-52
+F scripts/deploy_manifest.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
+F scripts/disk_guard.sh 2-3 5 7-13 16-20 23-24 26 28-29 31-32 42-43 45-52
+F scripts/evidence_guard.py 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-52
+F scripts/fetch_pinned.sh 2-3 6 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
+F scripts/formal_task.py 1-5 7-13 15 17-19 23-24 26 28-29 31 36 39-40 42-43 45-52
+F scripts/freeze_table.py 2-3 8-9 11-12 17 19 23-24 26 28-29 31 43 45-52
+F scripts/gate_inner.sh 2-3 5 7-13 17-20 23-24 26 28-29 31-32 42-43 45-52
+F scripts/lean_lex.py 2-3 5 7-13 17-20 23-24 26 28-29 31 42-43 45-52
+F scripts/lean_lsp_mcp.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
+F scripts/lib.sh 1-5 7-13 17-40 42-52
+F scripts/preflight_lake_build.sh 1-3 5 7-13 17 19 23-24 26 28-29 31-32 42-43 45-52
+F scripts/pretag_check.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
+F scripts/solution_lint.sh 2-3 5 7-13 17-20 23-24 26 28-29 31-32 42-43 45-52
+F scripts/source_digests.py 1-5 7-13 15 17-19 22-31 33-37 39-40 42-52
+F scripts/spec_check.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
+F scripts/spec_lint.py 2-3 5 7-13 17-20 23-24 26 28-29 31 42-43 45-52
+F scripts/spec_lock.sh 1-5 7-13 16-20 22-37 39-40 42-52
+F scripts/spec_mutate.py 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-52
+F scripts/spec_stages.sh 2-3 5 7-13 17-20 23-24 26 28-29 31-32 42-43 45-52
+F scripts/synth_sandbox.sh 1-3 5 7-13 16-17 19 23-24 26 28-29 31-32 42-43 45-52
+F scripts/tree_digest.sh 2-5 7-13 16-20 22-37 39-40 42-52
+F scripts/verdict.py 2-3 5 7-12 17-20 23-24 26 28-29 31 42-43 45-52
+F scripts/verify_proof.sh 2-3 5 7-13 16-20 23-24 26 28-29 31-32 42-43 45-52
+F tests/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/dry_run/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/dry_run/evidence/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/dry_run/evidence/closure.json 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/dry_run/evidence/closure.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/dry_run/redecompose_feeOf_le.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/dry_run/run_dry_run.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-49 51-52
+F tests/dry_run/skeleton/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/dry_run/skeleton/Solution.lean 1-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ 2-3 8-9 11-12 16-17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/ 2-3 8-9 11-12 17 19 22-24 26 28 32 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/CMakeLists.txt 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/bytes_abi_test.c 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/ 2-3 8-9 11-12 17 19 22-24 26 28 32 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/BytesOracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/BytesOracle/ 2-3 8-9 11-12 17 19 22-24 26 28 32 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/BytesOracle/Oracle.lean 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/lakefile.toml 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/lean/lean-toolchain 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/bytes_abi/py_path.py 2-3 8-9 11-12 17 19 23-24 26 28 38 43 45-49 51-52
+F tests/harness_fv_controls/c128_falsify.sh 1-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c129_spec_methods.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c132_probe.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c132_probe_write.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c132_rehearsal.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c137_worker_stop.sh 2-4 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c143_task_tmp.sh 2-3 5 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c144_fetch_pinned.sh 2-3 6 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c145_task_concurrency.sh 2-3 7-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c146_close_ton_pins.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c147_step_group.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c149_signal_ignore.sh 2-3 8-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c153_pretag_check.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c154_cpuset_scope.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c155_tty_job.sh 2-3 8-9 11-13 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c161_collect_error.sh 2-3 8-9 11-12 14 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c165_close_lang_records.sh 2-3 8-9 11-12 15-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c166_runner_modes.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c167_aux_sites.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c168_mutate_reparse.sh 2-3 8-9 11-12 16-19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c169_stmt_model_defs.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c170_lint_lexer.sh 2-3 8-9 11-12 16-17 19-20 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c171_sbx_run_var.sh 2-3 8-9 11-12 16-17 19 21 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c172_fuzz_jail.sh 2-3 8-9 11-12 16-17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c173_harness_record.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c174_signed_binding.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c175_fuzz_only_code.sh 2-3 8-9 11-12 16-17 19 23-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c176_deployed_code.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c177_expansion.sh 2-3 8-9 11-12 16-17 19 23-24 26-28 32 43 45-49 51-52
+F tests/harness_fv_controls/c178_spec_check.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c179_csimp_oracle.sh 2-3 8-9 11-12 16-17 19 23-24 26 28-29 32 43 45-49 51-52
+F tests/harness_fv_controls/c180_same_name.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 30 32 43 45-49 51-52
+F tests/harness_fv_controls/c181_freeze_table.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 31-32 43 45-49 51-52
+F tests/harness_fv_controls/c182_pipe_readers.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/c183_python_compiled.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32-33 43 45-49 51-52
+F tests/harness_fv_controls/c184_ready_made.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 34 43 45-49 51-52
+F tests/harness_fv_controls/c20_go_required.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 35 43 45-49 51-52
+F tests/harness_fv_controls/c40_guards.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 36 43 45-49 51-52
+F tests/harness_fv_controls/c48_record_failure.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 37 43 45-49 51-52
+F tests/harness_fv_controls/c50_bytes_abi.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 38 43 45-49 51-52
+F tests/harness_fv_controls/c66_chain_unreachable.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 39 43 45-49 51-52
+F tests/harness_fv_controls/c67_restart_window.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 40 43 45-49 51-52
+F tests/harness_fv_controls/c88_sysroot_lock.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 41 43 45-49 51-52
+F tests/harness_fv_controls/catching/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/catching/c85_ton_tvm_highload_v3b 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c85_ton_tvm_highload_v3c 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c85_ton_tvm_highload_v3f 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c87_ton_tvm_wallet_v5r1b 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c87_ton_tvm_wallet_v5r1c 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c87_ton_tvm_wallet_v5r1d 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/catching/c87_ton_tvm_wallet_v5r1e 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/classes_check.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/evidence/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/evidence/README.md 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/clang18-and-red.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/classes-check-js.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/classes-check.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/lang_rehearsal.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v033.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v034.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v035.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v040.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v041.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v042.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v043.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v044.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v045.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/rehearsal.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/retained-set.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/run-c132-busy.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/run-fixes-2.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/run-fixes.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/run-ssh.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/stopcheck.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/summary-js.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/summary.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/two-workers.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/lib_classes.sh 2-4 8-9 11-12 17 19 23-24 26 28 32 35-36 39-40 43-52
+F tests/harness_fv_controls/lib_sig.sh 2-4 7-13 17 19 23-24 26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/lib_unpinned.sh 2-4 8-9 11-12 17 19 22-28 30 32 34-36 39-40 43-52
+F tests/harness_fv_controls/multihost_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/run_classify_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43-49 51-52
+F tests/harness_fv_controls/run_controls.sh 2-3 8-9 11-12 14 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/run_fuzz_controls.sh 2-4 8-9 11-12 16-17 19 23-24 26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/run_go_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 35 43 45-49 51-52
+F tests/harness_fv_controls/run_js_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/run_jvm_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/run_lang_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-52
+F tests/harness_fv_controls/run_ton_controls.sh 2-3 8-9 11-12 16-17 19 23-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/runner_modes.py 2-3 8-9 11-12 16-17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/comparator.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/lake-manifest.json 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/lakefile.toml 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/lean-toolchain 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/challenge/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/challenge/Challenge.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/challenge/Mutants.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/challenge/SM/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/challenge/SM/Model.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/solution/ 2-3 8-9 11-12 17-19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/spec_methods/project/spec/solution/Solution.lean 2-3 8-9 11-12 17-19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ton_action_phase_probe.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ton_band_check.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ton_known_answers.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ton_second_reading.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/ton_second_reading_all.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/tron-tvm/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/tron-tvm/Trc10Probe.sol 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-drift-deep/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-drift-deep/CappedFaucet.sol 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-itx-drop/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-itx-drop/CappedFaucet.sol 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-unreachable/ 2-3 8-9 11-12 17 19 22-24 26 28 32 43 45-52
+F tests/harness_fv_controls/tron-tvm/contract-unreachable/CappedFaucet.sol 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/tron-tvm/known_answers.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/tron-tvm/make_variants.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-52
+F tests/harness_fv_controls/variants/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c10_leak_class/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c10_leak_class/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c11_hang/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c11_hang/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c12_growth/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c12_growth/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c137_slow_start/ 2-4 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c137_slow_start/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c138_corpus_grow/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c138_corpus_grow/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c138_corpus_grow_each/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c138_corpus_grow_each/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c2_sorry/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c2_sorry/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c38_one_worker/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c38_one_worker/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c39_remote_worker/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c39_remote_worker/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3a_axiom/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3a_axiom/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3b_trustcompiler/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3b_trustcompiler/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3c_native_decide/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c3c_native_decide/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c4a_weakened/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c4a_weakened/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c4b_shadow_def/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c4b_shadow_def/Solution.lean 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c53_merge_only/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c53_merge_only/ledger.hpp 2-3 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c54_merge_exit/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c54_merge_exit/ledger.hpp 2-3 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c59_merge_start/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c59_merge_start/ledger.hpp 2-3 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c62_slow_first/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c62_slow_first/ledger.hpp 2-3 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c65_new_glibc/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c65_new_glibc/ledger.hpp 2-3 8-9 11-12 17 19 23-26 28 43 45-49 51-52
+F tests/harness_fv_controls/variants/c6_drift/ 2-4 8-9 11-12 17 19 22-26 28 32 36-37 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c6_drift/ledger.hpp 2-4 8-9 11-12 17 19 23-28 30 34 36-37 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c70_evm_gap/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c70_evm_gap/diff_risk.rs 2-3 8-9 11-12 17 19 23-26 28 43-49 51-52
+F tests/harness_fv_controls/variants/c74_reduce_over/ 2-3 8-9 11-12 17 19 22-26 28 32 43 45-49 51-52
+F tests/harness_fv_controls/variants/c74_reduce_over/risk.py 2-3 8-9 11-12 17 19 23-24 26 28 43-49 51-52
+F tests/harness_fv_controls/variants/c7_leak/ 2-4 8-9 11-12 17 19 22-26 28 32 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/variants/c7_leak/ledger.hpp 2-4 8-9 11-12 17 19 23-26 28 36 39-40 43 45-49 51-52
+F tests/harness_fv_controls/writes_outside.py 2-3 5 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/lang_rehearsal.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 42-43 45-49 51-52
+F tests/mcp_smoke.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/presign_rehearsal.sh 2-4 8-9 11-12 16-17 19 23-24 26 28 32 36 39-40 43 45-49 51-52
+F tests/prover_mock_endpoint.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/state_machine_rehearsal.sh 2-3 8-9 11-12 17 19 23-24 26 28 32 43 45-49 51-52
+F tests/tier2_probe.py 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52

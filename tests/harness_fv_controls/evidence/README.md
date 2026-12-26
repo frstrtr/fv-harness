@@ -1,5 +1,101 @@
 # Evidence: the control runs on the release code
 
+The v0.4.6 evidence is one full control suite run on 3d8684c, made in three parts at the same time, and the rehearsals of
+the same commit, which ran beside them. Two suites before it, on baf03e1 and on 6c0e0b9, each had one WRONG, by a fault of
+a control and not of what it tests ("Two earlier suites", below); none of their lines counts here. Each file is kept as
+it was printed, except for the substitutions named below. Every run was on one gate host (Ubuntu), each part on a clean
+deployment of its own (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env`
+copied in after the manifest, so each part's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`
+before and after. Each part had 2 cores of its own, named below. No rehearsal hook was set, and no lock was signed by a
+rehearsal key: every run used the nine locks as signed for v0.4.3, which this release does not change.
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from three parts: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 102 controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 04:01:25, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 54 and 28 controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 02:04:35, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 04:23:36, cores 2-3 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | 3d8684c's script | 2026-12-26, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 3d8684c | 2026-12-25 22:17:57 to 22:20:20, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 3d8684c | 2026-12-25 22:20:20 to 23:43:29, cores 6-7 |
+| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that it opened | 3d8684c | the same runs |
+| `red-v046.txt` | the WRONG lines of the two earlier suites; the red steps of the controls that are new or changed in v0.4.6 | named in the file | 2026-12-25 |
+
+**Result: 199 controls, each OK, none skipped**: 102 lines from (1), 82 from (2) and 15 from (3), each id once. The ids
+are v0.4.5's 195 and four new ones: c181_freeze_table, c182_pipe_readers, c183_python_compiled and c184_ready_made; none
+of v0.4.5's is gone. c114 found nothing new in the harness root or the caller's directory. The controls ran with
+`FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set,
+so no language control could SKIP. The state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every
+language reached CLOSED, with the closure naming its language and implementation, and every language but the TON-TVM
+wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (18 OK).
+
+**Two earlier suites.**
+- **baf03e1**, 2026-12-25 14:57:23 to 21:03:09, run to its end: c180_same_name was WRONG in case (ah), the other 198
+  controls and both rehearsals were OK. The case wants an ERROR for a header in a directory with a backslash in its name,
+  whose message says so. The campaign was refused for that reason, and the message says so. The control looked for the word
+  in the first 200 characters of the message only, and the suite's longer directory names moved it behind them. 6c0e0b9
+  reads the whole message, and changes only this control.
+- **6c0e0b9**, 2026-12-25 from 21:09:09, stopped by hand after about 27 minutes, with 67 OK lines: c137_worker_stop was
+  WRONG in case (a). The control plays the guard that stops a run, and sent the fuzzer one SIGINT. It came while the fuzzer
+  was starting, before libFuzzer had its handler, and was lost. The real guard repeats the signal at every interval.
+  3d8684c lets the control do the same, for at most 10 s, and changes only this control. The old form failed 1 time of 25
+  with the disk and its own cores busy and the signal sent at the worst moment, and in none of 217 other tries; the new
+  form in none of the same 242.
+
+**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
+`ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
+their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
+detail, in columns), at the places where those blocks stand in the script. The Go, Java/Kotlin and JavaScript controls
+are in (1). Each part and both rehearsals ran under `scripts/freeze_table.py watch`, which only listens to which files are
+opened; `last-runs.txt` is made from its notes, and none of them reports a gap. Before the parts started, a short job on
+the same commit checked each of the nine locks with `scripts/spec_lock.sh check`: each a good signature by the pinned
+fixture-only key, and every trusted file matching its signed lock.
+
+**The verdict lines.** In (1), 77 of the 102 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (34 files); the other 25 are the controls that `run_controls.sh` runs
+itself and reports directly, the same as in v0.4.5. In (2) and (3) the lines are the scripts' own output.
+
+`classes-check.txt` (211 OK, 382 NO): 593 records, of which v0.4.5's 567 each have the same answer, and all but one the
+same verdict. That one is c177 (t), whose campaign missed the drift in v0.4.5's suite and finds it here. The 26 new
+records are 15 of c184, two of c183, two of c180 ((ag), (ah)), three of c177 ((uc), (zf) twice) and four of c108 ((f), (g),
+and (h) twice). Of the new PASS records without a classification, that of `c108_nolab` has a classify build that fails on purpose,
+and those of c184 leave the classification out, since they ask only which files are named. Beside the random parts of
+directory names and the length of c141's long one, only these reasons differ from v0.4.5's: the text for the classify
+build that failed in c175 (ad) and (ad-go), which now gives the build's own error; the count of executions before a time
+guard in c90 (a) and c108; and the number of classes, 34 or 36, in seven cases of c175, c177 and c180. What v0.4.3's
+description below says of the other NO lines holds here.
+
+**The commits.** Everything ran on 3d8684c. The release head differs from it only in `CHANGELOG.md` and this directory.
+Of the harness's scripts and controls only `pretag_check.sh` (c153) and `scripts/freeze_table.py` read those: c153, c161
+and c166 were run on the evidence commit, and the freeze table asks for no script to run again.
+
+**How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
+deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
+the runner's own shell (`SigIgn 0000000000000004`), as bash does, which passes the default on to the commands it starts.
+
+**What is changed in the files.** In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT`, the number of
+sockets that c171 counts on the host under `/run` and `/var` as `<n>`, the id of the host's docker group (c171, c172) as
+`<gid>`, and the user id in the runtime directory of c141 as `<uid>`. In `classes-check.txt` and `red-v046.txt` too
+FV_ROOT is written so. `red-v046.txt` is a table made from the logs of the red steps, with notes. Nothing is changed in
+the two rehearsal logs and in `last-runs.txt`.
+
+## Controls added and changed in v0.4.6
+
+New: c181 (the table of the control scripts that must run again), c182 (no pipeline of a script ends in `grep -q`), c183
+(a compiled Python file does not run in the place of its source) and c184 (compiled files that lie ready in a project are
+refused or named). Changed: c180, with cases (ac) to (ah) on bindings of several files, on the loader's list and on paths
+with a backslash or a space, and (x) on exported constants; c177 (uc) and (zf), the Rust toolchain against its pins; c172
+(e4), which reads the commands of `fuzz/run_fuzz.sh` as bash does, and (g); c108 (f) to (h), what CLOSE asks a reason for;
+c153 (i) to (m), what `pretag_check.sh` asks for; c137 (a), above. Seven drifts of c85 and c87 start from an input that shows
+them, and the replay must fail on it; ten other controls that search for a drift have a larger budget. `red-v046.txt` gives the
+reds, and names the cases that have none.
+
+## The v0.4.5 run
+
+v0.4.5's `summary.txt`, `classes-check.txt`, `rehearsal.log` and `lang_rehearsal.log` are those of commit 2227de2 of this
+history. `red-v045.txt` is kept here as v0.4.5 left it. v0.4.5's description follows.
+
 The v0.4.5 evidence is one full control suite run on aa7d7bd, made in three parts at the same time, the rehearsals of
 the same commit, which ran beside them, and a second run of one control script on 74a7e91, because one control was WRONG
 in the suite ("The WRONG and the second run", below). Each file is kept as it was printed, except for the substitutions

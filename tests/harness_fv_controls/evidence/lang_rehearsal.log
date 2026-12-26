@@ -1,4 +1,4 @@
-RUN 20261224T220411-1253161 harness {"commit":"aa7d7bd","dirty":false,"changed":[],"unlisted":[],"extra":["config/hosts.env"]}
+RUN 20261225T222020-2306616 harness {"commit":"3d8684c","dirty":false,"changed":[],"unlisted":[],"extra":["config/hosts.env"]}
 OK    cpp: CLOSED, closure fuzz.lang cpp, impl 1 file(s) from cpp/impl
 OK    cpp: drift (cpp/impl-buggy) -> CPP_BUGFIX: oracle/implementation mismatch
 OK    go: CLOSED, closure fuzz.lang go, impl 2 file(s) from impl, go pins recorded

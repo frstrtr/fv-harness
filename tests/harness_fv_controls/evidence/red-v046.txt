@@ -1,0 +1,131 @@
+# v0.4.6: the WRONG lines of the two earlier suites, and the red steps of the controls that are new or changed. On the gate
+# host, 2026-12-25.
+# A red step takes a copy of the tree, puts back an older file or breaks one mechanism, and runs the control on it. It counts
+# when the control is WRONG in the named cases. These steps are not a part of the suite; every control named here ran whole
+# in it (summary.txt). They ran on the copies of the tree from which the commits between 2227de2 (v0.4.5) and 3d8684c
+# were made. "right" is what the control wants, "copy" what the copy did.
+
+## c180_same_name: WRONG in the suite on baf03e1
+# Not a red step: the control read a cut text. README.md, "Two earlier suites", gives the cause; 6c0e0b9 corrects it. The line
+# as that suite printed it:
+  c180_same_name WRONG (ah) exit 3, ERROR [expansion check failed: diff_oracle_template.cpp: the files read: clang lists FV_ROOT/runs/v046-watch-c-baf03e1/controls/fuzz/c180/c180.VNUd/ah-impl/v/x2d1/ledger.hpp, which is not ther], want ERROR, a backslash; (see FV_ROOT/runs/v046-watch-c-baf03e1/controls/fuzz/c180/c180.VNUd)
+  the old control, in a directory with a long name:                       WRONG in (ah), as in the suite
+  the new control there, whole:                                           OK
+  the new control there, the hint taken out of the message:               WRONG in (ah) and (af)
+
+## c137_worker_stop: WRONG in the suite on 6c0e0b9
+# Not a red step: the control sent one signal where the guard repeats it. The same section gives the cause; 3d8684c corrects it.
+# The line as that suite printed it:
+  c137_worker_stop WRONG (a) WRONG batch 0 not recorded as paused []; (1 guard readings); (b) stop as batch 0 started (its SIGINT lost in the 8 s start): BLOCKED after 9s [BLOCKED: stop requested (guard.stop) while batch 0 started; ], no batch 1, worker-env "test_hooks": ["FV_TEST_HOOK_WORKER_STOP_AT_START"]; (c) stop_worker 1 s into batch 0's 8 s start: the worker ended after 9s, batch 0 exit 72, no batch 1 [BLOCKED: stop requested (guard.stop) during batch 0; batches]
+# How often one SIGINT, sent some time after the fuzzer's start, was lost (tries with the loss of all tries):
+  bundle read before, idle host:          up to 20 ms: 10 of 10;  from 40 ms: 1 of 65
+  new bundle, idle host:                  40 ms: 3 of 10;         from 80 ms: 0 of 50
+  new bundle, every core busy:            40 and 80 ms: 24 of 24; 120 ms: 1 of 12; from 160 ms: 0 of 36
+  new bundle, disk busy:                  40 and 80 ms: 24 of 24; 120 ms: 11 of 12; 300 ms: 1 of 12; 160, 200, 600 ms: 0 of 36
+# In /proc the fuzzer still ignored SIGINT at each lost signal that was looked at.
+# Case (a) with the old and the new control:
+  other cores busy:                                         old 0 of 81 WRONG,  new 0 of 81
+  quiet host:                                               old 0 of 116,       new 0 of 116
+  the signal at the worst moment:                           old 0 of 20,        new 0 of 20
+  the same, the disk and the control's own cores busy:      old 1 of 25,        new 0 of 25
+  the new control, a worker that starts a batch after guard.stop: WRONG in (a): "a batch started after guard.stop"
+
+## c180_same_name (ac) to (ah), and (x) on constants
+# First the older checks with this control:
+  v0.4.5's fuzz/check_names.py and fuzz/check_expansion.py:
+      (x)  right: an exported constant that is left to the loader is refused          copy: passes
+      (ac) right: a redirect in one file of the binding, or in a function of its header, is refused      copy: both pass
+      (ae) right: a library listed by a relative path, or with a line break, is refused   copy: both pass
+  fuzz/check_expansion.py before 295b0ce:
+      (af) right: the paths of clang's, GNU ld's and lld's lists as they are          copy: names with a backslash misread
+# Then one mechanism at a time, the checks alone, with (ag) or (ah) as a campaign where named:
+  qualified, fuzz/check_names.py: a name behind a dot, an arrow or a scope counts as a use, case (ac):
+      right: an honest form passes            copy: refused
+  global, fuzz/check_names.py: a leading '::' counts as a scope, case (ac):
+      right: refused                          copy: passes
+  static, fuzz/check_names.py: static functions of the header are not compared, case (ac):
+      right: refused                          copy: passes
+  table, fuzz/check_names.py: a table of functions is not given to its file, case (ac):
+      right: refused                          copy: passes
+  spaces, fuzz/check_expansion.py: every kind of space ends a name in clang's list, case (af):
+      right: read as it is                    copy: refused as not there
+  missing, fuzz/check_expansion.py: a file of lld's list that is not there is no error, case (af):
+      right: refused                          copy: passes
+  lexical, fuzz/check_expansion.py: the names as listed are not kept, case (af):
+      right: a link with a backslash in its name is refused      copy: passes
+      # The control passed at first; its case was made sharper, and then it was WRONG.
+  anyname, fuzz/check_expansion.py: every backslash is refused, listed or not, case (ag):
+      right: PASS                             copy: ERROR
+  nocheck, fuzz/check_expansion.py: no look for a backslash, case (af):
+      right: refused                          copy: a directory and a link with one pass
+
+## c181_freeze_table (new)
+# One line of scripts/freeze_table.py broken at a time, WRONG in the cases in brackets:
+  the harness digest counts as an opened file (b) (e) (f)
+  a runner's result is not given to the script (e)
+  a second run into the same file is taken (i)
+  listings of directories are not kept (c)
+  a control's verdict is not read (g)
+  the commit of the notes is not compared (h)
+  texts and evidence are counted (a) (c) (d) (e) (f) (j)
+  every .md file is left out (k)
+  the parts of another script are asked for themselves (a) to (f)
+  what a digest that did not come to its end took is not given back (m) (n) (o) (r)
+  a digest is not bound to its script (m) (n) (o) (r)
+  a digest ends without its directories (m) (n) (o) (q) (r)
+  a new directory is asked for itself alone (o)
+  the last verdict of a control is kept (p)
+  the record before is not asked (p)
+  no note for a changed file whose directory was listed (q)
+  an empty file is not counted (r)
+  two joined listings of the top directory are not told apart; the listings are not counted; config/hosts.env is always wanted: (s) each time
+
+## c182_pipe_readers (new)
+  v0.4.5's controls, case (a): WRONG, with seven lines named, of c129, c167, c169 (three), c174 and c178.
+
+## c183_python_compiled (new)
+  v0.4.5's fuzz/run_fuzz.sh, cases (a) and (b):
+      right: FAIL on the drift                copy: PASS [no mismatch] in both; none of the 8 wrappers has the option (d)
+
+## c184_ready_made (new)
+  the fuzz directory before the check (3132c6d), cases (a) to (i):
+      right: ERROR in (a), (b), (d); a PASS that names the file in the others
+      copy:  PASS [no mismatch] in all nine, and not a word about the file
+  fuzz/run_fuzz.sh: the owner's signature is not asked for, case (b):
+      right: ERROR                            copy: PASS that calls the module shipped
+  fuzz/python/compiled_modules.py before 7e29348, cases (l), (m), (n):
+      right: ERROR that names both files in (l) and (m); (n) named
+      copy:  (l) PASS and not a word; (m) ERROR, but by another check; (n) PASS, not named
+
+## c177_expansion (uc), (zf)
+  zf, fuzz/run_fuzz.sh: the toolchain is not compared with its pins, rustc and cargo:
+      right: ERROR that names its release     copy: PASS in both
+  uc, fuzz/run_fuzz.sh: the linker's variable is not set for a target table:
+      right: PASS, the project's linker not run    copy: ERROR, by the rule on rustc's words
+
+## c108_no_classify_close (f), (g), (h)
+  v0.4.5's harness with this control:
+      (f) right: CLOSE refused for a target that the harness could not link itself    copy: closed
+      (g) right: the campaign says that its PASS is of less than a full one           copy: says nothing
+  fuzz/run_fuzz.sh: a retention pass that generated nothing is not said, case (g):
+      right: said behind the PASS             copy: not said
+
+## c153_pretag_check (i), (j), (k)
+  v0.4.5's scripts/pretag_check.sh:
+      right: 1 in (i), 2 in (j) and (k)       copy: 0, OK in each
+
+## c85 and c87: the drifts that start from an input that shows them
+# run_ton_controls.sh cut to these two, 60 s for a campaign, without the classify build:
+  c85 (b), (c), (f) and c87 (b), (c), (d), (e), as shipped:                 each drift found by the replay
+  the same seven, the inputs emptied:                                       each drift missed
+# c85 (d), which still searches for its drift, missed it too in the second of these short runs. In the suite it has 60000 runs and
+# up to an hour, and the finds seen took at most 3321.
+
+## Red steps inside the suite
+# c172 (e4) judges copies of fuzz/run_fuzz.sh with a changed or an added line, c182 (b) a copy with seven planted lines; both
+# say so in their files. c129 no longer makes a red copy that no case ran.
+
+# What has no red step here:
+#   c180 (ad), and the refusals' advice, asked in (a) to (f), (l), (r), (s) and (w); c153 (l), (m); c108 (h); c172 (g), a
+#   corpus input with a space in its name; c184 (j), (k), what must pass or be found; the larger budgets of c16, c17, c22,
+#   c23, c26, c27, c49, c72f, c95 and c101.
