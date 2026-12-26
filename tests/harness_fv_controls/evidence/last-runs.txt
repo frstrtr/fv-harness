@@ -1,56 +1,56 @@
 # The last whole run of each control script, and what it opened: scripts/freeze_table.py (its head says how to read this).
-S 1 c128_falsify.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c128_falsify
-S 2 c129_spec_methods.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global c134_spec_mutation_coverage
-S 3 c132_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c132_rehearsal
-S 4 c137_worker_stop.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c137_worker_stop
-S 5 c143_task_tmp.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c143_task_tmp
-S 6 c144_fetch_pinned.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c144_fetch_pinned
-S 7 c145_task_concurrency.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c145_task_concurrency
-S 8 c146_close_ton_pins.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c146_close_ton_pins
-S 9 c147_step_group.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c147_step_group
-S 10 c149_signal_ignore.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c149_signal_ignore
-S 11 c153_pretag_check.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c153_pretag_check
-S 12 c154_cpuset_scope.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c154_cpuset_scope
-S 13 c155_tty_job.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c155_tty_foreground c155b_tty_background
-S 14 c161_collect_error.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c161_collect_error
-S 15 c165_close_lang_records.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c165_close_lang_records
-S 16 c166_runner_modes.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c166_runner_modes
-S 17 c167_aux_sites.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c167_aux_sites
-S 18 c168_mutate_reparse.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c168_mutate_reparse
-S 19 c169_stmt_model_defs.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c169_stmt_model_defs
-S 20 c170_lint_lexer.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c170_lint_lexer
-S 21 c171_sbx_run_var.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c171_sbx_run_var
-S 22 c172_fuzz_jail.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c172_fuzz_jail
-S 23 c173_harness_record.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c173_harness_record
-S 24 c174_signed_binding.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c174_signed_binding
-S 25 c175_fuzz_only_code.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c175_fuzz_only_code
-S 26 c176_deployed_code.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c176_deployed_code
-S 27 c177_expansion.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c177_expansion
-S 28 c178_spec_check.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c178_spec_check
-S 29 c179_csimp_oracle.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c179_csimp_oracle
-S 30 c180_same_name.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c180_same_name
-S 31 c181_freeze_table.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c181_freeze_table
-S 32 c182_pipe_readers.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c182_pipe_readers
-S 33 c183_python_compiled.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c183_python_compiled
-S 34 c184_ready_made.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c184_ready_made
-S 35 c20_go_required.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c20b_go_required_lang
-S 36 c40_guards.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c40_guards
-S 37 c48_record_failure.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c48_record_failure
-S 38 c50_bytes_abi.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c50_bytes_abi
-S 39 c66_chain_unreachable.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c66_chain_unreachable
-S 40 c67_restart_window.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c67_restart_window
-S 41 c88_sysroot_lock.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c88_sysroot_lock
-S 42 lang_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29
-S 43 multihost_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c141_ssh_control_path c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c47_run_name c58_remote_same_name c60_runs_time c61_out_unpack
-S 44 run_classify_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c73_py_retention_keeps c73_retention_keeps c74_retention_replay_fails c75_py_classify_isolation
-S 45 run_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c114_no_stray_files c115_gate_held_out c117_lint_staged_copy c118_inner_rechecks c119_close_audited c121_close_sources c122_close_whole_tree c125_git_rewrites c126_disk_guard c127_toolchain_tree c135_gate_child_env c136_gate_tmpdir c1_clean c20_required_lang c2_sorry c31_hosts_env c3a_axiom c3b_trustcompiler c3c_native_decide c4a_weakened c4b_shadow_def c5a_sandbox_write c5b_tamper c5c_unsigned_relock c5d_key_swap
-S 46 run_fuzz_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c108_no_classify_close c10_leak_class c112_retain_paths c113_hook_hosts_env c116_retain_uncaptured c11_hang c120_source_record c123_clean_env c124_env_guard c12_growth c138_topup c139_fuzz_tmpdir c13_classify_env c140_rehearsal_overrides c142_seed_replay c14_zero_limits c1_fuzz c30_draft_not_countable c32_len_limits c38_jobs c39_remote_bundle c42_cmake_args c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock c65_bundle_target c6_cpp_drift c7_lsan_leak c89_retain_artifact c8_vendored_tamper c90_retention_recorded c9_edge_not_exercised
-S 47 run_go_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c150_go_caller_env c91_go_clean c91b_go_close_record c92_go_drift c92b_go_failure_modes c92c_go_exit c93_go_wrap c94_go_pins c95_go_coverage
-S 48 run_js_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env
-S 49 run_jvm_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c100_jvm_pins c101_jvm_coverage c151_jvm_env c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap
-S 50 run_lang_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c109_tron_tvm_replay_drivers c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins c33_tron_tvm_trc10 c34_tron_tvm_clean c35_tron_tvm_drift c36_tron_tvm_refusals c37_tron_tvm_vendored_tamper c41_tron_tvm_coverage c49_tron_tvm_itx_drop c51_tron_tvm_guidance c52_py_merge c55_py_oracle_error c56_tron_tvm_roundtrip c57_tron_tvm_build_pins c64_tron_tvm_record
-S 51 run_ton_controls.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29 c110_ton_tvm_action_phase c111_ton_tvm_classes_seen c148_ton_tvm_func_pin c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c87_ton_tvm_wallet_v5r1
-S 52 state_machine_rehearsal.sh 3d8684cda3d4ca2ec2a099b32df7136ac46ebf29
+S 1 c128_falsify.sh d5be27a304d810316b11eee92c5117f775d0f434 c128_falsify
+S 2 c129_spec_methods.sh d5be27a304d810316b11eee92c5117f775d0f434 c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global c134_spec_mutation_coverage
+S 3 c132_rehearsal.sh d5be27a304d810316b11eee92c5117f775d0f434 c132_rehearsal
+S 4 c137_worker_stop.sh d5be27a304d810316b11eee92c5117f775d0f434 c137_worker_stop
+S 5 c143_task_tmp.sh d5be27a304d810316b11eee92c5117f775d0f434 c143_task_tmp
+S 6 c144_fetch_pinned.sh d5be27a304d810316b11eee92c5117f775d0f434 c144_fetch_pinned
+S 7 c145_task_concurrency.sh d5be27a304d810316b11eee92c5117f775d0f434 c145_task_concurrency
+S 8 c146_close_ton_pins.sh d5be27a304d810316b11eee92c5117f775d0f434 c146_close_ton_pins
+S 9 c147_step_group.sh d5be27a304d810316b11eee92c5117f775d0f434 c147_step_group
+S 10 c149_signal_ignore.sh d5be27a304d810316b11eee92c5117f775d0f434 c149_signal_ignore
+S 11 c153_pretag_check.sh d5be27a304d810316b11eee92c5117f775d0f434 c153_pretag_check
+S 12 c154_cpuset_scope.sh d5be27a304d810316b11eee92c5117f775d0f434 c154_cpuset_scope
+S 13 c155_tty_job.sh d5be27a304d810316b11eee92c5117f775d0f434 c155_tty_foreground c155b_tty_background
+S 14 c161_collect_error.sh d5be27a304d810316b11eee92c5117f775d0f434 c161_collect_error
+S 15 c165_close_lang_records.sh d5be27a304d810316b11eee92c5117f775d0f434 c165_close_lang_records
+S 16 c166_runner_modes.sh d5be27a304d810316b11eee92c5117f775d0f434 c166_runner_modes
+S 17 c167_aux_sites.sh d5be27a304d810316b11eee92c5117f775d0f434 c167_aux_sites
+S 18 c168_mutate_reparse.sh d5be27a304d810316b11eee92c5117f775d0f434 c168_mutate_reparse
+S 19 c169_stmt_model_defs.sh d5be27a304d810316b11eee92c5117f775d0f434 c169_stmt_model_defs
+S 20 c170_lint_lexer.sh d5be27a304d810316b11eee92c5117f775d0f434 c170_lint_lexer
+S 21 c171_sbx_run_var.sh d5be27a304d810316b11eee92c5117f775d0f434 c171_sbx_run_var
+S 22 c172_fuzz_jail.sh d5be27a304d810316b11eee92c5117f775d0f434 c172_fuzz_jail
+S 23 c173_harness_record.sh d5be27a304d810316b11eee92c5117f775d0f434 c173_harness_record
+S 24 c174_signed_binding.sh d5be27a304d810316b11eee92c5117f775d0f434 c174_signed_binding
+S 25 c175_fuzz_only_code.sh d5be27a304d810316b11eee92c5117f775d0f434 c175_fuzz_only_code
+S 26 c176_deployed_code.sh d5be27a304d810316b11eee92c5117f775d0f434 c176_deployed_code
+S 27 c177_expansion.sh d5be27a304d810316b11eee92c5117f775d0f434 c177_expansion
+S 28 c178_spec_check.sh d5be27a304d810316b11eee92c5117f775d0f434 c178_spec_check
+S 29 c179_csimp_oracle.sh d5be27a304d810316b11eee92c5117f775d0f434 c179_csimp_oracle
+S 30 c180_same_name.sh d5be27a304d810316b11eee92c5117f775d0f434 c180_same_name
+S 31 c181_freeze_table.sh d5be27a304d810316b11eee92c5117f775d0f434 c181_freeze_table
+S 32 c182_pipe_readers.sh d5be27a304d810316b11eee92c5117f775d0f434 c182_pipe_readers
+S 33 c183_python_compiled.sh d5be27a304d810316b11eee92c5117f775d0f434 c183_python_compiled
+S 34 c184_ready_made.sh d5be27a304d810316b11eee92c5117f775d0f434 c184_ready_made
+S 35 c20_go_required.sh d5be27a304d810316b11eee92c5117f775d0f434 c20b_go_required_lang
+S 36 c40_guards.sh d5be27a304d810316b11eee92c5117f775d0f434 c40_guards
+S 37 c48_record_failure.sh d5be27a304d810316b11eee92c5117f775d0f434 c48_record_failure
+S 38 c50_bytes_abi.sh d5be27a304d810316b11eee92c5117f775d0f434 c50_bytes_abi
+S 39 c66_chain_unreachable.sh d5be27a304d810316b11eee92c5117f775d0f434 c66_chain_unreachable
+S 40 c67_restart_window.sh d5be27a304d810316b11eee92c5117f775d0f434 c67_restart_window
+S 41 c88_sysroot_lock.sh d5be27a304d810316b11eee92c5117f775d0f434 c88_sysroot_lock
+S 42 lang_rehearsal.sh d5be27a304d810316b11eee92c5117f775d0f434
+S 43 multihost_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c141_ssh_control_path c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c47_run_name c58_remote_same_name c60_runs_time c61_out_unpack
+S 44 run_classify_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c73_py_retention_keeps c73_retention_keeps c74_retention_replay_fails c75_py_classify_isolation
+S 45 run_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c114_no_stray_files c115_gate_held_out c117_lint_staged_copy c118_inner_rechecks c119_close_audited c121_close_sources c122_close_whole_tree c125_git_rewrites c126_disk_guard c127_toolchain_tree c135_gate_child_env c136_gate_tmpdir c1_clean c20_required_lang c2_sorry c31_hosts_env c3a_axiom c3b_trustcompiler c3c_native_decide c4a_weakened c4b_shadow_def c5a_sandbox_write c5b_tamper c5c_unsigned_relock c5d_key_swap
+S 46 run_fuzz_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c108_no_classify_close c10_leak_class c112_retain_paths c113_hook_hosts_env c116_retain_uncaptured c11_hang c120_source_record c123_clean_env c124_env_guard c12_growth c138_topup c139_fuzz_tmpdir c13_classify_env c140_rehearsal_overrides c142_seed_replay c14_zero_limits c1_fuzz c30_draft_not_countable c32_len_limits c38_jobs c39_remote_bundle c42_cmake_args c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock c65_bundle_target c6_cpp_drift c7_lsan_leak c89_retain_artifact c8_vendored_tamper c90_retention_recorded c9_edge_not_exercised
+S 47 run_go_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c150_go_caller_env c91_go_clean c91b_go_close_record c92_go_drift c92b_go_failure_modes c92c_go_exit c93_go_wrap c94_go_pins c95_go_coverage
+S 48 run_js_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env
+S 49 run_jvm_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c100_jvm_pins c101_jvm_coverage c151_jvm_env c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap
+S 50 run_lang_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c109_tron_tvm_replay_drivers c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins c33_tron_tvm_trc10 c34_tron_tvm_clean c35_tron_tvm_drift c36_tron_tvm_refusals c37_tron_tvm_vendored_tamper c41_tron_tvm_coverage c49_tron_tvm_itx_drop c51_tron_tvm_guidance c52_py_merge c55_py_oracle_error c56_tron_tvm_roundtrip c57_tron_tvm_build_pins c64_tron_tvm_record
+S 51 run_ton_controls.sh d5be27a304d810316b11eee92c5117f775d0f434 c110_ton_tvm_action_phase c111_ton_tvm_classes_seen c148_ton_tvm_func_pin c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3 c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c87_ton_tvm_wallet_v5r1
+S 52 state_machine_rehearsal.sh d5be27a304d810316b11eee92c5117f775d0f434
 F .gitattributes 2-3 8-9 11-12 17 19 23-24 26 28-29 43 45-49 51-52
 F .github/ 2-3 8-9 11-12 17 19 22-24 26 28-29 32 43 45-49 51-52
 F .github/without-docker-group.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 32 43 45-49 51-52
@@ -692,7 +692,7 @@ F scripts/pretag_check.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
 F scripts/solution_lint.sh 2-3 5 7-13 17-20 23-24 26 28-29 31-32 42-43 45-52
 F scripts/source_digests.py 1-5 7-13 15 17-19 22-31 33-37 39-40 42-52
 F scripts/spec_check.sh 2-3 8-9 11-12 17 19 23-24 26 28-29 31-32 43 45-52
-F scripts/spec_lint.py 2-3 5 7-13 17-20 23-24 26 28-29 31 42-43 45-52
+F scripts/spec_lint.py 2-3 5 7-12 17-20 23-24 26 28-29 31 42-43 45-52
 F scripts/spec_lock.sh 1-5 7-13 16-20 22-37 39-40 42-52
 F scripts/spec_mutate.py 2-3 5 7-12 17-19 23-24 26 28-29 31 42-43 45-52
 F scripts/spec_stages.sh 2-3 5 7-13 17-20 23-24 26 28-29 31-32 42-43 45-52
@@ -778,6 +778,7 @@ F tests/harness_fv_controls/evidence/clang18-and-red.txt 2-3 8-9 11-12 17 19 23-
 F tests/harness_fv_controls/evidence/classes-check-js.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/classes-check.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/lang_rehearsal.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/last-runs.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/red-v033.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/red-v034.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/red-v035.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
@@ -787,6 +788,7 @@ F tests/harness_fv_controls/evidence/red-v042.txt 2-3 8-9 11-12 17 19 23-24 26 2
 F tests/harness_fv_controls/evidence/red-v043.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/red-v044.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/red-v045.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
+F tests/harness_fv_controls/evidence/red-v046.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/rehearsal.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/retained-set.txt 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52
 F tests/harness_fv_controls/evidence/run-c132-busy.log 2-3 8-9 11-12 17 19 23-24 26 28 43 45-49 51-52

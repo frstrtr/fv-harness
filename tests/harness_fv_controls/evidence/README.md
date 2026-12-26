@@ -1,8 +1,9 @@
 # Evidence: the control runs on the release code
 
-The v0.4.6 evidence is one full control suite run on 3d8684c, made in three parts at the same time, and the rehearsals of
-the same commit, which ran beside them. Two suites before it, on baf03e1 and on 6c0e0b9, each had one WRONG, by a fault of
-a control and not of what it tests ("Two earlier suites", below); none of their lines counts here. Each file is kept as
+The v0.4.6 evidence is one full control suite run on d5be27a, made in three parts at the same time, and the rehearsals of
+the same commit, which ran beside them. Three suites came before it, on baf03e1, 6c0e0b9 and 3d8684c. The first two had
+one WRONG each; the third had none, but the commit made from it had one in the hosted CI. Each time the fault was in a
+control and not in what it tests ("Three earlier suites", below); none of their lines counts here. Each file is kept as
 it was printed, except for the substitutions named below. Every run was on one gate host (Ubuntu), each part on a clean
 deployment of its own (`git archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env`
 copied in after the manifest, so each part's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]`
@@ -12,14 +13,14 @@ rehearsal key: every run used the nine locks as signed for v0.4.3, which this re
 | file | what | commit | run |
 |---|---|---|---|
 | `summary.txt` | the full suite, merged from three parts: | | |
-| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 102 controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 04:01:25, cores 0-1 |
-| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 54 and 28 controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 02:04:35, cores 4-5 |
-| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | 3d8684c | 2026-12-25 22:17:57 to 2026-12-26 04:23:36, cores 2-3 |
-| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | 3d8684c's script | 2026-12-26, read only |
-| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | 3d8684c | 2026-12-25 22:17:57 to 22:20:20, cores 6-7 |
-| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | 3d8684c | 2026-12-25 22:20:20 to 23:43:29, cores 6-7 |
-| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that it opened | 3d8684c | the same runs |
-| `red-v046.txt` | the WRONG lines of the two earlier suites; the red steps of the controls that are new or changed in v0.4.6 | named in the file | 2026-12-25 |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 102 controls | d5be27a | 2026-12-26 18:38:36 to 2026-12-27 00:24:11, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 54 and 28 controls | d5be27a | 2026-12-26 18:38:36 to 22:35:03, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | d5be27a | 2026-12-26 18:38:36 to 2026-12-27 00:53:54, cores 2-3 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | d5be27a's script | 2026-12-27, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | d5be27a | 2026-12-26 18:38:36 to 18:40:57, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | d5be27a | 2026-12-26 18:40:57 to 20:04:25, cores 6-7 |
+| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that it opened | d5be27a | the same runs |
+| `red-v046.txt` | the WRONG lines of the three earlier suites; the red steps of the controls that are new or changed in v0.4.6 | named in the file | 2026-12-25 and 26 |
 
 **Result: 199 controls, each OK, none skipped**: 102 lines from (1), 82 from (2) and 15 from (3), each id once. The ids
 are v0.4.5's 195 and four new ones: c181_freeze_table, c182_pipe_readers, c183_python_compiled and c184_ready_made; none
@@ -29,7 +30,7 @@ so no language control could SKIP. The state-machine rehearsal passed every step
 language reached CLOSED, with the closure naming its language and implementation, and every language but the TON-TVM
 wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (18 OK).
 
-**Two earlier suites.**
+**Three earlier suites.**
 - **baf03e1**, 2026-12-25 14:57:23 to 21:03:09, run to its end: c180_same_name was WRONG in case (ah), the other 198
   controls and both rehearsals were OK. The case wants an ERROR for a header in a directory with a backslash in its name,
   whose message says so. The campaign was refused for that reason, and the message says so. The control looked for the word
@@ -41,6 +42,14 @@ wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (
   3d8684c lets the control do the same, for at most 10 s, and changes only this control. The old form failed 1 time of 25
   with the disk and its own cores busy and the signal sent at the worst moment, and in none of 217 other tries; the new
   form in none of the same 242.
+- **3d8684c**, 2026-12-25 22:17:57 to 2026-12-26 04:23:36, run to its end: all 199 controls and both rehearsals OK. With
+  its evidence and the release texts this became a794cab, which was green on the gate host and red in the hosted CI
+  (112 OK, 86 SKIP, one WRONG): c182_pipe_readers in case (c). The case shows why no pipeline here may end in `grep -q`:
+  under `pipefail` a match is then read as none. It wanted the exit status 141, which the writer has when SIGPIPE ends it.
+  Where the caller has SIGPIPE ignored, the writer reports an error of its own and ends with 1, the number that the CI
+  gave; the match is read as none there too. That the hosted runner ignores SIGPIPE is concluded from this number, its
+  log does not say it. d5be27a sets SIGPIPE both ways itself, wants the match read as none in both, and changes only this
+  control.
 
 **The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
 that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
@@ -66,10 +75,9 @@ build that failed in c175 (ad) and (ad-go), which now gives the build's own erro
 guard in c90 (a) and c108; and the number of classes, 34 or 36, in seven cases of c175, c177 and c180, and 3 instead of 18
 in c177 (t), whose campaign now ends at the drift. What v0.4.3's description below says of the other NO lines holds here.
 
-**The commits.** Everything ran on 3d8684c. The release head differs from it only in `README.md`, `CHANGELOG.md`,
-`docs/LANGUAGES.md` and this directory. Of the harness's scripts and controls only `pretag_check.sh` (c153) and
-`scripts/freeze_table.py` read those: c153, c161 and c166 were run on the evidence commit and on the release head, and the
-freeze table asks for no script to run again.
+**The commits.** Everything ran on d5be27a. The release head differs from it only in this directory. Of the harness's
+scripts and controls only `pretag_check.sh` (c153) and `scripts/freeze_table.py` read it: c153, c161 and c166 were run on
+the evidence commit, and the freeze table asks for no script to run again.
 
 **How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
 deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
@@ -88,7 +96,7 @@ New: c181 (the table of the control scripts that must run again), c182 (no pipel
 refused or named). Changed: c180, with cases (ac) to (ah) on bindings of several files, on the loader's list and on paths
 with a backslash or a space, and (x) on exported constants; c177 (uc) and (zf), the Rust toolchain against its pins; c172
 (e4), which reads the commands of `fuzz/run_fuzz.sh` as bash does, and (g); c108 (f) to (h), what CLOSE asks a reason for;
-c153 (i) to (m), what `pretag_check.sh` asks for; c137 (a), above. Seven drifts of c85 and c87 start from an input that shows
+c153 (i) to (m), what `pretag_check.sh` asks for; c137 (a) and c182 (c), above. Seven drifts of c85 and c87 start from an input that shows
 them, and the replay must fail on it; ten other controls that search for a drift have a larger budget. `red-v046.txt` gives the
 reds, and names the cases that have none.
 

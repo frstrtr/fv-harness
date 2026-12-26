@@ -1,12 +1,12 @@
-# v0.4.6: the WRONG lines of the two earlier suites, and the red steps of the controls that are new or changed. On the gate
-# host, 2026-12-25.
+# v0.4.6: the WRONG lines of two earlier suites and of the hosted CI, and the red steps of the controls that are new or
+# changed. On the gate host, 2026-12-25, if nothing else is said.
 # A red step takes a copy of the tree, puts back an older file or breaks one mechanism, and runs the control on it. It counts
 # when the control is WRONG in the named cases. These steps are not a part of the suite; every control named here ran whole
-# in it (summary.txt). They ran on the copies of the tree from which the commits between 2227de2 (v0.4.5) and 3d8684c
+# in it (summary.txt). They ran on the copies of the tree from which the commits between 2227de2 (v0.4.5) and d5be27a
 # were made. "right" is what the control wants, "copy" what the copy did.
 
 ## c180_same_name: WRONG in the suite on baf03e1
-# Not a red step: the control read a cut text. README.md, "Two earlier suites", gives the cause; 6c0e0b9 corrects it. The line
+# Not a red step: the control read a cut text. README.md, "Three earlier suites", gives the cause; 6c0e0b9 corrects it. The line
 # as that suite printed it:
   c180_same_name WRONG (ah) exit 3, ERROR [expansion check failed: diff_oracle_template.cpp: the files read: clang lists FV_ROOT/runs/v046-watch-c-baf03e1/controls/fuzz/c180/c180.VNUd/ah-impl/v/x2d1/ledger.hpp, which is not ther], want ERROR, a backslash; (see FV_ROOT/runs/v046-watch-c-baf03e1/controls/fuzz/c180/c180.VNUd)
   the old control, in a directory with a long name:                       WRONG in (ah), as in the suite
@@ -102,6 +102,15 @@
       right: ERROR that names its release     copy: PASS in both
   uc, fuzz/run_fuzz.sh: the linker's variable is not set for a target table:
       right: PASS, the project's linker not run    copy: ERROR, by the rule on rustc's words
+
+## c182_pipe_readers: WRONG in the hosted CI on a794cab, 2026-12-26
+# Not a red step: the control wanted one exit status, 141. The same section gives the cause; d5be27a corrects it. The line as
+# the CI printed it:
+  c182_pipe_readers      WRONG  (c) the piped form: none (1), want none (141); the other: match, want match;
+# Run on a development host, each line with SIGPIPE at its default and with SIGPIPE ignored by the caller:
+  the control of a794cab:                                        OK;  WRONG in (c), with the CI's words
+  the control of d5be27a:                                        OK;  OK
+  the same, the honest form in the place of the piped one:       WRONG in (c), both ways;  the same
 
 ## c108_no_classify_close (f), (g), (h)
   v0.4.5's harness with this control:
