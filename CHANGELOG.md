@@ -24,6 +24,34 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
+## Changes in v0.4.7
+
+### New
+
+- `scripts/oracle_mutants.py` shows which changed rules of the model a campaign notices, for the owner before a binding is
+  signed. It builds the oracle from the model with one listed mutant in place and runs a draft campaign for each. It gives a
+  report and no verdict (`docs/USAGE.md`, "Can the campaign see a wrong rule?"; control c185).
+- `docs/TON-TVM-REFERENCE.md` says how long a wallet campaign has to be, and names three places where a wrong wallet would still
+  pass.
+
+### Changed
+
+- The spec lint and the solution lint refuse `unif_hint`, `binder_predicate`, `include_str` and the `simproc` commands. With
+  `by_elab`, which both refused before, they get one reason: each changes how later text is read or proved, or reads a file, and
+  the statement does not show it. The list is not complete (control c170).
+- A long directory no longer cuts off the end of a message, where it says what to do: a path in the verdict line is shortened to
+  its last three parts. `fuzz.log` has it whole (control c180 (ah)).
+- C and C++, the check of C names: `Ledger<int>::NAME` is not a use of the export `NAME`. Two messages now say what an honest
+  project has to change: a function that a macro writes once for each export, and an export that is not used while its name
+  stands for something else (control c180 (ac)).
+
+### Controls
+
+- `scripts/freeze_table.py` tells a copy of the harness from a reading, so that a change no longer asks for every control script
+  that only copies the tree (`tests/harness_fv_controls/lib_copy.sh`, control c181).
+- Three controls gave a helper one fixed second to be ready. They now wait until it is (c126, c145, the state machine
+  rehearsal).
+
 ## Changes in v0.4.6
 
 ### Fixed

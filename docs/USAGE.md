@@ -383,6 +383,38 @@ oracle is still built only from the files the manifest lists. A draft run never 
 
 Control c30 checks all of this. After the owner signs (step 3), run COUPLE again through the gate.
 
+### Can the campaign see a wrong rule?
+
+A PASS says that both sides gave the same answers. It does not say that the campaign could have seen a difference. Before
+the owner signs a binding, run
+
+```sh
+scripts/oracle_mutants.py --lean-project "$W" --cmake-dir fixtures/conservation_cpp/fuzz --target diff_transfer \
+  --runs 1000000 --out "$FV_ROOT/work"
+```
+
+It takes the mutants of the spec's own mutation module, builds the oracle from the model with one of them in place, and runs
+a draft campaign for each. The comparison has to report a mismatch.
+
+| Result | What it says |
+|---|---|
+| SEEN | the comparison reported a mismatch |
+| STOPPED | noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed |
+| NOT SEEN | not shown by this campaign, with this budget. It does not say that the binding is wrong |
+| NOT IN THE ORACLE | no export uses the changed function: nothing was run |
+| ERROR | no result, for example because the changed model does not build |
+
+For a NOT SEEN ask, in this order: does the binding compare what the rule changes? Can its input reader make a case where the
+rule matters? Is the case rare (more `--runs`, more `--tries`)? Is the changed model the same on every input?
+
+**A binding that calls the oracle and then compares the implementation with itself passes every campaign**, and the C name
+check does not see it either. We tried it on this fixture: 6 of 6 changes were NOT SEEN, while the real binding sees 6 of 6.
+The command then prints a line of its own: does the binding compare with the oracle at all?
+
+It costs a build and a campaign for each mutant: minutes for a C++ target, many hours for a TVM wallet (`--only` picks some).
+It gives a report and no verdict, and changes nothing in the project. It cannot find a mistake that model and
+implementation share, or a rule that the model does not have (control c185).
+
 ## 3. Lock and sign (`SPEC_LOCK`)
 
 Before the lock, `scripts/spec_check.sh --project DIR --out RUNS` runs the gate's spec stages on the draft: it shows

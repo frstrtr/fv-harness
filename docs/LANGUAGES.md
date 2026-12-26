@@ -64,7 +64,8 @@ an example whose drift variant (a one-unit error) must FAIL.
   transactions included (compute, action and bounce phases). The code is built from a pinned source and must hash
   to the published code cell, and the binding, the code and the TON toolchain are pinned in the spec's signed
   `spec/coupling.pins`. Examples: the six standard wallets, `examples/wallet-v1r3-ton-tvm` …
-  `examples/highload-v3-ton-tvm`; their drift controls patch the code and pin the patched hash (c77). Details in
+  `examples/highload-v3-ton-tvm`; their drift controls patch the code and pin the patched hash (c77). Three
+  places where a wrong wallet would still pass, how long a campaign has to be, and the other details are in
   `docs/TON-TVM-REFERENCE.md`.
 - **Java and Kotlin (v0.4.2, `--lang jvm`):** Jazzer runs a harness-owned loop (`fuzz/jvm/fv/FvDiff.java`) on a
   pinned JDK 21; the binding (an `fv.Binding` class) calls the oracle through the harness's JNI bridge, and `.kt`
@@ -787,7 +788,8 @@ and every `--cmake-arg`. An implementation directory may contain the fuzz direct
 the fuzz directory is signed all the same. If it lies inside the fuzz directory, its files are not part of the section.
 Corpus files named by the hash of their content are left out, since the campaign writes them.
 
-1. Read the binding. The signature says that these files are the ones you read.
+1. Read the binding. The signature says that these files are the ones you read. `scripts/oracle_mutants.py` shows which
+   changed rules of the model a campaign with this binding notices (`docs/USAGE.md`, "Can the campaign see a wrong rule?").
 2. Print the section on the gate host and put it in the file (one section after another):
    `scripts/coupling_pins.sh --lang cpp --target diff_x --fuzz-dir DIR`, with each `--cmake-arg` the campaign gets.
 3. Lock and sign the spec as usual (`scripts/spec_lock.sh`), then run AUDIT again: the lock has changed.

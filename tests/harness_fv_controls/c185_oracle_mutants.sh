@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# c185_oracle_mutants.sh OUTDIR — control c185: scripts/oracle_mutants.py says which changes of the model a campaign notices, and
+# says nothing better than it saw. On fixtures/conservation, whose mutation module lists 8 mutants, and its C++ campaign:
+#   (a) the fixture as it is, from its own corpus: the six mutants that reach an export are SEEN, the two of Ledger.total, which no
+#       export calls, are NOT IN THE ORACLE; exit 30; the project, the fuzz directory, the implementation and the corpus are
+#       unchanged; scripts/evidence_guard.py refuses report.txt and report.json;
+#   (b) a binding that calls the oracle and compares the implementation with itself: NOT SEEN, with the line "NO CHANGE OF THE
+#       MODEL WAS NOTICED"; exit 31;
+#   (c) a binding that does not compare the fee: the mutant of the fee is NOT SEEN, the one of the balance is SEEN; exit 31;
+#   (d) an input reader that gives only the fee rate at the cap: the mutant of the cap is NOT SEEN; exit 31;
+#   (e) a binding that stops the program when the fees differ, before the comparison: STOPPED with the reason, not SEEN; exit 31;
+#   (f) a theorem in the model file that is false with the change: the model does not build, ERROR; exit 33;
+#   (g) an implementation with a fault of its own: the unchanged campaign fails, and no change is run; exit 33;
+#   (h) an export that uses a partial definition: no mutant is left out for its name, one of Ledger.total is run; two campaigns for
+#       it, with different seeds;
+#   (i) refused, exit 32, before any campaign: a mutation module that is not up to date, an unknown name for --only, --out inside
+#       the project, no --runs, a project without a mutation section; a mutant in mutation.equivalent is listed and not run;
+#   (j) a TERM during a campaign: exit 33, and none of its processes is left.
+# Red, one line of oracle_mutants.py broken at a time: any FAIL counted as SEEN (e); an ERROR passed over (f); the unchanged campaign not
+# asked (g); the change not put into the model (a); every mutant run (a); a reader of the exports that does not say what it cannot
+# follow (h); the module not compared with the generator (i); the child left running (j); the line of (b) left out.
+# Prints one line "c185_oracle_mutants OK|WRONG|ERROR ...".
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OUT="${1:?usage: c185_oracle_mutants.sh OUTDIR}"
+err() { echo "c185_oracle_mutants ERROR $*"; exit 1; }
+mkdir -p "$OUT" && W=$(mktemp -d "$OUT/c185.XXXX") && W=$(cd "$W" && pwd) || err "cannot make a directory under $OUT"
+SPEC=$ROOT/fixtures/conservation; CPP=$ROOT/fixtures/conservation_cpp; why=""
+project() { mkdir "$W/$1" && cp -r "$SPEC" "$W/$1/lean" && cp -r "$CPP" "$W/$1/cpp" && rm -rf "${W:?}/$1/lean/.lake" || err "copy $1"; }
+edit() { # edit FILE OLD NEW: the one place of OLD
+  python3 -I - "$@" <<'P' || err "the text to change is not once in $1"
+import sys
+f, a, b = sys.argv[1:]; s = open(f).read(); assert s.count(a) == 1; open(f, "w").write(s.replace(a, b))
+P
+}
+om() { # om NAME WANT-EXIT ARGS...: on W/NAME, 20,000 inputs, from the fixture's corpus; the output in NAME.txt
+  local n=$1 want=$2 rc; shift 2
+  "$ROOT/scripts/oracle_mutants.py" --lean-project "$W/$n/lean" --cmake-dir "$W/$n/cpp/fuzz" --target diff_transfer --runs 20000 --corpus "$CPP/fuzz/corpus" --out "$W/$n" "$@" > "$W/$n.txt" 2>&1; rc=$?
+  [ "$rc" = "$want" ] || why+="($n) exit $rc, want $want: $(tail -2 "$W/$n.txt" | tr '\n' ' ' | cut -c1-300); "; }
+has() { local n=$1 t; shift; for t; do grep -qE "$t" "$W/$n.txt" || why+="($n) no line [$t]; "; done; }
+tree() { (cd "$1" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum; find "$1" | wc -l); }
+SELF='  return State{fv_oracle_transfer_a(s.a, s.b, s.fee, op.amt, op.bps),
+               fv_oracle_transfer_b(s.a, s.b, s.fee, op.amt, op.bps),
+               fv_oracle_transfer_fee(s.a, s.b, s.fee, op.amt, op.bps)};'
+
+# (a) in place: the fixture itself, no copy
+mkdir "$W/a"; b0="$(tree "$SPEC") $(tree "$CPP")"
+"$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 20000 --corpus "$CPP/fuzz/corpus" --out "$W/a" > "$W/a.txt" 2>&1; rc=$?
+[ $rc = 30 ] || why+="(a) exit $rc, want 30: $(tail -2 "$W/a.txt" | tr '\n' ' ' | cut -c1-300); "
+has a '^DEVELOPMENT RUN — NOT COUNTABLE' '^SEEN +feeOf_mut1 ' '^SEEN +transfer_mut1 ' '^SEEN +transfer_mut2 ' '^SEEN +transfer_mut3 ' '^SEEN +transfer_mut4 ' '^SEEN +transfer_mut5 ' \
+  '^NOT IN THE ORACLE +Ledger.total_mut1 ' '^NOT IN THE ORACLE +Ledger.total_mut2 ' '^SEEN 6 of the 6 changes'
+[ "$b0" = "$(tree "$SPEC") $(tree "$CPP")" ] || why+="(a) the fixture has changed; "
+for f in report.txt report.json; do python3 -I "$ROOT/scripts/evidence_guard.py" "$W"/a/oracle-mutants.*/$f > "$W/guard.txt" 2>&1; rc=$?
+  { [ $rc = 1 ] && grep -q "^REFUSED .*/$f: " "$W/guard.txt"; } || why+="(a) evidence_guard.py on $f: exit $rc; "; done
+[ "$(jq -r '[.changes[].campaigns[].code] + [.unchanged[0].code] | (map(select(. != null)) | unique | length)' "$W"/a/oracle-mutants.*/report.json)" = 7 ] || why+="(a) the seven oracles do not have seven different codes; "
+
+project b; edit "$W/b/cpp/fuzz/binding.hpp" "$SELF" '  (void)fv_oracle_transfer_a(s.a, s.b, s.fee, op.amt, op.bps); (void)fv_oracle_transfer_b(s.a, s.b, s.fee, op.amt, op.bps);
+  (void)fv_oracle_transfer_fee(s.a, s.b, s.fee, op.amt, op.bps); return ledger::transfer(s, op.amt, op.bps);'
+om b 31 --only transfer_mut2; has b '^NOT SEEN +transfer_mut2 ' 'not shown by this campaign' '^NO CHANGE OF THE MODEL WAS NOTICED'
+project c; edit "$W/c/cpp/fuzz/binding.hpp" ' && x.fee == y.fee;' ';'
+om c 31 --only transfer_mut2,transfer_mut5; has c '^SEEN +transfer_mut2 ' '^NOT SEEN +transfer_mut5 '
+! grep -q '^NO CHANGE' "$W/c.txt" || why+="(c) the line of (b), although a change was seen; "
+project d; edit "$W/d/cpp/fuzz/binding.hpp" 'return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};' 'return Op{fvfuzz::pick_u64(in), 10000};'
+om d 31 --only feeOf_mut1; has d '^NOT SEEN +feeOf_mut1 '
+project e; edit "$W/e/cpp/fuzz/binding.hpp" '  return x.a == y.a &&' '  if (x.fee != y.fee) __builtin_trap();   // on an input: the warm-up call compares nothing
+  return x.a == y.a &&'
+om e 31 --only transfer_mut5; has e '^STOPPED +transfer_mut5 '
+project f; edit "$W/f/lean/spec/challenge/FVSpec/Ledger.lean" 'end FV' 'theorem cap_example : feeOf 10 10000 = 10 ∧ feeOf 10 20000 = 10 := by decide
+
+end FV'
+om f 33 --only feeOf_mut1; has f '^ERROR +feeOf_mut1 ' '^unchanged +no mismatch'
+project g; edit "$W/g/cpp/impl/ledger.hpp" 'l.fee + f}' 'l.fee + f + 1}'
+om g 33; has g 'without a change the campaign does not PASS'; ! grep -qE '^(SEEN|NOT SEEN)' "$W/g.txt" || why+="(g) a change was run; "
+project h; edit "$W/h/lean/spec/challenge/FVSpec/Oracle.lean" '  (transfer ⟨a.toNat, b.toNat, fee.toNat⟩ amt.toNat bps.toNat).a.toUInt64' '  (transfer ⟨a.toNat, b.toNat, fee.toNat⟩ amt.toNat bps.toNat).a.toUInt64 + down 3'
+edit "$W/h/lean/spec/challenge/FVSpec/Oracle.lean" '@[export fv_oracle_transfer_a]' 'partial def down (n : Nat) : UInt64 := if n = 0 then 0 else down (n - 1)
+
+@[export fv_oracle_transfer_a]'
+om h 31 --only Ledger.total_mut1 --tries 2; has h '^the exports use a definition that has no text to follow' '^NOT SEEN +Ledger.total_mut1 '
+[ "$(jq '[.unchanged[].seed, .changes[0].campaigns[].seed] | unique | length' "$W"/h/oracle-mutants.*/report.json)" = 4 ] || why+="(h) the four campaigns do not have four seeds; "
+
+project i; om i 32 --only transfer_mut9; has i 'no mutant transfer_mut9'
+sed -i 's/ l\.a - x,/ l.a - x ,/' "$W/i/lean/spec/challenge/FVSpec/Ledger.lean"; om i 32; has i 'is not what scripts/spec_mutate.py prints'
+project i2; jq 'del(.mutation)' "$SPEC/comparator.json" > "$W/i2/lean/comparator.json"; om i2 32; has i2 'no mutation section'
+jq '.mutation.equivalent = [{mutant: "transfer_mut1", reason: "a reason for this control"}]' "$SPEC/comparator.json" > "$W/i2/lean/comparator.json"
+om i2 31 --only transfer_mut1; has i2 '^EQUIVALENT +transfer_mut1 '
+om i2 32 --out "$W/i2/lean"; has i2 'is inside'
+"$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --out "$W" > "$W/i3.txt" 2>&1; rc=$?
+[ $rc = 32 ] || why+="(i3) without --runs: exit $rc, want 32; "
+[ -z "$(find "$W/i" "$W" -maxdepth 1 -name 'oracle-mutants.*')" ] || why+="(i) a refused call left a run directory; "
+
+mkdir "$W/j"; env --default-signal=TERM "$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 2000000000 --out "$W/j" > "$W/j.txt" 2>&1 & p=$!
+for _ in $(seq 1800); do grep -qs '^#' "$W"/j/oracle-mutants.*/unchanged-1/run/campaign.log && break; kill -0 $p 2>/dev/null || break; sleep 0.1; done   # until the campaign runs
+here() { local d c; for d in /proc/[0-9]*; do c=$(tr '\0' ' ' 2> /dev/null < "$d/cmdline") || continue; [[ "$c" != *"$W/j/"* ]] || echo "${d#/proc/}"; done; }
+[ -n "$(here)" ] || why+="(j) no process of the campaign was found while it ran; "
+kill -TERM $p 2>/dev/null; wait $p; rc=$?
+[ $rc = 33 ] || why+="(j) exit $rc after a TERM, want 33; "; has j 'stopped by SIGTERM'
+for _ in $(seq 100); do left=$(here); [ -z "$left" ] && break; sleep 0.1; done; [ -z "$left" ] || why+="(j) processes left: $(tr '\n' ' ' <<< "$left"); "
+
+if [ -z "$why" ]; then
+  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process"
+else echo "c185_oracle_mutants WRONG $why"; exit 1; fi

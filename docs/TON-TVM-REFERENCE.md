@@ -25,6 +25,20 @@ the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_co
   published hash) is BLOCKED before the project's build (only the contract is compiled, to measure it). If `fv.toml` does not set it, the receipt says above its title that no
   deployed bytecode hash was given (control c146).
 
+## How long a wallet campaign has to be
+
+`run_fuzz.sh` sets no budget for you. On wallet v3 r2 the rarest changes that a campaign can see are those of the action phase's
+rule for a send. From an empty corpus they took 10,000 to 16,500 inputs, about 13,000 on average. If a find takes that long on
+average, then
+
+| `--runs` | Time, at 11 to 13 inputs a second | Chance to miss such a fault |
+|---|---|---|
+| 20,000 (what the green controls use) | about half an hour | about 1 in 5 |
+| 260,000 (20 times the average) | 5.5 to 7 hours | about 1 in 500 million |
+
+20,000 inputs show that the setup works. Use 260,000 for a campaign that you rely on. A longer one does not help with the places
+under "Not covered". A corpus kept from earlier runs makes the search shorter, since its inputs are replayed first.
+
 ## Limits
 - **The second reading has no blockchain config.** tycho-vm 0.3.7 cannot parse the current mainnet
   config ("invalid tag"), so its driver runs the TON-TVM directly with a c7 built from the time, the
@@ -57,6 +71,13 @@ the controls are c76–c87, c110 and c111 (`tests/harness_fv_controls/run_ton_co
   a value equal to its forward fee and one less, +128 followed by another send, +2 sends that do not fit. Control
   c110: those classes exercised, and a model that keeps the new c4 on failure, or fails a +2 send, FAILs.
 - **Not covered:**
+  - three changes of the wallet v3 r2 model that its campaign cannot see (found by changing one rule of the model at a
+    time, as `scripts/oracle_mutants.py` does). A wallet that is wrong at one of these places would PASS:
+    - a +128 send when the balance is exactly its fee. The generator never leaves exactly that. The bindings of v1 r3,
+      v2 r2 and v4 r2 have the same generator;
+    - a +1 send that leaves up to 10^7 nanoton (GAS_MARGIN) too much. The model does not know the gas, so the generator
+      keeps that distance from the boundary;
+    - whether an internal message counts as accepted. No export carries it; the binding writes the value itself;
   - +64 on an external (it takes the compute phase's fees from the value): not modelled. The generators keep every
     send's fit the same whether or not gas is credited (`GAS64` per +64 send, control c110 (f)), and never aim a
     +64 send at its own fee boundary; gas itself, so the model's action phase starts from the deploy value less a
