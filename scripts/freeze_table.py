@@ -13,13 +13,19 @@ fuzz/run_fuzz.sh nearly every script names nearly every file.)
   record COMMIT TO...                    print the record from such notes, made on COMMIT; a later file replaces a script's
                                          earlier run
   merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own
-  table [REV]                            the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has
-  readers FILE...                        the control scripts whose last run opened each FILE
+  table [REV [TO...]]                    the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has. With
+                                         notes TO of runs that are in no record yet, oldest first, made on any commits: each
+                                         stands in place of its script's run in the record, and one that was not OK asks for
+                                         another. So before a suite: the last lines name the scripts that changed themselves
+                                         and have no whole run since, or whose last run was not OK
+  readers FILE...                        the control scripts that opened each FILE in one of their last two runs
 
 Exit 2: the question could not be answered (no git checkout, no record, a commit that is not there); never "nothing to do".
 
 The record is tests/harness_fv_controls/evidence/last-runs.txt. "S NUMBER SCRIPT COMMIT IDS..." is a control script, the commit of
-its last whole run and the controls whose OK line it printed; "F FILE NUMBERS" a file and the scripts that opened it. A name
+its last whole run and the controls whose OK line it printed; "F FILE NUMBERS" a file and the scripts that opened it in that run,
+"P FILE NUMBERS" one and the scripts that opened it in the whole run before that alone. "table" asks for both: what a script opens
+can depend on time (c155 interrupts a gate run), and a file too many costs a run, one too few a wrong "0 to run again". A name
 that ends in "/" is a directory whose list of files was read: a file that is added there or taken away counts as a change, and so
 does one in a new directory below it. "record" takes a run only if the script gave an OK line for each control that it had in the
 record of HEAD, if there is one (a control that its text no longer names is left out).
@@ -360,22 +366,23 @@ def commit_of(rev):
 
 
 def show(runs):
-    """runs: script -> (commit, ids, files)."""
+    """runs: script -> (commit, ids, files, files that only the run before opened)."""
     print("# The last whole run of each control script, and what it opened: scripts/freeze_table.py (its head says how to read this).")
-    num, files = {}, {}
+    num, files = {}, {"F": {}, "P": {}}
     for k, s in enumerate(sorted(runs), 1):
         num[s] = k
         print("S", k, s, runs[s][0], *sorted(runs[s][1]))
-        for f in runs[s][2]:
-            files.setdefault(f, []).append(k)
-    for f in sorted(files):
-        ks, out = sorted(files[f]), []
+        for x, fs in zip("FP", runs[s][2:]):
+            for f in fs:
+                files[x].setdefault(f, []).append(k)
+    for x, f in sorted((x, f) for x in files for f in files[x]):
+        ks, out = sorted(files[x][f]), []
         for k in ks:   # 1 2 3 7 -> 1-3 7
             if out and out[-1][1] == k - 1:
                 out[-1][1] = k
             else:
                 out.append([k, k])
-        print(f"F {json.dumps(f) if re.search(r'[^!-~]', f) else f}", *(f"{a}-{b}" if a < b else a for a, b in out))
+        print(f"{x} {json.dumps(f) if re.search(r'[^!-~]', f) else f}", *(f"{a}-{b}" if a < b else a for a, b in out))
     return 0
 
 
@@ -387,14 +394,14 @@ def parse(text, what):
                 _, k, s, c, *ids = ln.split()
                 if not re.fullmatch(r"[0-9a-f]{40}", c) or s in runs or int(k) in byno:
                     raise ValueError
-                runs[s] = byno[int(k)] = (c, ids, set())
-            elif ln.startswith("F "):
+                runs[s] = byno[int(k)] = (c, ids, set(), set())
+            elif ln[:2] in ("F ", "P "):
                 f, ks = json.JSONDecoder().raw_decode(ln[2:]) if ln[2] == '"' else (ln.split()[1], None)
                 ks = ln[2 + ks:].split() if ks is not None else ln.split()[2:]
                 for k in ks:
                     a, _, b = k.partition("-")
                     for i in range(int(a), int(b or a) + 1):
-                        byno[i][2].add(f)
+                        byno[i]["FP".index(ln[0]) + 2].add(f)
             elif ln and not ln.startswith("#"):
                 raise ValueError
         except (ValueError, KeyError, IndexError):
@@ -404,28 +411,38 @@ def parse(text, what):
     return runs
 
 
+def noted(p, full, old):
+    """The runs in the notes P, made on the commit FULL: script, its run as parse() gives it or None, and why it is no whole one."""
+    with open(p) as f:
+        d = json.load(f)
+    full = full or commit_of(d["commit"])
+    if d["bad"] or not full.startswith(d["commit"]) or len(d["commit"]) < 7:
+        raise Failed(f"{p}: " + ("; ".join(d["bad"]) or f"made on {d['commit']}, not on {full[:7]}"))
+    bad = [i for u in d["units"].values() for i, v in u["ids"].items() if v != "OK"]
+    for k, (s, u) in enumerate(d["units"].items()):
+        wrong = sorted(f"{i} {v}" for i, v in u["ids"].items() if v != "OK")
+        if k == 0 and d["exit"] and not bad:   # the script that watch itself started
+            wrong.append(f"exit {d['exit']} without a verdict that says why")
+        gone = sorted(set(old[s][1]) - set(u["ids"])) if s in old else []
+        if gone:   # unless the script has them no more
+            text = git("show", f"{full}:{CDIR}{s}") if not s.endswith("rehearsal.sh") else ""
+            wrong += [f"{i} no line, which its run before had" for i in gone if i in text]
+        if not wrong and not (u["ids"] or s.endswith("rehearsal.sh") and d["exit"] == 0):
+            wrong = ["no verdict line"]
+        reads = set(u["reads"])
+        yield s, None if wrong else (full, list(u["ids"]), reads, old[s][2] - reads if s in old else set()), f"on {full[:7]}: {', '.join(wrong)}"
+
+
 def record(commit, notes):
     full, runs, old = commit_of(commit), {}, {}
     if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
         old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
     for p in notes:
-        with open(p) as f:
-            d = json.load(f)
-        if d["bad"] or not full.startswith(d["commit"]) or len(d["commit"]) < 7:
-            raise Failed(f"{p}: " + ("; ".join(d["bad"]) or f"made on {d['commit']}, not on {full[:7]}"))
-        bad = [i for u in d["units"].values() for i, v in u["ids"].items() if v != "OK"]
-        for k, (s, u) in enumerate(d["units"].items()):
-            wrong = sorted(f"{i} {v}" for i, v in u["ids"].items() if v != "OK")
-            if k == 0 and d["exit"] and not bad:   # the script that watch itself started
-                wrong.append(f"exit {d['exit']} without a verdict that says why")
-            gone = sorted(set(old[s][1]) - set(u["ids"])) if s in old else []
-            if gone:   # unless the script has them no more
-                text = git("show", f"{full}:{CDIR}{s}") if not s.endswith("rehearsal.sh") else ""
-                wrong += [f"{i} no line, which its run before had" for i in gone if i in text]
-            if wrong or not (u["ids"] or s.endswith("rehearsal.sh") and d["exit"] == 0):
-                print(f"freeze_table: {s} in {p} is no whole run: {', '.join(wrong) or 'no verdict line'}", file=sys.stderr)
-                continue
-            runs[s] = (full, list(u["ids"]), set(u["reads"]))
+        for s, run, why in noted(p, full, old):
+            if run:
+                runs[s] = run
+            else:
+                print(f"freeze_table: {s} in {p} is no whole run {why}", file=sys.stderr)
     return show(runs)
 
 
@@ -447,33 +464,40 @@ def tree(rev):
 def reasons(run, diff, then, now):
     """What has changed among the files of a run. DIFF: file -> the letter of git diff --name-status; THEN and NOW: tree() of
     the run's commit and of this one."""
-    out = []
-    for f, how in sorted(diff.items()):
-        if EVIDENCE.search(f) or TEXT.search(f) and (f not in run[2] or then[2] <= run[2]):
+    out, both = [], run[2] | run[3]
+    for f, how in sorted(diff.items()):   # who opened every text has copied the tree, and reads none of them
+        if EVIDENCE.search(f) or TEXT.search(f) and (f not in both or then[2] <= (run[2] if f in run[2] else both)):
             continue
-        if f in run[2]:
-            out.append(f)
+        if f in both:
+            out.append(f if f in run[2] else f"{f} (opened in the run before the last)")
         elif how in "AD":   # the listing of its directory has changed; if that is new or gone too, the one above it, and so on
             up, other, ups = f, then[0] if how == "A" else now[0], []
             while not ups or ups[-1] not in other:
                 up = up.rpartition("/")[0]
                 ups.append(up + "/")
-            ups = [u for u in ups if u in run[2]]
+            ups = [u for u in ups if u in both]
             if ups:
                 out.append(f"{f} ({'added' if how == 'A' else 'gone'}; it had listed {ups[0]})")
-        elif f in then[1] and f.rpartition("/")[0] + "/" in run[2]:
+        elif f in then[1] and f.rpartition("/")[0] + "/" in both:
             out.append(f"{f} (it was empty: tar copies such a file without an open)")
     return out
 
 
-def table(rev):
+def table(rev, notes=()):
     head = commit_of(rev)
-    runs = parse(git("show", f"{head}:{RECORD}"), RECORD)
+    runs, failed = parse(git("show", f"{head}:{RECORD}"), RECORD), {}
+    for p in notes:
+        for s, run, w in noted(p, None, runs):
+            failed.pop(s, None)
+            if run:
+                runs[s] = run
+            else:
+                failed[s] = w
     names = git("ls-tree", "-r", "--name-only", head, "--", CDIR).split("\n")
     scripts = {n[len(CDIR):] for n in names if re.fullmatch(re.escape(CDIR) + r"(c\d+|run_|multihost)\w*\.sh", n)}
-    scripts -= {p for p, s in PART_OF.items() if s in runs and CDIR + p in runs[s][2]}
+    scripts -= {p for p, s in PART_OF.items() if s in runs and CDIR + p in runs[s][2] | runs[s][3]}
     print(f"freeze table for {head}")
-    again, diffs, trees, now, told = 0, {}, {}, tree(head), set()
+    again, diffs, trees, now, told, own = 0, {}, {}, tree(head), set(), []
     for s in sorted(scripts | set(runs)):
         if s not in runs:
             why = ["no whole run in the record"]
@@ -483,8 +507,12 @@ def table(rev):
                 z = git("diff", "--name-status", "--no-renames", "-z", commit_of(c), head).split("\0")
                 diffs[c], trees[c] = dict(zip(z[1::2], z[0::2])), tree(c)
             why = reasons(runs[s], diffs[c], trees[c], now) if s in scripts or s.endswith("rehearsal.sh") else []
+        if s in failed or any(w.split(" (")[0] in (CDIR + s, "tests/" + s) for w in why) or s not in runs:
+            own.append(s)
+        if s in failed:
+            why = [f"its last run was no whole one, {failed[s]}", *why]
         again += bool(why)
-        told |= {w.split(" (")[0] for w in why}
+        told |= {w.split(" (")[0] for w in why if s not in failed or w != why[0]}
         print(f"{'AGAIN' if why else 'ok   '} {s}" + (f": last whole run on {runs[s][0][:7]}, {len(runs[s][1])} control(s)" if s in runs else ""))
         for w in why[:12]:
             print(f"        {w}")
@@ -493,7 +521,7 @@ def table(rev):
     texts = sorted({f for d in diffs.values() for f in d if TEXT.search(f)} - told)
     if texts:
         print(f"left out: {len(texts)} text or evidence file(s) changed: {' '.join(texts[:8])}{' ...' if len(texts) > 8 else ''}")
-    opened = set().union(*(r[2] for r in runs.values()))
+    opened = set().union(*(r[2] | r[3] for r in runs.values()))
     for f in sorted({f for d in diffs.values() for f in d} - opened):
         if not TEXT.search(f) and f not in told:
             print(f"note  {f} has changed, and no run in the record opened it")
@@ -502,6 +530,8 @@ def table(rev):
     if others:
         print(f"note  not asked for, no run of them in the record: {' '.join(sorted(others))}")
     print("note  not seen by a run's record: a test whether a file exists, and anything outside the harness")
+    if own:
+        print(f"changed themselves without a whole run since, or not OK in their last run: {' '.join(own)}")
     print(f"freeze table: {len(scripts | set(runs))} scripts, {again} to run again")
     return 1 if again else 0
 
@@ -510,7 +540,7 @@ def readers(files):
     with open(RECORD) as f:
         runs = parse(f.read(), RECORD)
     for f in files:
-        got = [s for s in sorted(runs) if f in runs[s][2]]
+        got = [s for s in sorted(runs) if f in runs[s][2] | runs[s][3]]
         print(f"{f}: {len(got)} of {len(runs)}", *got)
     return 0
 
@@ -523,8 +553,8 @@ def main(a):
     if a[:1] == ["merge"] and len(a) == 3:
         with open(a[1]) as f, open(a[2]) as g:
             return show({**parse(f.read(), a[1]), **parse(g.read(), a[2])})
-    if a[:1] == ["table"] and len(a) < 3:
-        return table(a[1] if len(a) == 2 else "HEAD")
+    if a[:1] == ["table"]:
+        return table(a[1] if len(a) > 1 else "HEAD", a[2:])
     if a[:1] == ["readers"] and len(a) > 1:
         return readers(a[1:])
     print(__doc__, file=sys.stderr)

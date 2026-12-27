@@ -35,6 +35,10 @@
 #   (s) the events of the digest, given to the parser by hand: with the two listings of the top directory joined into one event, as
 #       inotify may do, and on a deployment without config/hosts.env, the digest is left out, and so are two at a time whose
 #       events are joined; without one file or one listing it is not;
+#   (aj) a file that c901 opened in the run before its last alone: c901, and the table says so; it is in the record after that no more,
+#       so the record does not grow; (ak) a text that c901 reads now is asked for, although the run before had opened every text;
+#   (al) "table" with the notes of later runs, on other commits: c901, changed, is asked for and named among those that changed themselves;
+#       with a run since, it is not; (am) with a run since that was not OK, it is, although nothing changed after it;
 #   (q) a changed file that no run opened has a note although c905 listed its directory, and so do the scripts that no record
 #       has; pretag_check.sh prints the notes when nothing has to run again.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
@@ -49,7 +53,7 @@
 # looked for (s); texts counted for all, or for none (z) (j2); the watcher silent about notes that it cannot set (aa); the tree to
 # copy from not compared, or left behind (ac); a directory that is not empty taken (ab); the copy left when the answer is late (ae), or when the
 # question fails (af); a directory that cannot be listed passed over (ag); no notes on what is moved out (ad) or moved in (v); the queue's
-# overflow passed over (ah); the notes written after the removal (ai). Prints one line "c181_freeze_table OK|WRONG ...".
+# overflow passed over (ah); the notes written after the removal (ai); the run before not asked, or kept for ever (aj); the texts of both runs taken together (ak); a later run that was not OK passed over (am). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -109,6 +113,18 @@ run twice C181_TWICE=1; x=$?; [ $x = 125 ] && grep -q 'c901_b.sh ran twice' "$W/
 echo 2 > "$G/toy/dir/quiet"; mkdir -p "$G/tests/new"; echo : > "$G/tests/x_rehearsal.sh"; t q 0 ""
 grep -q '^note  toy/dir/quiet has changed' "$W/q.out" && grep -q '^note  not asked for.* tests/x_rehearsal.sh' "$W/q.out" || why+="(q) no note [$(grep ^note "$W/q.out" | tr '\n' ' ')]; "
 run two C181_B=$'WRONG\nc901_b OK'; ft record "$C" "$W/two.json" > "$G/$R" 2> /dev/null; t p 1 "c901_b.sh"
+# (aj), (ak): the run before the last. c901 opens toy/late if C181_LATE is set, and every text if C181_ALL is
+B0=$B; echo 1 > "$G/toy/late"; echo '[ -z "${C181_LATE:-}" ] || cat toy/late > /dev/null; [ -z "${C181_ALL:-}" ] || cat docs/*.md > /dev/null' >> "$G/$T/c901_b.sh"; C=$(save)
+run late C181_LATE=1 C181_ALL=1; run past; run past2
+ft record "$C" "$W/late.json" > "$W/r1.txt"; cp "$W/r1.txt" "$G/$R"; save > /dev/null; ft record "$C" "$W/past.json" > "$W/r2.txt"; cp "$W/r2.txt" "$G/$R"; B=$(save)
+echo 2 > "$G/toy/late"; t aj 1 "c901_b.sh"; grep -q '^ *toy/late (opened in the run before the last)$' "$W/aj.out" || why+="(aj) not said: [$(grep late "$W/aj.out" | tr '\n' ' ')]; "
+echo 2 > "$G/docs/T.md"; t ak 1 "c901_b.sh"; echo 2 > "$G/docs/U.md"; t ak2 0 ""
+ft record "$C" "$W/past2.json" > "$W/r3.txt"; cp "$W/r3.txt" "$G/$R"; B=$(save); echo 2 > "$G/toy/late"; t aj2 0 ""
+echo '# 2' >> "$G/$T/c901_b.sh"; C1=$C; C=$(save); run since; run fails C181_B=WRONG   # c901 changed, then run again, and not OK
+notes() { ft table "$C" "$@" > "$W/al.out" 2>&1; echo "$? $(sed -n 's/^AGAIN \([^:]*\).*/\1/p; s/^changed themselves .*: /own /p' "$W/al.out" | tr '\n' ' ')"; }
+x="$(notes)|$(notes "$W/since.json")|$(notes "$W/since.json" "$W/fails.json")|$(notes "$W/fails.json" "$W/since.json")"; C=$C1
+[ "$x" = "1 c901_b.sh own c901_b.sh |0 |1 c901_b.sh own c901_b.sh |0 " ] || why+="(al), (am) the table with the notes of later runs: [$x]; "
+(cd "$G" && git reset -q --hard "$B0"); B=$B0
 # the second suite: scripts that copy the harness, one that lists it, one with two controls
 S=run_copy_controls.sh; mkdir -p "$G/toy/gone/deep"; echo 1 > "$G/toy/gone/deep/x"; for f in made into far; do mkdir "$G/toy/$f"; echo 1 > "$G/toy/$f/x"; done; echo 1 > "$G/toy/out"; echo 1 > "$G/toy/ren"; : > "$G/toy/empty"
 cat > "$G/$T/$S" <<'S'
@@ -250,5 +266,5 @@ P
 )
 [ "$s" = "out out in in out in out out in in 1" ] || why+="(s) the digest's events: [$(tail -c 200 <<< "$s")], want [out out in in out in out out in in 1]; "
 if [ -z "$why" ]; then
-  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) evidence, and a text that no script read: 0, named; a text that a script read: that script; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file; (s) the digest with its two listings of the top joined, and without a hosts.env: left out, two at a time too, without a file or a listing: counted; copies by lib_copy.sh: (t) a file that the copy only holds is not read, (u) one opened there is, (v) as is a directory made anew there, (w) the digest taken there left out, (x) with one in the harness at the same time too; (y) without the watcher every file counts; (z) a text for no script that opened them all; (aa) no notes on a copy: 125 and no copy; (ab) the same copy with and without the watcher; (ac) the tree it copies from changed: 125; (ad) what is moved out of a copy or renamed there is read; (ae), (af) no answer, or no question: no copy; (ag) a copy that the watcher cannot see, (ah) more events than the kernel keeps: 125; (ai) a read-only directory: the notes are there"
+  echo "c181_freeze_table OK (a) nothing changed: 0; (b) a file of one script, (c) a new file in a directory it listed, (d) a file read in a jail: that script alone; (e) a file of the runner: it and the script given its result; (f) a file that no script opened: 0 and a note, the harness digest left out; (g) a control not OK: again; (h) notes of another commit: 2; (i) a script seen twice: 125, no record; (j) evidence, and a text that no script read: 0, named; a text that a script read: that script; (k) another .md file: again; (l) a part of another script: that script; (m) copies of the harness, by tar and in the manifest's order: every file read, (n) with the digest right after; (o) a file in a new directory, one gone with its directory: the script that listed above it; (p) a script that ended early, a WRONG before an OK: no whole run; (q) notes for what is not asked; (r) an empty file; (s) the digest with its two listings of the top joined, and without a hosts.env: left out, two at a time too, without a file or a listing: counted; copies by lib_copy.sh: (t) a file that the copy only holds is not read, (u) one opened there is, (v) as is a directory made anew there, (w) the digest taken there left out, (x) with one in the harness at the same time too; (y) without the watcher every file counts; (z) a text for no script that opened them all; (aa) no notes on a copy: 125 and no copy; (ab) the same copy with and without the watcher; (ac) the tree it copies from changed: 125; (ad) what is moved out of a copy or renamed there is read; (ae), (af) no answer, or no question: no copy; (ag) a copy that the watcher cannot see, (ah) more events than the kernel keeps: 125; (ai) a read-only directory: the notes are there; (aj) a file that only the run before the last opened: that script, (ak) also one that had opened every text then; (al) with the notes of later runs: a script that changed itself is named until it has a run, (am) and one whose last run was not OK"
 else echo "c181_freeze_table WRONG $why"; exit 1; fi
