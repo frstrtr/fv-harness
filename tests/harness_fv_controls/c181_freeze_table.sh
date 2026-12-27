@@ -39,8 +39,9 @@
 #       so the record does not grow; (ak) a text that c901 reads now is asked for, although the run before had opened every text;
 #   (al) "table" with the notes of later runs, on other commits: c901, changed, is asked for and named among those that changed themselves;
 #       with a run since, it is not; (am) with a run since that was not OK, it is, although nothing changed after it;
-#   (an) two runs of one script in one call of "record": the earlier one counts as the run before; (ao) the later of two runs given first:
-#       exit 2, from "record" and from "table";
+#   (an) two runs of one script in one call of "record": the earlier one counts as the run before; (ao) the later of two runs given first, or
+#       one run given twice: exit 2, from "record" and from "table"; (ap) "merge" of two records of which none is in a commit: the run in the
+#       first one counts as the run before; (aq) "record" with a later run that was not OK: exit 1, and the script is not in it;
 #   (q) a changed file that no run opened has a note although c905 listed its directory, and so do the scripts that no record
 #       has; pretag_check.sh prints the notes when nothing has to run again.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
@@ -55,7 +56,7 @@
 # looked for (s); texts counted for all, or for none (z) (j2); the watcher silent about notes that it cannot set (aa); the tree to
 # copy from not compared, or left behind (ac); a directory that is not empty taken (ab); the copy left when the answer is late (ae), or when the
 # question fails (af); a directory that cannot be listed passed over (ag); no notes on what is moved out (ad) or moved in (v); the queue's
-# overflow passed over (ah); the notes written after the removal (ai); the run before not asked, or kept for ever (aj); the texts of both runs taken together (ak); a later run that was not OK passed over (am); the earlier of two runs forgotten (an); the order not asked (ao). Prints one line "c181_freeze_table OK|WRONG ...".
+# overflow passed over (ah); the notes written after the removal (ai); the run before not asked, or kept for ever (aj); the texts of both runs taken together (ak); a later run that was not OK passed over (am); the earlier of two runs forgotten (an); the order not asked, or one run twice (ao); the run in the first record forgotten (ap); the older run kept (aq). Prints one line "c181_freeze_table OK|WRONG ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OUT="$1"; mkdir -p "$OUT"
@@ -123,10 +124,14 @@ echo 2 > "$G/toy/late"; t aj 1 "c901_b.sh"; grep -q '^ *toy/late (opened in the 
 echo 2 > "$G/docs/T.md"; t ak 1 "c901_b.sh"; echo 2 > "$G/docs/U.md"; t ak2 0 ""
 ft record "$C" "$W/past2.json" > "$W/r3.txt"; cp "$W/r3.txt" "$G/$R"; B=$(save); echo 2 > "$G/toy/late"; t aj2 0 ""
 ft record "$C" "$W/late.json" "$W/past.json" > "$W/r4.txt"; cp "$W/r4.txt" "$G/$R"; B=$(save); echo 2 > "$G/toy/late"; t an 1 "c901_b.sh"
-for x in record table; do ft $x "$C" "$W/past.json" "$W/late.json" > "$W/ao.out" 2>&1; y=$?; { [ $y = 2 ] && grep -q "ended before that of .*past.json; give the notes of a script oldest first" "$W/ao.out"; } || why+="(ao) $x: exit $y [$(tail -1 "$W/ao.out" | cut -c1-200)]; "; done
+for x in record table; do ft $x "$C" "$W/past.json" "$W/late.json" > "$W/ao.out" 2>&1; y=$?; { [ $y = 2 ] && grep -q "did not end after that of .*past.json; give the notes of a script oldest first" "$W/ao.out"; } || why+="(ao) $x: exit $y [$(tail -1 "$W/ao.out" | cut -c1-200)]; "; done
+for x in record table; do ft $x "$C" "$W/past.json" "$W/past.json" > "$W/ao.out" 2>&1; y=$?; [ $y = 2 ] || why+="(ao) $x with one run twice: exit $y; "; done
+cp "$W/r3.txt" "$G/$R"; save > /dev/null; ft record "$C" "$W/late.json" > "$W/r5.txt"; ft record "$C" "$W/past.json" > "$W/r6.txt"
+ft merge "$W/r5.txt" "$W/r6.txt" > "$W/r7.txt"; cp "$W/r7.txt" "$G/$R"; B=$(save); echo 2 > "$G/toy/late"; t ap 1 "c901_b.sh"
 echo '# 2' >> "$G/$T/c901_b.sh"; C1=$C; C=$(save); run since; run fails C181_B=WRONG; run mended   # c901 changed, then run again, not OK, and OK
 notes() { ft table "$C" "$@" > "$W/al.out" 2>&1; echo "$? $(sed -n 's/^AGAIN \([^:]*\).*/\1/p; s/^changed themselves .*: /own /p' "$W/al.out" | tr '\n' ' ')"; }
-x="$(notes)|$(notes "$W/since.json")|$(notes "$W/since.json" "$W/fails.json")|$(notes "$W/fails.json" "$W/mended.json")"; C=$C1
+x="$(notes)|$(notes "$W/since.json")|$(notes "$W/since.json" "$W/fails.json")|$(notes "$W/fails.json" "$W/mended.json")"; 
+ft record "$C" "$W/since.json" "$W/fails.json" > "$W/aq.txt" 2> "$W/aq.err"; y=$?; { [ $y = 1 ] && grep -q " c900_a.sh " "$W/aq.txt" && ! grep -q " c901_b.sh " "$W/aq.txt"; } || why+="(aq) exit $y [$(grep "^S" "$W/aq.txt" | cut -d' ' -f3 | tr '\n' ' ')]; "; C=$C1
 [ "$x" = "1 c901_b.sh own c901_b.sh |0 |1 c901_b.sh own c901_b.sh |0 " ] || why+="(al), (am) the table with the notes of later runs: [$x]; "
 (cd "$G" && git reset -q --hard "$B0"); B=$B0
 # the second suite: scripts that copy the harness, one that lists it, one with two controls

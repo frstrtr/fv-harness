@@ -139,8 +139,8 @@ def link(a):
     sys.stderr.write(p.stdout + p.stderr)
     if p.returncode:
         said = (p.stderr or p.stdout).strip().splitlines() or [f"exit {p.returncode}"]
-        why = next((l for l in said if "multiple definition" in l or "undefined reference" in l), said[0])
-        raise Failed(f"the oracle's library cannot be linked: {why[-300:]}" + (f". {ONE_LIBRARY}" if "multiple definition" in why else ""))
+        why = next((m.group() for m in (re.search("(?:multiple definition|undefined reference).*", l) for l in said) if m), said[0])   # without the path before it
+        raise Failed(f"the oracle's library cannot be linked: {why[:600]}" + (f". {ONE_LIBRARY}" if "multiple definition" in why else ""))
     made, theirs = names(a.out), names(a.project_library)
     lost = [n for n in (*exports, "fv_oracle_init") if n not in made]
     if lost:

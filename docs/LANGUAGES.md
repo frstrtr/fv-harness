@@ -958,7 +958,7 @@ passes 1, Lean's `()` (not 0, which can crash the oracle).
 
 **Which modules the oracle starts** (control c186). A Lean module computes some of its constants when it starts. If nothing starts
 it, they are 0, and nothing says so. The project's `CMakeLists.txt` names the modules to start (`INIT_MODULES`). Up to and including v0.4.6 a name of
-another module of the spec, such as the model's, went through: with a constant of that kind in the oracle's module, a right
+another module of the spec, such as the model's, went through: with a constant of that kind in the oracle's module, or in one that it imports, a right
 implementation could FAIL and a wrong one PASS.
 - **The languages that load the oracle as a library** no longer use that name. The harness links the library itself
   (`fuzz/oracle_shared.py`), asks its own archives for every export, and starts the modules in which the exports stand. The library
@@ -969,7 +969,7 @@ implementation could FAIL and a wrong one PASS.
   `lean_lib` that define one Lean name are ERROR too. Two contracts, or two versions of one, in one project need names of their own.
 - **C, C++ and Go** link the oracle into the fuzz target as the project configures it. There the check of C names asks whether
   `fv_oracle_init` starts the module of each export that the binding calls. If one is left out, the message names the
-  module to put under `INIT_MODULES`. A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
+  module to put under `INIT_MODULES` (if its name has a hyphen or a letter outside ASCII, put a module there that imports it). A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
   the target does not link.
 - **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the archive
   that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the harness cannot

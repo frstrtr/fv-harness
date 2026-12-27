@@ -29,7 +29,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 ### Fixed
 
 - `INIT_MODULES` in the project's `CMakeLists.txt` could name a module of the spec that is not the oracle's, and nothing said so. If
-  the oracle's own module has a constant that Lean computes when the module starts, that constant was 0: a right implementation
+  the oracle's own module, or one that it imports, has a constant that Lean computes when the module starts, that constant was 0: a right implementation
   could FAIL and a wrong one PASS. All shipped examples name the right module. Now the languages that load the oracle get a
   library that the harness links itself, with no module name from the project, and in C, C++ and Go a module that the binding needs
   and that is not started is ERROR with its name (`docs/LANGUAGES.md`, "Which modules the oracle starts"; control c186).
@@ -66,8 +66,9 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - `scripts/freeze_table.py` tells a copy of the harness from a reading, so that a change no longer asks for every control script
   that only copies the tree (`tests/harness_fv_controls/lib_copy.sh`, control c181).
 - The freeze table asks for what the last two whole runs of a control script opened, not the last one alone: a script that
-  interrupts a run opens files by time. Notes of one script that are given in the wrong order are refused. `table REV TO...` also takes the notes of runs that are in no record yet, and names the
-  scripts that changed themselves without a run since (control c181).
+  interrupts a run opens files by time. `merge` keeps the run before as well. `table REV TO...` takes the notes of runs that are in no
+  record yet, too, and names the scripts that changed themselves without a run since. `record` and `table` refuse notes of one script that
+  are given in the wrong order (control c181).
 - The state machine rehearsal refuses to start while another one runs on the same tasks and port, and names it.
 - c104 (JavaScript Numbers) wanted a mismatch, but 2^64 - 1 rounds to 2^64, which is reported as `domain:`; which of the two a
   campaign met first was left to chance, and the control could be WRONG although the harness was right. Each now has a given
@@ -79,7 +80,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - No vendored file has changed; a header that names v0.4.6 stays valid. The nine example specs and their signatures are the same.
 - Run an earlier campaign again if the project's `INIT_MODULES` does not name the module in which the exports stand, or one that
-  imports it, and that module has a constant which Lean computes when it starts.
+  imports it, and that module, or one that it imports, has a constant which Lean computes when the module starts.
 - Refused now in the languages that load the oracle as a library (Python, Rust, EVM, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript), and
   what to do:
   - two modules of the project that export one C name, also in two `lean_lib` of which the target uses one: give each export a C
@@ -88,6 +89,10 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - C code that the project adds to the oracle's library: move it into the binding or the implementation;
   - a name under `BYTES` that is no export from a `ByteArray` to a `ByteArray`: take it out.
 - Refused now in Go: a target that the harness cannot link itself, and a C library that defines a function of the Go code.
+- Refused now in C, C++ and Go: a module whose exports the binding calls and that `fv_oracle_init` does not start. Name it under
+  `INIT_MODULES`, or a module that imports it (the only way if its name has a hyphen or a letter outside ASCII).
+- Refused now in every spec, also in one that is locked already: `unif_hint`, `binder_predicate`, `include_str`, the `simproc` commands, and
+  an `@[export]` whose name begins with `runtime_initialize_` or `meta_initialize_`.
 
 ## Changes in v0.4.6
 

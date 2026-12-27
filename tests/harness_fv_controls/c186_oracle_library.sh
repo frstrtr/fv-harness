@@ -18,6 +18,7 @@
 #       has a hyphen and a letter outside ASCII, which stand in another form in the C name of its initializer;
 #   (n) another lean_lib of the project exports a name of the oracle's: ERROR that names both modules, no input run (the linker would
 #       take one of them without a word); (o) the same in C++, where the project links one of the two: PASS;
+#       (s) as (o), with a target that the harness cannot link itself, so that there is no list from the linker: PASS;
 #   (p) two lean_lib with one Lean name in both, and C names of their own: ERROR that says why;
 #   (q) spec files that begin with `module`, for which Lean writes three initializers and not one: PASS, and no initializer is taken for an export.
 # Rust:
@@ -32,7 +33,7 @@
 #   (j) a module that starts: started; one whose start fails: exit 1 that names the module; one function in two archives: exit 2, and
 #       the line that says so.
 # Every campaign is a draft: nothing here is evidence about the example.
-# Red, one at a time: the project's own library used, as before (a), (b); only the model's module started (a); only the first or only the last of the modules started (l), (m); the module's name guessed from the C name (l); the first of two exports taken (n); every archive asked in C++ (o);
+# Red, one at a time: the project's own library used, as before (a), (b); only the model's module started (a); only the first or only the last of the modules started (l), (m); the module's name guessed from the C name (l); the first of two exports taken (n); every archive asked in C++ (o), (s);
 # the reason not said (p); two of the three initializers taken for exports (q); in Rust the project's own library (r); a wrapper for every
 # export or for none (b), (e); by the name of the type only (b), (e); the two libraries not compared (c), (d); no question about
 # the start (f), or about every export (h); the linker's trace not read for the Go code (i); the build's own binary taken for Go (k); the result of a module's start not
@@ -172,6 +173,8 @@ run f cpp sum "$W/cplus" "$W/f-fuzz"; want f 3 "the oracle's module RiskSpec.Ora
 [[ "$(said f)" == *"Name RiskSpec.Oracle under INIT_MODULES"* ]] || why+="(f) the message does not say what to change: $(said f); "
 run g cpp sum "$W/cplus" "$R/cpp/fuzz"; want g 0 "no mismatch"
 run o cpp twin "$W/cplus" "$R/cpp/fuzz"; want o 0 "no mismatch"
+fuzzdir "$R/cpp/fuzz" s-fuzz; echo 'target_link_options(diff_risk PRIVATE "LINKER:-rpath,\$ORIGIN")' >> "$W/s-fuzz/CMakeLists.txt"
+run s cpp twin "$W/cplus" "$W/s-fuzz"; want s 0 "no mismatch"; jq -e '.link.relinked == false' "$j" > /dev/null 2>&1 || why+="(s) setup: the harness links the target itself; "
 # (h) the binding compares one field with the oracle and takes the others from the implementation
 python3 -I - "$W/h-fuzz/binding.hpp" <<'P' || why+="setup: binding.hpp has another form; "
 import re, sys
@@ -254,4 +257,4 @@ python3 -I -B "$ROOT/fuzz/oracle_shared.py" link --oracle-archive "$T/lib/libtoy
   || why+="(j) one function in two archives: exit $x [$(tail -1 "$W/j-starts/link2.out" | cut -c1-300)]; "
 
 if [ -n "$why" ]; then echo "c186_oracle_library WRONG $why(see $W)"; exit 1; fi
-echo "c186_oracle_library OK with INIT_MODULES naming the model's module and a constant that the oracle's module computes: (a) Python: the right implementation PASS, the wrong one FAIL; (b), (e) four ByteArray exports without BYTES; (l), (m) exports in two modules of one lean_lib and of two, INIT_MODULES naming one: both started; ERROR before any input: (c) BYTES names an export of another type, (d) C code of the project in the oracle's library, (f) C++ with the false name, with its cure, (i) Go: another definition of the implementation's function, (k) Go: a target that the harness cannot link; (g) C++ with the right name, (h) a module that the binding does not use is not asked for: PASS; (j) a module that does not start is named; (n) two modules that export one C name, (p) one Lean name in two lean_lib: ERROR that names them; (o) C++ that links one of the two, (q) spec files that begin with module, (r) Rust with the false name: PASS${left:+; NOT RUN:$left}"
+echo "c186_oracle_library OK with INIT_MODULES naming the model's module and a constant that the oracle's module computes: (a) Python: the right implementation PASS, the wrong one FAIL; (b), (e) four ByteArray exports without BYTES; (l), (m) exports in two modules of one lean_lib and of two, INIT_MODULES naming one: both started; ERROR before any input: (c) BYTES names an export of another type, (d) C code of the project in the oracle's library, (f) C++ with the false name, with its cure, (i) Go: another definition of the implementation's function, (k) Go: a target that the harness cannot link; (g) C++ with the right name, (h) a module that the binding does not use is not asked for: PASS; (j) a module that does not start is named; (n) two modules that export one C name, (p) one Lean name in two lean_lib: ERROR that names them; (o), (s) C++ that links one of the two, (q) spec files that begin with module, (r) Rust with the false name: PASS${left:+; NOT RUN:$left}"

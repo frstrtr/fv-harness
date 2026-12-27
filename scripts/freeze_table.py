@@ -13,8 +13,9 @@ fuzz/run_fuzz.sh nearly every script names nearly every file.)
   record COMMIT TO...                    print the record from such notes, made on COMMIT; a later file replaces a script's
                                          earlier run, which then counts as the run before it. Do not make a record again from
                                          notes that HEAD's record has already: each run would be its own run before, and what the real
-                                         one had opened would be lost
-  merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own
+                                         one had opened would be lost. Exit 1 if the last run of a script was not OK: it is left out
+  merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own; a run in OLD
+                                         counts as the run before the one in NEW
   table [REV [TO...]]                    the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has. With
                                          notes TO of runs that are in no record yet, for each script oldest first (else exit 2), made on any commits: each
                                          stands in place of its script's run in the record, and one that was not OK asks for
@@ -52,6 +53,8 @@ DEPLOYED_MANIFEST.sha256, and only if it comes to its end; anything else, such a
 as opened by its script. So are the evidence directories, which are written after the runs. A text (README.md, CHANGELOG.md,
 THIRD-PARTY.md, docs/*.md) counts for a script that opened it, unless the script opened every one of them, as one does that copies the
 whole tree in another way. The table names the changed files that it leaves out.
+Not said: a script that has to run again because FILE has changed may not open FILE in its new run. The table is then content, and no
+run has seen the new FILE.
 Not seen: a test whether a file exists, its mode or its size; a file of a copy that is opened through a hard link outside it; and
 anything outside the harness (toolchains; they are pinned)."""
 import collections
@@ -436,20 +439,21 @@ def noted(p, full, old):
 
 
 def in_order(notes):
-    """Refuses notes of two runs of one script of which the later one stands first: it would lose its place to the older one."""
+    """Refuses notes of two runs of one script of which the later one stands first, which would lose its place to the older one, and
+    one run given twice, which would be its own run before."""
     last = {}
     for p in notes:
         with open(p) as f:
             d = json.load(f)
         for s in d["units"]:
-            if "time" in d and s in last and d["time"] < last[s][0]:   # notes of v0.4.6 have no time
-                raise Failed(f"{p}: its run of {s} ended before that of {last[s][1]}; give the notes of a script oldest first")
+            if "time" in d and s in last and d["time"] <= last[s][0]:   # notes of v0.4.6 have no time
+                raise Failed(f"{p}: its run of {s} did not end after that of {last[s][1]}; give the notes of a script oldest first, and each once")
             if "time" in d:
                 last[s] = (d["time"], p)
 
 
 def record(commit, notes):
-    full, runs, old = commit_of(commit), {}, {}
+    full, runs, old, bad = commit_of(commit), {}, {}, 0
     if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
         old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
     in_order(notes)
@@ -459,7 +463,9 @@ def record(commit, notes):
                 runs[s] = run
             else:
                 print(f"freeze_table: {s} in {p} is no whole run {why}", file=sys.stderr)
-    return show(runs)
+                runs.pop(s, None)   # nor does an earlier one count: the table asks for the script
+                bad = 1
+    return show(runs) or bad
 
 
 def tree(rev):
@@ -569,7 +575,8 @@ def main(a):
         return record(a[1], a[2:])
     if a[:1] == ["merge"] and len(a) == 3:
         with open(a[1]) as f, open(a[2]) as g:
-            return show({**parse(f.read(), a[1]), **parse(g.read(), a[2])})
+            old, new = parse(f.read(), a[1]), parse(g.read(), a[2])   # OLD's run is the run before, if it is in no commit yet
+            return show({**old, **{s: (*r[:3], r[3] | old[s][2] - r[2]) if s in old else r for s, r in new.items()}})
     if a[:1] == ["table"]:
         return table(a[1] if len(a) > 1 else "HEAD", a[2:])
     if a[:1] == ["readers"] and len(a) > 1:
