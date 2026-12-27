@@ -27,7 +27,8 @@ Without a change the same campaign has to PASS first; else nothing else is run.
 It gives a report and no verdict: OUT/oracle-mutants.XXXXXXXX/report.txt and report.json, and beside them each campaign's
 records. All campaigns are drafts of fuzz/run_fuzz.sh (--draft), on a copy of the project without spec/coupling.pins. The
 project, the fuzz directory, the implementation and the given corpus are only read. An input found with a changed oracle
-stays in the run directory: it is not one for the project's corpus. scripts/evidence_guard.py refuses the report.
+stays in the run directory: it is not one for the project's corpus. At the end each is tried once more without a change: if one
+differs then too, the project has a fault that the first campaign missed; a line of its own says so, and the exit is 33. scripts/evidence_guard.py refuses the report.
 
 What it does not show: a mistake that the model and the implementation share; a rule that the model does not have; how well a
 rule is explored, since one input is enough for SEEN.
@@ -37,7 +38,7 @@ Exit, never one of the gate's (0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR):
       report.json ("asked") say how many of the module's mutants that is
   31  the report is complete, and at least one change is NOT SEEN or STOPPED
   32  REFUSED before anything ran: usage, or a project without a mutation module that is up to date
-  33  ERROR: the unchanged campaign did not PASS, at least one change has no result, or the command was stopped
+  33  ERROR: the unchanged campaign did not PASS, the project itself differs on an input that was found, at least one change has no result, or the command was stopped
 """
 import argparse
 import hashlib
@@ -70,6 +71,7 @@ import spec_mutate  # noqa: E402  (the generator's own reading of the model: sit
 
 MARK = "DEVELOPMENT RUN — NOT COUNTABLE"   # evidence_guard.py refuses a file with a line that starts with it
 ENDED = {128 + s for s in (signal.SIGHUP, signal.SIGINT, signal.SIGKILL, signal.SIGTERM)}   # the exit of a process that somebody else ended
+REPLAYS = ("regression replay failed", "retention replay ")   # the driver's words: before the campaign, and after it with the inputs made for the classes
 SEEN, STOPPED, NOT_SEEN, OUTSIDE, EQUIV, ERROR = "SEEN", "STOPPED", "NOT SEEN", "NOT IN THE ORACLE", "EQUIVALENT", "ERROR"
 HEAD = re.compile(r"^/-- mutant (\d+) of `([^`]+)`: (\S+) at (\S+):(\d+): `.*` -/$", re.M)
 
@@ -213,19 +215,19 @@ class Runs:
                 n += 1
         return h.hexdigest() if n else None
 
-    def campaign(self, name, text, keep=False):
-        """One draft campaign with TEXT as the model: (result, record)."""
+    def campaign(self, name, text, keep=False, corpus=None, inputs=None):
+        """One draft campaign with TEXT as the model, from a copy of CORPUS and with INPUTS (else the owner's): (result, record)."""
         a, d = self.a, self.top / name
         d.mkdir()
         self.model.write_text(text)
         self.call([str(HERE / "spec_lock.sh"), "lock", str(self.spec), str(d / "draft.sha256")], d / "manifest.log", NoResult, "no manifest")
-        if a.corpus:
-            shutil.copytree(a.corpus, d / "corpus")
+        if corpus or a.corpus:
+            shutil.copytree(corpus or a.corpus, d / "corpus")
         else:
             (d / "corpus").mkdir()
         run, t0 = d / "run", time.monotonic()
         cmd = [str(HERE.parent / "fuzz/run_fuzz.sh"), "--draft", "--no-merge", "--lang", a.lang, "--lean-project", str(self.spec), "--lock", str(d / "draft.sha256"),
-               "--cmake-dir", str(a.cmake_dir), "--target", a.target, "--runs", str(a.runs), "--corpus", str(d / "corpus"), "--out", str(run)]
+               "--cmake-dir", str(a.cmake_dir), "--target", a.target, "--runs", str(inputs or a.runs), "--corpus", str(d / "corpus"), "--out", str(run)]
         cmd += ["--time", str(a.time)] if a.time else []
         cmd += ["--impl-dir", str(a.impl_dir)] if a.impl_dir else []
         for x in a.cmake_arg:
@@ -246,7 +248,7 @@ class Runs:
             res = ERROR
         else:
             res = result(rc, detail, on_input)
-        if res == SEEN and not detail.startswith("regression replay failed"):   # the driver does not count a batch that failed: the last count printed in it
+        if res == SEEN and not detail.startswith(REPLAYS):   # the driver does not count a batch that failed: the last count printed in it
             try:
                 n = re.findall(r"(?m)^#(\d+)", (run / "campaign.log").read_text(errors="replace"))
             except OSError:
@@ -266,6 +268,17 @@ class Runs:
         for p in [d / "corpus", *(d / "run").glob("*")]:
             if p.is_dir() and not p.is_symlink() and p.name not in ("artifacts", "kept"):
                 shutil.rmtree(p, onerror=again)
+
+    def again(self, results, model):
+        """Every input that a changed campaign ended on, once more, without a change. One that differs then too was no answer to the
+        change: the project itself has the fault, and the unchanged campaign had missed it. None: no such input."""
+        found = self.top / "found-inputs"
+        for x in (x for m in results for x in m["campaigns"] if x["result"] in (SEEN, STOPPED) and not x["detail"].startswith(REPLAYS[0])):
+            for p in sorted((self.top / x["records"] / "run/artifacts").glob("*")):
+                if p.is_file() and not p.is_symlink() and "slow-unit-" not in p.name:
+                    found.mkdir(exist_ok=True)
+                    shutil.copyfile(p, found / hashlib.sha1(p.read_bytes()).hexdigest())
+        return (len(list(found.iterdir())), *self.campaign("found-again", model, corpus=found, inputs=1)) if found.is_dir() else None
 
     def reached(self, run):
         """The names of all definitions of the project, and of those that an export uses; None for these: cannot be told, so none
@@ -386,7 +399,8 @@ def main():
                     if r in (OUTSIDE, ERROR):
                         break
                 res = next(r for r in (ERROR, OUTSIDE, SEEN, STOPPED, NOT_SEEN) if r in got)
-                why = "; ".join(f"after at least {x['inputs']} inputs" if x["result"] == SEEN and x.get("at_least") else "at once, in the replay before the campaign" if x["result"] == SEEN else
+                why = "; ".join(f"after at least {x['inputs']} inputs" if x["result"] == SEEN and x.get("at_least") else
+                                f"after the {x['inputs']} inputs of the campaign, in the replay of those made for the classes" if x["result"] == SEEN and x["detail"].startswith(REPLAYS[1]) else "at once, in the replay before the campaign" if x["result"] == SEEN else
                                 f"not shown by this campaign ({x['inputs']} inputs)" if x["result"] == NOT_SEEN else x["detail"] for x in tries)
                 if len(set(got)) > 1:
                     why = f"{res} in {got.count(res)} of {len(got)} campaigns: {why}"
@@ -401,6 +415,16 @@ def main():
         if n[NOT_SEEN]:
             say("For each NOT SEEN, in this order: does the binding compare what this rule changes? Can its input reader make a case where the rule "
                 "matters? Is the case rare (more --runs, --tries)? Or is the changed model the same on every input (mutation.equivalent)?")
+        once_more = runs.again(results, model)
+        if once_more:
+            count, res, again = once_more
+            if res in (SEEN, STOPPED):
+                say(f"A FINDING ABOUT THE PROJECT: without any change, an input that this run found ends the campaign too: {again['detail']}. The first campaign had missed it. "
+                    f"All inputs found: {out}/found-inputs. Look at this one first (found-again/run); the results above may be this fault's and not the change's")
+                return end(33, "the project itself differs from its model on an input that this run found")
+            if res != NOT_SEEN:
+                return end(33, f"the inputs found could not be tried again without a change: {again['detail']}")
+            say(f"Without a change, none of the {count} inputs found shows a difference.")
         if n[ERROR]:
             return end(33, f"no result for {' '.join(n[ERROR])}")
         if not ran:

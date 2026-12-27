@@ -18,15 +18,19 @@
 #   (j) a TERM during a campaign: exit 33, and none of its processes is left;
 #   (k) one mutant of the eight, SEEN: exit 30, and the last line and report.json say that 1 of 8 was asked for; so does (c) with two;
 #   (l) from no corpus: SEEN "after at least N inputs", N from 1; in (a), whose corpus shows it at once: "in the replay";
+#   (r) a budget of one input, and the replay after the campaign finds the difference: said so, and no input is counted twice;
 #   (m) the model's function stands in a namespace of its own inside the model's, which exports its name: an ERROR that names the function
 #       and never NOT IN THE ORACLE, since an export uses it; exit 33. (A private one: the mutation module cannot name it, nothing builds.)
 #   (n) a campaign that is killed is an ERROR and not STOPPED; so is a TVM executor over its time (asked of the function alone, with the
 #       driver's own words);
+#   (p) a fault of the implementation that the first campaign did not meet (this control plants it after that campaign): a line of its own
+#       says that the project differs, exit 33; in (l) the input that was found shows nothing without the change;
+#   (q) a change that leaves the compiled code as it is: NOT IN THE ORACLE (asked of the command with campaigns that this control makes up);
 #   (o) no place for the report, a full or a closed standard output: exit 33, never 1, the gate's FAIL.
 # Red, one line of oracle_mutants.py broken at a time: any FAIL counted as SEEN (e); an ERROR passed over (f); the unchanged campaign not
 # asked (g); the change not put into the model (a); every mutant run (a); a reader of the exports that does not say what it cannot
 # follow (h); the module not compared with the generator (i); the child left running (j); the count of a failed batch taken from the driver (l); a name that is not there passed over (m); any end on an input
-# STOPPED (n); Python's own exit (o); the line of (b) left out.
+# STOPPED (n); Python's own exit (o); the found inputs not tried again (p); the same code passed over (q); the line of (b) left out.
 # Prints one line "c185_oracle_mutants OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -111,7 +115,11 @@ bare() { # bare NAME WANT-EXIT ARGS...: as om, from no corpus
   local n=$1 want=$2 rc; shift 2
   "$ROOT/scripts/oracle_mutants.py" --lean-project "$W/$n/lean" --cmake-dir "$W/$n/cpp/fuzz" --target diff_transfer --runs 20000 --out "$W/$n" "$@" > "$W/$n.txt" 2>&1; rc=$?
   [ "$rc" = "$want" ] || why+="($n) exit $rc, want $want: $(tail -2 "$W/$n.txt" | tr '\n' ' ' | cut -c1-300); "; }
-project l; bare l 30 --only transfer_mut1; has l '^SEEN +transfer_mut1 ' '^ +after at least [1-9][0-9]* inputs$'
+project l; bare l 30 --only transfer_mut1; has l '^SEEN +transfer_mut1 ' '^ +after at least [1-9][0-9]* inputs$' '^Without a change, none of the 1 inputs found shows a difference'
+# With the balance a = 0 transfer_mut1 differs where the amount is not 0: 7 bytes at least, and from an empty corpus libFuzzer starts with 4 at
+# most. It is also the class "amount exceeds the balance", and an input of each class is kept for the replay.
+project r; edit "$W/r/cpp/fuzz/binding.hpp" 'State{fvfuzz::pick_u64(in), ' 'State{0 * fvfuzz::pick_u64(in), '; sed -i 's/^retain_runs = .*/retain_runs = 20000/' "$W/r/cpp/fuzz/fv.toml"
+bare r 30 --runs 1 --only transfer_mut1; has r '^SEEN +transfer_mut1 ' '^ +after the [12] inputs of the campaign, in the replay of those made for the classes$'
 has a '^ +at once, in the replay before the campaign$'
 
 again() { python3 -I -B "$ROOT/scripts/spec_mutate.py" "$W/$1/lean" > "$W/$1.mutants" 2> "$W/$1.err" && cp "$W/$1.mutants" "$W/$1/lean/spec/challenge/Mutants.lean" || why+="($1) setup: no mutation module: $(head -c 200 "$W/$1.err"); "; }
@@ -135,11 +143,40 @@ print(o.result(3, "TON-TVM reference executor: " + sys.argv[2], True), o.result(
 P
 ); [ "$x" = "ERROR,ERROR,STOPPED" ] || why+="(n) the function says [$x]; "
 
+project p; mkdir "$W/q"; cat > "$W/pq.py" <<'P'
+"""pq.py SCRIPTS IMPL|- ARGS...: the command; after the unchanged campaign the fault is planted in IMPL, or with - all campaigns are made up"""
+import pathlib, sys
+sys.path.insert(0, sys.argv[1])
+import oracle_mutants as o
+impl = sys.argv[2]
+real = o.Runs.campaign
+def planted(self, name, text, **k):
+    r = real(self, name, text, **k)
+    if name == "unchanged-1":
+        p = pathlib.Path(impl); s = p.read_text(); assert s.count("l.fee + f}") == 1
+        p.write_text(s.replace("l.fee + f}", "l.fee + f + (l.a != amt)}"))   # not on the empty input, and on each that the change differs on
+    return r
+def made_up(self, name, text, **k):
+    (self.top / name / "run").mkdir(parents=True)
+    return o.NOT_SEEN, {"exit": 0, "detail": "no mismatch", "seed": 1, "inputs": 1, "seconds": 0, "code": "same", "records": name}
+o.Runs.campaign = made_up if impl == "-" else planted
+if impl == "-":
+    o.Runs.reached = lambda self, run: ({"FV.feeOf"}, None)
+sys.argv = ["oracle_mutants.py", *sys.argv[3:]]
+sys.exit(o.main())
+P
+python3 -I -B "$W/pq.py" "$ROOT/scripts" "$W/p/cpp/impl/ledger.hpp" --lean-project "$W/p/lean" --cmake-dir "$W/p/cpp/fuzz" --target diff_transfer --runs 20000 --out "$W/p" --only transfer_mut1 > "$W/p.txt" 2>&1; rc=$?
+[ $rc = 33 ] || why+="(p) exit $rc, want 33: $(tail -2 "$W/p.txt" | tr '\n' ' ' | cut -c1-300); "
+has p '^SEEN +transfer_mut1 ' '^A FINDING ABOUT THE PROJECT: .*oracle/implementation mismatch'; [ -n "$(ls -A "$W"/p/oracle-mutants.*/found-inputs 2>/dev/null)" ] || why+="(p) the input is not kept; "
+python3 -I -B "$W/pq.py" "$ROOT/scripts" - --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 1 --out "$W/q" --only feeOf_mut1 > "$W/q.txt" 2>&1; rc=$?
+[ $rc = 31 ] || why+="(q) exit $rc, want 31: $(tail -2 "$W/q.txt" | tr '\n' ' ' | cut -c1-300); "
+has q '^NOT IN THE ORACLE +feeOf_mut1 ' "compiled code is the same"
+
 O=("$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 1 --out "$W/o"); mkdir "$W/o"
 python3 -I -B "${O[@]}" --only none > /dev/full 2> "$W/o1.txt"; rc=$?; [ $rc = 33 ] && has o1 'no complete report: OSError' || why+="(o) a full standard output: exit $rc, want 33; "
 python3 -I -B "${O[@]}" --only none >&- 2> "$W/o2.txt"; rc=$?; [ $rc = 33 ] || why+="(o) no standard output: exit $rc, want 33; "   # without env, which may put /dev/null there
 (ulimit -f 0; "${O[@]}" 2>&1; echo "exit $?") | cat > "$W/o3.txt"; has o3 '^exit 33$' 'no complete report: OSError'
 
 if [ -z "$why" ]; then
-  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process; (k) with --only the last line says how many of the mutants were asked for; (l) without a corpus the inputs are counted; (m) a function in a namespace of its own is an ERROR; (n) a killed campaign is an ERROR; (o) no place for the report: 33"
+  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process; (k) with --only the last line says how many of the mutants were asked for; (l) without a corpus the inputs are counted; (r) a find of the replay after the campaign is named as one; (m) a function in a namespace of its own is an ERROR; (n) a killed campaign is an ERROR; (o) no place for the report: 33; (p) a fault of the project met on the way: said, and kept; (q) the same compiled code: not in the oracle"
 else echo "c185_oracle_mutants WRONG $why"; exit 1; fi

@@ -404,6 +404,9 @@ a draft campaign for each. The comparison has to report a mismatch.
 | NOT IN THE ORACLE | no export uses the changed function: nothing was run |
 | ERROR | no result, for example because the changed model does not build |
 
+Each input that a changed campaign found is tried once more without the change. If it shows a difference then too, the project itself has a
+fault that the first campaign missed: the command says so in a line of its own, keeps the input and ends with 33.
+
 For a NOT SEEN ask, in this order: does the binding compare what the rule changes? Can its input reader make a case where the
 rule matters? Is the case rare (more `--runs`, more `--tries`)? Is the changed model the same on every input?
 
