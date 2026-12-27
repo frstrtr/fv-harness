@@ -598,7 +598,7 @@ if [ $rca -eq 0 ] && classes_ok "$ja" && jq -e '.verdict == "PASS" and (.workers
      and .total_executions == ([.workers[].executions] | add) and .total_executions >= 30000
      and (.remote.bundle_sha256 | length) == 64 and .remote.bundle_sha256 == .remote.built_sha256
      and (.remote.worker_env.glibc | length) > 0 and (.remote.worker_env.libstdcxx_sha256 | length) == 64' "$ja" > /dev/null \
-   && [ $rcb -eq 1 ] && jq -e '.detail | contains("worker 2 of 3, remote")' "$jb" > /dev/null \
+   && [ $rcb -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch") and contains("worker 2 of 3, remote")' "$jb" > /dev/null \
    && [ $rcc -eq 2 ] && grep -q '^BLOCKED: bundle files differ from MANIFEST.sha256' "$X39/worker-tampered.out" \
    && [ ! -s "$T1/bundle/out/pids" ] \
    && [ $rcd -eq 2 ] && jq -e '.verdict == "BLOCKED" and (.detail | contains("not this build"))' "$jd" > /dev/null \

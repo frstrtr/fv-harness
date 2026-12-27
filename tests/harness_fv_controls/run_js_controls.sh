@@ -27,7 +27,9 @@
 #   c102h_js_unreadable a run file unreadable when the start digests are taken (test hook
 #                     FV_TEST_HOOK_JS_DIGEST_UNREADABLE, recorded): ERROR before the replay
 #   c103_js_drift     a reduction that removes one unit less: FAIL (oracle/implementation mismatch)
-#   c104_js_number    the same check with Numbers (doubles): large quantities round, a mismatch, FAIL
+#   c104_js_number    the same check with Numbers (doubles): large quantities round. Two true findings, each from a given
+#                     input: (a) a position of 2^53 + 1, a mismatch; (b) 2^64 - 1, which rounds to 2^64, no uint64: DOMAIN;
+#                     (c) from no input: FAIL with one of the two, whichever the campaign meets first
 #   c105_js_domain    (a) an implementation that returns a Number where a uint64 is due: FAIL as DOMAIN, not compared
 #                     loosely; error classification: (b) a binding that passes a Number to the oracle: ERROR "oracle:",
 #                     never a finding; (c) an implementation that prints forged "diff-oracle: SETUP ERROR" and "ORACLE
@@ -312,15 +314,27 @@ fi
 fi
 
 # --- c103, c104 ---
-for c in "c103_js_drift impl-drift c103" "c104_js_number impl-number c104"; do
-  set -- $c; want "$3" || continue
-  jsrun "$1" "$X/$2" "" "" -- --runs 200000 --time 600; rc=$?; j="$OUT/$1/run/fuzz.json"
+if want c103; then
+  jsrun c103_js_drift "$X/impl-drift" "" "" -- --runs 200000 --time 600; rc=$?; j="$OUT/c103_js_drift/run/fuzz.json"
   if [ $rc -eq 1 ] && jq -e '.detail | contains("oracle/implementation mismatch")' "$j" > /dev/null; then
-    echo "$1 OK FAIL: $(mm "$1")"
+    echo "c103_js_drift OK FAIL: $(mm c103_js_drift)"
   else
-    echo "$1 WRONG exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null)"; fails=1
+    echo "c103_js_drift WRONG exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null)"; fails=1
   fi
-done
+fi
+if want c104; then
+  r=""
+  num() { # num CASE BYTES JQ-CONDITION: impl-number from a corpus of this one input, or from none
+    local j="$OUT/c104$1_js_number/run/fuzz.json" rc
+    IN="$2" JS_PRE='[ -z "$IN" ] || printf "$IN" > "$OUT/$id/corpus/given"' jsrun "c104$1_js_number" "$X/impl-number" "" "" -- --runs 200000 --time 600; rc=$?
+    [ $rc -eq 1 ] && jq -e ".verdict == \"FAIL\" and (.detail | $3)" "$j" > /dev/null || r+="($1) exit=$rc $(jq -c '{verdict, detail}' "$j" 2>/dev/null); "; }
+  # the bytes: a limit of 2^64 - 1 (an edge value, the last of 17), then the position, low byte first
+  num a '\x00\x10\x01\x00\x00\x00\x00\x00\x20\x00' '. == "regression replay failed on the persisted corpus: oracle/implementation mismatch"'
+  num b '\x00\x10\xff\xff\xff\xff\xff\xff\xff\xff' 'startswith("regression replay failed on the persisted corpus: domain: at step 0 (pos = 18446744073709551616 (bigint) is outside [0, 2^64)")'
+  num c '' 'contains("oracle/implementation mismatch") or startswith("domain: ")'
+  if [ -z "$r" ]; then echo "c104_js_number OK FAIL: (a) $(mm c104a_js_number); (b) $(jq -r .detail "$OUT/c104b_js_number/run/fuzz.json" | cut -c50-170); (c) $(jq -r .detail "$OUT/c104c_js_number/run/fuzz.json" | cut -c1-100)"
+  else echo "c104_js_number WRONG $r"; fails=1; fi
+fi
 
 # --- c105 ---
 if want c105; then

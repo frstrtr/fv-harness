@@ -674,8 +674,8 @@ The split is the same as for Python:
   `timeout = 2` is a HANG; libFuzzer's alarm ticks every 2 s there, so every stall of 4.5 s is caught).
 
 **Numbers.** A JavaScript Number is a double: exact only up to 2^53. `examples/risk-limit-js/impl-number` is the
-correct check written with Numbers; it FAILs as a mismatch (c104). Bitwise operators on Numbers work on 32 bits.
-Write 64-bit quantities as BigInt.
+correct check written with Numbers; it FAILs, as a mismatch, or as `domain:` where 2^64 - 1 rounds to 2^64 (c104).
+Bitwise operators on Numbers work on 32 bits. Write 64-bit quantities as BigInt.
 
 **Classification.** Put `classes.js` next to `binding.js`: `describe(k, before, op, after)` with the Sink of
 `fuzz/js/fv_sink.js` (the C++ classes plus `arith` and `float_exact`, above 2^53, where a Number rounds),

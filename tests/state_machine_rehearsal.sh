@@ -10,6 +10,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FT="python3 -I $ROOT/scripts/formal_task.py"
 W="$FV_ROOT/work/rehearsal"; TASKS="$FV_ROOT/tasks"
 fails=0
+# One rehearsal at a time on an FV_ROOT: the tasks, the working copy and the mock's port have fixed names. The lock ends with this process
+# and what it has started.
+mkdir -p "$TASKS"; exec 9<> "$TASKS/.rehearsal.lock"
+flock -n 9 || { echo "WRONG another rehearsal is running (pid $(cat "$TASKS/.rehearsal.lock")) on the same tasks, working copy and port 8099: nothing was changed; start this one when it has ended"; exit 1; }
+echo "$$" > "$TASKS/.rehearsal.lock"
 # A run identifier first, so a reader can tell one run's log from another's.
 echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, unlisted, extra}')"
 # The pre-sign rehearsal (tests/presign_rehearsal.sh) sets FV_TEST_HOOK_REHEARSAL_KEY in its own environment: a task
@@ -37,7 +42,7 @@ end() { # end PID: stops the mock and sees it gone (no child of this shell: wait
   echo "WRONG the mock endpoint does not end (pid $1)"; fails=1
 }
 
-rm -rf "$W" "$TASKS/rehearse-loop" "$TASKS/rehearse-tamper"; mkdir -p "$TASKS"
+rm -rf "$W" "$TASKS/rehearse-loop" "$TASKS/rehearse-tamper"
 cp -r "$ROOT/fixtures/conservation" "$W"; cp "$ROOT/tests/dry_run/skeleton/Solution.lean" "$W/spec/solution/"
 # A tree the closure can name: the rehearsal copy as a git repository (.git is outside the lock).
 git -C "$W" init -q && git -C "$W" -c user.name=rehearsal -c user.email=rehearsal@localhost add -A \
