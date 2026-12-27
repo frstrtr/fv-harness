@@ -627,7 +627,9 @@ def compare(a):
                 found.append(f"{n}, an exported name of the oracle, is defined in what {u.source} compiles (it or a header it includes)")
         callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
         if a.starts:   # C, C++ and Go; the other lanes load the harness's own library, which starts every module that has an export
-            linked = [x for x in a.oracle_archive if os.path.realpath(x) in files] or a.oracle_archive   # another lean_lib may export the same names
+            linked = [x for x in a.oracle_archive if os.path.realpath(x) in files]   # another lean_lib may export the same names
+            if not linked or not used <= set(exported(oracle_names(linked))):   # no linker's list, and the link line names one inside another word
+                linked = a.oracle_archive
             found = [f"{NOT_STARTED}{m} is not started, and the binding calls its {n}: constants of that module would stay 0, and nothing would say so. "
                      f"Name {m} under INIT_MODULES in the fuzz directory's CMakeLists.txt" for m, n in not_started(linked, used, starts).items()] + found
     no_backslash(d for d in (*a.binding, a.impl, a.build) if d)   # after the lists are read

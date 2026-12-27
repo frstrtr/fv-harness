@@ -90,7 +90,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   - a name under `BYTES` that is no export from a `ByteArray` to a `ByteArray`: take it out.
 - Refused now in Go: a target that the harness cannot link itself, and a C library that defines a function of the Go code.
 - Refused now in C, C++ and Go: a module whose exports the binding calls and that `fv_oracle_init` does not start. Name it under
-  `INIT_MODULES`, or a module that imports it (the only way if its name has a hyphen or a letter outside ASCII).
+  `INIT_MODULES`, or a module that imports it (the only way if its name has a hyphen, a letter outside ASCII or a part that begins with a digit).
 - Refused now in every spec, also in one that is locked already: `unif_hint`, `binder_predicate`, `include_str`, the `simproc` commands, and
   an `@[export]` whose name begins with `runtime_initialize_` or `meta_initialize_`.
 

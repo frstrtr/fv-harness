@@ -14,10 +14,12 @@ fuzz/run_fuzz.sh nearly every script names nearly every file.)
                                          earlier run, which then counts as the run before it. Do not make a record again from
                                          notes that HEAD's record has already: each run would be its own run before, and what the real
                                          one had opened would be lost. Exit 1 if the last run of a script was not OK: it is left out
+                                         ("merge" then keeps OLD's run of it: run the script again first)
   merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own; a run in OLD
                                          counts as the run before the one in NEW
   table [REV [TO...]]                    the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has. With
-                                         notes TO of runs that are in no record yet, for each script oldest first (else exit 2), made on any commits: each
+                                         notes TO of runs that are in no record yet, for each script oldest first (else exit 2; notes of
+                                         v0.4.6 have no time and are taken as given), made on any commits: each
                                          stands in place of its script's run in the record, and one that was not OK asks for
                                          another. So before a suite: the last lines name the scripts that changed themselves
                                          and have no whole run since, or whose last run was not OK
@@ -453,19 +455,20 @@ def in_order(notes):
 
 
 def record(commit, notes):
-    full, runs, old, bad = commit_of(commit), {}, {}, 0
+    full, runs, old, bad = commit_of(commit), {}, {}, set()
     if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
         old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
     in_order(notes)
     for p in notes:
-        for s, run, why in noted(p, full, {**old, **runs}):   # two runs of one script: the first is then the run before
+        for s, run, why in noted(p, full, old):
             if run:
-                runs[s] = run
+                runs[s] = old[s] = run   # of two runs of one script the first is the run before
+                bad.discard(s)
             else:
                 print(f"freeze_table: {s} in {p} is no whole run {why}", file=sys.stderr)
                 runs.pop(s, None)   # nor does an earlier one count: the table asks for the script
-                bad = 1
-    return show(runs) or bad
+                bad.add(s)
+    return show(runs) or int(bool(bad))
 
 
 def tree(rev):

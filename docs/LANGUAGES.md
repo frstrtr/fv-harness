@@ -969,7 +969,7 @@ implementation could FAIL and a wrong one PASS.
   `lean_lib` that define one Lean name are ERROR too. Two contracts, or two versions of one, in one project need names of their own.
 - **C, C++ and Go** link the oracle into the fuzz target as the project configures it. There the check of C names asks whether
   `fv_oracle_init` starts the module of each export that the binding calls. If one is left out, the message names the
-  module to put under `INIT_MODULES` (if its name has a hyphen or a letter outside ASCII, put a module there that imports it). A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
+  module to put under `INIT_MODULES` (if its name has a hyphen, a letter outside ASCII or a part that begins with a digit, put a module there that imports it). A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
   the target does not link.
 - **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the archive
   that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the harness cannot
