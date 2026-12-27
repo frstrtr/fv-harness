@@ -146,18 +146,18 @@ if want c102 || want c102a; then
 n0=$(ls -A "$X/fuzz/corpus" | wc -l)
 JS_MERGE=1 jsrun c102_js_clean "$X/impl" "" "" -- --runs 200000; rc=$?; j="$OUT/c102_js_clean/run/fuzz.json"; m="$OUT/c102_js_clean/run/merge.log"
 n1=$(ls -A "$OUT/c102_js_clean/corpus" 2>/dev/null | wc -l); R="$OUT/c102_js_clean/run"
-wo=$(find "$R/js/fv_oracle_napi.node" "$R/build/libdiff_risk_oracle.so" "$R/fuzz-diff_risk" "$R/classify-diff_risk" ! -perm -u+w -print 2>/dev/null | head -2 | tr '\n' ' ')
+wo=$(find "$R/js/fv_oracle_napi.node" "$R/oracle-library/libdiff_risk_oracle.so" "$R/fuzz-diff_risk" "$R/classify-diff_risk" ! -perm -u+w -print 2>/dev/null | head -2 | tr '\n' ' ')
 if [ $rc -eq 0 ] && jq -e --arg n "$FV_NODE_TREE_SHA256" --arg z "$FV_JAZZERJS_NODE_MODULES_SHA256" '.verdict == "PASS" and .lang == "js"
      and .js.node_tree_sha256 == $n and .js.node_modules_sha256 == $z and .js.node == "v24.22.3" and .js.jazzer_js == "4.0.0"
      and .env.trees.node.match == "yes" and .env.trees.jazzer_js_node_modules.match == "yes" and .evm == null' "$j" > /dev/null \
    && classes_ok "$j" && grep -qx 'MERGE-OUTER: successful in 1 attempt(s)' "$m" && [ "$n1" -gt "$n0" ] \
-   && jq -e --arg b "$(sha "$R/js/fv_oracle_napi.node")" --arg o "$(sha "$R/build/libdiff_risk_oracle.so")" --arg l "$(sha "$LEAN_TC/lib/lean/libleanshared.so")" \
+   && jq -e --arg b "$(sha "$R/js/fv_oracle_napi.node")" --arg o "$(sha "$R/oracle-library/libdiff_risk_oracle.so")" --arg l "$(sha "$LEAN_TC/lib/lean/libleanshared.so")" \
         '.js.napi_bridge_sha256 == $b and .js.oracle_sha256 == $o and .js.lean_runtime_sha256 == $l and ($l | length) == 64' "$j" > /dev/null \
    && [ -z "$wo" ] \
    && jq -e '.js.jazzer_tree_read_only_at_verdict == true' "$j" > /dev/null && [ -w "$OUT/c102_js_clean/run/js/jz/node_modules/@jazzer.js/core/package.json" ]; then
   echo "c102_js_clean OK $(jq -r '"node \(.js.node), Jazzer.js \(.js.jazzer_js) (node_modules \(.js.node_modules_sha256[0:12]), lock \(.js.package_lock_sha256[0:12])); \(.classes.classes | length) classes; retention \(.classes.retention.executions) executions;"' "$j") merge in 1 attempt, corpus $n0 -> $n1; Jazzer.js tree read-only through the campaign, removable after it; bridge $(jq -r '.js.napi_bridge_sha256[0:12]' "$j"), oracle $(jq -r '.js.oracle_sha256[0:12]' "$j"), Lean runtime $(jq -r '.js.lean_runtime_sha256[0:12]' "$j") recorded as the files', writable again after the run; $(jq -r .stats "$j")"
 else
-  dgs="digests recorded/file: bridge [$(jq -r '.js.napi_bridge_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$R/js/fv_oracle_napi.node" | cut -c1-12)] oracle [$(jq -r '.js.oracle_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$R/build/libdiff_risk_oracle.so" | cut -c1-12)] lean runtime [$(jq -r '.js.lean_runtime_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$LEAN_TC/lib/lean/libleanshared.so" | cut -c1-12)]"
+  dgs="digests recorded/file: bridge [$(jq -r '.js.napi_bridge_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$R/js/fv_oracle_napi.node" | cut -c1-12)] oracle [$(jq -r '.js.oracle_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$R/oracle-library/libdiff_risk_oracle.so" | cut -c1-12)] lean runtime [$(jq -r '.js.lean_runtime_sha256 // "" | .[0:12]' "$j" 2>/dev/null)]/[$(sha "$LEAN_TC/lib/lean/libleanshared.so" | cut -c1-12)]"
   echo "c102_js_clean WRONG exit=$rc $dgs corpus $n0 -> $n1 still read-only [${wo% }] read_only_at_verdict=$(jq -r .js.jazzer_tree_read_only_at_verdict "$j" 2>/dev/null) writable_after=$([ -w "$OUT/c102_js_clean/run/js/jz/node_modules/@jazzer.js/core/package.json" ] && echo yes || echo no) merge=[$(grep -m1 'MERGE-OUTER: successful\|MERGE-OUTER: attempt' "$m" 2>/dev/null)] $(jq -c '{verdict, detail, js, trees: .env.trees}' "$j" 2>/dev/null | cut -c1-400) $(classes_why "$j")"; fails=1
 fi
 fi
@@ -235,7 +235,7 @@ for _ in $(seq 300); do
   sleep 1
 done
 kill -TERM "$po" 2>/dev/null; wait "$po"; rc=$?
-wo=$(find "$R/js" "$R/build/libdiff_risk_oracle.so" "$R/fuzz-diff_risk" "$R/classify-diff_risk" ! -type l ! -perm -u+w -print 2>/dev/null | head -2 | tr '\n' ' ')
+wo=$(find "$R/js" "$R/oracle-library/libdiff_risk_oracle.so" "$R/fuzz-diff_risk" "$R/classify-diff_risk" ! -type l ! -perm -u+w -print 2>/dev/null | head -2 | tr '\n' ' ')
 if [ "$ro" != 1 ]; then
   echo "c102e_js_term ERROR setup: the campaign did not start with the run's files read-only within 300 s (exit=$rc)"; fails=1
 elif [ $rc -eq 130 ] && [ -z "$wo" ] && [ ! -e "$R/fuzz.json" ]; then
@@ -470,7 +470,7 @@ done
 grep -q ': landed$' <<< "$tl" && r+="landed: $(grep ': landed$' <<< "$tl" | sort -u | head -4 | tr '\n' ' '); "
 np=$(grep -c '^c106i tamper proc ' <<< "$tl")
 [ -n "$tl" ] || se="setup: the implementation's write attempts left no line"
-{ [ $rc -eq 0 ] && jq -e --arg b "$(sha "$R/js/fv_oracle_napi.node")" --arg o "$(sha "$R/build/libdiff_risk_oracle.so")" \
+{ [ $rc -eq 0 ] && jq -e --arg b "$(sha "$R/js/fv_oracle_napi.node")" --arg o "$(sha "$R/oracle-library/libdiff_risk_oracle.so")" \
     '.verdict == "PASS" and .js.napi_bridge_sha256 == $b and .js.oracle_sha256 == $o' "$j" > /dev/null; } || r+="exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-120)]; "
 if [ -n "$se" ]; then
   echo "c106i_js_run_readonly ERROR $se"; fails=1

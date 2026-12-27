@@ -548,7 +548,7 @@ if [ "$draft" -eq 1 ]; then
   echo "$DRAFT_STAMP: run_fuzz.sh --draft, lock $lock is an unsigned manifest" | tee -a "$LOG" >&2
 fi
 # brief N: a check's message for the verdict line: a path of more than three parts by its last three, so that a long directory does
-# not push out what the message says to do; then at most N characters. The whole text is in fuzz.log.
+# not push out what the message says to do; then at most N characters. Checks that list findings write them whole to fuzz.log.
 brief() { LC_ALL=C sed -E "s#(^|[][ '\"(=:;,])(/[^]/ '\"();:,]+)+((/[^]/ '\"();:,]+){3})#\\1...\\3#g" | cut -c1-"$1"; }
 SRC_CHECKED=""   # set by verdict() once the sources are checked again; never inherited from the caller
 BIN_SHA=""; BIN_CHECKED=""   # the fuzz binary's digest once it is locked (bin_locked), and verdict()'s check of it
@@ -764,11 +764,32 @@ oracle_so_kept() {
     ORACLE_SO_JSON=$(jq -c --arg k "${f#"$RUN"/}" --arg s "$v" '. + {($k): $s}' <<< "$ORACLE_SO_JSON")
   done < <(find "$RUN/build" \( -name '*.so' -o -name '*.so.*' \) \( -type f -o -type l \) 2> /dev/null | LC_ALL=C sort)
   export FV_JAIL_RO_LAST
-  # Its own calls stay in it (LeanOracle.cmake links it with -Bsymbolic-functions): else a function of the implementation's
-  # process with an export's name would take them.
-  f="$RUN/build/lib${target}_oracle.so"; [ -f "$f" ] || return 0   # the lane says what is missing
-  v=$(capped_off python3 -I -B "$HERE/check_names.py" shared --oracle-archive "$f" 2>&1) \
-    || verdict 3 ERROR "the oracle's library lib${target}_oracle.so does not bind its own functions (another library could take the calls) or an exported constant (give the definition a Unit parameter), or cannot be read: $(tail -1 <<< "$v" | brief 400). Is the fuzz directory's LeanOracle.cmake older than v0.4.6?"
+}
+# The oracle's library for the lanes that load one (python, TRON-TVM, TON-TVM, JVM, JS, rust, evm): made by the harness from its own
+# archives (fuzz/oracle_shared.py; control c186), which name the exports, the modules to start and the types; the project's
+# CMakeLists.txt gives no name to it. The library that the project's build made is compared: a function of it that ours lacks is
+# ERROR. Ours is started once before any campaign. Sets so.
+oracle_library() {
+  local f="$RUN/build/lib${target}_oracle.so" d="$RUN/oracle-library" v rc
+  [ -f "$f" ] || verdict 3 ERROR "no oracle library $f"
+  [ ! -L "$f" ] || verdict 3 ERROR "the oracle library $f is a link (a versioned library): the oracle's shared object must be one regular file"
+  oracle_so_kept; oracle_unchanged
+  rm -rf -- "${d:?}" && mkdir -- "$d" "$d/tmp" || verdict 3 ERROR "cannot make $d anew"
+  so="$d/lib${target}_oracle.so"; oracle_archive_args
+  capped_off python3 -I -B "$HERE/oracle_shared.py" reader "${OARGS[@]}" > "$d/Exports.lean" 2>> "$LOG" \
+    && capped_off env LEAN_SYSROOT="$LEAN_TC" LEAN_PATH="$RUN/oracle_project/.lake/build/lib/lean" "$LEAN_TC/bin/lean" --run "$d/Exports.lean" > "$d/types.txt" 2>> "$LOG" \
+    || verdict 3 ERROR "the exports of the oracle and their types cannot be read (see $LOG)"
+  v=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$d" TMPDIR="$d/tmp" capped_off python3 -I -B "$HERE/oracle_shared.py" link "${OARGS[@]}" \
+      --types "$d/types.txt" --lean "$LEAN_TC" --project-library "$f" --work "$d" --out "$so" 2>> "$LOG"); rc=$?
+  [ $rc -ne 1 ] || verdict 3 ERROR "the oracle's library that the project's CMakeLists.txt describes has more than the spec exports: $(head -2 <<< "$v" | tr '\n' ';' | brief 600)"
+  [ $rc -eq 0 ] && [ -f "$so" ] || verdict 3 ERROR "the oracle's library could not be made: $(tail -1 "$LOG" | brief 400) (see $LOG)"
+  # Its own calls stay in it (-Bsymbolic-functions): else a function of the implementation's process with an export's name would take them.
+  v=$(capped_off python3 -I -B "$HERE/check_names.py" shared --oracle-archive "$so" 2>&1) \
+    || verdict 3 ERROR "the oracle's library does not bind its own functions (another library could take the calls) or an exported constant (give the definition a Unit parameter), or cannot be read: $(tail -1 <<< "$v" | brief 400)"
+  FV_JAIL_RO_LAST="$FV_JAIL_RO_LAST:$so"; export FV_JAIL_RO_LAST
+  ORACLE_SO_JSON=$(jq -c --arg k "${so#"$RUN"/}" --arg s "$(sha256sum < "$so" | cut -d' ' -f1)" '. + {($k): $s}' <<< "$ORACLE_SO_JSON")
+  v=$(capped_off python3 -I -B "$HERE/oracle_shared.py" start --out "$so" 2>&1) \
+    || verdict 3 ERROR "the oracle does not start: $(grep -m1 'does not start' <<< "$v" | brief 300)$(tail -1 <<< "$v" | brief 300)"
 }
 so_now() { if [ -L "$1" ]; then echo "-> $(readlink -- "$1")"; else sha256sum < "$1" 2> /dev/null | cut -d' ' -f1; fi; }
 oracle_unchanged() { # oracle_unchanged: every archive the harness built, as it built it, and no other archive beside them;
@@ -937,7 +958,8 @@ configured_unchanged() {
 # The fuzz target, linked by the harness: the link line CMake configured (RUN/kept/link.txt, one command), with the harness's
 # own output and dependency file, in a jail of its own after the build (no process of the build is left: each jail is a
 # pid namespace that ends with its command), where RUN is read-only but for RUN/link. Every binary the verdict reads is this
-# one; the build's own is used only when the link line is not one command (LINK_WHY; then every file counts as read).
+# one; the build's own is used only when the link line is not one command (LINK_WHY; then every file counts as read), and never
+# for Go, whose archive is checked by this link's own report (control c186).
 LINK_JSON=null; LINK_WHY=""; LINK_DIR=""
 relink() {
   local n out rc
@@ -950,17 +972,20 @@ relink() {
   oracle_archive_args
   capped_off python3 -I -B "$HERE/check_names.py" exports "${OARGS[@]}" > "$RUN/kept/exports.txt" 2>> "$LOG" \
     || verdict 3 ERROR "C name check failed: the oracle's exported names cannot be read (see $LOG)"
+  cp -- "$RUN/kept/exports.txt" "$RUN/kept/trace-names.txt" && { [ "$lang" != go ] || printf '%s\n' "$gnames" >> "$RUN/kept/trace-names.txt"; } \
+    || verdict 3 ERROR "cannot write $RUN/kept/trace-names.txt"
   if [ -f "$RUN/kept/link.txt" ] && [ -f "$RUN/kept/link-dir" ]; then
     LINK_DIR=$(cat -- "$RUN/kept/link-dir")
     out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_expansion.py" link \
           --link-txt "$RUN/kept/link.txt" --link-dir "$LINK_DIR" --out "$RUN/link/$target" --link-deps "$RUN/link/link.d" \
-          --trace-names "$RUN/kept/exports.txt" --trace-out "$RUN/link/trace.txt" 2>> "$LOG"); rc=$?
+          --trace-names "$RUN/kept/trace-names.txt" --trace-out "$RUN/link/trace.txt" 2>> "$LOG"); rc=$?
   else
     out="the configured build has no link line of $target (CMakeFiles/$target.dir/link.txt)"; rc=3
   fi
   case $rc in
     0) BIN="$RUN/link/$target"; LINK_JSON=$(jq -nc --arg s "$(sha256sum < "$BIN" | cut -d' ' -f1)" '{relinked: true, binary_sha256: $s}') ;;
-    3) LINK_WHY="$out"; BIN="$RUN/build/$target"
+    3) [ "$lang" != go ] || verdict 3 ERROR "the harness cannot link the fuzz target itself, so it cannot tell whether the campaign would test the Go code: $(brief 500 <<< "$out"). Change the link in the fuzz directory's CMakeLists.txt (docs/LANGUAGES.md, \"Which modules the oracle starts\")"
+       LINK_WHY="$out"; BIN="$RUN/build/$target"
        LINK_JSON=$(jq -nc --arg w "$out" --arg s "$(sha256sum < "$BIN" 2>/dev/null | cut -d' ' -f1)" '{relinked: false, why: $w, binary_sha256: $s}') ;;
     *) verdict 3 ERROR "the harness's link of $target failed (see $LOG)" ;;
   esac
@@ -972,19 +997,21 @@ CNAMES_JSON=null
 names_shared() { # names_shared FINDINGS: what to do depends on what was found; a finding of the binding's own files says it itself
   local fix=""
   [[ "$1" != "the check failed: "* ]] || verdict 3 ERROR "C name check failed: ${1#the check failed: }"
+  [[ "$1" != "not started: "* ]] || verdict 3 ERROR "${1#not started: }"
   [[ "$1" != *"the link line has "* ]] || fix+=" Take that option out of the project's link line."
   [[ "$1" != *" is defined by the oracle"* && "$1" != *"met a definition of"* && "$1" != *", is defined in what "* ]] || fix+=" Rename the spec's export (a prefix of its own, such as fv_)."
+  [[ "$1" != *"a definition of the implementation's"* ]] || verdict 3 ERROR "C name check: the campaign would not test the Go code: $1 Take the other definition out of the link"
   [[ "$1" != *", which is not the binding's: "* && "$1" != *" is declared as an external function in "* ]] \
     || fix+=" Only the binding may call the oracle: if the implementation means a function of its own, link the library that has it, and if that library has the spec's name, rename the spec's export (a prefix of its own, such as fv_)."
   verdict 3 ERROR "C name check: one function could serve the oracle's calls and the implementation's: $1$fix See docs/LANGUAGES.md, \"No C name on both sides\""
 }
 names_apart() {
   local a=() out rc
-  oracle_archive_args
+  oracle_archive_args; [ "$lang" != go ] || a+=(--impl-archive "$GD/impl.a")
   [ ! -f "$RUN/kept/link.txt" ] || a+=(--link-txt "$RUN/kept/link.txt" --link-dir "$(cat -- "$RUN/kept/link-dir")")
   if [ -z "$LINK_WHY" ]; then a+=(--link-deps "$RUN/link/link.d" --trace "$RUN/link/trace.txt")
   else a+=(--tree "$RUN/build" --tree "$SRC_IMPL_DIR" --tree "$cmake_dir"); fi
-  out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare "${OARGS[@]}" --lean "$LEAN_TC" \
+  out=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$RUN/link" TMPDIR="$RUN/link/tmp" capped_off python3 -I -B "$HERE/check_names.py" compare --starts "${OARGS[@]}" --lean "$LEAN_TC" \
         --binary "$BIN" "${a[@]}" --commands "$RUN/kept/compile_commands.json" --binding "$HERE" --binding "$cmake_dir" --impl "$SRC_IMPL_DIR" \
         --build "$RUN/build" --sysroot "${FV_BUILD_SYSROOT:-}" --json "$RUN/link/names.json" 2>&1); rc=$?
   printf 'C name check (exit %s):\n%s\n' "$rc" "$out" >> "$LOG"
@@ -1138,7 +1165,7 @@ case "$lang" in
     # check_sources.py checked. A requirement that is not vendored fails here (-mod=vendor: inconsistent vendoring).
     GLIST_FIELDS=ImportPath,Dir,Standard,CgoFiles,CFiles,CXXFiles,HFiles,SFiles,SysoFiles,MFiles,FFiles,SwigFiles,SwigCXXFiles,CgoCFLAGS,CgoCPPFLAGS,CgoCXXFLAGS,CgoFFLAGS,CgoLDFLAGS,CgoPkgConfig
     glist=$(cd "$impl_dir" && capped_off "${goenv[@]}" "$gh/bin/go" list -mod=vendor -tags=libfuzzer -deps -json="$GLIST_FIELDS" . 2>> "$LOG") \
-      || verdict 3 ERROR "go list failed in the build's environment (see $LOG)"
+      || verdict 3 ERROR "go list failed in the build's environment (see $LOG). If a module is missing or vendor/ does not fit go.mod, run \"go mod vendor\" in the implementation directory"
     gpk=$(jq -sc '[.[] | select(.Standard | not)]' <<< "$glist") || verdict 3 ERROR "go list gave no package list (see $LOG)"
     gdirs=$(jq -r '.[].Dir' <<< "$gpk") || verdict 3 ERROR "go list gave no package directories (see $LOG)"
     gout=""; GDEPS_JSON="[]"
@@ -1170,7 +1197,7 @@ case "$lang" in
     # -buildvcs=false: no version-control stamp (git and the repository's configuration stay out of the build).
     GO_BUILD=(build -mod=vendor -buildvcs=false -tags=libfuzzer -buildmode=c-archive -gcflags=all=-d=libfuzzer -trimpath)
     if ! (cd "$impl_dir" && capped_off "${goenv[@]}" "$gh/bin/go" "${GO_BUILD[@]}" -o "$GD/impl.a" .) >> "$LOG" 2>&1; then
-      verdict 3 ERROR "Go build of $impl_dir failed (see $LOG)"
+      verdict 3 ERROR "Go build of $impl_dir failed (see $LOG). A header that is not the system's is not found here: Go code that calls a C library of its own is not tested in this lane (docs/LANGUAGES.md, \"Go\")"
     fi
     [ "$(gosum)" = "$gm0" ] || verdict 3 ERROR "go.mod or go.sum changed during the build: dependencies must be pinned in the committed files"
     [ -f "$GD/impl.a" ] || verdict 3 ERROR "the Go build produced no archive at $GD/impl.a"
@@ -1292,7 +1319,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     done
     cargo_build() { # cargo_build TARGET_DIR EXTRA_RUSTFLAGS [NAME=VALUE for cargo]
       (cd "$cmake_dir" && offjail_args && capped bwrap "${OFFJ[@]}" "${CARGO_BINDS[@]}" -- env "${RENV[@]}" PATH="$rh/cargo/bin:$PATH" CARGO_NET_OFFLINE=true \
-         FV_ORACLE_LIB_DIR="$RUN/build" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
+         FV_ORACLE_LIB_DIR="${so%/*}" FV_ORACLE_LIB="${target}_oracle" FV_IMPL_DIR="$impl_dir" \
          FV_DIFF_RS="$HERE/rust/fv_diff.rs" "${xenv[@]}" "${@:3}" RUSTFLAGS="-C overflow-checks=on -C debug-assertions=on$2" \
          cargo fuzz build -a --fuzz-dir "$cmake_dir" --target-dir "$1" "$target")
     }
@@ -1309,11 +1336,11 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     printf '#!/bin/sh\nexec python3 -I -B %q rustc --out %q --own %q --own %q --linker %q --linker-crate %q -- "$@"\n' \
       "$HERE/check_expansion.py" "$RUN/expansion" "$impl_dir" "$cmake_dir" "$RUN/expansion/fv-cc" "${target//-/_}" > "$RUN/expansion/rustc"
     printf '#!/bin/sh\nexec python3 -I -B %q rustlink --crate %q --impl %q --oracle-archive %q --lean %q --json %q --findings %q -- "${FV_REAL_LINKER:?}" "$@"\n' \
-      "$HERE/check_names.py" "${target//-/_}" "$impl_dir" "$RUN/build/lib${target}_oracle.so" "$LEAN_TC" "$RUN/expansion/names.json" "$RUN/expansion/names.findings" > "$RUN/expansion/fv-cc"
+      "$HERE/check_names.py" "${target//-/_}" "$impl_dir" "$RUN/oracle-library/lib${target}_oracle.so" "$LEAN_TC" "$RUN/expansion/names.json" "$RUN/expansion/names.findings" > "$RUN/expansion/fv-cc"
     chmod +x "$RUN/expansion/rustc" "$RUN/expansion/fv-cc"
     { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1 \
       || verdict 3 ERROR "fuzzer build failed (see $LOG)"
-    oracle_so_kept   # before cargo: the build scripts it runs are the project's code
+    oracle_library   # before cargo: the build scripts it runs are the project's code
     cargo_build "$RUN/cargo-target" "" RUSTC_WRAPPER="$RUN/expansion/rustc" CARGO_PROFILE_RELEASE_LTO=off >> "$LOG" 2>&1; brc=$?
     [ ! -s "$RUN/expansion/failed" ] || expansion_refused 2 "$(cat "$RUN/expansion/failed")"
     [ ! -s "$RUN/expansion/findings" ] || expansion_refused 1 "$(cat "$RUN/expansion/findings")"
@@ -1357,9 +1384,7 @@ print("\n".join(sorted(names)))' "$cmake_dir/binding.hpp") || verdict 3 ERROR "t
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
-    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
-    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
-    oracle_so_kept
+    oracle_library
     BIN="$RUN/fuzz-$target"
     # FV_SELF: libFuzzer re-executes argv[0] for the corpus merge; fv_diff.py makes that this wrapper.
     # pycache_prefix, a path that cannot be: Python would run a compiled file in __pycache__ in the place of the source beside it.
@@ -1472,9 +1497,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
-    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
-    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
-    oracle_so_kept
+    oracle_library
     BIN="$RUN/fuzz-$target"
     # The merge's inner process (FV_SELF) runs inside this namespace already: no second bwrap, and a
     # fresh node store of its own (the outer process's node still holds its store).
@@ -1639,9 +1662,7 @@ print(json.dumps(c))' "$cmake_dir/fv.toml")
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
-    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
-    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
-    oracle_so_kept
+    oracle_library
     BIN="$RUN/fuzz-$target"
     tenv() { printf 'FV_TON_TVM_EMULATOR=%q FV_TON_TVM_CONFIG=%q FV_TON_TVM_CONFIG_HASH=%q FV_TON_TVM_CODE=%q FV_TON_TVM_CODE_HASH=%q FV_TON_TVM_NOW=%q FV_TON_TVM_STATUS=%q' \
       "$emu" "$pb" "$(jq -r .config_cell_hash "$pm")" "$RUN/ton-tvm/code.boc" "$chash" "$tnow" "$1"; }
@@ -1714,9 +1735,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
-    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
-    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
-    oracle_so_kept
+    oracle_library
     J="$RUN/jvm"; [ ! -e "$J" ] || { chmod -R u+w -- "$J" 2>/dev/null; rm -rf -- "$J"; }
     mkdir -p "$J/impl" "$J/driver" "$J/binding" "$J/home" "$J/cwd" "$J/reproducers"
     # Resolved, as the read-only mounts below: the jail's own working directory is mounted there and entered there.
@@ -1920,9 +1939,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     if ! { capped_off cmake "${cfg[@]}" && capped_off cmake --build "$RUN/build" --target "${target}_oracle" -j "$FV_JOBS"; } >> "$LOG" 2>&1; then
       verdict 3 ERROR "oracle build failed (see $LOG)"
     fi
-    so="$RUN/build/lib${target}_oracle.so"; [ -f "$so" ] || verdict 3 ERROR "no oracle library $so"
-    [ ! -L "$so" ] || verdict 3 ERROR "the oracle library $so is a link (a versioned library): the oracle's shared object must be one regular file"
-    oracle_so_kept
+    oracle_library
     capped_off clang -shared -fPIC -O2 -I"$nd/include/node" "$HERE/js/fv_oracle_napi.c" -ldl -o "$J/fv_oracle_napi.node" >> "$LOG" 2>&1 \
       || verdict 3 ERROR "the Node-API bridge did not build (see $LOG)"
     EVM_JSON=$(jq -nc --arg n "$("${nenv[@]}" "$nd/bin/node" --version 2>&1)" --arg nt "$(jq -r .trees.node.sha256 <<< "$ENV_JSON")" \

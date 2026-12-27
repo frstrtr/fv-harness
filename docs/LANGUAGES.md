@@ -7,18 +7,18 @@ lakefile), from a fresh, checked copy of the locked files (an earlier run's copy
 sha256 (fuzz.json `oracle_build`). From then on the copy is read-only in every jail: the project's configure and build
 cannot change the oracle's sources or its archive, and the archives are checked against their digests again after the
 build and before the harness links a C or C++ target; a difference, or an archive the harness did not build, is ERROR.
-The shared objects that the oracle's CMake build makes from that archive (rust, evm, python, TRON-TVM, TON-TVM, JVM, JS) are
-recorded the same way right after that build, before any step that runs implementation code (cargo and the build scripts
-it runs), are read-only in every later jail, and are checked before any input runs; a versioned object's links are recorded
-by their targets and read again, and the object the binding names must be one regular file. TON-TVM's Fift, which runs the
+The languages that load the oracle as a library (rust, evm, python, TRON-TVM, TON-TVM, JVM, JS) get one that the harness links
+itself from those archives; no name in the project's `CMakeLists.txt` reaches it ("Which modules the oracle starts" below). It and
+the shared objects that the project's own CMake build makes are recorded the same way right after that build, before any step that
+runs implementation code (cargo and the build scripts it runs), are read-only in every later jail, and are checked before any
+input runs; a versioned object's links are recorded by their targets and read again. TON-TVM's Fift, which runs the
 contract's assembler source, runs before that build in a jail that can write only its own output. The fuzz binary (C, C++
 and Go: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
 checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
 while the campaign runs. All of this is about files: once the fuzz binary is made, no later step of the project can change
 it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C, C++ and Go when the harness
 falls back to the build's own), that build's steps run around it and, like code linked into the process, can choose what
-it calls. The steps of the CMake build that makes the shared objects
-run around them in the same way (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
+it calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
 is only the COUPLE step: how the oracle is linked, which fuzzer drives inputs, and which sanitizers
 watch the implementation.
@@ -143,7 +143,8 @@ loop, and the project owns only the binding.
   `fv_diff_main!(MyBinding);`. `run_fuzz.sh` refuses a target that defines its own
   `fuzz_target!`.
 - **`fuzz/CMakeLists.txt`** builds only `<target>_oracle` with `lean_oracle_shared()`, from the
-  trusted copy of the locked spec.
+  trusted copy of the locked spec. The campaign loads the harness's own library of the same name, and compares the two
+  ("Which modules the oracle starts" below).
 - **`fuzz/build.rs`** links that library (`FV_ORACLE_LIB_DIR`), includes the implementation from
   `FV_IMPL_DIR` (`--impl-dir`), and selects the driver (`FV_DIFF_RS`).
 - **The build** is `cargo fuzz build -a`: ASan, plus **debug assertions and overflow checks ON**.
@@ -262,6 +263,10 @@ What `run_fuzz.sh --lang go` does:
   every package compiled (`go list -deps`) must lie inside the implementation directory. A requirement replaced by a
   directory elsewhere (`replace example.com/x => ../x`) is ERROR (c94 (d)): vendor it. `go.mod` and `go.sum` must not
   change during the build. The package directories are recorded (`.go.package_dirs`).
+- **What to do when Go's own step fails.** `go list failed`: run `go mod vendor` in the implementation directory, also for a
+  `replace` by a directory. Go code that calls a C library of its own (its header, `#cgo` flags) is refused before the link, and there
+  is no setting for it: this build does not instrument C code that Go calls. Export the part of the Go code that does not need the
+  library (a PASS then speaks of that part alone), or test the C library in the C lane. A C library that only the binding calls goes into the `CMakeLists.txt`.
 - **Linking.** The archive is passed to the project's CMake as `GO_IMPL_ARCHIVE` (a name `--cmake-arg`
   cannot set) and linked into the usual C++ comparison loop and its classify build. Every C name the archive
   defines binds ahead of the same name elsewhere, and libFuzzer and the sanitizer runtimes call some names whenever
@@ -341,7 +346,9 @@ The split is the same as for C++ and Rust:
 
 **Wide values: the ByteArray oracle ABI.** For states that do not fit 64-bit fields (160-bit
 addresses, 256-bit words, mappings), the spec exports `@[export fv_x] def f (input : ByteArray) :
-ByteArray` and the fuzz CMakeLists lists it: `lean_oracle_shared(<target>_oracle ORACLE … BYTES fv_x)`.
+ByteArray`. The harness makes the C wrapper `fv_bytes_fv_x` for every export of that type, by its type in the compiled spec: an
+abbreviation or a definition of `ByteArray` counts, and so does a subtype of it. Since v0.4.7 the fuzz CMakeLists need not list
+it (`lean_oracle_shared(<target>_oracle ORACLE … BYTES fv_x)`); a name there that is no such export is ERROR (control c186).
 The binding declares `ORACLE_BYTES = {"fv_x": <exact output length in bytes>}` and calls
 `lib.bytes_oracle.call("fv_x", data)`. Ownership is Lean's own convention for exports (Lean 4.36 allows
 no borrow annotation on `@[export]`): the generated wrapper hands its freshly built input to the
@@ -942,10 +949,27 @@ Python, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript open the oracle's shared l
 the process, and look its functions up in it. There, at load, every function that the binding names must lie in the
 oracle's own file, and the process must not have another definition of the name in its global scope; else ERROR. The oracle's
 calls of its own functions, also of those that the binding does not name, are bound inside its library when it is linked
-(`-Bsymbolic-functions` in `fuzz/LeanOracle.cmake`); the harness reads the library after the build and stops if one is left
+(`-Bsymbolic-functions`); the harness reads the library after the link and stops if one is left
 for the loader to look up. An exported definition without parameters is a variable in C, which that option does not bind: it is
 refused there. If the binding does not use it, drop its `@[export]`; else give it a `Unit` parameter, for which the binding
 passes 1, Lean's `()` (not 0, which can crash the oracle).
+
+**Which modules the oracle starts** (control c186). A Lean module computes some of its constants when it starts. If nothing starts
+it, they are 0, and nothing says so. The project's `CMakeLists.txt` names the modules to start (`INIT_MODULES`). Until v0.4.6 a name of
+another module of the spec, such as the model's, went through: with a constant of that kind in the oracle's module, a right
+implementation could FAIL and a wrong one PASS.
+- **The languages that load the oracle as a library** no longer use that name. The harness links the library itself
+  (`fuzz/oracle_shared.py`), asks its own archives for every export, and starts the modules in which the exports stand. The library
+  is started once before the campaign, and a module that does not start is ERROR with its name. The library that the project's
+  `CMakeLists.txt` describes is still built and compared: a function in it that is no export of the spec is ERROR, since C code of
+  the project belongs to the binding or the implementation.
+- **C, C++ and Go** link the oracle into the fuzz target as the project configures it. There the check of C names asks whether
+  `fv_oracle_init` starts the module of each export that the binding calls. If one is left out, the message names the
+  module to put under `INIT_MODULES`. A module whose exports the binding does not call is not asked for.
+- **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the archive
+  that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the harness cannot
+  link itself, since that question then has no answer. Vendored modules, a `replace` by a directory (vendored), build tags, `net`
+  and `os/user`, a C library of the system, and a static, shared or ready-made C library that the binding calls all link.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

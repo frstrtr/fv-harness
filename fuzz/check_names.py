@@ -8,7 +8,7 @@ the campaign then compares a function with itself. Called by run_fuzz.sh after i
       the exported C names of the archives, one per line (not the names Lean makes itself), for the link's --trace-symbol
   check_names.py compare --oracle-archive A... --lean DIR --binary BIN [--link-txt F --link-dir D]
                  [--link-deps F --trace F | --tree DIR...] [--commands F --binding DIR... --impl DIR] [--sysroot DIR]
-                 --json OUT
+                 [--starts] [--impl-archive A] --json OUT
   check_names.py rustlink --oracle-archive LIB.so --lean DIR --crate NAME --impl DIR --json OUT --findings F -- LINKER ARGS...
   check_names.py shared --oracle-archive LIB.so
       every function that the shared oracle exports is bound inside it: its own calls take no other library's function; so is
@@ -35,6 +35,10 @@ Two more questions, for a function that serves both calls though it is defined o
      each file of the binding by itself, and a function of its headers must use the same exports in every source that
      compiles it: a redirect may take the calls of one file and leave another's. A name that a
      macro of the binding may put together (##) and that the target does not use is a finding, since this cannot be told.
+With --starts (C, C++ and Go; the other languages load the library of fuzz/oracle_shared.py):
+  8. whether fv_oracle_init, which the project's CMakeLists.txt describes, starts the module of every export that the binding
+     calls, itself or through another module's initializer: a constant of a module that nothing starts is 0 (control c186).
+With --impl-archive (Go's archive, made by the harness): 4 is asked for the names that it defines, too.
 Lean's own files (--lean) are left out of 2 and 3: the gate's stage spec_code compares the exports with them.
 
 rustlink is the linker of the Rust fuzz target (rustc's -C linker, set by check_expansion.py's rustc mode): it runs LINKER with
@@ -62,6 +66,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_expansion import Failed, depfile_files, inside, language_x, link_paths, no_backslash, plain, run   # noqa: E402
 from check_fuzz_only import c_code, rust_code   # noqa: E402
 
+NOT_STARTED = "not started: the oracle's module "
 LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|initialize_|_)")
 # Long options of the linkers; GNU ld takes one dash or two, and any abbreviation that is not ambiguous.
 REFUSED = {"wrap": "renames a symbol", "defsym": "defines a symbol", "allow-multiple-definition": "lets two definitions pass",
@@ -460,6 +465,85 @@ def bound(lib):
     return sorted(own & left), len(own)
 
 
+def members(archive):
+    """[(member, {name it defines: its nm type}, {names it asks for})] of an archive, in order: two members may have one name.
+    One entry for a file that is no archive."""
+    p = subprocess.run(["nm", "--format=posix", "-g", "--", archive], capture_output=True, text=True, errors="surrogateescape", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    odd = [l for l in p.stderr.splitlines() if l.strip() and not l.endswith(": no symbols")]
+    if p.returncode or odd:
+        raise Failed(f"nm cannot read {archive}: {(odd or [f'exit {p.returncode}'])[0][:200]}")
+    out = [] if kind(archive) == "archive" else [("", {}, set())]
+    for l in p.stdout.splitlines():
+        head = re.fullmatch(r".*\[(.*)\]:", l)
+        if head:
+            out.append((head.group(1), {}, set())); continue
+        m = re.fullmatch(r"(\S+) (\S)(?: .*)?", l)
+        if not m or not out:
+            raise Failed(f"nm wrote a line this cannot read for {archive}: {l[:120]!r}")
+        if m.group(2) in "Uwv":
+            out[-1][2].add(m.group(1))
+        else:
+            out[-1][1][m.group(1)] = m.group(2)
+    return out
+
+
+def module_names(archives):
+    """{C name of a module's initializer without its package: the module's name}, from the C files that the build of the spec wrote."""
+    out = {}
+    for ir in {os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(a))), "ir") for a in archives}:
+        for d, _, fs in os.walk(ir):
+            for f in fs:
+                if f.endswith(".c"):
+                    m = os.path.relpath(os.path.join(d, f[:-2]), ir).replace(os.sep, ".")
+                    out[m.replace("_", "__").replace(".", "_")] = m
+    return out
+
+
+def starters(archives):
+    """{export: (C name of the initializer of the module in which it stands, that module's name)}."""
+    out, mods = {}, module_names(archives)
+    for a in archives:
+        for member, defines, _ in members(a):
+            mine = exported(defines)
+            if not mine:
+                continue
+            init = [n for n in defines if n.startswith("initialize_")]
+            if len(init) != 1:
+                raise Failed(f"{os.path.basename(a)}({member}), which has the export {mine[0]}, has {len(init)} module initializers, not one")
+            named_ = [m for c, m in mods.items() if init[0].endswith("_" + c)]
+            for n in mine:
+                out.setdefault(n, (init[0], max(named_, key=len) if named_ else init[0]))
+    if not out:
+        raise Failed("the oracle's archives export no function")
+    return out
+
+
+def not_started(archives, used, by):
+    """{module: one of its exports} for the exports of used whose module is not started by fv_oracle_init, which the files of by define."""
+    if not by:
+        raise Failed("nothing in the link defines fv_oracle_init")
+    asks = {}
+    for a in archives:
+        for _, defines, wants in members(a):
+            for i in defines:
+                if i.startswith("initialize_"):
+                    asks.setdefault(i, {n for n in wants if n.startswith("initialize_")})
+    todo, seen = [], set()
+    for f in by:
+        for _, defines, wants in members(f):
+            if "fv_oracle_init" in defines:
+                todo += [n for n in (*defines, *wants) if n.startswith("initialize_")]
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n); todo += asks.get(n, ())
+    out = {}
+    for n, (init, module) in sorted(starters(archives).items()):
+        if n in used and init not in seen:
+            out.setdefault(module, n)
+    return out
+
+
 def exported(oracle):
     return sorted(n for n in oracle if not LEANS_OWN.match(n))
 
@@ -501,7 +585,7 @@ def compare(a):
         skipped = sorted(f for f in files if kind_or_none(f) and foreign(f, host))
         files = files - set(skipped) | (said := named(words, a.link_dir or "."))
         skipped += sorted(f for f in said if not kind_or_none(f))
-    read, system = 0, ("/usr/", "/lib", *([os.path.realpath(a.sysroot) + os.sep] if a.sysroot else []))
+    starts, read, system = [], 0, ("/usr/", "/lib", *([os.path.realpath(a.sysroot) + os.sep] if a.sysroot else []))
     for f in sorted((files | {os.path.realpath(x) for x in loaded(binary)}) - own - {binary}):
         if f.startswith(lean):
             continue
@@ -514,6 +598,8 @@ def compare(a):
                 found.append(f"{f}, an input of the link, is no object code: a linker script can define symbols")
             continue
         got = names(f); read += 1
+        if "fv_oracle_init" in got:
+            starts.append(f)
         both = sorted(set(got) & set(oracle))
         for n in both[:20]:
             found.append(f"{n} is defined by the oracle, {oracle[n]}, and by {f}" + (f"({got[n]})" if got[n] else ""))
@@ -532,12 +618,20 @@ def compare(a):
             for n in sorted((u.defines if side.of(u.source) == "binding" else u.defines - u.local) & set(oracle)):
                 found.append(f"{n}, an exported name of the oracle, is defined in what {u.source} compiles (it or a header it includes)")
         callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
+        if a.starts:   # C, C++ and Go; the other lanes load the harness's own library, which starts every module that has an export
+            found = [f"{NOT_STARTED}{m} is not started, and the binding calls its {n}: constants of that module would stay 0, and nothing would say so. "
+                     f"Name {m} under INIT_MODULES in the fuzz directory's CMakeLists.txt" for m, n in not_started(a.oracle_archive, used, starts).items()] + found
     no_backslash(d for d in (*a.binding, a.impl, a.build) if d)   # after the lists are read
     if a.trace:
         with open(a.trace, encoding="utf-8", errors="surrogateescape") as f:
             said = re.findall(r"^(?:\S*ld\S*: )?(.+?)(?:\(([^()]*)\))?: (?:\w+ )?(definition of|reference to) (\S+)$", f.read(), re.M)
-        seen, calls = set(), 0
+        seen, calls, impl, met = set(), 0, names(a.impl_archive) if a.impl_archive else {}, set()
         for path, member, what, n in said:
+            if n in impl and what == "definition of":
+                p = os.path.realpath(os.path.join(a.link_dir, path)); met.add(p)
+                if p != os.path.realpath(a.impl_archive):
+                    found.append(f"the linker met a definition of the implementation's {n} in {p}" + (f"({member})" if member else "")
+                                 + f", which is not {os.path.basename(a.impl_archive)}, the archive that the harness built from its sources")
             if n not in want:
                 continue
             p = os.path.realpath(os.path.join(a.link_dir, path))
@@ -554,6 +648,8 @@ def compare(a):
             raise Failed("the linker reports no definition of any exported name of the oracle")
         if not calls and not found and not callers_:
             raise Failed("the linker reports no reference to any exported name of the oracle")
+        if impl and os.path.realpath(a.impl_archive) not in met and not found:
+            raise Failed(f"the linker takes nothing from {a.impl_archive}, the archive that the harness built from the implementation's sources")
         traced = len(seen)
     if a.crate:
         callers_ += [f"{n}, an exported name of the oracle, is declared as an external function in {f}: the oracle would serve the "
@@ -608,8 +704,9 @@ def main():
     ap.add_argument("--tree", action="append", default=[])
     ap.add_argument("--binding", action="append", default=[])
     for x in ("--lean", "--binary", "--link-txt", "--link-dir", "--link-deps", "--trace", "--commands", "--sysroot", "--json", "--findings",
-              "--impl", "--build", "--crate"):
+              "--impl", "--build", "--crate", "--impl-archive"):
         ap.add_argument(x)
+    ap.add_argument("--starts", action="store_true", help="also: fv_oracle_init starts each module whose exports the binding calls")
     a = ap.parse_args(argv)
     try:
         if a.mode == "exports":

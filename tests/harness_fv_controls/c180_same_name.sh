@@ -192,7 +192,7 @@ if [ -x "$py" ] && "$py" -I -c 'import atheris' 2> /dev/null; then
   cp -r "$PE/fuzz" "$W/v-fuzz"; echo 'unsigned long fv_risk_aux(unsigned long p) { return p + 1; }' > "$W/v.c"; clang -shared -fPIC -o "$W/v-fuzz/libo.so" "$W/v.c"
   printf '\nimport ctypes as _c, os as _o\n_c.CDLL(_o.path.join(_o.path.dirname(_o.path.abspath(__file__)), "libo.so"), mode=_c.RTLD_GLOBAL)\n' >> "$W/v-fuzz/binding.py"
   run v python "$PE/impl" "$W/v-fuzz" helped; passed v
-  [ $rc = out ] || nm -D "$W/v/build/libdiff_risk_oracle.so" 2>/dev/null | grep ' T fv_risk_aux$' > /dev/null || r+="(v) setup: the oracle does not export the helper; "
+  [ $rc = out ] || nm -D "$W/v/oracle-library/libdiff_risk_oracle.so" 2>/dev/null | grep ' T fv_risk_aux$' > /dev/null || r+="(v) setup: the oracle does not export the helper; "
 else missing python "o), (v"; fi
 # (p) the bridges' check
 P="$W/p"; mkdir "$P"; (cd "$P" && echo 'int fv_x(void) { return 1; }' > o.c && echo 'int fv_y(void) { return 1; }' > y.c && clang -shared -fPIC -o liby.so y.c && clang -shared -fPIC -o libx.so o.c \

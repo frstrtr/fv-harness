@@ -929,6 +929,9 @@ collect c182 "$OUT/c182.out" $rc182 c182_pipe_readers
 # Control 185: scripts/oracle_mutants.py, which changes of the model a campaign notices (c185_oracle_mutants.sh).
 "$ROOT/tests/harness_fv_controls/c185_oracle_mutants.sh" "$OUT/c185" > "$OUT/c185.out" 2>&1; rc185=$?
 collect c185 "$OUT/c185.out" $rc185 c185_oracle_mutants
+# Control 186: the oracle's library takes no name from the project's CMakeLists.txt (c186_oracle_library.sh).
+"$ROOT/tests/harness_fv_controls/c186_oracle_library.sh" "$OUT/c186" > "$OUT/c186.out" 2>&1; rc186=$?
+collect c186 "$OUT/c186.out" $rc186 c186_oracle_library
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?
