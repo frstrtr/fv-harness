@@ -966,15 +966,19 @@ implementation could FAIL and a wrong one PASS.
   `CMakeLists.txt` describes is still built and compared: a function in it that is no export of the spec is ERROR, since C code of
   the project belongs to the binding or the implementation. The library holds every `lean_lib` of the project, whichever one
   `LEAN_LIB` names. So two modules that export one C name are ERROR, with both names: the linker would take one of them. Two
-  `lean_lib` that define one Lean name are ERROR too. Two contracts, or two versions of one, in one project need names of their own.
+  `lean_lib` whose modules with exports, or what these import, define one Lean name are ERROR too (not the theorem names that
+  `Challenge` and `Solution` share: the solution is no part of the oracle). Two contracts, or two versions of one, in one project
+  need names of their own.
 - **C, C++ and Go** link the oracle into the fuzz target as the project configures it. There the check of C names asks whether
   `fv_oracle_init` starts the module of each export that the binding calls. If one is left out, the message names the
-  module to put under `INIT_MODULES` (if its name has a hyphen, a letter outside ASCII or a part that begins with a digit, put a module there that imports it). A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
-  the target does not link.
-- **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the archive
-  that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the harness cannot
-  link itself, since that question then has no answer. Vendored modules, a `replace` by a directory (vendored), build tags, `net`
-  and `os/user`, a C library of the system, and a static, shared or ready-made C library that the binding calls all link.
+  module to put under `INIT_MODULES` (if its name has a hyphen, a letter outside ASCII or a part that begins with a digit, put a
+  module there that imports it). A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that the
+  target does not link.
+- **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the
+  archive that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the
+  harness cannot link itself, since that question then has no answer: the link has to be one plain command that does not name
+  `$ORIGIN`. Vendored modules, a `replace` by a directory (vendored), build tags, `net` and `os/user`, a C library of the system,
+  and a static, shared or ready-made C library that the binding calls all link.
 
 **The compiler is asked too** (`fuzz/check_expansion.py`, control c177). A check of words cannot see a name that a macro makes. So
 each source is expanded twice: as the fuzz build does, and with the same command minus the sanitizers and the coverage; in

@@ -401,12 +401,17 @@ a draft campaign for each. The comparison has to report a mismatch.
 | SEEN | the comparison reported a mismatch |
 | STOPPED | noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed |
 | NOT SEEN | not shown by this campaign, with this budget. It does not say that the binding is wrong |
-| NOT IN THE ORACLE | no export uses the changed function: nothing was run |
+| NOT IN THE ORACLE | no export uses the changed function, or the compiled code is the same with the change |
+| EQUIVALENT | the owner lists the mutant in `mutation.equivalent`: nothing was run |
 | ERROR | no result, for example because the changed model does not build |
 
 Each input that a changed campaign found is tried once more without the change. If it shows a difference then too, the project itself has a
 fault that the first campaign missed: the command says so in a line of its own, keeps the input and ends with 33. A
 campaign that ended without leaving an input has nothing to try again; the command says how many there were.
+
+The exit is 30 if every change that reaches the oracle was SEEN, 31 if at least one was NOT SEEN or STOPPED or if no change
+reaches the oracle, 32 if the command refused before anything ran, and 33 if there is no complete result or the project
+itself has a fault. It is never one of the gate's.
 
 For a NOT SEEN ask, in this order: does the binding compare what the rule changes? Can its input reader make a case where the
 rule matters? Is the case rare (more `--runs`, more `--tries`)? Is the changed model the same on every input?

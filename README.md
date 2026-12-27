@@ -160,7 +160,23 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.6
+## Latest release: v0.4.7
+
+- Fixed: `INIT_MODULES` in the fuzz directory's `CMakeLists.txt` could name the wrong module of the spec, unseen. A constant that
+  Lean computes when a module starts (a table or a sum, for example) could then be 0 in the oracle, and a wrong implementation
+  could PASS. All examples name the right module. Python, Rust, EVM, TRON-TVM, TON-TVM, Java/Kotlin and JavaScript now load a
+  library that the harness links itself; in C, C++ and Go a module that is left out is an ERROR with its name (control c186).
+- Fixed, Go: a C library of the project that defines a function of the Go code could have been tested in its place. It is an
+  ERROR now (c186).
+- New: `scripts/oracle_mutants.py` shows which changed rules of the model a campaign notices (`docs/USAGE.md`, "Can the
+  campaign see a wrong rule?"; control c185).
+- `docs/TON-TVM-REFERENCE.md` says how long a wallet campaign has to be, and which faults it cannot see.
+- What is refused now, what to do about it, and which earlier campaigns to run again: `CHANGELOG.md`, "Upgrading from
+  v0.4.6".
+- No example spec, signature or vendored file has changed. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be
+  closed: run them again.
+
+### v0.4.6
 
 - Fixed, C and C++: a header of the implementation could redirect the binding's calls of the oracle in one of several files
   of the binding, unseen (a limit that v0.4.5 stated; control c180). A binding of one file, as in the examples, is not
@@ -481,7 +497,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.6
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.7
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 

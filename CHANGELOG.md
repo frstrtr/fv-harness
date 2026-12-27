@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.6 | this release (the signed tag carries its date) | |
+| v0.4.7 | this release (the signed tag carries its date) | |
+| v0.4.6 | 2026-12-27 | |
 | v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
 | v0.4.4 | 2026-12-24 | |
 | v0.4.3 | 2026-12-23 | |
@@ -28,13 +29,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 ### Fixed
 
-- `INIT_MODULES` in the project's `CMakeLists.txt` could name a module of the spec that is not the oracle's, and nothing said so. If
-  the oracle's own module, or one that it imports, has a constant that Lean computes when the module starts, that constant was 0: a right implementation
-  could FAIL and a wrong one PASS. All shipped examples name the right module. Now the languages that load the oracle get a
-  library that the harness links itself, with no module name from the project, and in C, C++ and Go a module that the binding needs
-  and that is not started is ERROR with its name (`docs/LANGUAGES.md`, "Which modules the oracle starts"; control c186).
-- Go: a C library of the project that defines a function of the Go code, read by the linker first, would have been tested in
-  its place. It is ERROR (control c186 (i)).
+- `INIT_MODULES` in the fuzz directory's `CMakeLists.txt` could name a module of the spec that is not the oracle's, and nothing said
+  so. If the oracle's own module, or one that it imports, has a constant that Lean computes when the module starts (a table or a sum,
+  for example), that constant was 0: a right implementation could FAIL and a wrong one PASS. All shipped examples name the right
+  module. Now the languages that load the oracle get a library that the harness links itself, with no module name from the project,
+  and in C, C++ and Go a module that the binding needs and that is not started is ERROR with its name (`docs/LANGUAGES.md`, "Which
+  modules the oracle starts"; control c186).
+- Go: if a C library of the project defined a function of the Go code too, and the linker read the library first, the campaign would
+  have tested the library and not the Go code. This is ERROR now (control c186 (i)).
 - `@[export]` of a name that begins with `runtime_initialize_` or `meta_initialize_` is refused, as one with `initialize_` was: Lean
   writes such names itself for a file that begins with `module` (control c179 (y)).
 
@@ -49,7 +51,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 ### Changed
 
 - An export that takes a `ByteArray` and gives one needs no `BYTES` in the project's `CMakeLists.txt`: the harness finds it by its
-  type. C code that the project adds to the oracle's library is refused: it belongs to the binding or the implementation.
+  type. An entry that is right may stay. C code that the project adds to the oracle's library is refused: it belongs to the
+  binding or the implementation.
 - The comment at the head of `fv_oracle_bytes.py` still asks for `BYTES`; it is no longer needed. The file stays as it is in this release,
   so that vendored copies stay valid.
 - The spec lint and the solution lint refuse `unif_hint`, `binder_predicate`, `include_str` and the `simproc` commands. With
@@ -57,18 +60,18 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   the statement does not show it. The list is not complete (control c170).
 - A long directory no longer cuts off the end of a message, where it says what to do: a path in the verdict line is shortened to
   its last three parts. The lists of findings stand whole in `fuzz.log` (control c180 (ah)).
-- C and C++, the check of C names: `Ledger<int>::NAME` is not a use of the export `NAME`. Two messages now say what an honest
-  project has to change: a function that a macro writes once for each export, and an export that is not used while its name
-  stands for something else (control c180 (ac)).
+- C and C++, the check of C names: `Ledger<int>::NAME` is not a use of the export `NAME`. Two refusals that an honest project can
+  meet now say what to change: a macro of the binding writes one function once for each export; or the binding does not call an
+  export, but uses its name for something else (control c180 (ac)).
 
 ### Controls
 
-- `scripts/freeze_table.py` tells a copy of the harness from a reading, so that a change no longer asks for every control script
-  that only copies the tree (`tests/harness_fv_controls/lib_copy.sh`, control c181).
-- The freeze table asks for what the last two whole runs of a control script opened, not the last one alone: a script that
-  interrupts a run opens files by time. `merge` keeps the run before as well. `table REV TO...` takes the notes of runs that are in no
-  record yet, too, and names the scripts that changed themselves without a run since. `record` and `table` refuse notes of one script that
-  are given in the wrong order (control c181).
+- The freeze table (which control scripts must run again after a change; `scripts/freeze_table.py`) no longer names a script only
+  because it copies the harness (`tests/harness_fv_controls/lib_copy.sh`, control c181).
+- The freeze table asks for what the last two whole runs of a control script opened, not the last one alone: if a script interrupts a
+  run, which files it opens can depend on timing. `merge` keeps the run before as well. `table REV TO...` also takes the notes of runs
+  that are in no record yet, and names the scripts that were changed and have not run since. `record` and `table` refuse notes of one
+  script that are given in the wrong order (control c181).
 - The state machine rehearsal refuses to start while another one runs on the same tasks and port, and names it.
 - c104 (JavaScript Numbers) wanted a mismatch, but 2^64 - 1 rounds to 2^64, which is reported as `domain:`; which of the two a
   campaign met first was left to chance, and the control could be WRONG although the harness was right. Each now has a given
@@ -79,20 +82,30 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 ### Upgrading from v0.4.6
 
 - No vendored file has changed; a header that names v0.4.6 stays valid. The nine example specs and their signatures are the same.
-- Run an earlier campaign again if the project's `INIT_MODULES` does not name the module in which the exports stand, or one that
-  imports it, and that module, or one that it imports, has a constant which Lean computes when the module starts.
+- Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
+- Run an earlier campaign again, whichever release it ran on, if one of these is true:
+  - `INIT_MODULES` leaves out a module with an `@[export]` definition that the binding calls, and names no module that imports it; and
+    that module, or one that it imports, has a constant that Lean computes when the module starts (a table or a sum, for example);
+  - a Go target links a C library that defines a function of the Go code too.
+- If such a campaign fails now, a task that was closed on its earlier PASS stays closed: make a new task for it.
 - Refused now in the languages that load the oracle as a library (Python, Rust, EVM, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript), and
   what to do:
   - two modules of the project that export one C name, also in two `lean_lib` of which the target uses one: give each export a C
     name of its own. In C, C++ and Go only the `lean_lib` that the target links are asked;
-  - two `lean_lib` that define one Lean name: put each into a namespace of its own;
+  - two `lean_lib` whose modules with exports, or what these import, define one Lean name: put each into a namespace of its own. The
+    theorem names that `Challenge` and `Solution` share do not matter;
   - C code that the project adds to the oracle's library: move it into the binding or the implementation;
   - a name under `BYTES` that is no export from a `ByteArray` to a `ByteArray`: take it out.
-- Refused now in Go: a target that the harness cannot link itself, and a C library that defines a function of the Go code.
+- Refused now in Go, and what to do:
+  - a target that the harness cannot link itself: make the link one plain command that does not name `$ORIGIN`;
+  - a C library that defines a function of the Go code: take that definition out of the link.
 - Refused now in C, C++ and Go: a module whose exports the binding calls and that `fv_oracle_init` does not start. Name it under
-  `INIT_MODULES`, or a module that imports it (the only way if its name has a hyphen, a letter outside ASCII or a part that begins with a digit).
-- Refused now in every spec, also in one that is locked already: `unif_hint`, `binder_predicate`, `include_str`, the `simproc` commands, and
-  an `@[export]` whose name begins with `runtime_initialize_` or `meta_initialize_`.
+  `INIT_MODULES`, or a module that imports it (the only way if its name has a hyphen, a letter outside ASCII or a part that begins
+  with a digit).
+- Refused now in every spec, a locked one too, and in every solution: `unif_hint`, `binder_predicate`, `include_str` and the `simproc`
+  commands. In a spec also an `@[export]` whose name begins with `runtime_initialize_` or `meta_initialize_`.
+- If you change a spec for one of these, lock and sign it again. If you change a fuzz directory that `spec/coupling.pins` covers,
+  print its section again (`scripts/coupling_pins.sh`), then lock and sign the spec again. AUDIT has to run again after both.
 
 ## Changes in v0.4.6
 
