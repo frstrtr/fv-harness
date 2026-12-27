@@ -18,8 +18,8 @@ comments:
                                    copy of f; one written by the author could take the place of f in the oracle
   @[export NAME] of a reserved NAME  a C name that another part of the fuzzer defines or may define: the oracle would run
                                    in its place, or the reverse. Refused: what is no plain C identifier; lean_*, l_*,
-                                   lp_*, initialize_* and _* (the Lean runtime and what Lean compiles, the C and C++
-                                   runtimes); LLVMFuzzer*, main, fv_bytes_*, fv_oracle_init, fv_classify_build_marker
+                                   lp_*, initialize_*, runtime_initialize_*, meta_initialize_* and _* (the Lean runtime and
+                                   what Lean compiles, the C and C++ runtimes); LLVMFuzzer*, main, fv_bytes_*, fv_oracle_init, fv_classify_build_marker
                                    (libFuzzer and the harness). The gate's stage spec_code reads the names from the
                                    compiled modules and also refuses each one that the linked libraries define.
   computed_field                   a field computed by the author's function under a type, with no `def` the
@@ -105,7 +105,7 @@ def lint(path, rel):
     return sorted(found)
 
 
-EXPORT_PREFIXES = ("lean_", "l_", "lp_", "initialize_", "_", "LLVMFuzzer", "fv_bytes_")
+EXPORT_PREFIXES = ("lean_", "l_", "lp_", "initialize_", "runtime_initialize_", "meta_initialize_", "_", "LLVMFuzzer", "fv_bytes_")
 EXPORT_NAMES = ("main", "fv_oracle_init", "fv_classify_build_marker")
 
 

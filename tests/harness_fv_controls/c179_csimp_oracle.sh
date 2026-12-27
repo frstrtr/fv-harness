@@ -15,7 +15,7 @@
 #   same with (a)'s statement and `attribute [local csimp]`: CSIMP; (t) a module «X.Y» beside X/Y: refused by name;
 #   what else is compiled: (u) a definition by sorry: SORRY; (v) a computable definition over an axiom about its bound:
 #   AXIOM for both; (w) a partial and an opaque definition: PASS, each listed OPAQUE, Lean's own helpers not; C names:
-#   (x) an export that the host's libc defines, (y) one that starts with lean_, (z) fv_oracle_init and main: EXPORT-TAKEN,
+#   (x) an export that the host's libc defines, (y) one that starts with lean_ and one with meta_initialize_, (z) fv_oracle_init and main: EXPORT-TAKEN,
 #   and the lint alone refuses (y) and (z); (aa) a compiler that finds no libc: ERROR, never a shorter comparison;
 #   (ab) @[simp] on a listed inequality, from which Lean makes a constant that rests on it: PASS; (ac) a definition left
 #   open (definition_names): PASS; (ad) an exported function that rests on it: SORRY for the function alone; (ae) its name
@@ -84,7 +84,7 @@ model u 'def capOf (x : Nat) : Nat := by sorry'
 model v 'axiom small (x : Nat) : x % 10000 < 5'$'\n''def digit (x : Nat) : Fin 5 := ⟨x % 10000, small x⟩'
 model w 'partial def spin (n : Nat) : Nat := spin (n + 1)'$'\n\n''opaque secret : Nat'$'\n\n''def down (n : Nat) : Nat := if h : n = 0 then 0 else down (n / 2)'$'\n''termination_by n'
 v x; edit "$W/x/project/$O" end - '@[export memcpy] def cpy (a : UInt64) : UInt64 := a'
-v y; edit "$W/y/project/$O" end - '@[export lean_fv_c179] def own (a : UInt64) : UInt64 := a'
+v y; edit "$W/y/project/$O" end - '@[export lean_fv_c179] def own (a : UInt64) : UInt64 := a'$'\n''@[export meta_initialize_own] def own2 (a : UInt64) : UInt64 := a'
 v z; edit "$W/z/project/$O" end - '@[export fv_oracle_init] def ini (a : UInt64) : UInt64 := a'$'\n''def mn (a : UInt64) : UInt64 := a'$'\n''attribute [export main] mn'
 
 v ab; sed -i 's/^theorem \(transfer_source_le\)/@[simp] theorem \1/' "$W/ab/project/$CH/Challenge.lean"; grep -q '^@\[simp\] theorem transfer_source_le' "$W/ab/project/$CH/Challenge.lean" || err "(ab)"
@@ -169,13 +169,13 @@ want v FAIL '^SPEC-CODE FVSpec.Ledger AXIOM FV.small rests on \[FV.small\]$'; wa
 for n in spin secret; do want w PASS "^SPEC-CODE FVSpec.Ledger OPAQUE FV.$n\$"; done
 [ "$(grep -c ' OPAQUE ' "$W/w/run/stages/spec_code.log")" = 2 ] || why+="(w) more than the two OPAQUE lines; "
 want x FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN memcpy FV.cpy: a library that the fuzzer links defines it$'
-want y FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN lean_fv_c179 FV.own: names with lean_ '
+want y FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN lean_fv_c179 FV.own: names with lean_ '; want y FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN meta_initialize_own FV.own2: names with meta_initialize_ '
 want z FAIL "^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN fv_oracle_init FV.ini: a name of libFuzzer's or the harness's own\$"
 want z FAIL '^SPEC-CODE FVSpec.Oracle EXPORT-TAKEN main FV.mn: '
 [ "$(st m nolibc)" = ERROR ] && grep -rqs '^SPEC-CODE-LINKED clang++ finds no libc.so.6 on this host$' "$W/m/nolibc" || why+="(aa) no libc: $(st m nolibc), expected ERROR with its line; "
 want m PASS '^SPEC-CODE-EXPORTS 3 exported, compared with [0-9]{6,} names '
 lint() { python3 -I -B "$ROOT/scripts/spec_lint.py" "$W/$1/project"; }
-[ "$(lint y | grep -cE "^SPEC-LINT $O:[0-9]+: export lean_fv_c179: ")" = 1 ] && [ "$(lint z | grep -cE "^SPEC-LINT $O:[0-9]+: export (fv_oracle_init|main): ")" = 2 ] \
+[ "$(lint y | grep -cE "^SPEC-LINT $O:[0-9]+: export (lean_fv_c179|meta_initialize_own): ")" = 2 ] && [ "$(lint z | grep -cE "^SPEC-LINT $O:[0-9]+: export (fv_oracle_init|main): ")" = 2 ] \
   && lint m > /dev/null || why+="(y), (z) the lint: [$(lint y; lint z)]; "
 want ab PASS '^SPEC-CODE-DONE '; want ac PASS '^SPEC-CODE-DONE '; want ad FAIL '^SPEC-CODE FVSpec.Oracle SORRY FV.big$'
 [ "$(grep -c ' SORRY ' "$W/ad/run/stages/spec_code.log")" = 1 ] || why+="(ad) not one SORRY line; "

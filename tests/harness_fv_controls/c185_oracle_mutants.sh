@@ -26,11 +26,12 @@
 #   (p) a fault of the implementation that the first campaign did not meet (this control plants it after that campaign): a line of its own
 #       says that the project differs, exit 33; in (l) the input that was found shows nothing without the change;
 #   (q) a change that leaves the compiled code as it is: NOT IN THE ORACLE (asked of the command with campaigns that this control makes up);
+#   (s) a change that was noticed and left no input (campaigns made up, too): a line says that there was nothing to try again; exit 30;
 #   (o) no place for the report, a full or a closed standard output: exit 33, never 1, the gate's FAIL.
 # Red, one line of oracle_mutants.py broken at a time: any FAIL counted as SEEN (e); an ERROR passed over (f); the unchanged campaign not
 # asked (g); the change not put into the model (a); every mutant run (a); a reader of the exports that does not say what it cannot
 # follow (h); the module not compared with the generator (i); the child left running (j); the count of a failed batch taken from the driver (l); a name that is not there passed over (m); any end on an input
-# STOPPED (n); Python's own exit (o); the found inputs not tried again (p); the same code passed over (q); the line of (b) left out.
+# STOPPED (n); Python's own exit (o); the found inputs not tried again (p); the same code passed over (q); nothing said about a campaign without an input (s); the line of (b) left out.
 # Prints one line "c185_oracle_mutants OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -158,9 +159,11 @@ def planted(self, name, text, **k):
     return r
 def made_up(self, name, text, **k):
     (self.top / name / "run").mkdir(parents=True)
-    return o.NOT_SEEN, {"exit": 0, "detail": "no mismatch", "seed": 1, "inputs": 1, "seconds": 0, "code": "same", "records": name}
-o.Runs.campaign = made_up if impl == "-" else planted
-if impl == "-":
+    seen = impl == "-seen" and not name.startswith("unchanged")
+    return o.SEEN if seen else o.NOT_SEEN, {"exit": int(seen), "detail": "oracle/implementation mismatch" if seen else "no mismatch", "seed": 1, "inputs": 1, "seconds": 0,
+                                            "code": name if seen else "same", "records": name}
+o.Runs.campaign = made_up if impl in ("-", "-seen") else planted
+if impl in ("-", "-seen"):
     o.Runs.reached = lambda self, run: ({"FV.feeOf"}, None)
 sys.argv = ["oracle_mutants.py", *sys.argv[3:]]
 sys.exit(o.main())
@@ -171,6 +174,9 @@ has p '^SEEN +transfer_mut1 ' '^A FINDING ABOUT THE PROJECT: .*oracle/implementa
 python3 -I -B "$W/pq.py" "$ROOT/scripts" - --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 1 --out "$W/q" --only feeOf_mut1 > "$W/q.txt" 2>&1; rc=$?
 [ $rc = 31 ] || why+="(q) exit $rc, want 31: $(tail -2 "$W/q.txt" | tr '\n' ' ' | cut -c1-300); "
 has q '^NOT IN THE ORACLE +feeOf_mut1 ' "compiled code is the same"
+mkdir "$W/s"; python3 -I -B "$W/pq.py" "$ROOT/scripts" -seen --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 1 --out "$W/s" --only feeOf_mut1 > "$W/s.txt" 2>&1; rc=$?
+[ $rc = 30 ] || why+="(s) exit $rc, want 30: $(tail -2 "$W/s.txt" | tr '\n' ' ' | cut -c1-300); "
+has s '^SEEN +feeOf_mut1 ' '^1 campaign\(s\) that ended on a change left no input to try again'; ! grep -q 'left no input' "$W/a.txt" "$W/l.txt" || why+="(s) said although an input was left; "
 
 O=("$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 1 --out "$W/o"); mkdir "$W/o"
 python3 -I -B "${O[@]}" --only none > /dev/full 2> "$W/o1.txt"; rc=$?; [ $rc = 33 ] && has o1 'no complete report: OSError' || why+="(o) a full standard output: exit $rc, want 33; "

@@ -272,12 +272,15 @@ class Runs:
     def again(self, results, model):
         """Every input that a changed campaign ended on, once more, without a change. One that differs then too was no answer to the
         change: the project itself has the fault, and the unchanged campaign had missed it. None: no such input."""
-        found = self.top / "found-inputs"
+        found, self.without = self.top / "found-inputs", 0
         for x in (x for m in results for x in m["campaigns"] if x["result"] in (SEEN, STOPPED) and not x["detail"].startswith(REPLAYS[0])):
+            self.without, left = self.without + 1, False
             for p in sorted((self.top / x["records"] / "run/artifacts").glob("*")):
                 if p.is_file() and not p.is_symlink() and "slow-unit-" not in p.name:
                     found.mkdir(exist_ok=True)
                     shutil.copyfile(p, found / hashlib.sha1(p.read_bytes()).hexdigest())
+                    left = True
+            self.without -= left
         return (len(list(found.iterdir())), *self.campaign("found-again", model, corpus=found, inputs=1)) if found.is_dir() else None
 
     def reached(self, run):
@@ -416,6 +419,8 @@ def main():
             say("For each NOT SEEN, in this order: does the binding compare what this rule changes? Can its input reader make a case where the rule "
                 "matters? Is the case rare (more --runs, --tries)? Or is the changed model the same on every input (mutation.equivalent)?")
         once_more = runs.again(results, model)
+        if runs.without:
+            say(f"{runs.without} campaign(s) that ended on a change left no input to try again without it (see their records).")
         if once_more:
             count, res, again = once_more
             if res in (SEEN, STOPPED):

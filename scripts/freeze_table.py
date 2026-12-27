@@ -11,10 +11,12 @@ fuzz/run_fuzz.sh nearly every script names nearly every file.)
                                          exist yet) and its output in LOG; note what is opened in the new file TO. Exits as CMD
                                          does, or 125 if the notes are not complete
   record COMMIT TO...                    print the record from such notes, made on COMMIT; a later file replaces a script's
-                                         earlier run
+                                         earlier run, which then counts as the run before it. Do not make a record again from
+                                         notes that HEAD's record has already: each run would be its own run before, and what the real
+                                         one had opened would be lost
   merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own
   table [REV [TO...]]                    the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has. With
-                                         notes TO of runs that are in no record yet, oldest first, made on any commits: each
+                                         notes TO of runs that are in no record yet, for each script oldest first (else exit 2), made on any commits: each
                                          stands in place of its script's run in the record, and one that was not OK asks for
                                          another. So before a suite: the last lines name the scripts that changed themselves
                                          and have no whole run since, or whose last run was not OK
@@ -339,7 +341,7 @@ def watch(to, top, out, log, cmd):
     with open("DEPLOYED_COMMIT") as f:
         commit = f.read().strip()
     with open(to, "x") as f:
-        json.dump({"commit": commit, "exit": p.returncode, "bad": n.bad, "watches": len(n.wd), "units": n.units}, f, indent=1)
+        json.dump({"commit": commit, "time": time.time(), "exit": p.returncode, "bad": n.bad, "watches": len(n.wd), "units": n.units}, f, indent=1)
     try:   # after the notes: a tree that cannot be removed does not cost the run
         for x in [ask, *(os.path.join(d, x) for d, dirs, _ in os.walk(ask) for x in dirs)]:
             if not os.path.islink(x):
@@ -433,12 +435,26 @@ def noted(p, full, old):
         yield s, None if wrong else (full, list(u["ids"]), reads, old[s][2] - reads if s in old else set()), f"on {full[:7]}: {', '.join(wrong)}"
 
 
+def in_order(notes):
+    """Refuses notes of two runs of one script of which the later one stands first: it would lose its place to the older one."""
+    last = {}
+    for p in notes:
+        with open(p) as f:
+            d = json.load(f)
+        for s in d["units"]:
+            if "time" in d and s in last and d["time"] < last[s][0]:   # notes of v0.4.6 have no time
+                raise Failed(f"{p}: its run of {s} ended before that of {last[s][1]}; give the notes of a script oldest first")
+            if "time" in d:
+                last[s] = (d["time"], p)
+
+
 def record(commit, notes):
     full, runs, old = commit_of(commit), {}, {}
     if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
         old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
+    in_order(notes)
     for p in notes:
-        for s, run, why in noted(p, full, old):
+        for s, run, why in noted(p, full, {**old, **runs}):   # two runs of one script: the first is then the run before
             if run:
                 runs[s] = run
             else:
@@ -486,6 +502,7 @@ def reasons(run, diff, then, now):
 def table(rev, notes=()):
     head = commit_of(rev)
     runs, failed = parse(git("show", f"{head}:{RECORD}"), RECORD), {}
+    in_order(notes)
     for p in notes:
         for s, run, w in noted(p, None, runs):
             failed.pop(s, None)

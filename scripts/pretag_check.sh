@@ -5,7 +5,7 @@
 #   2. scripts/evidence_guard.py passes every evidence directory (tests/*/evidence): nothing from a pre-sign
 #      rehearsal is published as evidence. An evidence directory in which the guard checked no file (empty, or links
 #      only) is exit 2: nothing was checked;
-#   3. scripts/freeze_table.py table: no control script opened, in its last whole run, a file that has changed since. No
+#   3. scripts/freeze_table.py table: no control script opened, in one of its last two whole runs, a file that has changed since. No
 #      record of the runs, or a commit of it that this checkout does not have, is exit 2.
 #   4. fuzz/VENDORED.sha256 has the lines of this release (the first "Changes in vX.Y.Z" of CHANGELOG.md): one for every file that a
 #      project may vendor, with the file's hash now, and no other, so that a copy's header may cite the release.

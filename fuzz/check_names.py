@@ -67,7 +67,8 @@ from check_expansion import Failed, depfile_files, inside, language_x, link_path
 from check_fuzz_only import c_code, rust_code   # noqa: E402
 
 NOT_STARTED = "not started: the oracle's module "
-LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|initialize_|_)")
+# A file that begins with `module` gets runtime_initialize_ and meta_initialize_ beside initialize_, which calls both.
+LEANS_OWN = re.compile(r"(?:l_|lp_|lean_|(?:runtime_|meta_)?initialize_|_)")
 # Long options of the linkers; GNU ld takes one dash or two, and any abbreviation that is not ambiguous.
 REFUSED = {"wrap": "renames a symbol", "defsym": "defines a symbol", "allow-multiple-definition": "lets two definitions pass",
            "script": "a linker script can define symbols", "default-script": "a linker script can define symbols",
@@ -488,19 +489,22 @@ def members(archive):
 
 
 def module_names(archives):
-    """{C name of a module's initializer without its package: the module's name}, from the C files that the build of the spec wrote."""
+    """{C name of a module's initializer: the modules that define it}, read where Lean wrote it: in the C files of the spec's build."""
     out = {}
     for ir in {os.path.join(os.path.dirname(os.path.dirname(os.path.realpath(a))), "ir") for a in archives}:
         for d, _, fs in os.walk(ir):
             for f in fs:
                 if f.endswith(".c"):
-                    m = os.path.relpath(os.path.join(d, f[:-2]), ir).replace(os.sep, ".")
-                    out[m.replace("_", "__").replace(".", "_")] = m
+                    with open(os.path.join(d, f), encoding="utf-8", errors="replace") as c:
+                        m = re.search(r"^(?:LEAN_EXPORT )?lean_object\* (initialize_\w+)\([^)]*\) *\{", c.read(), re.M | re.A)
+                    if m:
+                        out.setdefault(m.group(1), set()).add(os.path.relpath(os.path.join(d, f[:-2]), ir).replace(os.sep, "."))
     return out
 
 
 def starters(archives):
-    """{export: (C name of the initializer of the module in which it stands, that module's name)}."""
+    """{export: (C name of the initializer of the module in which it stands, that module's name)}. An export of two modules is
+    refused: the linker would take one of them, and nothing here can know which one the project means."""
     out, mods = {}, module_names(archives)
     for a in archives:
         for member, defines, _ in members(a):
@@ -510,9 +514,13 @@ def starters(archives):
             init = [n for n in defines if n.startswith("initialize_")]
             if len(init) != 1:
                 raise Failed(f"{os.path.basename(a)}({member}), which has the export {mine[0]}, has {len(init)} module initializers, not one")
-            named_ = [m for c, m in mods.items() if init[0].endswith("_" + c)]
+            of = sorted(mods.get(init[0], ()))
+            if len(of) != 1:
+                raise Failed(f"{os.path.basename(a)}({member}), which has the export {mine[0]}: " + (f"the modules {' and '.join(of)} have one C name, {init[0]}" if of
+                             else f"no C file of the spec's build defines its initializer {init[0]}"))
             for n in mine:
-                out.setdefault(n, (init[0], max(named_, key=len) if named_ else init[0]))
+                if out.setdefault(n, (init[0], of[0]))[0] != init[0]:
+                    raise Failed(f"two modules of the project export {n}: {out[n][1]} and {of[0]}. Give each export of the project a C name of its own")
     if not out:
         raise Failed("the oracle's archives export no function")
     return out
@@ -619,8 +627,9 @@ def compare(a):
                 found.append(f"{n}, an exported name of the oracle, is defined in what {u.source} compiles (it or a header it includes)")
         callers_, used, objects = callers(a, us, want); unused = sorted(want - used)
         if a.starts:   # C, C++ and Go; the other lanes load the harness's own library, which starts every module that has an export
+            linked = [x for x in a.oracle_archive if not a.link_deps or os.path.realpath(x) in files]   # another lean_lib may export the same names
             found = [f"{NOT_STARTED}{m} is not started, and the binding calls its {n}: constants of that module would stay 0, and nothing would say so. "
-                     f"Name {m} under INIT_MODULES in the fuzz directory's CMakeLists.txt" for m, n in not_started(a.oracle_archive, used, starts).items()] + found
+                     f"Name {m} under INIT_MODULES in the fuzz directory's CMakeLists.txt" for m, n in not_started(linked, used, starts).items()] + found
     no_backslash(d for d in (*a.binding, a.impl, a.build) if d)   # after the lists are read
     if a.trace:
         with open(a.trace, encoding="utf-8", errors="surrogateescape") as f:

@@ -31,10 +31,12 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - `INIT_MODULES` in the project's `CMakeLists.txt` could name a module of the spec that is not the oracle's, and nothing said so. If
   the oracle's own module has a constant that Lean computes when the module starts, that constant was 0: a right implementation
   could FAIL and a wrong one PASS. All shipped examples name the right module. Now the languages that load the oracle get a
-  library that the harness links itself, without any name from the project, and in C, C++ and Go a module that the binding needs
+  library that the harness links itself, with no module name from the project, and in C, C++ and Go a module that the binding needs
   and that is not started is ERROR with its name (`docs/LANGUAGES.md`, "Which modules the oracle starts"; control c186).
 - Go: a C library of the project that defines a function of the Go code, read by the linker first, would have been tested in
   its place. It is ERROR (control c186 (i)).
+- `@[export]` of a name that begins with `runtime_initialize_` or `meta_initialize_` is refused, as one with `initialize_` was: Lean
+  writes such names itself for a file that begins with `module` (control c179 (y)).
 
 ### New
 
@@ -48,6 +50,8 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - An export that takes a `ByteArray` and gives one needs no `BYTES` in the project's `CMakeLists.txt`: the harness finds it by its
   type. C code that the project adds to the oracle's library is refused: it belongs to the binding or the implementation.
+- The comment at the head of `fv_oracle_bytes.py` still asks for `BYTES`; it is no longer needed. The file stays as it is in this release,
+  so that vendored copies stay valid.
 - The spec lint and the solution lint refuse `unif_hint`, `binder_predicate`, `include_str` and the `simproc` commands. With
   `by_elab`, which both refused before, they get one reason: each changes how later text is read or proved, or reads a file, and
   the statement does not show it. The list is not complete (control c170).
@@ -62,7 +66,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - `scripts/freeze_table.py` tells a copy of the harness from a reading, so that a change no longer asks for every control script
   that only copies the tree (`tests/harness_fv_controls/lib_copy.sh`, control c181).
 - The freeze table asks for what the last two whole runs of a control script opened, not the last one alone: a script that
-  interrupts a run opens files by time. `table REV TO...` also takes the notes of runs that are in no record yet, and names the
+  interrupts a run opens files by time. Notes of one script that are given in the wrong order are refused. `table REV TO...` also takes the notes of runs that are in no record yet, and names the
   scripts that changed themselves without a run since (control c181).
 - The state machine rehearsal refuses to start while another one runs on the same tasks and port, and names it.
 - c104 (JavaScript Numbers) wanted a mismatch, but 2^64 - 1 rounds to 2^64, which is reported as `domain:`; which of the two a
@@ -70,6 +74,20 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   input. c39 asked only which worker had failed, and now asks for the mismatch too.
 - Three controls gave a helper one fixed second to be ready. They now wait until it is (c126, c145, the state machine
   rehearsal).
+
+### Upgrading from v0.4.6
+
+- No vendored file has changed; a header that names v0.4.6 stays valid. The nine example specs and their signatures are the same.
+- Run an earlier campaign again if the project's `INIT_MODULES` does not name the module in which the exports stand, or one that
+  imports it, and that module has a constant which Lean computes when it starts.
+- Refused now in the languages that load the oracle as a library (Python, Rust, EVM, TRON-TVM, TON-TVM, Java/Kotlin, JavaScript), and
+  what to do:
+  - two modules of the project that export one C name, also in two `lean_lib` of which the target uses one: give each export a C
+    name of its own. In C, C++ and Go only the `lean_lib` that the target links are asked;
+  - two `lean_lib` that define one Lean name: put each into a namespace of its own;
+  - C code that the project adds to the oracle's library: move it into the binding or the implementation;
+  - a name under `BYTES` that is no export from a `ByteArray` to a `ByteArray`: take it out.
+- Refused now in Go: a target that the harness cannot link itself, and a C library that defines a function of the Go code.
 
 ## Changes in v0.4.6
 

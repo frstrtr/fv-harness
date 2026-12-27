@@ -13,7 +13,7 @@ fails=0
 # One rehearsal at a time on an FV_ROOT: the tasks, the working copy and the mock's port have fixed names. The lock ends with this process
 # and what it has started.
 mkdir -p "$TASKS"; exec 9<> "$TASKS/.rehearsal.lock"
-flock -n 9 || { echo "WRONG another rehearsal is running (pid $(cat "$TASKS/.rehearsal.lock")) on the same tasks, working copy and port 8099: nothing was changed; start this one when it has ended"; exit 1; }
+flock -n 9 || { echo "WRONG another rehearsal, or something that it started, is running (pid $(cat "$TASKS/.rehearsal.lock")) on the same tasks, working copy and port 8099: nothing was changed; start this one when it has ended"; exit 1; }
 echo "$$" > "$TASKS/.rehearsal.lock"
 # A run identifier first, so a reader can tell one run's log from another's.
 echo "RUN $(date +%Y%m%dT%H%M%S)-$$ harness $(python3 -I "$ROOT/scripts/formal_task.py" harness | jq -c '{commit, dirty, changed, unlisted, extra}')"

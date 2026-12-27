@@ -776,9 +776,10 @@ oracle_library() {
   oracle_so_kept; oracle_unchanged
   rm -rf -- "${d:?}" && mkdir -- "$d" "$d/tmp" || verdict 3 ERROR "cannot make $d anew"
   so="$d/lib${target}_oracle.so"; oracle_archive_args
-  capped_off python3 -I -B "$HERE/oracle_shared.py" reader "${OARGS[@]}" > "$d/Exports.lean" 2>> "$LOG" \
-    && capped_off env LEAN_SYSROOT="$LEAN_TC" LEAN_PATH="$RUN/oracle_project/.lake/build/lib/lean" "$LEAN_TC/bin/lean" --run "$d/Exports.lean" > "$d/types.txt" 2>> "$LOG" \
-    || verdict 3 ERROR "the exports of the oracle and their types cannot be read (see $LOG)"
+  { capped_off python3 -I -B "$HERE/oracle_shared.py" reader "${OARGS[@]}" > "$d/Exports.lean" \
+    && capped_off env LEAN_SYSROOT="$LEAN_TC" LEAN_PATH="$RUN/oracle_project/.lake/build/lib/lean" "$LEAN_TC/bin/lean" --run "$d/Exports.lean" > "$d/types.txt"; } 2> "$d/reader.txt"; rc=$?
+  cat -- "$d/reader.txt" >> "$LOG"
+  [ $rc -eq 0 ] || verdict 3 ERROR "the exports of the oracle and their types cannot be read: $(python3 -I -B "$HERE/oracle_shared.py" why --types "$d/reader.txt" | brief 600) (see $LOG)"
   v=$(FV_JAIL_RO="$FV_JAIL_RO:$RUN" FV_JAIL_RW="$d" TMPDIR="$d/tmp" capped_off python3 -I -B "$HERE/oracle_shared.py" link "${OARGS[@]}" \
       --types "$d/types.txt" --lean "$LEAN_TC" --project-library "$f" --work "$d" --out "$so" 2>> "$LOG"); rc=$?
   [ $rc -ne 1 ] || verdict 3 ERROR "the oracle's library that the project's CMakeLists.txt describes has more than the spec exports: $(head -2 <<< "$v" | tr '\n' ';' | brief 600)"

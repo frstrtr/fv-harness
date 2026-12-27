@@ -8,6 +8,7 @@ project: the exports are those of the archives, the modules that are started are
 export that takes a ByteArray and gives one gets its wrapper by its type in the compiled spec. Control c186.
 
   modules  --oracle-archive A...                     the modules in which the exports stand, one on a line
+  why      --types F                                 one line about a reader that did not end well, from what it wrote to F
   reader   --oracle-archive A...                     a Lean program that prints the type class of each export (run it with
                                                      LEAN_SYSROOT, and LEAN_PATH on the compiled spec; its output is --types below)
   link     --oracle-archive A... --types F --lean DIR --project-library SO --work DIR --out SO
@@ -79,6 +80,7 @@ int fv_bytes_%(n)s(const uint8_t* in, size_t n, uint8_t* out, size_t expect, siz
 }
 """
 
+ONE_LIBRARY = "The harness links every lean_lib of the project into one library: a definition may stand in one module only"
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -136,7 +138,9 @@ def link(a):
                        capture_output=True, text=True, errors="replace")
     sys.stderr.write(p.stdout + p.stderr)
     if p.returncode:
-        raise Failed("the oracle's library cannot be linked: " + ((p.stderr or p.stdout).strip().splitlines() or [f"exit {p.returncode}"])[0][:300])
+        said = (p.stderr or p.stdout).strip().splitlines() or [f"exit {p.returncode}"]
+        why = next((l for l in said if "multiple definition" in l or "undefined reference" in l), said[0])
+        raise Failed(f"the oracle's library cannot be linked: {why[-300:]}" + (f". {ONE_LIBRARY}" if "multiple definition" in why else ""))
     made, theirs = names(a.out), names(a.project_library)
     lost = [n for n in (*exports, "fv_oracle_init") if n not in made]
     if lost:
@@ -152,7 +156,7 @@ def link(a):
 
 def main():
     ap = argparse.ArgumentParser(description="the oracle's shared library, made by the harness", allow_abbrev=False)
-    ap.add_argument("mode", choices=["modules", "reader", "link", "start"])
+    ap.add_argument("mode", choices=["modules", "reader", "why", "link", "start"])
     ap.add_argument("--oracle-archive", action="append", default=[])
     for x in ("--types", "--lean", "--project-library", "--work", "--out"):
         ap.add_argument(x)
@@ -162,6 +166,11 @@ def main():
             print("\n".join(modules(a.oracle_archive))); return 0
         if a.mode == "reader":
             print(READER % ", ".join("Name.anonymous" + "".join(f' |>.str "{p}"' for p in m.split(".")) for m in modules(a.oracle_archive))); return 0
+        if a.mode == "why":
+            with open(a.types, encoding="utf-8", errors="replace") as f:
+                said = [l for l in f.read().splitlines() if l.strip()] or ["no output"]
+            why = next((l for l in said if "already contains" in l), said[-1])
+            print(why[:400] + (f". {ONE_LIBRARY}" if "already contains" in why else "")); return 0
         if a.mode == "start":
             sys.stdout.flush()
             if ctypes.CDLL(a.out).fv_oracle_init() != 0:

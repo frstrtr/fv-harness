@@ -16,7 +16,7 @@ contract's assembler source, runs before that build in a jail that can write onl
 and Go: the harness's link; Rust and EVM: cargo's) is read-only from then on, before the classify build, and its digest is
 checked before any input runs and at the verdict (fuzz.json `binary_sha256`); the other lanes' wrappers are read-only
 while the campaign runs. All of this is about files: once the fuzz binary is made, no later step of the project can change
-it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C, C++ and Go when the harness
+it, or the oracle's files, unseen. Where the build itself makes the binary (Rust and EVM, and C and C++ when the harness
 falls back to the build's own), that build's steps run around it and, like code linked into the process, can choose what
 it calls (see "Threat model of the coupling" below). Any language with a C FFI and a coverage-guided fuzzer can
 therefore be the side under test. The gate (AUDIT) is the same for every language. What changes
@@ -347,7 +347,9 @@ The split is the same as for C++ and Rust:
 **Wide values: the ByteArray oracle ABI.** For states that do not fit 64-bit fields (160-bit
 addresses, 256-bit words, mappings), the spec exports `@[export fv_x] def f (input : ByteArray) :
 ByteArray`. The harness makes the C wrapper `fv_bytes_fv_x` for every export of that type, by its type in the compiled spec: an
-abbreviation or a definition of `ByteArray` counts, and so does a subtype of it. Since v0.4.7 the fuzz CMakeLists need not list
+abbreviation or a definition of `ByteArray` counts, and so does a subtype of it. If the argument is a subtype, such as
+`{b : ByteArray // b.size = 32}`, the binding must give only inputs that meet its condition: nothing checks it, and compiled code may
+rely on it. Since v0.4.7 the fuzz CMakeLists need not list
 it (`lean_oracle_shared(<target>_oracle ORACLE … BYTES fv_x)`); a name there that is no such export is ERROR (control c186).
 The binding declares `ORACLE_BYTES = {"fv_x": <exact output length in bytes>}` and calls
 `lib.bytes_oracle.call("fv_x", data)`. Ownership is Lean's own convention for exports (Lean 4.36 allows
@@ -848,7 +850,7 @@ configure step when a configure dependency is newer than the build) is ERROR.
 Every file counts as read, and `fuzz_only.every_file_read` says why, if the harness cannot link the target (the link line is
 not one plain command, or the configured build has none, or it names `$ORIGIN`, which resolves from where the output lies,
 or it fails where the harness links it: a linker without `--dependency-file`, an option that writes beside the build, which
-is read-only then; the build's own binary then runs, and fuzz.json says so), or if
+is read-only then; the build's own binary then runs, and fuzz.json says so; for Go this is ERROR), or if
 its link took, from the run directory (all of it writable during the build), the corpus or the implementation, fuzz and
 build directories, an object, an archive member or any other file that no kept compile command made (for example an object
 that a custom command compiles, wherever it writes it), except the oracle's archive under the oracle project's `.lake`; or
@@ -955,17 +957,20 @@ refused there. If the binding does not use it, drop its `@[export]`; else give i
 passes 1, Lean's `()` (not 0, which can crash the oracle).
 
 **Which modules the oracle starts** (control c186). A Lean module computes some of its constants when it starts. If nothing starts
-it, they are 0, and nothing says so. The project's `CMakeLists.txt` names the modules to start (`INIT_MODULES`). Until v0.4.6 a name of
+it, they are 0, and nothing says so. The project's `CMakeLists.txt` names the modules to start (`INIT_MODULES`). Up to and including v0.4.6 a name of
 another module of the spec, such as the model's, went through: with a constant of that kind in the oracle's module, a right
 implementation could FAIL and a wrong one PASS.
 - **The languages that load the oracle as a library** no longer use that name. The harness links the library itself
   (`fuzz/oracle_shared.py`), asks its own archives for every export, and starts the modules in which the exports stand. The library
   is started once before the campaign, and a module that does not start is ERROR with its name. The library that the project's
   `CMakeLists.txt` describes is still built and compared: a function in it that is no export of the spec is ERROR, since C code of
-  the project belongs to the binding or the implementation.
+  the project belongs to the binding or the implementation. The library holds every `lean_lib` of the project, whichever one
+  `LEAN_LIB` names. So two modules that export one C name are ERROR, with both names: the linker would take one of them. Two
+  `lean_lib` that define one Lean name are ERROR too. Two contracts, or two versions of one, in one project need names of their own.
 - **C, C++ and Go** link the oracle into the fuzz target as the project configures it. There the check of C names asks whether
   `fv_oracle_init` starts the module of each export that the binding calls. If one is left out, the message names the
-  module to put under `INIT_MODULES`. A module whose exports the binding does not call is not asked for.
+  module to put under `INIT_MODULES`. A module whose exports the binding does not call is not asked for, nor is a `lean_lib` that
+  the target does not link.
 - **Go** has a check of the same kind for the implementation: the linker must take every C name that Go's archive defines from the archive
   that the harness built. A C library of the project that defines the function first is ERROR. So is a target that the harness cannot
   link itself, since that question then has no answer. Vendored modules, a `replace` by a directory (vendored), build tags, `net`

@@ -39,8 +39,8 @@ a recorded reason:
   files and the fuzz binary are read-only to every later step and locked
   by digest: checked after the build, before any input runs, and the binary
   again at the verdict (fuzz.json `oracle_build`, `binary_sha256`). When the harness cannot link the target (the link
-  line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign runs the build's own
-  binary, and every file counts as read (fuzz.json `link.relinked` false).
+  line is not one command, names `$ORIGIN`, or fails where the harness links it), the campaign of a C or C++ target runs the
+  build's own binary, and every file counts as read (fuzz.json `link.relinked` false); for Go it is ERROR.
 - **One C function on both sides (new since v0.4.4).** One function can serve the oracle's calls and the
   implementation's, and the campaign would compare it with itself: both define one C name; a header of the implementation redirects the binding's
   call; or the oracle supplies a function that the implementation's own link lacks. The harness looks for each of these
@@ -63,9 +63,8 @@ Limits (`CHANGELOG.md` and `docs/LANGUAGES.md` give the details):
   and compile another. Before you rely on a campaign of a project that you do not trust, read its build files: its CMake
   files and compile options, its `build.rs` and Cargo configuration, its Go and Node.js build settings.
 - Code of the implementation that is linked into the fuzz process or runs inside it is not defended against. Where the
-  build itself makes the fuzz binary (Rust and EVM, and C, C++ and Go when the harness falls back to the build's own),
-  or the oracle's shared object (every lane but C, C++ and Go), that build's steps run around it and are not defended
-  against either.
+  build itself makes the fuzz binary (Rust and EVM, and C and C++ when the harness falls back to the build's own),
+  that build's steps run around it and are not defended against either.
 - An object that a later build step overwrites after its kept compile command is not seen.
 - In Rust, which files the build read: the check of words judges the whole implementation directory. Point `--impl-dir`
   at the crate.
