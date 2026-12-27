@@ -1,0 +1,130 @@
+# v0.4.7: the WRONG line of the suite on 950b9bc, and the red steps of the controls that are new or changed. On the gate host,
+# 2026-12-26 and 27.
+# A red step takes a copy of the tree, breaks one mechanism or puts an older file back, and runs the control on it, whole if nothing
+# else is said. It counts when the control is WRONG in the named cases. These steps are not a part of the suite; every control named
+# here ran whole in it (summary.txt). They ran on the copies of the tree from which the commits between 15d4d55 (v0.4.6) and f1a0da6
+# were made. "right" is what the control wants, "copy" what the copy did.
+
+## c104_js_number: WRONG in the suite on 950b9bc
+# Not a red step: two findings were possible, and the control wanted one of them. README.md, "An earlier suite", gives the cause;
+# 5f14b37 corrects it. The line as that suite printed it:
+  c104_js_number         WRONG  exit=1 {"verdict":"FAIL","detail":"domain: at step 0 (pos = 18446744073709551616 (bigint) is outside [0, 2^64) or not a BigInt)"}
+  the control of 5f14b37, whole:                                          OK
+  the same, the right implementation in the place of the wrong one:       WRONG in (a), (b), (c): PASS in each
+  the same, the inputs of (a) and (b) changed for each other:             WRONG in (a), (b): each reports the other finding
+
+## c186_oracle_library (new)
+# fuzz/oracle_shared.py, fuzz/check_names.py or fuzz/run_fuzz.sh, one thing at a time:
+  the project's own library is loaded, as in v0.4.6 (a) (b):
+      right: PASS for the right implementation, FAIL for the wrong one      copy: FAIL and PASS
+  only the module that the project names is started (a) (b):
+      right: as above                         copy: FAIL and PASS
+  only the first, or only the last, of the oracle's modules is started (l) (m), two steps:
+      right: PASS                             copy: FAIL, a constant is 0
+  no question whether the module is started, in C++ (f):
+      right: ERROR that names the module      copy: FAIL of the right implementation
+  every export is asked for, called or not (h):
+      right: PASS                             copy: ERROR
+  every archive of the project is asked for a doubled name, and not only those that the target links (o) (s):
+      right: PASS in both                     copy: ERROR in both
+  the same only where the linker gives no list (s):
+      right: PASS                             copy: ERROR
+  without that list, an archive that the link line names inside a -Wl, option is not asked (t):
+      right: ERROR that names the module RiskMore, which nothing starts       copy: PASS [no mismatch], a whole campaign
+      # In 18cdec7 the case wrote the option as LINKER:, of which CMake makes -Xlinker PATH, and the red step was OK: the archive was a
+      # word of its own, which the copy finds too. f1a0da6 corrects the case, which now looks at the link line itself.
+  two modules that export one C name are not looked for (n):
+      right: ERROR that names both modules    copy: ERROR of the linker, which names no module
+  the reason of a failure is not said (n) (p):
+      right: ERROR with the reason            copy: ERROR that only points to the log
+  one function in two archives, the linker's finding is not looked for among its lines (j):
+      right: exit 2, the function named as defined twice, and what to change        copy: exit 2 with the linker's first line
+  the same, the message cut to its last 300 characters, as before 4c217eb (j):
+      right: as above                         copy: exit 2, of the linker's words only a path and "first defined" are left
+      # This one shows only in a long directory. The one link command of (j), in directories of 52, 82, 102, 122, 142 and 162
+      # characters: both forms right; of 202: the old one lost the words "multiple definition", the new one kept them. By the length of the
+      # line the old one fails from about 178 characters on. The exit is 2 in every case: what is lost is a part of the message. In
+      # 18cdec7 the red step was OK in a directory of about 100 characters and WRONG in one of 186; since f1a0da6 the case makes a
+      # long directory itself, and the red step is WRONG wherever it runs.
+  the start of a module that fails is not looked at (j):
+      right: exit 1 that names the module     copy: exit 0
+  the module is guessed from the name of its initializer (l):
+      right: PASS                             copy: ERROR for a name with a hyphen and a letter outside ASCII
+  two of the three initializers of a `module` file count as exports (q):
+      right: PASS                             copy: ERROR
+  ByteArray exports: a wrapper for none of them; for those alone whose type is written so; for abbreviations too, but not for
+  definitions or subtypes (b), (e) in the last two; three steps:
+      right: PASS                             copy: ERROR, no such wrapper
+  BYTES names an export of another type: a wrapper for every name (c):
+      right: ERROR                            copy: PASS
+  the exports of the project's library and of the harness's are not compared (c) (d):
+      right: ERROR                            copy: PASS in both
+  Rust: the project's own library is linked (r):
+      right: PASS                             copy: ERROR
+  Go: the linker's trace is not read for the function of the Go code (i):
+      right: ERROR                            copy: PASS, although the Go code was not tested
+  Go: the build's own binary is taken if the harness cannot link the target (k):
+      right: ERROR                            copy: PASS
+
+## c185_oracle_mutants (new)
+# One line of scripts/oracle_mutants.py broken at a time, WRONG in the cases in brackets:
+  a stopped program counts as seen (e); the exit says "all seen" although one was not (b)
+  an ERROR of a campaign is passed over (f)
+  an unchanged project that fails is passed over (g)
+  the changed rule is not put into the model, or every mutant is run (a), two steps
+  a definition that the reader of the exports cannot follow is not said (h)
+  the mutation module is not compared with its generator (i)
+  a mutant listed as equivalent is run; --out inside the project is taken (i2), two steps
+  a process of the campaign is left running (j)
+  the last line does not say how many of the mutants were asked for (c) (k)
+  the number of inputs is given without "at least" (l)
+  a find of the replay after the campaign is not named as one; the inputs made for the classes are counted with the campaign's (r), two steps
+  a name that the compiled spec does not have is passed over (m)
+  any end of a campaign on an input counts as STOPPED (n); a TVM executor over its time does too (n)
+  Python's own exit when the report has no place (o)
+  the inputs found are not tried again without the change (l) (p)
+  a change that leaves the compiled code as it is counts as one that reaches the oracle (q)
+  nothing is said about a change that was noticed and left no input (s)
+  the line "NO CHANGE OF THE MODEL WAS NOTICED" left out (b)
+
+## c181_freeze_table (t) to (ar)
+# One line of scripts/freeze_table.py or tests/harness_fv_controls/lib_copy.sh broken at a time:
+  the copy takes its files from the harness itself (t) (u)
+  no notes are set on a copy (u) (t2)
+  lib_copy.sh does not wait for the watcher (u) (t2)
+  a new directory in a copy is not noted (v)
+  the digest taken in a copy is held against the harness's own tree (t) (u)
+  joined events are not looked for (s)
+  a text counts for every script that opened it (z); for none (j2)
+  the watcher does not say that it cannot set its notes (aa)
+  the tree to copy from is not compared afterwards (ac); the copies are left behind (ac)
+  a directory that is not empty is taken (ab); lib_copy.sh does not look whose copy it stands in (ab)
+  a copy is left when the watcher could not set its notes (aa)
+  a directory that cannot be listed is passed over (ag)
+  what is moved out of a copy is not noted, the file or the directory (ad), two steps
+  the overflow of the kernel's queue is passed over (ah)
+  the notes are written after the copies are removed (ai)
+  the run before the last is not asked (aj)
+  the texts of both runs are taken together (ak)
+  a later run that was not OK is passed over (am)
+  the earlier of two runs in one call is forgotten (an)
+  the order of the notes is not asked (ao); one run given twice is taken (ao)
+  "merge" forgets the run in its first record (ap)
+  a later run that was not OK leaves the earlier one in the record (aq); "record" then ends with 0 (aq)
+  the first of three runs is forgotten (an) (ar); the exit stays 1 although the last run was OK (ar)
+
+## c170_lint_lexer (w3) to (w8)
+  v0.4.6's scripts/spec_lint.py and scripts/solution_lint.sh with these cases, the lints alone:
+      right: refused by both                  copy: both clean
+
+## c179_csimp_oracle (y)
+  scripts/spec_lint.py and the gate's stage: a name that begins with meta_initialize_ is not reserved:
+      right: EXPORT-TAKEN, and the lint refuses it      copy: neither
+
+## Red steps inside the suite
+# As in v0.4.6: c172 (e4) and c182 (b) say so in their files.
+
+# What has no red step here:
+#   c181 (w), (x) and (y) beyond the steps above; c186 (g), what must pass; c180 (ac)'s new honest forms and messages; the shortened
+#   path of c180 (ah) and c177 (ze), whose old form was WRONG for another reason; the waiting of c126, c145 and the state machine
+#   rehearsal, and its refusal to start beside another one; c39, which now asks for the mismatch as well.

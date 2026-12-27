@@ -1,5 +1,103 @@
 # Evidence: the control runs on the release code
 
+The v0.4.7 evidence is one full control suite run on f1a0da6, made in three parts at the same time, and the rehearsals
+of the same commit, which ran beside them. One suite came before it, on 950b9bc, with one WRONG whose cause was in the
+control ("An earlier suite", below); none of its lines counts here. Each file is kept as it was printed, except for the
+substitutions named below. Every run was on one gate host (Ubuntu), each part on a clean deployment of its own (`git
+archive` and its `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest,
+so each part's harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Each part
+had 2 cores of its own, named below. No rehearsal hook was set, and no lock was signed by a rehearsal key: every run
+used the nine locks as signed for v0.4.3, which this release does not change.
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from three parts: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 104 controls | f1a0da6 | 2026-12-27 14:01:10 to 20:31:48, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 54 and 28 controls | f1a0da6 | 2026-12-27 14:01:10 to 18:02:17, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | f1a0da6 | 2026-12-27 14:01:10 to 20:02:40, cores 2-3 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | f1a0da6's script | 2026-12-27, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | f1a0da6 | 2026-12-27 14:01:10 to 14:03:34, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | f1a0da6 | 14:03:34 to 15:28:47, cores 6-7 |
+| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that its last two whole runs opened | f1a0da6 | the same runs; c179 and c181 again on 929e4bf |
+| `red-v047.txt` | the WRONG line of the earlier suite; the red steps of the controls that are new or changed in v0.4.7 | named in the file | 2026-12-26 and 27 |
+
+**Result: 201 controls, each OK, none skipped**: 104 lines from (1), 82 from (2) and 15 from (3), each id once. The ids
+are v0.4.6's 199 and two new ones, c185_oracle_mutants and c186_oracle_library; none of v0.4.6's is gone. c114 found
+nothing new in the harness root or the caller's directory. The controls ran with `FV_REQUIRE_LANGS="rust python evm
+tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set, so no language control could SKIP.
+The state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every language reached CLOSED, with the
+closure naming its language and implementation, and every language but the TON-TVM wallets (which have no drift task)
+took its drift implementation to CPP_BUGFIX (18 OK).
+
+**An earlier suite**, on 950b9bc, 2026-12-27 03:15:47 to 09:30:57, run to its end: c104_js_number was WRONG, the other
+199 controls and both rehearsals were OK. The control plants an implementation that keeps a position in a JavaScript
+Number, and wanted a mismatch. Near 2^64 such a Number rounds to 2^64 itself, which is no value of the type, and the
+campaign then reports `domain:` instead. Both are true findings about the same fault, and which of the two came first
+was left to chance; in every earlier suite it was the mismatch. 5f14b37 gives the control an input for each of the two
+and wants both. Because of this each control that wants a certain finding was asked whether another true one can come
+first, and whether chance decides. One more changed for it: c39, which asked only which worker had failed, asks for the
+mismatch as well. Two new cases of c185 were mended for like reasons before they went into a suite.
+
+After that suite came the changes for which a second one was planned from the start, and what the reviews of them asked
+for: the harness links the oracle's library itself, with control c186 (93a3bcc and 50105f6 to f1a0da6);
+`oracle_mutants.py` tries each input that it found again without the change (b84f78b); `freeze_table.py` keeps the last
+two whole runs (ce69afb, 50105f6 to f1a0da6). No line is taken over from the first suite.
+
+**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
+`ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
+their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
+detail, in columns), at the places where those blocks stand in the script. The Go, Java/Kotlin and JavaScript controls
+are in (1). Each part and both rehearsals ran under `scripts/freeze_table.py watch`, which listens to which files are
+opened and gives the controls that copy the harness their copy (`lib_copy.sh`); `last-runs.txt` is made from its notes,
+and none of them reports a gap. Before the parts started, a short job on the same commit checked each of the nine locks
+with `scripts/spec_lock.sh check`: each a good signature by the pinned fixture-only key, and every trusted file matching
+its signed lock.
+
+**The verdict lines.** In (1), 79 of the 104 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (36 files); the other 25 are the controls that `run_controls.sh` runs
+itself and reports directly, the same as in v0.4.6. In (2) and (3) the lines are the scripts' own output.
+
+`classes-check.txt` (249 OK, 403 NO): 652 records. Of v0.4.6's 593, 592 are here again, each with the same answer and
+the same verdict; the one that is missing is c104's, which now has three campaigns in place of one. The 60 new records
+are those three, 38 of c185 and 19 of c186. c185's are OK but for two, in which a campaign ends with an ERROR on
+purpose; c186 leaves the classification out, since it asks only which modules are started and which library is linked.
+Beside the random parts of directory names, only these reasons differ from v0.4.6's: the count of executions before a
+time guard in c90 (a) and c108, and the number of classes, 34 to 36, in eight cases of c175, c177 and c180. What
+v0.4.3's description below says of the other NO lines holds here.
+
+**The commits.** Everything ran on f1a0da6. The release head differs from it in this directory and in five texts:
+`README.md`, `CHANGELOG.md`, `docs/LANGUAGES.md`, `docs/TON-TVM-REFERENCE.md` and `docs/USAGE.md` (a0f623c and 929e4bf).
+For this tree the freeze table named two scripts, c179 and c181, because their run before the last, v0.4.6's, had opened
+every text. Both ran again on 929e4bf, each OK, and `last-runs.txt` has these runs; their lines in `summary.txt` are the
+suite's. The evidence directory is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166
+were run on the evidence commit, and the freeze table asks for no script to run again.
+
+**How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
+deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
+the runner's own shell (`SigIgn 0000000000000004`), as bash does, which passes the default on to the commands it starts.
+
+**What is changed in the files.** In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT`, the number of
+sockets that c171 counts on the host under `/run` and `/var` as `<n>`, the id of the host's docker group (c171, c172) as
+`<gid>`, and the user id in the runtime directory of c141 as `<uid>`. In `classes-check.txt` and `red-v047.txt` too
+FV_ROOT is written so. `red-v047.txt` is a table made from the logs of the red steps, with notes. Nothing is changed in
+the two rehearsal logs and in `last-runs.txt`.
+
+## Controls added and changed in v0.4.7
+
+New: c185 (`scripts/oracle_mutants.py`: which changes of the model a campaign notices) and c186 (the harness links the
+oracle's library itself; a module that the binding needs and that is not started is an ERROR). Changed: c181, with cases
+(t) to (ar) on copies of the harness, on the last two whole runs of a script and on the order of its notes; c170 (w3) to
+(w8), the commands that change how later text is read or proved; c179 (y), the names of the other two initializers; c180
+(ac) and (ah) and c177 (ze), messages; c104 and c39, above; c126, c145 and the state machine rehearsal, which wait for a
+helper until it is ready and no longer one fixed second. The control scripts that copy the harness do it with
+`lib_copy.sh`. `red-v047.txt` gives the reds, and names the cases that have none.
+
+## The v0.4.6 run
+
+v0.4.6's `summary.txt`, `classes-check.txt`, `rehearsal.log`, `lang_rehearsal.log` and `last-runs.txt` are those of commit
+15d4d55 of this history. `red-v046.txt` is kept here as v0.4.6 left it. v0.4.6's description follows.
+
 The v0.4.6 evidence is one full control suite run on d5be27a, made in three parts at the same time, and the rehearsals of
 the same commit, which ran beside them. Three suites came before it, on baf03e1, 6c0e0b9 and 3d8684c. The first two had
 one WRONG each; the third had none, but the commit made from it had one in the hosted CI. Each time the fault was in a
