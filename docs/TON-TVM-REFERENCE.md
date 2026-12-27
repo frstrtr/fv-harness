@@ -76,8 +76,8 @@ under "Not covered". A corpus kept from earlier runs makes the search shorter, s
     - a +128 send when the balance is exactly its fee. The generator never leaves exactly that;
     - a +1 send that leaves up to 10^7 nanoton (GAS_MARGIN) too much. The model does not know the gas, so the generator
       keeps that distance from the boundary. This and the +128 place hold for v1 r3, v2 r2 and v4 r2 too: their bindings
-      make the sends in the same way, and none of the lists of sends that they can make shows either (12,874,248 for each,
-      modes and values that act alike counted once);
+      make the sends in the same way, and no list of up to four such sends shows either (12,874,248 lists, modes and
+      values that act alike counted once);
     - whether an internal message counts as accepted. No export carries it; the binding writes the value itself;
   - +64 on an external (it takes the compute phase's fees from the value): not modelled. The generators keep every
     send's fit the same whether or not gas is credited (`GAS64` per +64 send, control c110 (f)), and never aim a
