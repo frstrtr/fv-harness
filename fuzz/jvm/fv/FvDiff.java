@@ -17,6 +17,8 @@ import java.io.PrintStream;
  * status 88, which fuzz/run_fuzz.sh reports as ERROR, never as a finding of the implementation. Except an
  * OutOfMemoryError or a StackOverflowError during the steps: that can be the implementation's (a leak, or
  * implementation code the binding reached), so it is rethrown and stays Jazzer's finding, a FAIL.
+ * Where the binding's same says "equal", the driver looks itself (checkEqual): same may call an equals of the
+ * implementation that is loose. A difference is a SETUP ERROR (status 88).
  * Only implStep should call implementation code; the binding's own code inside implStep counts as the
  * implementation's (a FAIL).
  * Environment: FV_BINDING_CLASS, FV_ORACLE_SO, FV_ORACLE_JNI.
@@ -90,6 +92,53 @@ public final class FvDiff {
     Runtime.getRuntime().halt(MISMATCH_EXIT);
   }
 
+  /** Whether two values are equal, without any method of the project; null: not a type of the JDK that is known here. */
+  static Boolean plainEqual(Object a, Object b) {
+    if (a == b) return true;
+    if (a == null || b == null || a.getClass() != b.getClass()) return null;
+    if (a instanceof long[]) return java.util.Arrays.equals((long[]) a, (long[]) b);
+    if (a instanceof int[]) return java.util.Arrays.equals((int[]) a, (int[]) b);
+    if (a instanceof byte[]) return java.util.Arrays.equals((byte[]) a, (byte[]) b);
+    Class<?> c = a.getClass();
+    if (c == Long.class || c == Integer.class || c == Boolean.class || c == String.class || c == java.math.BigInteger.class) return a.equals(b);
+    if (c == Object[].class || c == java.util.ArrayList.class) {
+      Object[] x = c == Object[].class ? (Object[]) a : ((java.util.ArrayList<?>) a).toArray(), y = c == Object[].class ? (Object[]) b : ((java.util.ArrayList<?>) b).toArray();
+      if (x.length != y.length) return false;
+      Boolean r = true;
+      for (int i = 0; i < x.length; i++) {
+        Boolean e = plainEqual(x[i], y[i]);
+        if (Boolean.FALSE.equals(e)) return false;
+        if (e == null) r = null;
+      }
+      return r;
+    }
+    return null;
+  }
+
+  private static boolean said = false;
+
+  /** same said "equal": are the values? Plain values are compared here, others by the text of showState (without identity hashes). */
+  @SuppressWarnings("unchecked")
+  static void checkEqual(byte[] data, int step, Object before, Object op, Object want, Object got) {
+    Boolean eq = plainEqual(want, got);
+    if (Boolean.TRUE.equals(eq)) return;
+    String w = B.showState(want), g = B.showState(got);
+    if (eq == null && w.replaceAll("@[0-9a-f]+", "@").equals(g.replaceAll("@[0-9a-f]+", "@"))) {
+      if (!said) System.err.println("diff-oracle: NOTE compared by `same` and the text of showState: " + want.getClass().getName());
+      said = true;
+      return;
+    }
+    PrintStream e = System.err;
+    e.println("diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that are different: "
+        + "a type with a loose equals of its own, or a field that `same` leaves out (step " + step + ")");
+    e.println("  before " + B.showState(before));
+    e.println("  op     " + B.showOp(op));
+    e.println("  oracle " + w);
+    e.println("  impl   " + g);
+    e.flush();
+    Runtime.getRuntime().halt(ERROR_EXIT);
+  }
+
   /** A binding failure during the steps: ERROR, unless memory or stack ran out (rethrown: Jazzer's finding, a FAIL). */
   static void stepError(byte[] data, String phase, Throwable e) {
     if (e instanceof OutOfMemoryError || e instanceof StackOverflowError) throw (VirtualMachineError) e;
@@ -115,6 +164,7 @@ public final class FvDiff {
       boolean same = false;
       try { same = B.same(want, got); } catch (Throwable e) { stepError(data, "same (step " + i + ")", e); }
       if (!same) fail(data, i, s, op, want, got);
+      try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) { stepError(data, "showState (step " + i + ")", e); }
       s = want;
     }
   }

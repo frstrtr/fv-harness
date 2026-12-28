@@ -171,6 +171,18 @@ function fail(kind, data, step, before, op, want, got, extra) {
   hardExit(MISMATCH_EXIT);
 }
 
+// `same` said "equal": are the values? It may call an equality of the implementation that is loose. The values of u64Values are
+// BigInt (checked above for the implementation's), so === compares them; then the text of showState, for what is not in that list.
+function checkEqual(step, want, got) {
+  const x = B.u64Values(want), y = B.u64Values(got);
+  let d = x.length !== y.length ? "the length of u64Values" : null;
+  for (let i = 0; d === null && i < x.length; i++) if (x[i][0] !== y[i][0] || x[i][1] !== y[i][1]) d = String(x[i][0]);
+  if (d === null && B.showState(want) !== B.showState(got)) d = "what showState shows";
+  if (d !== null) {
+    setupError(`\`same\` must be bit-exact, and calls two states equal that differ in ${d.slice(0, 60)}: a loose equality of a type, or a field that \`same\` leaves out (step ${step}); oracle ${B.showState(want)}, impl ${B.showState(got)}`);
+  }
+}
+
 module.exports.fuzz = function (data) {
   const inp = new Input(data);
   const { s: s0, steps, saturate, repeated } = prefix(B, inp);
@@ -190,6 +202,7 @@ module.exports.fuzz = function (data) {
       }
     }
     if (!B.same(want, got)) fail("MISMATCH", data, i, s, op, want, got);
+    checkEqual(i, want, got);
     s = want;
   }
 };
