@@ -61,7 +61,7 @@ mkdir "$W/a"; b0="$(tree "$SPEC") $(tree "$CPP")"
 "$ROOT/scripts/oracle_mutants.py" --lean-project "$SPEC" --cmake-dir "$CPP/fuzz" --target diff_transfer --runs 20000 --corpus "$CPP/fuzz/corpus" --out "$W/a" > "$W/a.txt" 2>&1; rc=$?
 [ $rc = 30 ] || why+="(a) exit $rc, want 30: $(tail -2 "$W/a.txt" | tr '\n' ' ' | cut -c1-300); "
 has a '^DEVELOPMENT RUN — NOT COUNTABLE' '^SEEN +feeOf_mut1 ' '^SEEN +transfer_mut1 ' '^SEEN +transfer_mut2 ' '^SEEN +transfer_mut3 ' '^SEEN +transfer_mut4 ' '^SEEN +transfer_mut5 ' \
-  '^NOT IN THE ORACLE +Ledger.total_mut1 ' '^NOT IN THE ORACLE +Ledger.total_mut2 ' '^SEEN 6 of the 6 changes' '^ORACLE-MUTANTS ALL SEEN: '
+  '^NOT IN THE ORACLE +Ledger.total_mut1 ' '^NOT IN THE ORACLE +Ledger.total_mut2 ' '^SEEN 6 of the 6 changes' '^passed over +1 x \*, 1 x /, 2 x number: ' '^ORACLE-MUTANTS ALL SEEN: .*; the generator passes over 4 places of the model$'
 [ "$b0" = "$(tree "$SPEC") $(tree "$CPP")" ] || why+="(a) the fixture has changed; "
 for f in report.txt report.json; do python3 -I "$ROOT/scripts/evidence_guard.py" "$W"/a/oracle-mutants.*/$f > "$W/guard.txt" 2>&1; rc=$?
   { [ $rc = 1 ] && grep -q "^REFUSED .*/$f: " "$W/guard.txt"; } || why+="(a) evidence_guard.py on $f: exit $rc; "; done

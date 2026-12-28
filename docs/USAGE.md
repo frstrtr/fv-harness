@@ -422,13 +422,18 @@ The command then prints a line of its own: does the binding compare with the ora
 
 It costs a build and a campaign for each mutant: minutes for a C++ target, many hours for a TVM wallet (`--only` picks some,
 and the last line then says how many: `ALL SEEN OF THOSE ASKED FOR (3 of 29 mutants)`).
-It gives a report and no verdict, and changes nothing in the project. It cannot find a mistake that model and
+It gives a report and no verdict, and changes nothing in the project. The line `passed over` counts the places of the model
+that no mutant changes (`*`, `/`, most numbers): `ALL SEEN` does not speak about them. The command cannot find a mistake that model and
 implementation share, or a rule that the model does not have (control c185).
 
 ## 3. Lock and sign (`SPEC_LOCK`)
 
 Before the lock, `scripts/spec_check.sh --project DIR --out RUNS` runs the gate's spec stages on the draft: it shows
 which mutants survive and what the gate's spec stages would refuse. It gives no verdict.
+
+Read its line `SPEC-MUT-PASSED-OVER` too: `feeOf:*=1,/=1,number=2` says that this function holds a `*`, a `/` and two numbers
+that no mutant changes. If the function computes money or a limit, a theorem has to state its exact amount and its rounding:
+nothing else in this stage would notice a wrong one (control c187).
 
 Anyone can write the manifest. Only the specification owner signs it, on their own terminal, with
 a key that never reaches an agent host:

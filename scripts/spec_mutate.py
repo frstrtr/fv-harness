@@ -21,7 +21,9 @@ Mutation patterns, each applied at one site at a time, outside comments and stri
     plus-minus   " + " -> " - "   minus-plus " - " -> " + "   min-max   min -> max   max-min   max -> min
     one-zero     ":= 1" -> ":= 0" (a stored constant)        zero-one  ":= 0" -> ":= 1"
     neq-eq       ≠ -> =          false-true  = false -> = true   bfalse-btrue / btrue-bfalse  ", false," <-> ", true,"
-The definition's header (up to its first ":=") is never mutated. A mutant must still elaborate; the gate builds them.
+Everything else is passed over: `*`, `/`, `%`, `^`, the bit operators, every other number, a match's arms, an `if` on a flag.
+`--passed` counts these places for each function (the gate prints them as SPEC-MUT-PASSED-OVER). They are not in the module:
+the locked file would change. The definition's header (up to its first ":=") is never mutated. A mutant must still elaborate; the gate builds them.
 An `&&` or `||` that shares its expression with another `&&` or `||` (same bracket group, same depth, same
 separators) is not mutated: swapping it as text can change how the chain parses (`a && b && c` with its first `&&`
 swapped reads `a || (b && c)`). Such sites are listed in the header line `-- unmutated: ...` (for every model
@@ -272,6 +274,38 @@ def sites(body: str, hdr_end: int):
                 continue
             out.append((i, pid, old, new))
     out.sort()
+    return out
+
+
+# The places that no pattern changes, by kind, for --passed. A reading of the text: a kind that is not listed here (a call of a
+# library function, say) is not counted at all.
+PASSED = [("*", r"(?<![*<|/(])\*(?![*>)])"), ("/", r"(?<![/<|\\-])/(?![/\\-])"), ("%", r"%"), ("^", r"(?<!\^)\^(?!\^)"),
+          ("bits", r"&&&|\|\|\||\^\^\^|<<<|>>>"), ("number", r"(?<![\w.#])\d\w*(?!\w)"), ("zero-or-one", r"(?<![\w.#])[01](?![\w])")]
+
+
+def passed(body: str, hdr_end: int) -> dict:
+    """What `sites` leaves alone in this definition: {kind: count}, the kinds with none left out. "arm": the arms of its matches
+    and equations; "if": an `if` whose condition holds no site."""
+    code, arms = code_mask(body), pattern_mask(body, code_mask(body))
+    keep = list(UNMUTATED)
+    taken = {i + k for i, _, old, _ in sites(body, hdr_end) for k in range(len(old))} | {i for i, _ in UNMUTATED[len(keep):]}
+    UNMUTATED[:] = keep
+    out = {}
+    for kind, pat in PASSED:
+        n = sum(1 for m in re.finditer(pat, body) if m.start() >= hdr_end and code[m.start()] and not arms[m.start()] and m.start() not in taken
+                and not any(k in taken for k in range(m.start(), m.end())) and not (kind == "number" and m[0] in ("0", "1")))
+        if n:
+            out[kind] = n
+    n = sum(1 for i in range(len(body)) if arms[i] and not (i and arms[i - 1]))
+    if n:
+        out["arm"] = n
+    n = 0
+    for m in re.finditer(r"(?<![\w.])if(?![\w'])", body):
+        if m.start() >= hdr_end and code[m.start()]:
+            t = next((t.start() for t in re.finditer(r"(?<![\w.])then(?![\w'])", body[m.end():]) if code[m.end() + t.start()]), len(body))
+            n += not any(k in taken for k in range(m.end(), min(len(body), m.end() + t)))
+    if n:
+        out["if"] = n
     return out
 
 
@@ -575,7 +609,10 @@ def main() -> int:
     # checker compares them with the model module's definitions as Lean has them)
     # `spec_mutate.py --table PROJECT`: for every definition the generator reads (full name) and every kind, its number of
     # sites in the text, the unmutated ones included, as "<def>@<kind>@<n>" (the checker counts them in Lean too)
-    argv = [a for a in sys.argv[1:] if a not in ("--decls", "--defs", "--table")]
+    # `spec_mutate.py --passed PROJECT`: for every definition the generator reads (as in the coverage) with a place that no
+    # pattern changes, "<def>:<kind>=<n>,..." (PASSED, passed): what the mutants do not say anything about
+    argv = [a for a in sys.argv[1:] if a not in ("--decls", "--defs", "--table", "--passed")]
+    passed_only = "--passed" in sys.argv[1:]
     table_only = "--table" in sys.argv[1:]
     decls_only = "--decls" in sys.argv[1:]
     defs_only = "--defs" in sys.argv[1:]
@@ -615,6 +652,13 @@ def main() -> int:
         return 0
     if defs_only:
         sys.stdout.write("".join(d + "\n" for d in top_decls(src, pat=DEFDECL)))
+        return 0
+    if passed_only:
+        for g in allf:
+            bl = src[slice(*def_block(src, g))]
+            left = passed(bl, header_end(bl))
+            if left:
+                sys.stdout.write(f"{g}:{','.join(f'{k}={n}' for k, n in left.items())}\n")
         return 0
     if table_only:
         full = top_decls(src, pat=DEFDECL)

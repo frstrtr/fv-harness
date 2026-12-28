@@ -273,6 +273,10 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     # in the coverage and with the function's mutants of their kind (below).
     unm=$(sed -n 's/^-- unmutated: \(.*\) (would reparse: .*)$/\1/p' "$SM/header.txt")
     [ -z "$unm" ] || echo "SPEC-MUT-UNMUTATED $unm"   # printed only when there is one (a spec without keeps its lines)
+    # The places that no pattern changes (`*`, `/`, most numbers, ...), for every model function: no verdict rests on this
+    # line. It says what the mutants say nothing about.
+    over=$(python3 -I -B "$HERE/spec_mutate.py" --passed "$RUN/trusted") || { echo "SPEC-MUT-CONFIG the places the generator passes over could not be listed"; exit 4; }
+    echo "SPEC-MUT-PASSED-OVER $([ -n "$over" ] && paste -sd' ' <<< "$over" || echo none)"
     while IFS=: read -r f n; do
       [ -n "$f" ] || continue
       if grep -qxF "$f" <<< "$decl"; then
@@ -348,6 +352,9 @@ print(" ".join(out))
   ) > "$RUN/stages/spec_mutation.log" 2>&1
   rc=$?
   sed '/^import /,$d' "$SM/generated.lean" 2>/dev/null | sed -n 's/^-- mutant: \([^ ]*\) [^ ]*$/\1/p' > "$SM/expected.txt"
+  if [ $rc -eq 4 ] && grep -qE '^SPEC-MUT-CONFIG (declared function .* has no mutant \(no mutation site\)|the generator produced no mutant index)$' "$RUN/stages/spec_mutation.log"; then
+    echo "SPEC-MUT-HINT this check changes the model at one place at a time and asks that a theorem notices. It changes comparisons, && and ||, + and -, min and max, booleans and a stored 0 or 1; here it found none of these. The places it passes over are in the line SPEC-MUT-PASSED-OVER above. A spec whose model has nothing else cannot PASS this stage with these patterns" >> "$RUN/stages/spec_mutation.log"
+  fi
   if [ $rc -eq 4 ]; then stage_set spec_mutation FAIL
   elif [ $rc -ne 0 ] || ! grep -q '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log"; then stage_set spec_mutation ERROR
   elif ! names_match "$SM/expected.txt" "$RUN/stages/spec_mutation.log" SPEC-MUT; then
@@ -365,13 +372,17 @@ print(" ".join(out))
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
   ul=$(sed -n 's/^SPEC-MUT-UNMUTATED //p' "$RUN/stages/spec_mutation.log" | head -1)
+  ol=$(sed -n 's/^SPEC-MUT-PASSED-OVER //p' "$RUN/stages/spec_mutation.log" | head -1)
+  # passed_over: per model function, how many places of which kind no pattern changes.
   # unmutated_sites: the sites the generator did not mutate (an && or || whose swap would regroup its expression), so
   # a reader of the verdict sees which sites the spec's form exempted
   [ -z "$sc" ] || jq -nc --argjson k "$(echo "$sc" | awk '{print $2}')" --argjson e "$(echo "$sc" | awk '{print $3}')" \
-    --argjson t "$(echo "$sc" | awk '{print $4}')" --arg z "${zl:-}" --arg u "${ul:-}" \
+    --argjson t "$(echo "$sc" | awk '{print $4}')" --arg z "${zl:-}" --arg u "${ul:-}" --arg o "${ol:-}" \
     '{killed: $k, equivalent: $e, total: $t, substitution: "global",
       zero_mutant_functions: ($z | split(" ") | map(select(. != "" and . != "none"))),
-      unmutated_sites: ($u | split(" ") | map(select(. != "")) | map(capture("^(?<function>.+):(?<kind>[a-z0-9-]+)@(?<at>.+)$")))}' > "$RUN/spec_mutation.json"
+      unmutated_sites: ($u | split(" ") | map(select(. != "")) | map(capture("^(?<function>.+):(?<kind>[a-z0-9-]+)@(?<at>.+)$"))),
+      passed_over: ($o | split(" ") | map(select(. != "" and . != "none")) | map(capture("^(?<function>.+):(?<k>[^:]+)$")
+        | {function, places: (.k | split(",") | map(split("=") | {key: .[0], value: (.[1] | tonumber)}) | from_entries)}))}' > "$RUN/spec_mutation.json"
 else
   echo "SKIP: comparator.json has no spec_methods [\"mutation\"] with a mutation section (a lock before v0.4.0): statements not checked against model mutants" > "$RUN/stages/spec_mutation.log"
   stage_set spec_mutation SKIP

@@ -932,6 +932,9 @@ collect c185 "$OUT/c185.out" $rc185 c185_oracle_mutants
 # Control 186: the oracle's library takes no name from the project's CMakeLists.txt (c186_oracle_library.sh).
 "$ROOT/tests/harness_fv_controls/c186_oracle_library.sh" "$OUT/c186" > "$OUT/c186.out" 2>&1; rc186=$?
 collect c186 "$OUT/c186.out" $rc186 c186_oracle_library
+# Control 187: the gate says which places of a model its mutants never change (c187_passed_over.sh).
+"$ROOT/tests/harness_fv_controls/c187_passed_over.sh" "$OUT/c187" > "$OUT/c187.out" 2>&1; rc187=$?
+collect c187 "$OUT/c187.out" $rc187 c187_passed_over
 # Control 144: scripts/fetch_pinned.sh (A1's and CI's elan and Lean release tarballs) writes nothing unless the sha256
 # equals the pin (tests/harness_fv_controls/c144_fetch_pinned.sh, offline, file:// URLs).
 "$ROOT/tests/harness_fv_controls/c144_fetch_pinned.sh" "$OUT/c144" > "$OUT/c144.out" 2>&1; rc144=$?

@@ -4,6 +4,7 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
+| v0.4.8 | in work | |
 | v0.4.7 | this release (the signed tag carries its date) | |
 | v0.4.6 | 2026-12-27 | |
 | v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
@@ -24,6 +25,19 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## v0.4.8 (in work)
+
+### Changed
+
+- The gate says which places of a model its mutants never change. `*`, `/`, `%`, `^`, the bit operators, most numbers, match arms and an
+  `if` on a flag have no pattern, and until now nothing in the result said so: a line `SPEC-MUT-PASSED-OVER` in the stage's log, `passed_over`
+  in `spec_mutation.json` and the verdict, and a line for each such function in `closure.md`. `scripts/spec_check.sh` prints the line for a draft, and
+  `scripts/oracle_mutants.py` counts the places. No verdict changes, and no locked file: the mutants are the same, byte for byte.
+- A model in which the generator can change nothing was refused before, with the reason "no mutation site" or "no mutant index". A line
+  `SPEC-MUT-HINT` now says what the check changes, and what it found instead.
+
+Control c187.
 
 ## Changes in v0.4.7
 

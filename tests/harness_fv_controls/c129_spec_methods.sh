@@ -1550,7 +1550,7 @@ printf 'initialize IO.println "c130 SHADOW INITIALIZER RAN"\n' > "$W/ck/src/Time
 sbx --rw "$W/ck" --chdir "$W/ck/src" -- "$LEAN_TC/bin/lean" -o "$SHD/Std/Time.olean" Time.lean > "$W/ck/shadow-build.log" 2>&1
 if [ ! -s "$SHD/Std/Time.olean" ] || [ ! -f "$NXR/spec_mutation/args.json" ]; then r+="(x) the shadow module or (r)'s gate run is missing: $(head -2 "$W/ck/shadow-build.log" | tr '\n' ' ' | cut -c1-160); "
 else
-  x=$(ckrun plain "$NXR" "$NXL"); [ "$x" = 0 ] && cmp -s <(ckl plain | grep '^SPEC-MUT') <(lg nx spec_mutation | grep '^SPEC-MUT' | grep -v '^SPEC-MUT-ZERO') \
+  x=$(ckrun plain "$NXR" "$NXL"); [ "$x" = 0 ] && cmp -s <(ckl plain | grep '^SPEC-MUT') <(lg nx spec_mutation | grep '^SPEC-MUT' | grep -vE '^SPEC-MUT-(ZERO|PASSED-OVER) ') \
     || r+="(x) the checker alone on (r)'s run does not read the gate's lines: exit=$x [$(ckl plain | tail -2 | tr '\n' ' ' | cut -c1-160)]; "
   x=$(ckrun shadow "$NXR" "$SHD:$NXL"); [ "$x" = 4 ] && grep -qE "^SPEC-MUT-CONFIG [0-9]{3,} module\(s\) with a toolchain module's name read from outside the toolchain's library directory" <<< "$(ckl shadow)" \
     && ! grep -q 'SHADOW INITIALIZER RAN' <<< "$(ckl shadow)" && ! grep -q '^SPEC-MUT ' <<< "$(ckl shadow)" \

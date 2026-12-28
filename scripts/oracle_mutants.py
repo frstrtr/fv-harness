@@ -30,7 +30,8 @@ project, the fuzz directory, the implementation and the given corpus are only re
 stays in the run directory: it is not one for the project's corpus. At the end each is tried once more without a change: if one
 differs then too, the project has a fault that the first campaign missed; a line of its own says so, and the exit is 33. scripts/evidence_guard.py refuses the report.
 
-What it does not show: a mistake that the model and the implementation share; a rule that the model does not have; how well a
+What it does not show: a change that the generator has no pattern for (`*`, `/`, most numbers: the line "passed over" counts them);
+a mistake that the model and the implementation share; a rule that the model does not have; how well a
 rule is explored, since one input is enough for SEEN.
 
 Exit, never one of the gate's (0 PASS, 1 FAIL, 2 BLOCKED, 3 ERROR):
@@ -314,7 +315,7 @@ def main():
     ap.add_argument("--only")
     ap.add_argument("--cmake-arg", action="append", default=[])
     ap.error = lambda m: (_ for _ in ()).throw(Refused(m))
-    runs, out, results, base = None, None, [], None
+    runs, out, results, base, left = None, None, [], None, {}
 
     def say(text):
         print(text, flush=True)
@@ -332,7 +333,7 @@ def main():
         if out:
             (out / "report.json").write_text(json.dumps({"development": {"countable": False, "kind": "oracle mutants"}, "exit": code, "why": why,
                 "asked": {"mutants": len(todo), "of": listed, "all": len(todo) == listed},
-                "budget": {"runs": a.runs, "time": a.time, "tries": a.tries, "corpus": str(a.corpus) if a.corpus else None}, "lang": a.lang, "target": a.target,
+                "passed_over": left, "budget": {"runs": a.runs, "time": a.time, "tries": a.tries, "corpus": str(a.corpus) if a.corpus else None}, "lang": a.lang, "target": a.target,
                 "unchanged": base, "changes": results}, indent=1, ensure_ascii=False) + "\n")
             print(f"report {out}/report.txt")
         return code
@@ -367,6 +368,13 @@ def main():
         model = runs.model.read_text()
         say(f"{len(todo)} of {listed} mutants of {cfg['model_file']}; for each {a.tries} campaign(s) of {a.runs} inputs, target {a.target} ({a.lang}), "
             + (f"from a copy of {a.corpus}" if a.corpus else "from an empty corpus"))
+        for fn in spec_mutate.model_functions(model):
+            block = model[slice(*spec_mutate.def_block(model, fn))]
+            for kind, k in spec_mutate.passed(block, spec_mutate.header_end(block)).items():
+                left[kind] = left.get(kind, 0) + k
+        over = f"; the generator passes over {sum(left.values())} places of the model" if left else ""
+        if left:
+            say(f"passed over        {', '.join(f'{k} x {kind}' for kind, k in left.items())}: no pattern changes these places of the model, so no line below speaks about them")
         base = []
         for t in range(1, a.tries + 1):
             res, rec = runs.campaign(f"unchanged-{t}", model, keep=t == 1)
@@ -436,7 +444,7 @@ def main():
             return end(31, "no change reaches the oracle: this says nothing about the campaign")
         if n[NOT_SEEN] or n[STOPPED]:
             return end(31, f"not seen by the comparison: {' '.join(n[NOT_SEEN] + n[STOPPED])}")
-        return end(30, f"the comparison noticed each of the {ran} changes that reach the oracle")
+        return end(30, f"the comparison noticed each of the {ran} changes that reach the oracle{over}")
     except Refused as e:
         return end(32, line(e))
     except NoResult as e:
