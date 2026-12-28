@@ -13,10 +13,10 @@ fuzz/run_fuzz.sh nearly every script names nearly every file.)
   record COMMIT TO...                    print the record from such notes, made on COMMIT; a later file replaces a script's
                                          earlier run, which then counts as the run before it. Do not make a record again from
                                          notes that HEAD's record has already: each run would be its own run before, and what the real
-                                         one had opened would be lost. Exit 1 if the last run of a script was not OK: it is left out
-                                         ("merge" then keeps OLD's run of it: run the script again first)
+                                         one had opened would be lost. Exit 1 if the last run of a script was not OK: the record says so,
+                                         keeps the whole run before it, if there is one, and "table" asks for the script
   merge OLD NEW                          print the record OLD with the scripts of the record NEW in place of its own; a run in OLD
-                                         counts as the run before the one in NEW
+                                         counts as the run before the one in NEW, and a last run in NEW that was not OK stays one
   table [REV [TO...]]                    the table for REV (default HEAD): exit 0 if no script has to run again, 1 if one has. With
                                          notes TO of runs that are in no record yet, for each script oldest first (else exit 2; notes of
                                          v0.4.6 have no time and are taken as given), made on any commits: each
@@ -29,7 +29,8 @@ Exit 2: the question could not be answered (no git checkout, no record, a commit
 
 The record is tests/harness_fv_controls/evidence/last-runs.txt. "S NUMBER SCRIPT COMMIT IDS..." is a control script, the commit of
 its last whole run and the controls whose OK line it printed; "F FILE NUMBERS" a file and the scripts that opened it in that run,
-"P FILE NUMBERS" one and the scripts that opened it in the whole run before that alone. "table" asks for both: what a script opens
+"P FILE NUMBERS" one and the scripts that opened it in the whole run before that alone; "N SCRIPT COMMIT WHY" a script whose last
+run was not OK (its S line, if it has one, is an older run). "table" asks for both: what a script opens
 can depend on time (c155 interrupts a gate run), and a file too many costs a run, one too few a wrong "0 to run again". A name
 that ends in "/" is a directory whose list of files was read: a file that is added there or taken away counts as a change, and so
 does one in a new directory below it. "record" takes a run only if the script gave an OK line for each control that it had in the
@@ -372,8 +373,8 @@ def commit_of(rev):
     return git("rev-parse", "--verify", "--quiet", rev + "^{commit}").strip()
 
 
-def show(runs):
-    """runs: script -> (commit, ids, files, files that only the run before opened)."""
+def show(runs, failed):
+    """runs: script -> (commit, ids, files, files that only the run before opened); failed: script -> (commit, why)."""
     print("# The last whole run of each control script, and what it opened: scripts/freeze_table.py (its head says how to read this).")
     num, files = {}, {"F": {}, "P": {}}
     for k, s in enumerate(sorted(runs), 1):
@@ -390,11 +391,13 @@ def show(runs):
             else:
                 out.append([k, k])
         print(f"{x} {json.dumps(f) if re.search(r'[^!-~]', f) else f}", *(f"{a}-{b}" if a < b else a for a, b in out))
+    for s, (c, why) in sorted(failed.items()):
+        print("N", s, c, " ".join(why.split()))
     return 0
 
 
 def parse(text, what):
-    runs, byno = {}, {}
+    runs, byno, failed = {}, {}, {}
     for ln in text.splitlines():
         try:
             if ln.startswith("S "):
@@ -409,13 +412,18 @@ def parse(text, what):
                     a, _, b = k.partition("-")
                     for i in range(int(a), int(b or a) + 1):
                         byno[i]["FP".index(ln[0]) + 2].add(f)
+            elif ln.startswith("N "):
+                _, s, c, why = ln.split(None, 3)
+                if not re.fullmatch(r"[0-9a-f]{40}", c) or s in failed:
+                    raise ValueError
+                failed[s] = (c, why)
             elif ln and not ln.startswith("#"):
                 raise ValueError
         except (ValueError, KeyError, IndexError):
             raise Failed(f"{what}: this line cannot be read: {ln[:100]}") from None
-    if not runs or not all(r[2] for r in runs.values()):
+    if not (runs or failed) or not all(r[2] for r in runs.values()):
         raise Failed(f"{what} names no control script, or one without a file")
-    return runs
+    return runs, failed
 
 
 def noted(p, full, old):
@@ -437,7 +445,7 @@ def noted(p, full, old):
         if not wrong and not (u["ids"] or s.endswith("rehearsal.sh") and d["exit"] == 0):
             wrong = ["no verdict line"]
         reads = set(u["reads"])
-        yield s, None if wrong else (full, list(u["ids"]), reads, old[s][2] - reads if s in old else set()), f"on {full[:7]}: {', '.join(wrong)}"
+        yield s, None if wrong else (full, list(u["ids"]), reads, old[s][2] - reads if s in old else set()), (full, ", ".join(wrong))
 
 
 def in_order(notes):
@@ -455,20 +463,21 @@ def in_order(notes):
 
 
 def record(commit, notes):
-    full, runs, old, bad = commit_of(commit), {}, {}, set()
+    full, runs, old, failed = commit_of(commit), {}, {}, {}
     if subprocess.run(["git", "cat-file", "-e", f"HEAD:{RECORD}"], capture_output=True).returncode == 0:
-        old = parse(git("show", f"HEAD:{RECORD}"), RECORD)
+        old = parse(git("show", f"HEAD:{RECORD}"), RECORD)[0]
     in_order(notes)
     for p in notes:
         for s, run, why in noted(p, full, old):
             if run:
                 runs[s] = old[s] = run   # of two runs of one script the first is the run before
-                bad.discard(s)
+                failed.pop(s, None)
             else:
-                print(f"freeze_table: {s} in {p} is no whole run {why}", file=sys.stderr)
-                runs.pop(s, None)   # nor does an earlier one count: the table asks for the script
-                bad.add(s)
-    return show(runs) or int(bool(bad))
+                print(f"freeze_table: {s} in {p} is no whole run on {why[0][:7]}: {why[1]}", file=sys.stderr)
+                failed[s] = why   # the table asks for the script; the whole run before it stays, for the next one to be held against
+                if s in old:
+                    runs[s] = old[s]
+    return show(runs, failed) or int(bool(failed))
 
 
 def tree(rev):
@@ -510,7 +519,7 @@ def reasons(run, diff, then, now):
 
 def table(rev, notes=()):
     head = commit_of(rev)
-    runs, failed = parse(git("show", f"{head}:{RECORD}"), RECORD), {}
+    runs, failed = parse(git("show", f"{head}:{RECORD}"), RECORD)
     in_order(notes)
     for p in notes:
         for s, run, w in noted(p, None, runs):
@@ -522,9 +531,11 @@ def table(rev, notes=()):
     names = git("ls-tree", "-r", "--name-only", head, "--", CDIR).split("\n")
     scripts = {n[len(CDIR):] for n in names if re.fullmatch(re.escape(CDIR) + r"(c\d+|run_|multihost)\w*\.sh", n)}
     scripts -= {p for p, s in PART_OF.items() if s in runs and CDIR + p in runs[s][2] | runs[s][3]}
+    there = {os.path.basename(n) for n in git("ls-tree", "-r", "--name-only", head, "--", "tests").split("\n")}
+    failed = {s: w for s, w in failed.items() if s in there}   # a script that is gone is not asked for
     print(f"freeze table for {head}")
     again, diffs, trees, now, told, own = 0, {}, {}, tree(head), set(), []
-    for s in sorted(scripts | set(runs)):
+    for s in sorted(scripts | set(runs) | set(failed)):
         if s not in runs:
             why = ["no whole run in the record"]
         else:
@@ -536,7 +547,7 @@ def table(rev, notes=()):
         if s in failed or any(w.split(" (")[0] in (CDIR + s, "tests/" + s) for w in why) or s not in runs:
             own.append(s)
         if s in failed:
-            why = [f"its last run was no whole one, {failed[s]}", *why]
+            why = [f"its last run was no whole one, on {failed[s][0][:7]}: {failed[s][1]}", *why]
         again += bool(why)
         told |= {w.split(" (")[0] for w in why if s not in failed or w != why[0]}
         print(f"{'AGAIN' if why else 'ok   '} {s}" + (f": last whole run on {runs[s][0][:7]}, {len(runs[s][1])} control(s)" if s in runs else ""))
@@ -558,13 +569,13 @@ def table(rev, notes=()):
     print("note  not seen by a run's record: a test whether a file exists, and anything outside the harness")
     if own:
         print(f"changed themselves without a whole run since, or not OK in their last run: {' '.join(own)}")
-    print(f"freeze table: {len(scripts | set(runs))} scripts, {again} to run again")
+    print(f"freeze table: {len(scripts | set(runs) | set(failed))} scripts, {again} to run again")
     return 1 if again else 0
 
 
 def readers(files):
     with open(RECORD) as f:
-        runs = parse(f.read(), RECORD)
+        runs = parse(f.read(), RECORD)[0]
     for f in files:
         got = [s for s in sorted(runs) if f in runs[s][2] | runs[s][3]]
         print(f"{f}: {len(got)} of {len(runs)}", *got)
@@ -578,8 +589,9 @@ def main(a):
         return record(a[1], a[2:])
     if a[:1] == ["merge"] and len(a) == 3:
         with open(a[1]) as f, open(a[2]) as g:
-            old, new = parse(f.read(), a[1]), parse(g.read(), a[2])   # OLD's run is the run before, if it is in no commit yet
-            return show({**old, **{s: (*r[:3], r[3] | old[s][2] - r[2]) if s in old else r for s, r in new.items()}})
+            (old, was), (new, bad) = parse(f.read(), a[1]), parse(g.read(), a[2])   # OLD's run is the run before, if it is in no commit yet
+            runs = {**old, **{s: (*r[:3], r[3] | old[s][2] - r[2]) if s in old else r for s, r in new.items() if s not in bad or s not in old}}
+            return show(runs, {**{s: w for s, w in was.items() if s not in new}, **bad})
     if a[:1] == ["table"]:
         return table(a[1] if len(a) > 1 else "HEAD", a[2:])
     if a[:1] == ["readers"] and len(a) > 1:

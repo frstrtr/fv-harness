@@ -125,7 +125,7 @@ x=$(md '[]' 2>&1); [ -z "$x" ] || why+="(e) a line for nothing [$(cut -c1-200 <<
 # the reds
 w=$(check_c r1); grep -q 'no line of the places' <<< "$w" && grep -qF 'passed_over is []' <<< "$w" && ! grep -q 'exit' <<< "$w" || why+="(red r1) the stage without its line is not found [$w]; "
 w=$(check_d d1 r2 'declared function rate has no mutant (no mutation site)'); [ "$w" = "no hint; " ] || why+="(red r2) the missing hint is not found [$w]; "
-gen "$W/r3" --passed "$W/b" > "$W/b-r3.out" 2>&1; ! cmp -s "$W/b.want" "$W/b-r3.out" && grep -q '^plain:.*number=2' "$W/b-r3.out" || why+="(red r3) a count over comments is not found [$(head -1 "$W/b-r3.out" | cut -c1-120)]; "
+gen "$W/r3" --passed "$W/b" > "$W/b-r3.out" 2>&1; ! cmp -s "$W/b.want" "$W/b-r3.out" && grep -q '^plain:\*=2,/=1,number=3' "$W/b-r3.out" || why+="(red r3) a count over comments is not found [$(head -1 "$W/b-r3.out" | cut -c1-120)]; "
 
 if [ -z "$why" ]; then
   echo "c187_passed_over OK (a) the generator's module is the locked one for $n specs; (b) the places of each kind counted, none in comments, strings, projections or a header; (c) conservation: exit 20, the line and passed_over say feeOf's *, / and two numbers; (d) a model with only * and /: exit 21 with the reasons of before and the hint; (e) the closure's line; reds: no line, no hint, comments counted: found"
