@@ -1052,15 +1052,58 @@ sed -i 's/^REPLAY_ADDED="Nat.pred Nat.add Nat.sub Nat.mul Nat.ble Nat.div Nat.mo
 for h in "$HNG" "$HNS" "$HNO" "$HPN2" "$HTI" "$HMS" "$HIX" "$HMD" "$HEA"; do
   sed -i 's/^      if let some what := customSyntax env i.toNat then$/      if let some what := (none : Option String) then   -- c130: no syntax guard/' "$h/prover/FvMutCheck.lean"
 done
+same_but() { # same_but A B FILE: the files and directories in which two copies of the harness differ, but FILE. A copy keeps its files'
+  # times, and a file that this control changes gets a new one: so only what has another size or time is opened and compared. (Opened
+  # all, as "diff -r" does it, every file of the harness counts as read by this control: scripts/freeze_table.py.)
+  python3 -I - "$@" <<'PY'
+import os, sys
+a, b, but = sys.argv[1:]
+skip = "tests/harness_fv_controls/logs"
+try:
+    with open(a + "/DEPLOYED_MANIFEST.sha256") as f:
+        names = {ln.rstrip("\n").split("  ", 1)[1] for ln in f} | {"DEPLOYED_MANIFEST.sha256", "DEPLOYED_COMMIT", "config/hosts.env"}
+except FileNotFoundError:   # a checkout, not a deployment
+    names = {os.path.relpath(os.path.join(d, x), a) for d, _, fs in os.walk(a) for x in fs}
+names = {n for n in names if not n.startswith((skip + "/", ".git/")) and n != ".git"}
+dirs = {""}
+for n in names:
+    while "/" in n:
+        n = n.rpartition("/")[0]
+        dirs.add(n)
+def look(p):
+    try:
+        s = os.lstat(p)
+        return s.st_mode & 0o170000, s.st_size, int(s.st_mtime)
+    except FileNotFoundError:
+        return None
+def text(p):
+    if os.path.islink(p):
+        return os.readlink(p)
+    with open(p, "rb") as f:
+        return f.read()
+for n in sorted(names - {but}):
+    x, y = look(f"{a}/{n}"), look(f"{b}/{n}")
+    if x != y and (not x or not y or x[0] != y[0] or text(f"{a}/{n}") != text(f"{b}/{n}")):
+        print(f"{n} differs")
+for d in sorted(dirs):
+    x, y = look(f"{a}/{d}"), look(f"{b}/{d}")
+    if not x or not y or x[2] != y[2]:   # a directory's size says nothing
+        for n in sorted(set(os.listdir(f"{a}/{d}")) ^ set(os.listdir(f"{b}/{d}")) if x and y else {"itself"}):
+            if os.path.join(d, n) not in names | {skip, ".git"}:   # a file of the list was named above
+                print(f"{os.path.join(d, n)} is in one of them only")
+PY
+}
 # HNG must be the harness under test with the guard's one line changed and nothing else: its diff is printed here
 # (lines "info ...", not result lines), with both files' sha256.
-ldiff=$(diff -u "$ROOT/scripts/spec_stages.sh" "$HLN/scripts/spec_stages.sh" | tail -n +3); lother=$(diff -rq -x logs "$ROOT" "$HLN" 2>&1 | grep -v '/scripts/spec_stages.sh differ$' | head -5)
-lwhy=""; { [ "$(grep -c '^@@' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^-' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^+' <<< "$ldiff")" = 1 ] && [ -z "$lother" ]; } \
-  || lwhy="(l) the gate copy without the lint is not the harness with that one line changed: $(grep -c '^@@' <<< "$ldiff") hunk(s) [$(tr '\n' ' ' <<< "$lother" | cut -c1-200)]; "
+ldiff=$(diff -u "$ROOT/scripts/spec_stages.sh" "$HLN/scripts/spec_stages.sh" | tail -n +3); lother=$(same_but "$ROOT" "$HLN" scripts/spec_stages.sh 2>&1 | head -5)
+xother=$(same_but "$ROOT" "$HNG" scripts/spec_stages.sh 2>&1)
+lwhy=""; [ "$xother" = "prover/FvMutCheck.lean differs" ] || lwhy="(l) the comparison of two copies does not see the one file more that HNG has changed [$(tr '\n' ' ' <<< "$xother" | cut -c1-200)]; "
+{ [ "$(grep -c '^@@' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^-' <<< "$ldiff")" = 1 ] && [ "$(grep -c '^+' <<< "$ldiff")" = 1 ] && [ -z "$lother" ]; } \
+  || lwhy+="(l) the gate copy without the lint is not the harness with that one line changed: $(grep -c '^@@' <<< "$ldiff") hunk(s) [$(tr '\n' ' ' <<< "$lother" | cut -c1-200)]; "
 echo "info c129 the gate copy without the spec lint (HLN): scripts/spec_stages.sh sha256 $(sha256sum < "$HLN/scripts/spec_stages.sh" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/scripts/spec_stages.sh" | cut -c1-64); every other file equal: $([ -z "$lother" ] && echo yes || echo NO); the diff:"
 sed 's/^/info | /' <<< "$ldiff"
 # HNG against HLN (both without the lint):
-gdiff=$(diff -u "$HLN/prover/FvMutCheck.lean" "$HNG/prover/FvMutCheck.lean" | tail -n +3); gother=$(diff -rq -x logs "$HLN" "$HNG" 2>&1 | grep -v '/prover/FvMutCheck.lean differ$' | head -5)
+gdiff=$(diff -u "$HLN/prover/FvMutCheck.lean" "$HNG/prover/FvMutCheck.lean" | tail -n +3); gother=$(same_but "$HLN" "$HNG" prover/FvMutCheck.lean 2>&1 | head -5)
 gwhy=""; { [ "$(grep -c '^@@' <<< "$gdiff")" = 1 ] && [ "$(grep -c '^-' <<< "$gdiff")" = 1 ] && [ "$(grep -c '^+' <<< "$gdiff")" = 1 ] && [ -z "$gother" ]; } \
   || gwhy="(z0) the gate copy without the guard is not the copy without the lint with that one line changed: $(grep -c '^@@' <<< "$gdiff") hunk(s) [$(tr '\n' ' ' <<< "$gother" | cut -c1-200)]; "
 echo "info c130 the gate copy without the syntax guard (HNG): prover/FvMutCheck.lean sha256 $(sha256sum < "$HNG/prover/FvMutCheck.lean" | cut -c1-64), the harness under test's $(sha256sum < "$ROOT/prover/FvMutCheck.lean" | cut -c1-64); every other file equal to HLN's: $([ -z "$gother" ] && echo yes || echo NO); the diff:"

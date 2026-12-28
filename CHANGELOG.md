@@ -37,7 +37,13 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - A model in which the generator can change nothing was refused before, with the reason "no mutation site" or "no mutant index". A line
   `SPEC-MUT-HINT` now says what the check changes, and what it found instead.
 
-Control c187.
+- `scripts/freeze_table.py`: a control script whose last run was not OK stays in the record as such (a line `N`), beside the whole run before
+  it. Before, `record` left the script out, and `merge` into an older record brought its older whole run back: the table then said that
+  nothing had to run again. A record of v0.4.8 with such a line is refused by the older versions; theirs are read as before.
+- c129 compares its two copies of the harness by size and time, and opens only what differs. It opened every file, so any change
+  asked for its whole run again.
+
+Controls c187 and c181.
 
 ## Changes in v0.4.7
 
