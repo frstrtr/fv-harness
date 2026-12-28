@@ -247,7 +247,9 @@ pub trait Binding {
     fn oracle_step(s: &Self::State, op: &Self::Op) -> Self::State;
     /// The implementation under test.
     fn impl_step(s: &Self::State, op: &Self::Op) -> Self::State;
-    /// Bit-exact equality of two states.
+    /// Bit-exact equality of two states. Where it says "equal" the driver looks itself: at the bytes of the two values,
+    /// and, where these differ (padding, memory on the heap), at the text of `show_state`. Two texts that differ are an
+    /// ERROR: the type's `PartialEq` is loose, or a field is left out.
     fn same(a: &Self::State, b: &Self::State) -> bool;
     fn show_state(s: &Self::State) -> String;
     fn show_op(op: &Self::Op) -> String;
@@ -282,6 +284,8 @@ extern "C" {
 }
 
 const MISMATCH_EXIT: i32 = 86;
+#[cfg(not(fv_classify))]
+const SETUP_EXIT: i32 = 88; // as the C++, Python, JVM and JavaScript drivers: an ERROR, no finding
 
 /// Starts the Lean runtime and the oracle modules. The runtime keeps process-lifetime allocations
 /// from its initialisation; only this block is exempt from LeakSanitizer (no suppression patterns).
@@ -317,14 +321,50 @@ fn mismatch<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op,
     let _ = writeln!(e, "  op     {}", B::show_op(op));
     let _ = writeln!(e, "  oracle {}", B::show_state(want));
     let _ = writeln!(e, "  impl   {}", B::show_state(got));
+    write_input("mismatch", data);
+    let _ = e.flush();
+    std::process::exit(MISMATCH_EXIT);
+}
+
+fn write_input(kind: &str, data: &[u8]) {
+    let mut e = std::io::stderr();
     let dir = std::env::var("FV_FUZZ_ARTIFACT_DIR").unwrap_or_default();
-    let path = format!("{}/mismatch-{:016x}", if dir.is_empty() { "." } else { &dir }, fnv1a(data));
+    let path = format!("{}/{kind}-{:016x}", if dir.is_empty() { "." } else { &dir }, fnv1a(data));
     match std::fs::write(&path, data) {
         Ok(()) => { let _ = writeln!(e, "diff-oracle: reproducer written to {path}"); }
         Err(err) => { let _ = writeln!(e, "diff-oracle: could not write reproducer to {path}: {err}"); }
     }
-    let _ = e.flush();
-    std::process::exit(MISMATCH_EXIT);
+}
+
+#[cfg(not(fv_classify))]
+extern "C" {
+    fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
+}
+
+/// `same` said "equal": are the values?
+#[cfg(not(fv_classify))]
+fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op, want: &B::State, got: &B::State) {
+    let n = std::mem::size_of::<B::State>();
+    if unsafe { memcmp(want as *const B::State as *const u8, got as *const B::State as *const u8, n) } == 0 {
+        return;
+    }
+    let mut e = std::io::stderr();
+    let (w, g) = (B::show_state(want), B::show_state(got));
+    if w != g {
+        let _ = writeln!(e, "diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that show_state shows as different: \
+                             a type with a loose == of its own, or a field that `same` leaves out (step {step})");
+        let _ = writeln!(e, "  before {}", B::show_state(before));
+        let _ = writeln!(e, "  op     {}", B::show_op(op));
+        let _ = writeln!(e, "  oracle {w}");
+        let _ = writeln!(e, "  impl   {g}");
+        write_input("binding-error", data);
+        let _ = e.flush();
+        std::process::exit(SETUP_EXIT);
+    }
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        let _ = writeln!(e, "diff-oracle: NOTE compared by `same` and the text of show_state: {}", std::any::type_name::<B::State>());
+    });
 }
 
 /// One fuzz input: decode, then compare the oracle and the implementation after every step.
@@ -342,6 +382,7 @@ pub fn run<B: Binding>(data: &[u8]) {
         if !B::same(&want, &got) {
             mismatch::<B>(data, i, &s, &op, &want, &got);
         }
+        check_equal::<B>(data, i, &s, &op, &want, &got);
         s = want;
     }
 }

@@ -1311,7 +1311,7 @@ def cmd_close(a):
         "fuzz": {k: fz.get(k) for k in ("lang", "verdict", "runs", "max_total_time", "campaign_seconds", "stats", "corpus",
                                         "impl_dir", "vendored", "cmake_args", "limits", "jobs", "workers",
                                         "total_executions", "remote", "evm", "tron_tvm", "ton_tvm", "go", "jvm", "js", "env",
-                                        "fuzz_only", "link", "c_names", "ready_made")},
+                                        "fuzz_only", "link", "c_names", "ready_made", "same_alone")},
         # Edge-case classes: labels for the reviewer, never part of the verdict.
         "edge_cases": fz.get("classes"),
         "provenance": verdict.get("provenance"),
@@ -1385,6 +1385,7 @@ def cmd_close(a):
     md += [f"- vendored {k}: harness {v.get('cited_commit')}, body sha256 {v.get('body_sha256')}, match={v.get('match')}"
            for k, v in (fz.get("vendored") or {}).items()]
     md += fuzz_only_md(fz.get("fuzz_only"), fz.get("link")) + c_names_md(fz.get("c_names")) + ready_made_md(fz.get("ready_made"))
+    md += same_alone_md(fz.get("same_alone"))
     ec = fz.get("classes") or {}
     md += ["", "## Edge-case coverage (labels only; never part of the verdict)"]
     if not ec:
@@ -1757,6 +1758,11 @@ def ready_made_md(ready) -> list:
     return [f"- COMPILED FILE taken as it is, not built from source here: {'' if r.get('where') == 'elsewhere' else str(r.get('where')) + '/'}{r.get('file')} ({r.get('kind')}, sha256 `{r.get('sha256')}`)"
             + (f"; it runs in the place of {r['in_place_of']}" + (", and the owner's signed binding names it as shipped" if r.get("kind") == "shipped module" else "")
                if r.get("in_place_of") else "") for r in ready or []]
+
+
+def same_alone_md(places) -> list:
+    """closure.md's lines for the values that only the binding's `same` compared (the drivers' NOTE lines, fuzz.json "same_alone")."""
+    return [f"- comparison: the harness could not check these values itself; they rest on the binding's {p}" for p in places or []]
 
 
 def unmutated_md(sites) -> list:

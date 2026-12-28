@@ -788,6 +788,28 @@ functions through cgo, write through `unsafe` pointers into the loop's memory, l
 (refused sources, the archive's symbols, the replay counts) guard against accidents; they do not make the comparison
 safe against a hostile implementation, which is reviewed like the binding.
 
+## What `same` may not decide alone
+
+The binding's `same` says whether the oracle's state and the implementation's are equal, and it must be bit-exact. It compares with
+the `==` of the types it is given. If such a type is the implementation's (`using State = risk::State`, an `int` subclass, a Rust
+struct with its own `PartialEq`) and its `==` is loose, for example an amount with a tolerance, `same` calls two different states
+equal. The implementation is not signed, so nobody would see it. Up to v0.4.7 such a campaign passed. Since v0.4.8 the driver
+looks itself where `same` says "equal" (control c188):
+
+| Language | What the driver compares |
+|---|---|
+| C++, C, Go | Each field, private ones too, and each element of the standard library's containers. Padding, a capacity, or the address of a text do not count. A `double` is compared by its bits |
+| Python (also TRON-TVM and TON-TVM) | The built-in values that the state holds: a subclass counts as the number, text or list in it. Objects field by field. Then the two lists of `u64_values` |
+| Rust, EVM | The bytes of the two values; if these differ, the text of `show_state` |
+
+A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that differ in
+`pos.v`". Either a type has a loose equality, or `same` leaves a field out. In both cases the remedy is a state of the binding's
+own that holds plain numbers, with a conversion in `impl_step` (in Python: `int(x)`), and without the field that does not count.
+
+Some values cannot be judged from outside: two different pointers, a union, a class that hides a pointer behind its interface. They
+rest on `same` alone. The run then says so behind a PASS, with the place, and so do `fuzz.json` (`same_alone`) and `closure.md`.
+For Rust a state that was compared by its text is named there too, because the text may leave out a field.
+
 ## The binding under the spec owner's signature
 
 Since the binding can defeat the comparison, the spec owner can sign it with the spec: the locked project carries

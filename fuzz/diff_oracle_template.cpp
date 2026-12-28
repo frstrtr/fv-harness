@@ -16,7 +16,8 @@
 // Each input drives a sequence of 1..64 transitions, either fresh operations or one operation
 // repeated (saturation run). After every step the oracle's and the implementation's states must
 // be identical; the first difference prints both states, writes the input to
-// $FV_FUZZ_ARTIFACT_DIR/mismatch-<hash> and exits with status 86. Values come from
+// $FV_FUZZ_ARTIFACT_DIR/mismatch-<hash> and exits with status 86. Where `same` says "equal" the values are compared
+// again without the types' own `==` (namespace fvexact below); a difference there is an ERROR, exit status 88. Values come from
 // fvfuzz::pick_u64, which favours boundaries: 0, 1, powers of two, 2^63, 2^64-1 and their
 // neighbours.
 //
@@ -35,7 +36,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace fvfuzz {
 
@@ -90,12 +101,12 @@ static const auto kStart = std::chrono::steady_clock::now();
 // handlers (observed: ASan CHECK failure and segfault, no reproducer written).
 static constexpr int kMismatchExit = 86;
 
-static void write_reproducer(const uint8_t* data, size_t size) {
+static void write_reproducer(const uint8_t* data, size_t size, const char* kind = "mismatch") {
   const char* dir = std::getenv("FV_FUZZ_ARTIFACT_DIR");
   uint64_t h = 1469598103934665603ULL;  // FNV-1a, names the file by content
   for (size_t i = 0; i < size; ++i) h = (h ^ data[i]) * 1099511628211ULL;
   char path[4096];
-  std::snprintf(path, sizeof path, "%s/mismatch-%016llx", dir && *dir ? dir : ".",
+  std::snprintf(path, sizeof path, "%s/%s-%016llx", dir && *dir ? dir : ".", kind,
                 static_cast<unsigned long long>(h));
   if (FILE* f = std::fopen(path, "wb")) {
     std::fwrite(data, 1, size, f);
@@ -147,6 +158,267 @@ static Decoded decode_start(FuzzedDataProvider& in) {
 static binding::Op decode_op(FuzzedDataProvider& in, const Decoded& d, const binding::State& s) {
   return d.saturate ? d.repeated : binding::make_op(in, s);
 }
+
+#ifndef FV_CLASSIFY_BUILD
+// `same` is the binding's, and it compares with the `==` of the types it is given. If such a type is the
+// implementation's and its `==` is loose (an amount with a tolerance), `same` calls two different states equal. So
+// where `same` says "equal", the harness compares the values itself, with no operator of the project's: plain values by
+// value, arrays and the standard library's containers element by element, every other class field by field (private
+// ones too). A difference is an ERROR of the comparison. What cannot be judged (two different pointers, a union, a
+// class that holds one behind an interface) rests on `same` alone; the run says so once for each place.
+namespace fvexact {
+
+enum class R { equal, unknown, different };
+struct Out {
+  std::string different, type;                                  // the first difference: its place and its type
+  std::vector<std::pair<std::string, std::string>> unknown;     // places that rest on `same` alone
+};
+
+template <class T> std::string type_name() {
+  const std::string s = __PRETTY_FUNCTION__;
+  const size_t a = s.find("T = ");
+  return a == std::string::npos ? s : s.substr(a + 4, s.size() - a - 5);
+}
+template <class T> bool of_std() { static const bool b = type_name<T>().rfind("std::", 0) == 0; return b; }
+
+template <class T, class = void> struct IsRange : std::false_type {};
+template <class T>
+struct IsRange<T, std::void_t<typename T::value_type, decltype(std::declval<const T&>().begin()), decltype(std::declval<const T&>().end())>>
+    : std::bool_constant<std::is_convertible_v<decltype(*std::declval<const T&>().begin()), const typename T::value_type&> &&
+                         !std::is_same_v<typename T::value_type, T>> {};
+template <class T, class = void> struct IsHashed : std::false_type {};
+template <class T> struct IsHashed<T, std::void_t<typename T::hasher>> : std::true_type {};
+template <class T, class = void> struct IsMapped : std::false_type {};
+template <class T> struct IsMapped<T, std::void_t<typename T::mapped_type>> : std::true_type {};
+template <class T, class = void> struct IsFlat : std::false_type {};  // elements in one block of memory
+template <class T>
+struct IsFlat<T, std::void_t<decltype(std::declval<const T&>().data()), typename T::value_type>>
+    : std::bool_constant<std::is_same_v<decltype(std::declval<const T&>().data()), const typename T::value_type*> ||
+                         std::is_same_v<decltype(std::declval<const T&>().data()), typename T::value_type*>> {};
+template <class T> struct IsOptional : std::false_type {};
+template <class T> struct IsOptional<std::optional<T>> : std::true_type {};
+template <class T> struct IsTuple : std::false_type {};
+template <class... A> struct IsTuple<std::tuple<A...>> : std::true_type {};
+template <class A, class B> struct IsTuple<std::pair<A, B>> : std::true_type {};
+
+inline R note_unknown(Out& o, const std::string& at, std::string type) {
+  o.unknown.emplace_back(at, std::move(type));
+  return R::unknown;
+}
+inline R note_different(Out& o, const std::string& at, std::string type) {
+  if (o.different.empty()) { o.different = at.empty() ? "(the state)" : at; o.type = std::move(type); }
+  return R::different;
+}
+inline R worse(R a, R b) { return a > b ? a : b; }
+template <class T> R compare(const T& a, const T& b, const std::string& at, Out& o);
+
+#if defined(__clang__) && __has_builtin(__builtin_dump_struct)
+#define FV_EXACT_FIELDS 1
+// The fields of a class, read with clang's __builtin_dump_struct: it hands over each field itself (or a pointer to it),
+// whatever its access. The list depends on the type alone, so it is made once.
+struct Field {
+  size_t at, size;
+  std::string name;
+  bool pointer, overlaps;
+  R (*cmp)(const void*, const void*, const std::string&, Out&);
+};
+struct Layout { std::vector<Field> fields; bool bits = false, reference = false, opaque = false; };
+template <class F> R compare_field(const void* a, const void* b, const std::string& at, Out& o) {
+  return compare(*static_cast<const F*>(a), *static_cast<const F*>(b), at, o);
+}
+struct Reader {
+  const char *lo, *hi;
+  Layout* l;                             // the fields, or null when only the bit-fields' values are read
+  std::vector<std::pair<std::string, long long>>* bits;
+  template <class F> void field(const F& f, const char* name) const {
+    using V = std::remove_cv_t<F>;
+    if constexpr (std::is_volatile_v<F>) { l->reference = true; (void)f; (void)name; }
+    else {
+      const char* p = reinterpret_cast<const char*>(std::addressof(f));
+      l->fields.push_back(Field{static_cast<size_t>(p - lo), std::is_empty_v<V> ? 0 : sizeof(V), name,
+                                std::is_pointer_v<V> || std::is_member_pointer_v<V>, false, &compare_field<V>});
+    }
+  }
+  bool inside(const volatile void* p) const {
+    const char* c = const_cast<const char*>(static_cast<const volatile char*>(p));
+    return c >= lo && c < hi;
+  }
+  template <class... A> void operator()(const char*, const A&...) const {}  // braces, names of bases
+  // "<indent><type> <name> = <value>": the value is the field itself, or a pointer to it, or a bit-field's copy.
+  template <size_t I, size_t T, size_t N, class V>
+  void operator()(const char*, const char (&)[I], const char (&)[T], const char (&name)[N], const V& v) const { value(name, v); }
+  template <size_t I, size_t T, size_t N, class V>
+  void operator()(const char*, const char (&)[I], const char (&)[T], const char (&name)[N], const size_t& width, const V& v) const {
+    (void)width; value(name, v);
+  }
+  template <class V> void value(const char* name, const V& v) const {
+    if (inside(std::addressof(v))) { if (l) field(v, name); return; }
+    if constexpr (std::is_pointer_v<V> && !std::is_function_v<std::remove_pointer_t<V>> && !std::is_void_v<std::remove_pointer_t<V>>) {
+      if (!l) return;
+      if (inside(v)) field(*v, name); else l->reference = true;
+    } else if constexpr (std::is_integral_v<V> || std::is_enum_v<V>) {
+      if (l) l->bits = true;
+      if (bits) bits->emplace_back(name, static_cast<long long>(v));
+    } else if (l) { l->reference = true; }
+  }
+};
+template <class T> void read_fields(const T& t, Layout* l, std::vector<std::pair<std::string, long long>>* bits) {
+  const char* p = reinterpret_cast<const char*>(std::addressof(t));
+  __builtin_dump_struct(std::addressof(t), Reader{p, p + sizeof(T), l, bits});
+}
+template <class T> const Layout& layout(const T& t) {
+  static const Layout l = [&] {
+    Layout x;
+    read_fields(t, &x, nullptr);
+    bool holds = x.reference;
+    for (size_t i = 0; i < x.fields.size(); ++i) {  // two fields in one place: a union
+      Field& f = x.fields[i];
+      for (size_t j = 0; j < i; ++j) {
+        Field& g = x.fields[j];
+        if (f.at < g.at + g.size && g.at < f.at + f.size) f.overlaps = g.overlaps = true;
+      }
+    }
+    for (const Field& f : x.fields) holds = holds || f.pointer || f.overlaps;
+    // Behind an interface a pointer or a union decides what the other fields mean (a capacity, a short form in place).
+    x.opaque = holds && !std::is_aggregate_v<T>;
+    return x;
+  }();
+  return l;
+}
+template <class T> R compare_class(const T& a, const T& b, const std::string& at, Out& o) {
+  const Layout& l = layout(a);
+  if (l.opaque) return note_unknown(o, at, type_name<T>());
+  const std::string dot = at.empty() ? "" : at + ".";
+  R r = R::equal;
+  const char *pa = reinterpret_cast<const char*>(std::addressof(a)), *pb = reinterpret_cast<const char*>(std::addressof(b));
+  for (const Field& f : l.fields) {
+    if (f.overlaps) {
+      if (std::memcmp(pa + f.at, pb + f.at, f.size) != 0) r = worse(r, note_unknown(o, dot + f.name, "a union's member"));
+    } else {
+      r = worse(r, f.cmp(pa + f.at, pb + f.at, dot + f.name, o));
+    }
+  }
+  if (l.reference) r = worse(r, note_unknown(o, at, type_name<T>() + ", which holds a reference or a volatile field"));
+  if (l.bits) {
+    std::vector<std::pair<std::string, long long>> x, y;
+    read_fields(a, nullptr, &x); read_fields(b, nullptr, &y);
+    for (size_t i = 0; i < x.size() && i < y.size(); ++i)
+      if (x[i].second != y[i].second) r = worse(r, note_different(o, dot + x[i].first, "a bit-field"));
+  }
+  return r;
+}
+#endif
+
+template <class T, size_t... I> R compare_tuple(const T& a, const T& b, const std::string& at, Out& o, std::index_sequence<I...>) {
+  R r = R::equal;
+  ((r = worse(r, compare<std::remove_cv_t<std::remove_reference_t<std::tuple_element_t<I, T>>>>(
+                     std::get<I>(a), std::get<I>(b), at + "<" + std::to_string(I) + ">", o))), ...);
+  return r;
+}
+template <class T> R compare_range(const T& a, const T& b, const std::string& at, Out& o) {
+  using V = typename T::value_type;
+  const auto n = std::distance(a.begin(), a.end());
+  if (n != std::distance(b.begin(), b.end())) return note_different(o, at + " (its length)", type_name<T>());
+  if constexpr (IsFlat<T>::value && std::is_trivially_copyable_v<V>)
+    if (n == 0 || std::memcmp(a.data(), b.data(), static_cast<size_t>(n) * sizeof(V)) == 0) return R::equal;
+  R r = R::equal;
+  size_t i = 0;
+  if constexpr (IsHashed<T>::value) {  // no order: each element is looked up, then compared
+    for (auto x = a.begin(); x != a.end(); ++x, ++i) {
+      const auto k = [&]() -> const auto& { if constexpr (IsMapped<T>::value) return x->first; else return *x; };
+      if (a.count(k()) != 1) return note_unknown(o, at, type_name<T>());
+      const auto y = b.find(k());
+      if (y == b.end()) return note_different(o, at, type_name<T>());
+      r = worse(r, compare<std::remove_cv_t<V>>(*x, *y, at + "[" + std::to_string(i) + "]", o));
+    }
+  } else {
+    auto y = b.begin();
+    for (auto x = a.begin(); x != a.end(); ++x, ++y, ++i) {
+      const V& u = *x; const V& w = *y;
+      r = worse(r, compare<std::remove_cv_t<V>>(u, w, at + "[" + std::to_string(i) + "]", o));
+      if (r == R::different) break;
+    }
+  }
+  return r;
+}
+
+template <class T> R compare(const T& a, const T& b, const std::string& at, Out& o) {
+  if constexpr (std::is_array_v<T>) {
+    R r = R::equal;
+    for (size_t i = 0; i < std::extent_v<T>; ++i)
+      r = worse(r, compare<std::remove_cv_t<std::remove_extent_t<T>>>(a[i], b[i], at + "[" + std::to_string(i) + "]", o));
+    return r;
+  } else if constexpr (std::is_enum_v<T>) {
+    using U = std::underlying_type_t<T>;
+    return static_cast<U>(a) == static_cast<U>(b) ? R::equal : note_different(o, at, type_name<T>());
+  } else if constexpr (std::is_floating_point_v<T>) {  // the bits: 0.0 and -0.0 differ (long double: without its padding)
+    return std::memcmp(&a, &b, std::numeric_limits<T>::digits == 64 ? 10 : sizeof(T)) == 0 ? R::equal : note_different(o, at, type_name<T>());
+  } else if constexpr (std::is_pointer_v<T> || std::is_member_pointer_v<T>) {
+    return a == b ? R::equal : note_unknown(o, at, type_name<T>());
+  } else if constexpr (!std::is_class_v<T> && !std::is_union_v<T>) {  // a plain value: its `==` is the language's
+    return a == b ? R::equal : note_different(o, at, type_name<T>());
+  } else {
+    if constexpr (std::is_trivially_copyable_v<T>)
+      if (std::memcmp(static_cast<const void*>(std::addressof(a)), static_cast<const void*>(std::addressof(b)), sizeof(T)) == 0) return R::equal;
+    if constexpr (std::is_empty_v<T>) { return R::equal; }
+    else if constexpr (std::is_union_v<T>) { return note_unknown(o, at, type_name<T>()); }
+    else if constexpr (IsOptional<T>::value) {
+      if (a.has_value() != b.has_value()) return note_different(o, at, type_name<T>());
+      return a.has_value() ? compare<std::remove_cv_t<typename T::value_type>>(*a, *b, at, o) : R::equal;
+    } else if constexpr (IsTuple<T>::value) {
+      return compare_tuple(a, b, at, o, std::make_index_sequence<std::tuple_size_v<T>>{});
+    } else {
+      if (of_std<T>()) {
+        if constexpr (IsRange<T>::value) return compare_range(a, b, at, o);
+        else return note_unknown(o, at, type_name<T>());
+      }
+#ifdef FV_EXACT_FIELDS
+      return compare_class(a, b, at, o);
+#else
+      return note_unknown(o, at, type_name<T>());
+#endif
+    }
+  }
+}
+
+}  // namespace fvexact
+
+static constexpr int kSetupExit = 88;  // as the Python, JVM and JavaScript drivers: an ERROR, no finding
+
+// `same` said "equal": are the values?
+static void check_equal(const uint8_t* data, size_t size, int step, const binding::State& before, const binding::Op& op,
+                        const binding::State& want, const binding::State& got) {
+  if constexpr (std::is_trivially_copyable_v<binding::State>)
+    if (std::memcmp(static_cast<const void*>(&want), static_cast<const void*>(&got), sizeof(want)) == 0) return;
+  fvexact::Out o;
+  const fvexact::R r = fvexact::compare<std::remove_cv_t<binding::State>>(want, got, "", o);
+  if (r == fvexact::R::different) {
+    std::fprintf(stderr, "diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that differ in %s (%s): "
+                 "a type with a loose == of its own, or a field that `same` leaves out (step %d)\n",
+                 o.different.c_str(), o.type.substr(0, 60).c_str(), step);
+    binding::print_state(stderr, "before", before);
+    binding::print_op(stderr, op);
+    binding::print_state(stderr, "oracle", want);
+    binding::print_state(stderr, "impl  ", got);
+    write_reproducer(data, size, "binding-error");
+    std::fflush(stderr);
+    std::_Exit(kSetupExit);
+  }
+  if (r == fvexact::R::unknown) {
+    static std::set<std::string> said;
+    for (const auto& u : o.unknown) {
+      std::string at;  // one line for all elements of a list
+      for (size_t i = 0; i < u.first.size(); ++i) {
+        at += u.first[i];
+        if (u.first[i] == '[') while (i + 1 < u.first.size() && u.first[i + 1] != ']') ++i;
+      }
+      if (at.empty()) at = "(the state)";
+      if (said.size() < 20 && said.insert(at).second)
+        std::fprintf(stderr, "diff-oracle: NOTE compared by `same` alone: %s (%s)\n", at.c_str(), u.second.substr(0, 100).c_str());
+    }
+  }
+}
+#endif
 
 #ifdef FV_CLASSIFY_BUILD
 // Classification replay: the oracle only. Records (FV_CLASSIFY) or prints (FV_CLASSIFY_RENDER).
@@ -243,6 +515,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       std::fflush(stderr);
       std::_Exit(kMismatchExit);
     }
+    check_equal(data, size, i, s, op, want, got);
     s = want;
   }
   return 0;

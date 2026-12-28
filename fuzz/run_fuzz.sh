@@ -614,6 +614,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   printf '%s' "${EVM_JSON:-null}" > "$J/evm.json"; printf '%s' "${WORKERS_JSON:-null}" > "$J/workers.json"
   printf '%s' "${CLASSES_JSON:-null}" > "$J/classes.json"; printf '%s' "${REMOTE_JSON:-null}" > "$J/remote.json"
   printf '%s' "${BSIG_JSON:-null}" > "$J/bsig.json"
+  same_alone > "$J/same.json"
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
@@ -626,12 +627,12 @@ verdict() { # verdict EXIT VERDICT DETAIL
     --slurpfile remotef "$J/remote.json" \
     --argjson lim "{\"timeout_s\":$T_OUT,\"rss_limit_mb\":$RSS_MB,\"malloc_limit_mb\":$MAL_MB,\"report_slow_units_s\":$SLOW_S,\"max_len\":${MAX_LEN:-null},\"len_control\":${LEN_CTL:-null}}" \
     --arg slow "$(ls "$RUN"/artifacts/ 2>/dev/null | grep 'slow-unit-' | tr '\n' ' ')" \
-    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson cnm "${CNAMES_JSON:-null}" --argjson rdy "${READY_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
+    --argjson hooks "${TEST_HOOKS_JSON:-[]}" --argjson tub "${topups:-0}" --argjson tuc "${topup_cap:-false}" --arg reh "$REHEARSAL_ID" --slurpfile srcdf "$J/srcd.json" --slurpfile bsigf "$J/bsig.json" --slurpfile samef "$J/same.json" --slurpfile envf "$J/env.json" --argjson fonly "${FONLY_JSON:-null}" --argjson lnk "${LINK_JSON:-null}" --argjson cnm "${CNAMES_JSON:-null}" --argjson rdy "${READY_JSON:-null}" --arg bsha "$BIN_SHA" --argjson orc "$(jq -nc --argjson a "${ORACLE_BUILD_JSON:-{\}}" --argjson s "${ORACLE_SO_JSON:-{\}}" '{archives: $a, shared: $s}')" \
     '$evmf[0] as $evm | $clsf[0] as $cls | $workersf[0] as $workers | $remotef[0] as $remote | $srcdf[0] as $srcd | $envf[0] as $env |
     (if $draft != "" then {draft:$draft} else {} end) + {lang:$lang, verdict:$v, exit:$e, detail:$d, target:$t, runs:$runs, max_total_time:$secs, impl_dir:$impl,
       corpus:$corpus, lock_digest:$lock, campaign_seconds:$el, mismatch:$mm, artifact:$art, stats:$stats,
       jobs:$jobs, seed:(if $seed == "" then null else ($seed | tonumber) end), workers:$workers, total_executions:$total, topup_batches:$tub, topup_cap_reached:$tuc, remote:$remote,
-      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, c_names:$cnm, ready_made:$rdy, binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
+      binding_signature:$bsigf[0], fuzz_only:$fonly, link:$lnk, c_names:$cnm, ready_made:$rdy, same_alone:$samef[0], binary_sha256:(if $bsha == "" then null else $bsha end), oracle_build:$orc, vendored:$vend, classes:$cls, cmake_args:$cmk, evm:(if $lang == "tron-tvm" or $lang == "ton-tvm" or $lang == "go" or $lang == "jvm" or $lang == "js" then null else $evm end),
       tron_tvm:(if $lang == "tron-tvm" then $evm else null end), ton_tvm:(if $lang == "ton-tvm" then $evm else null end),
       go:(if $lang == "go" then $evm else null end), jvm:(if $lang == "jvm" then $evm else null end), js:(if $lang == "js" then $evm else null end), limits:$lim, slow_units:($slow | split(" ") | map(select(. != ""))), test_hooks:$hooks, rehearsal:(if $reh == "" then null else $reh end), source_digests:$srcd, env:$env}' \
     > "$RUN/fuzz.json.tmp" && jq -e '.verdict and .lang and (.limits | type) == "object"
@@ -665,6 +666,8 @@ verdict() { # verdict EXIT VERDICT DETAIL
   local less; if [ "$1" -eq 0 ] && less=$(less_than_full) && [ -n "$less" ]; then
     note "THIS PASS IS OF LESS THAN A FULL CAMPAIGN (labels, class-guided inputs): $less. CLOSE will ask for --reduced-coverage REASON"; fi
   if [ "$1" -eq 0 ] && less=$(ready_made_said) && [ -n "$less" ]; then note "THIS PASS TAKES COMPILED FILES AS THEY ARE, not built from their sources here: $less"; fi
+  if [ "$1" -eq 0 ] && less=$(jq -r '[.same_alone[] | select(startswith("`same` alone: ")) | ltrimstr("`same` alone: ")] | join("; ")' "$RUN/fuzz.json") && [ -n "$less" ]; then
+    note "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for $less: the harness could not compare these values itself"; fi
   exit "$1"
 }
 
@@ -1025,6 +1028,11 @@ names_apart() {
 # Python the implementation's compiled modules. fuzz.json "ready_made" and a line behind the PASS name them. CLOSE asks for a reason if
 # a library or an object lies in the project's directories. "null": not known, or a lane without such a list.
 READY_JSON=null
+# Where the driver could not compare the values itself after the binding's `same` said "equal" (control c188): the places,
+# from the NOTE lines of every process of the verdict binary. fuzz.json "same_alone"; also behind a PASS and in the closure.
+same_alone() { # a JSON array of "`same` alone: <place> (<type>)" and "`same` and the text of show_state: <type>"
+  cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null \
+    | grep -aoE '^diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u | head -40 | jq -Rcs 'split("\n") | map(select(. != ""))'; }
 ready_made_said() { # the line behind a PASS, or nothing
   jq -r --arg l "$lang" --arg w "$LINK_WHY" 'if . == null then (if $w != "" then "which libraries it took is not known: " + $w else empty end)
     elif length == 0 then empty

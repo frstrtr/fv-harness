@@ -155,6 +155,8 @@
 #   c184_ready_made  a compiled file that lies ready in the project: a Python extension module beside its source is ERROR unless
 #                 the owner signed it as shipped; a library or an object of a C++ link is named behind the PASS
 #                 (tests/harness_fv_controls/c184_ready_made.sh).
+#   c188_exact_values  a type of the implementation with a loose `==`, under a binding whose `same` uses it: ERROR in C++, Python and
+#                 Rust; equal values in other bytes pass; what cannot be judged is named (tests/harness_fv_controls/c188_exact_values.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -978,6 +980,9 @@ grep -E '^c183_python_compiled ' "$OUT/c183.out" || { echo "c183_python_compiled
 # Control 184: compiled files that lie ready in the project (tests/harness_fv_controls/c184_ready_made.sh).
 "$ROOT/tests/harness_fv_controls/c184_ready_made.sh" "${OUT:?}/c184" > "$OUT/c184.out" 2>&1 || fails=1
 grep -E '^c184_ready_made ' "$OUT/c184.out" || { echo "c184_ready_made WRONG no verdict line (see $OUT/c184.out)"; fails=1; }
+# Control 188: the driver compares the values itself where the binding's `same` says "equal" (c188_exact_values.sh).
+"$ROOT/tests/harness_fv_controls/c188_exact_values.sh" "${OUT:?}/c188" > "$OUT/c188.out" 2>&1 || fails=1
+grep -E '^c188_exact_values ' "$OUT/c188.out" || { echo "c188_exact_values WRONG no verdict line (see $OUT/c188.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that
