@@ -294,13 +294,17 @@ def _check_equal(data, step, before, op, want, got) -> None:
         LEFT[0] = 200_000
     if LEFT[0] < 0:
         return
+    if type(want) is type(got) and type(want) in (tuple, list) and FLAT.issuperset(map(type, want)) and FLAT.issuperset(map(type, got)) and want == got:
+        return   # the common state, a list of numbers: nothing is left to ask
     w, d = _Walk(), None
     try:
-        x, y = (list(B.u64_values(z)) for z in (want, got))   # these may reach values that the walk cannot
-        d = "u64_values (its length)" if len(x) != len(y) else next((f"u64_values: {p[0]}" for p, q in zip(x, y) if int.__int__(p[1]) != int.__int__(q[1])), None)
-        d = w.differ(want, got) or d
-    except _Enough:
-        w.note("", want, got, "more than 200,000 values in one input: the rest is not looked at")
+        try:
+            d = w.differ(want, got)
+        except _Enough:
+            w.note("", want, got, "more than 200,000 values in one input: the rest is not looked at")
+        if d is None and w.unknown:   # u64_values may reach values that the walk cannot
+            x, y = (list(B.u64_values(z)) for z in (want, got))
+            d = "u64_values (its length)" if len(x) != len(y) else next((f"u64_values: {p[0]}" for p, q in zip(x, y) if int.__int__(p[1]) != int.__int__(q[1])), None)
     except Exception as err:   # the look itself must never make a finding
         w.note("", want, got, f"the look at the values ended with {type(err).__name__}")
     if d is not None:

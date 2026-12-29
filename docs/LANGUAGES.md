@@ -801,7 +801,7 @@ looks itself where `same` says "equal" (controls c188 and c189):
 | C++, C, Go | The bytes of the two states, if they can be copied as bytes. If these differ, or cannot be compared, the text of `print_state`. A `State` that is a `std::vector`, `std::array` or `std::basic_string` of integers is compared exactly, by its elements |
 | Rust, EVM | The bytes of the two values; if these differ, the text of `show_state` |
 | JVM | Arrays of numbers and plain values of the JDK by value; any other state by the text of `showState` |
-| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Then the two lists of `u64_values` |
+| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Where a part cannot be judged, the two lists of `u64_values` too |
 | JavaScript | The two lists of `u64Values`, then the values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates |
 
 A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that have pos=5
