@@ -6,7 +6,10 @@
 #       unchanged; scripts/evidence_guard.py refuses report.txt and report.json;
 #   (b) a binding that calls the oracle and compares the implementation with itself: NOT SEEN, with the line "NO CHANGE OF THE
 #       MODEL WAS NOTICED"; exit 31;
-#   (c) a binding that does not compare the fee: the mutant of the fee is NOT SEEN, the one of the balance is SEEN; exit 31;
+#   (c) a binding that takes the fee of its expected state from the implementation: the mutant of the fee is NOT SEEN, the one of the
+#       balance is SEEN; exit 31;
+#   (t) a binding whose `same` leaves the fee out: the driver looks behind `same`, so the mutant of the fee is STOPPED with
+#       that reason, and the input found shows nothing without the change; exit 31; any other setup error stays an ERROR (asked of the function);
 #   (d) an input reader that gives only the fee rate at the cap: the mutant of the cap is NOT SEEN; exit 31;
 #   (e) a binding that stops the program when the fees differ, before the comparison: STOPPED with the reason, not SEEN; exit 31;
 #   (f) a theorem in the model file that is false with the change: the model does not build, ERROR; exit 33;
@@ -31,7 +34,7 @@
 # Red, one line of oracle_mutants.py broken at a time: any FAIL counted as SEEN (e); an ERROR passed over (f); the unchanged campaign not
 # asked (g); the change not put into the model (a); every mutant run (a); a reader of the exports that does not say what it cannot
 # follow (h); the module not compared with the generator (i); the child left running (j); the count of a failed batch taken from the driver (l); a name that is not there passed over (m); any end on an input
-# STOPPED (n); Python's own exit (o); the found inputs not tried again (p); the same code passed over (q); nothing said about a campaign without an input (s); the line of (b) left out.
+# STOPPED (n); the driver's word about `same` taken for an ERROR (t); Python's own exit (o); the found inputs not tried again (p); the same code passed over (q); nothing said about a campaign without an input (s); the line of (b) left out.
 # Prints one line "c185_oracle_mutants OK|WRONG|ERROR ...".
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -70,9 +73,11 @@ for f in report.txt report.json; do python3 -I "$ROOT/scripts/evidence_guard.py"
 project b; edit "$W/b/cpp/fuzz/binding.hpp" "$SELF" '  (void)fv_oracle_transfer_a(s.a, s.b, s.fee, op.amt, op.bps); (void)fv_oracle_transfer_b(s.a, s.b, s.fee, op.amt, op.bps);
   (void)fv_oracle_transfer_fee(s.a, s.b, s.fee, op.amt, op.bps); return ledger::transfer(s, op.amt, op.bps);'
 om b 31 --only transfer_mut2; has b '^NOT SEEN +transfer_mut2 ' 'not shown by this campaign' '^NO CHANGE OF THE MODEL WAS NOTICED'
-project c; edit "$W/c/cpp/fuzz/binding.hpp" ' && x.fee == y.fee;' ';'
+project c; edit "$W/c/cpp/fuzz/binding.hpp" 'fv_oracle_transfer_fee(s.a, s.b, s.fee, op.amt, op.bps)};' 'ledger::transfer(s, op.amt, op.bps).fee};'
 om c 31 --only transfer_mut2,transfer_mut5; has c '^SEEN +transfer_mut2 ' '^NOT SEEN +transfer_mut5 ' '^ORACLE-MUTANTS COMPLETE OF THOSE ASKED FOR \(2 of 8 mutants\): '
 ! grep -q '^NO CHANGE' "$W/c.txt" || why+="(c) the line of (b), although a change was seen; "
+project t; edit "$W/t/cpp/fuzz/binding.hpp" ' && x.fee == y.fee;' ';'
+om t 31 --only transfer_mut5; has t '^unchanged +no mismatch' '^STOPPED +transfer_mut5 ' 'setup: `same` must be bit-exact, and calls two states equal that have fee=' '^Without a change, none of the 1 inputs found '
 project d; edit "$W/d/cpp/fuzz/binding.hpp" 'return Op{fvfuzz::pick_u64(in), fvfuzz::pick_u64(in)};' 'return Op{fvfuzz::pick_u64(in), 10000};'
 om d 31 --only feeOf_mut1; has d '^NOT SEEN +feeOf_mut1 '
 project e; edit "$W/e/cpp/fuzz/binding.hpp" '  return x.a == y.a &&' '  if (x.fee != y.fee) __builtin_trap();   // on an input: the warm-up call compares nothing
@@ -140,9 +145,10 @@ x=$(python3 -I -B - "$ROOT/scripts" "$T" 2>&1 <<'P'
 import sys
 sys.path.insert(0, sys.argv[1])
 import oracle_mutants as o
-print(o.result(3, "TON-TVM reference executor: " + sys.argv[2], True), o.result(3, "fuzzer exited 137", True), o.result(3, "fuzzer exited 132", True), sep=",")
+print(o.result(3, "TON-TVM reference executor: " + sys.argv[2], True), o.result(3, "fuzzer exited 137", True), o.result(3, "fuzzer exited 132", True),
+      o.result(3, "setup: `same` must be bit-exact, and", False), o.result(3, "setup: the driver was stopped", False), sep=",")
 P
-); [ "$x" = "ERROR,ERROR,STOPPED" ] || why+="(n) the function says [$x]; "
+); [ "$x" = "ERROR,ERROR,STOPPED,STOPPED,ERROR" ] || why+="(n), (t) the function says [$x]; "
 
 project p; mkdir "$W/q"; cat > "$W/pq.py" <<'P'
 """pq.py SCRIPTS IMPL|- ARGS...: the command; after the unchanged campaign the fault is planted in IMPL, or with - all campaigns are made up"""
@@ -184,5 +190,5 @@ python3 -I -B "${O[@]}" --only none >&- 2> "$W/o2.txt"; rc=$?; [ $rc = 33 ] || w
 (ulimit -f 0; "${O[@]}" 2>&1; echo "exit $?") | cat > "$W/o3.txt"; has o3 '^exit 33$' 'no complete report: OSError'
 
 if [ -z "$why" ]; then
-  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is not compared, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process; (k) with --only the last line says how many of the mutants were asked for; (l) without a corpus the inputs are counted; (r) a find of the replay after the campaign is named as one; (m) a function in a namespace of its own is an ERROR; (n) a killed campaign is an ERROR; (o) no place for the report: 33; (p) a fault of the project met on the way: said, and kept; (q) the same compiled code: not in the oracle"
+  echo "c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, the inputs unchanged, the report refused as evidence; NOT SEEN: (b) a binding that compares the implementation with itself, with its own line, (c) a field that is taken from the implementation, (d) a rule that the input reader never meets; (e) STOPPED for another reason, not SEEN; (f) a changed model that does not build: ERROR; (g) the unchanged campaign fails: nothing else is run; (h) an export that cannot be followed: no mutant left out, another seed for each campaign; (i) five refusals, an equivalent mutant not run; (j) a TERM leaves no process; (k) with --only the last line says how many of the mutants were asked for; (l) without a corpus the inputs are counted; (r) a find of the replay after the campaign is named as one; (m) a function in a namespace of its own is an ERROR; (n) a killed campaign is an ERROR; (o) no place for the report: 33; (p) a fault of the project met on the way: said, and kept; (q) the same compiled code: not in the oracle; (t) a field that \`same\` leaves out: STOPPED, with the driver's reason"
 else echo "c185_oracle_mutants WRONG $why"; exit 1; fi

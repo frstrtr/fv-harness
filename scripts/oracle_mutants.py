@@ -15,7 +15,8 @@ campaign. It has to end with the comparison's mismatch.
 The result of a change is one of
   SEEN               the comparison reported a mismatch;
   STOPPED            noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed
-                     (the binding cannot write the changed answer, a crash, an input over its time). A campaign that somebody
+                     (the binding cannot write the changed answer, `same` calls two states equal that differ, a crash,
+                     an input over its time). A campaign that somebody
                      else ended (killed, no memory left on the host), or a TVM executor over its time, is ERROR;
   NOT SEEN           not shown by this campaign: no mismatch within the budget. This is a fact about the campaign and its
                      budget; it does not say that the binding is wrong;
@@ -168,6 +169,8 @@ def result(rc, detail, on_input):
         return NOT_SEEN
     if rc == 1:
         return SEEN if re.search(r"(^|: )oracle/implementation mismatch", detail) else STOPPED
+    if rc == 3 and detail.startswith("setup: `same` must be bit-exact"):
+        return STOPPED   # `same` missed the change, and the driver, which looks behind it, did not
     killed = re.fullmatch(r"fuzzer exited (\d+)", detail)
     if rc != 3 or not on_input or killed and int(killed[1]) in ENDED or detail.endswith("the executor's time, not a finding"):
         return ERROR   # nobody noticed the change: the machine or somebody else ended the campaign

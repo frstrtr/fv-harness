@@ -75,6 +75,8 @@ bit-exact":
 - Python and JavaScript: `None` (`null`) against 0, or a dict or `Map` with a zero entry on one side only, where `same` calls them
   equal.
 
+`scripts/oracle_mutants.py`: a change of the model that only `same` missed is now STOPPED, with that reason, and no longer NOT SEEN.
+
 The remedy is a state of the binding's own with plain values. `print_state` and `show_state` now run in campaigns that pass, at every
 step whose states are not equal byte for byte (C++, C, Go, Rust, EVM), and so does `showState` where the state is no array and no plain
 value of the JDK (JVM). Python and JavaScript ask `u64_values` / `u64Values` for the oracle's state too. A `print_state`, `show_state`

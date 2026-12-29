@@ -399,7 +399,7 @@ a draft campaign for each. The comparison has to report a mismatch.
 | Result | What it says |
 |---|---|
 | SEEN | the comparison reported a mismatch |
-| STOPPED | noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed |
+| STOPPED | noticed, but not by the comparison: a campaign ended on an input for another reason, which is printed. One is that `same` calls two states equal that differ: it leaves out a field that the change moves, for example |
 | NOT SEEN | not shown by this campaign, with this budget. It does not say that the binding is wrong |
 | NOT IN THE ORACLE | no export uses the changed function, or the compiled code is the same with the change |
 | EQUIVALENT | the owner lists the mutant in `mutation.equivalent`: nothing was run |

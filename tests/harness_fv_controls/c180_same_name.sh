@@ -137,10 +137,9 @@ run z cpp "$CPP/impl" "$W/z-fuzz"; passed z
 cp -r "$CPP/fuzz" "$W/u-fuzz"; python3 -I - "$W/u-fuzz/binding.hpp" $X <<'P' || r+="(u) setup: the binding has another form; "
 import re, sys
 p, x = sys.argv[1:]; s = open(p).read()
-for f, own in (("b", "s.b"), ("fee", "s.fee")):
-    s, n = re.subn(r"(,\s*)" + x + f + r"\(s\.a, s\.b, s\.fee, op\.amt, op\.bps\)", r"\1" + own, s); assert n == 1
-a = "return x.a == y.a && x.b == y.b && x.fee == y.fee;"; assert s.count(a) == 1
-open(p, "w").write(s.replace(a, "return x.a == y.a;"))
+for f in ("b", "fee"):   # these two are not modelled here: the expected state takes them from the implementation
+    s, n = re.subn(r"(,\s*)" + x + f + r"\(s\.a, s\.b, s\.fee, op\.amt, op\.bps\)", r"\1ledger::transfer(s, op.amt, op.bps)." + f, s); assert n == 1
+open(p, "w").write(s)
 P
 run u cpp "$CPP/impl" "$W/u-fuzz" ; passed u
 [ $rc = out ] || jq -e --arg x $X '.c_names.not_used == [$x + "b", $x + "fee"]' "$j" > /dev/null 2>&1 || r+="(u) the record's not_used: $(jq -c .c_names.not_used "$j" 2>/dev/null); "
