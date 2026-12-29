@@ -169,8 +169,9 @@ your project".
   `PartialEq` or `equals` that the implementation defines, and that comparison is loose (an amount with a tolerance, for
   example), a campaign could PASS although the results differed. C++ since v0.1.0, Python and Rust since v0.2.0,
   Java/Kotlin and JavaScript since v0.4.2. Now the driver looks itself where `same` says "equal" (controls c188 to c190).
-- **Run such a campaign again, whichever release it ran on.** In C++, C and Go, first replace a vendored
-  `diff_oracle_template.cpp`: an older copy does not look.
+- **Run such a campaign again, whichever release it ran on.** First replace a vendored `diff_oracle_template.cpp` (C++, C,
+  Go), or an `fv_diff.rs` that your `build.rs` takes by its path (Rust, EVM): an older copy does not look, and the run says
+  so.
 - New: the gate names the places of a model that its mutants never change (`*`, `/`, most numbers; control c187).
 - What can end as ERROR now, and what to do about it: `CHANGELOG.md`, "Upgrading from v0.4.7".
 - No example spec or signature has changed. Three vendorable files have: `diff_oracle_template.cpp`, `fv_diff.rs`,

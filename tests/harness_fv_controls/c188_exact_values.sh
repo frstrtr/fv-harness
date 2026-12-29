@@ -21,7 +21,10 @@
 #       C++, Python and Rust: ERROR, and the reason quotes `same`. The same drift with plain numbers: FAIL (C++);
 #   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the line behind the PASS (in the closure: c174 (i));
 #   (e) C++: a project that vendors an older driver, which does not look: PASS as before, and the run says that every value
-#       rests on `same` alone, with the driver's commit.
+#       rests on `same` alone, with the driver's commit;
+#   (f) Rust: an older fv_diff.rs that the project's build.rs takes by its path, vendored under its pin, over the drift of (c): PASS, and
+#       the run says that every value rests on `same` alone, with the driver's commit; under another name: ERROR, for its fuzz-only
+#       code. The shipped Rust and EVM examples: PASS without that sentence. Red: a runner that does not ask the Rust binary says nothing.
 # Reds: the campaigns of (c) with a copy of the harness whose drivers do not look again (as v0.4.7): PASS, each of them.
 # A language whose toolchain is absent is left out and named. Prints one line "c188_exact_values OK|WRONG|ERROR ...".
 set -uo pipefail
@@ -30,7 +33,7 @@ OUT="${1:?usage: c188_exact_values.sh OUTDIR}"
 err() { echo "c188_exact_values ERROR $*"; exit 1; }
 . "$ROOT/scripts/lib.sh"
 mkdir -p "$OUT" && W=$(mktemp -d "$OUT/c188.XXXX") && W=$(cd "$W" && pwd) || err "cannot make a directory under $OUT"
-why="" left="" rs=""
+why="" left="" rs="" fs=""
 cat > "$W/types.hpp" <<'H'
 // One state type for each CASE; the oracle's side returns one(), the implementation's two(). `same` says "equal".
 #include <array>
@@ -496,6 +499,36 @@ env "${UP_ENV[@]}" "$W/new/fuzz/run_fuzz.sh" --lean-project "$(up_lean risk-limi
   --corpus "$W/corpus-old" --no-merge --runs 20000 --out "$W/run-old" > "$W/old.out" 2>&1; rc=$?
 s=$(jq -c '[.verdict, .same_alone]' "$W/run-old/fuzz.json"); [ $rc = 0 ] && [ "$s" = '["PASS",["`same` alone: every value (the vendored driver of commit v0.0.1 does not look at the values itself)"]]' ] \
   && [[ "$(cat "$W/old.out")" == *"THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for every value"* ]] || why+="(e) exit $rc $s $(jq -r .detail "$W/run-old/fuzz.json" | cut -c1-200); "
+# (f): Rust and EVM. An older fv_diff.rs that build.rs takes by its path, under a pin, and in a place of its own
+own() { # own NAME HARNESS LANG FUZZ_DIR IMPL_DIR WANT [EXIT]: PASS, and what the run says of "every value" is WANT; or EXIT
+  local rc s; cp -r "$4/corpus" "$W/corpus-$1"
+  env "${UP_ENV[@]}" FV_NO_CLASSIFY=1 "$2/fuzz/run_fuzz.sh" --lang "$3" --lean-project "$(up_lean risk-limit)" --lock "$(up_lock risk-limit)" --cmake-dir "$4" --target diff_risk \
+    --impl-dir "$5" --corpus "$W/corpus-$1" --no-merge --runs 20000 --out "$W/run-$1" > "$W/$1.out" 2>&1; rc=$?
+  [ -z "${7:-}" ] || { [ $rc = "$7" ] || why+="(f) $1: exit $rc, want $7; "; return; }
+  s=$(jq -r '[.same_alone[] | select(contains("every value"))] | join("|")' "$W/run-$1/fuzz.json" 2>&1)
+  [ $rc = 0 ] && [ "$s" = "${6:+\`same\` alone: every value ($6 does not look at the values itself)}" ] && { [ -z "$6" ] || grep -qF "ALONE for every value ($6 does not" "$W/$1.out"; } \
+    || why+="(f) $1: exit $rc [$s] $(jq -r .detail "$W/run-$1/fuzz.json" 2> /dev/null | cut -c1-200), want [$6]; "; }
+if [[ " $langs " == *" rust "* ]]; then R="$ROOT/examples/risk-limit-rust"; cp -r "$R/fuzz" "$W/v-path"; cp -r "$R/fuzz" "$W/v-other"; mkdir "$W/v-other/driver"
+  python3 -I - "$W" <<'P' || err "the older Rust driver could not be made"
+import hashlib, sys
+w = sys.argv[1]; s = open(w + "/red/fuzz/rust/fv_diff.rs").read()
+a = '    #[cfg(not(fv_classify))]\n    std::hint::black_box("diff-oracle: this driver compares the values behind an equal of the binding");\n'
+assert s.count(a) == 1; s = s.replace(a, "")
+open(w + "/v-path/fv_diff.rs", "w").write("// Vendored from fv-harness v0.0.1 (fv_diff.rs)\n//\n" + s); open(w + "/v-other/driver/old.rs", "w").write(s)
+open(w + "/new/fuzz/VENDORED.sha256", "a").write(f"v0.0.1 fv_diff.rs {hashlib.sha256(s.encode()).hexdigest()}\n")
+for d, p in (("v-path", "fv_diff.rs"), ("v-other", "driver/old.rs")):
+    f = f"{w}/{d}/build.rs"; t = open(f).read(); b = 'env::var("FV_DIFF_RS").map(PathBuf::from).unwrap_or_else(|_| here.join("fv_diff.rs"))'
+    assert t.count(b) == 1; open(f, "w").write(t.replace(b, f'here.join("{p}")'))
+P
+  own rust-path "$W/new" rust "$W/v-path" "$W/rust-loose" "the vendored fv_diff.rs of commit v0.0.1"
+  own rust-other "$W/new" rust "$W/v-other" "$W/rust-loose" - 3   # refused before the build, and without a stray message
+  jq -r .detail "$W/run-rust-other/fuzz.json" | grep -q '^fuzz-only code check: .*driver/old.rs:' && ! grep -q 'command not found' "$W/rust-other.out" || why+="(f) rust-other: another refusal; "
+  own rust-shipped "$ROOT" rust "$R/fuzz" "$R/impl" ""
+  sed -i 's/cpp|go|rust|evm) \[ ! -f "${BIN:-}" \]/cpp|go) [ ! -f "${BIN:-}" ]/' "$W/new/fuzz/run_fuzz.sh"; ! cmp -s "$ROOT/fuzz/run_fuzz.sh" "$W/new/fuzz/run_fuzz.sh" || err "(f) the red was not made"
+  own red-path "$W/new" rust "$W/v-path" "$W/rust-loose" ""
+  if [ -x "${FV_SOLC:-$FV_ROOT/evm/solc-$FV_SOLC_VERSION}" ]; then own evm-shipped "$ROOT" evm "$ROOT/examples/risk-limit-evm/fuzz" "$ROOT/examples/risk-limit-evm/contract" ""; ev=" and the EVM"
+  else left+=" evm"; [[ " ${FV_REQUIRE_LANGS:-} " != *" evm "* ]] || why+="required language evm (FV_REQUIRE_LANGS), but no solc; "; fi
+  fs="; (f) Rust: an older driver that build.rs takes by its path: PASS over the drift that says so, and nothing without the runner's question; under another name: ERROR; the Rust${ev:-} example: no such word"; fi
 s=$(jq -c .same_alone "$W/run-pointer/fuzz.json"); [[ "$s" == '["`same` alone: a part of risk::State (bytes that are no padding differ'*'"]' ]] || why+="(d) same_alone: $s; "
 [[ "$(grep -rc "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for a part of risk::State" "$W/pointer.out")" != 0 ]] || why+="(d) no line behind the PASS; "
 m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.same_alone_md([sys.argv[1]]), f.same_alone_md([]), f.same_alone_md(None))' '`same` alone: by (x)' 2>&1)
@@ -503,4 +536,4 @@ m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.s
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
 find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; the limits count from the start of each input, with its red; (b) Python's own functions: 95 pairs, and 7 inputs of 64 steps (a limit that runs out at a later step is said)$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; the limits count from the start of each input, with its red; (b) Python's own functions: 95 pairs, and 7 inputs of 64 steps (a limit that runs out at a later step is said)$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so$fs${left:+; toolchain absent, not run:$left}"

@@ -41,7 +41,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   the text of `print_state` / `show_state` / `showState`, in Python (also TRON-TVM and TON-TVM) and JavaScript at the values. A
   difference is ERROR, with the two words or the place. The ERROR does not say which side is wrong: once the binding has a state of
   plain values, the campaign says FAIL if the implementation really differs. What the driver cannot decide is named behind the PASS,
-  in `fuzz.json` and in `closure.md`, and so is everything under an older vendored C++ driver (`docs/LANGUAGES.md`, "What `same` may
+  in `fuzz.json` and in `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may
   not decide alone", which also says what is passed over without a word; controls c188 to c190).
 
   A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
@@ -53,13 +53,13 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 `__eq__`, `PartialEq` or `equals` that the implementation defines. Such a PASS may hide a difference. If you are not sure, run it
 again.
 
-- **C++, C and Go: replace a vendored `diff_oracle_template.cpp` first,** and write `Vendored from fv-harness v0.4.8` in its header.
-  An older copy stays valid but does not look: the run PASSes as before and says behind the PASS that every value rests on `same`
-  alone. If `spec/coupling.pins` covers the fuzz directory, print its section again (`scripts/coupling_pins.sh`), lock and sign the
-  spec again, then run AUDIT again.
-- `fv_diff.rs` and `fv_diff.py` have changed too. `fuzz/run_fuzz.sh` always runs its own `fv_diff.py`, and gives a Rust or EVM build
-  its own `fv_diff.rs` (`FV_DIFF_RS`). A vendored copy of these matters only where you build without `run_fuzz.sh`, or where a
-  `build.rs` or target takes the copy by its path: replace it there, for nothing says that an older one ran.
+- **Replace a vendored driver first:** `diff_oracle_template.cpp` in C++, C and Go, and in Rust and EVM an `fv_diff.rs` that a
+  `build.rs` or target takes by its path. Write `Vendored from fv-harness v0.4.8` in its header. An older copy stays valid but does
+  not look: the run PASSes as before and says behind the PASS that every value rests on `same` alone. If `spec/coupling.pins` covers
+  the fuzz directory, print its section again (`scripts/coupling_pins.sh`), lock and sign the spec again, then run AUDIT again.
+- `fv_diff.py` has changed too. `fuzz/run_fuzz.sh` always runs its own, and gives a Rust or EVM build its own `fv_diff.rs`
+  (`FV_DIFF_RS`), which the examples' `build.rs` takes. Another vendored copy of these two matters only where you build without
+  `run_fuzz.sh`.
 - Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again. A task that was closed on an earlier PASS
   stays closed: if its campaign ends otherwise now, make a new task for it.
 

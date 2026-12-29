@@ -614,7 +614,7 @@ verdict() { # verdict EXIT VERDICT DETAIL
   printf '%s' "${EVM_JSON:-null}" > "$J/evm.json"; printf '%s' "${WORKERS_JSON:-null}" > "$J/workers.json"
   printf '%s' "${CLASSES_JSON:-null}" > "$J/classes.json"; printf '%s' "${REMOTE_JSON:-null}" > "$J/remote.json"
   printf '%s' "${BSIG_JSON:-null}" > "$J/bsig.json"
-  same_alone > "$J/same.json"
+  { ! declare -F same_alone > /dev/null || same_alone; } > "$J/same.json"   # a refusal before it is defined: nothing was compared (null)
   printf '%s' "${SRC_JSON_START:-null}" > "$J/srcd.json"; printf '%s' "${ENV_JSON:-null}" > "$J/env.json"
   jq -n --arg v "$v" --arg draft "$([ "$draft" -eq 1 ] && echo "$DRAFT_STAMP")" --argjson e "$1" --arg d "$3" --arg t "$target" --arg runs "${runs:-}" \
     --arg secs "${secs:-}" --arg corpus "$corpus" --arg impl "${impl:-default}" \
@@ -1030,10 +1030,11 @@ names_apart() {
 READY_JSON=null
 # Where the driver could not compare the values itself after the binding's `same` said "equal" (control c188): the places,
 # from the NOTE lines of every process of the verdict binary. fuzz.json "same_alone"; also behind a PASS and in the closure.
-# In C++, C and Go the driver may be an older one that the project vendors, which does not look: then every value is meant.
+# In C++, C, Go, Rust and EVM the driver may be an older one that the project vendors, which does not look: then every value is meant.
 same_alone() { # a JSON array of "`same` alone: <place> (<type>)" and "`same` and the text of show_state: <type>"
-  { case "$lang" in cpp|go) [ ! -f "${BIN:-}" ] || LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" \
-      || echo "diff-oracle: NOTE compared by \`same\` alone: every value (the vendored driver of commit $(jq -r '.["diff_oracle_template.cpp"].cited_commit // "unknown"' <<< "${VENDORED_JSON:-null}") does not look at the values itself)" ;; esac
+  { case "$lang" in cpp|go|rust|evm) [ ! -f "${BIN:-}" ] || LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" \
+      || echo "diff-oracle: NOTE compared by \`same\` alone: every value ($(jq -r --arg l "$lang" 'if $l == "cpp" or $l == "go" then "the vendored driver of commit \(.["diff_oracle_template.cpp"].cited_commit // "unknown")"
+           elif .["fv_diff.rs"].cited_commit then "the vendored fv_diff.rs of commit \(.["fv_diff.rs"].cited_commit)" else "a driver that is not this release\u0027s" end' <<< "${VENDORED_JSON:-null}") does not look at the values itself)" ;; esac
   cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null; } \
     | grep -aoE 'diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u \
     | jq -Rcs 'split("\n") | map(select(. != "")) | .[:40] + (if length > 40 then ["`same` alone: \(length - 40) more places"] else [] end)'; }

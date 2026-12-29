@@ -292,6 +292,9 @@ const SETUP_EXIT: i32 = 88; // as the C++, Python, JVM and JavaScript drivers: a
 pub fn init<B: Binding>() {
     #[cfg(fv_classify)]
     eprintln!("diff-oracle: CLASSIFY BUILD (labels only, no comparison)");
+    // fuzz/run_fuzz.sh looks for this text in the program, as in C++: an older copy of this file has none.
+    #[cfg(not(fv_classify))]
+    std::hint::black_box("diff-oracle: this driver compares the values behind an equal of the binding");
     unsafe {
         __lsan_disable();
         let rc = fv_oracle_init();

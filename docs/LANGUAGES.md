@@ -839,11 +839,11 @@ memory or a value out of range, and the text is only the first to touch it. Read
 runs out or leaks stays a FAIL. So does a process that a sanitizer, `abort()` or the time limit ends in the look on a remote worker,
 or in a run of the fuzz binary by hand.
 
-In C++, C and Go a project may vendor an older `diff_oracle_template.cpp`, which does not look. Such a campaign runs as before, and
-the run says in the same three places that every value rests on `same` alone, with the commit of that driver.
-In Rust and EVM `run_fuzz.sh` gives the build the harness's driver (`FV_DIFF_RS`), and the examples' `build.rs` takes it. A `build.rs`
-or target that includes a vendored `fv_diff.rs` by its path runs that copy instead, and nothing says so. Python, the JVM and
-JavaScript always run the harness's own driver.
+A project may vendor an older driver, which does not look: `diff_oracle_template.cpp` in C++, C and Go, `fv_diff.rs` in Rust and EVM.
+Such a campaign runs as before, and the run says in the same three places that every value rests on `same` alone, with the commit of
+that driver. In Rust and EVM `run_fuzz.sh` gives the build the harness's driver (`FV_DIFF_RS`), and the examples' `build.rs` takes it;
+an older copy runs only if a `build.rs` or target includes it by its path. Python, the JVM and JavaScript always run the harness's own
+driver.
 
 ## The binding under the spec owner's signature
 
