@@ -131,7 +131,7 @@ struct S { uint64_t a, hidden; }; TWO(S, A(S{1, 2}), A(S{1, 3})) SHOW("%" PRIu64
 #elif CASE == 51
 struct S { const uint64_t* p; }; TWO(S, A(S{&cell1}), A(S{&cell2})) SHOW("%" PRIu64, *s.p)
 #elif CASE == 60   // 30,000 letters of text, and the first step of each input has the same bytes on both sides
-struct S { uint64_t a; bool b; }; static S mk(int f) { S s = stale<S>(f); s.a = 5; s.b = true; asm volatile("" : : "r"(&s) : "memory"); return s; }
+struct S { uint64_t a[4]; bool b; }; static S mk(int f) { S s = stale<S>(f); for (uint64_t& x : s.a) x = 5; s.b = true; asm volatile("" : : "r"(&s) : "memory"); return s; }   // more than two registers: the padding comes along
 using State = S; static State one() { return mk(0); } static State two() { const int f = first ? 0 : 255; first = false; return mk(f); }
 inline void print_state(FILE* f, const char*, const State&) { static const std::string t(30000, 'x'); std::fputs(t.c_str(), f); }
 #endif
