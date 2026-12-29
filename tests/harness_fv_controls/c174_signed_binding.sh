@@ -6,7 +6,8 @@
 # by a key made in this control's directory and shredded after signing; only the copy's signer_pins.txt trusts it.
 # The sections are written by this control with sha256sum, not by the code under test (without the corpus files named by
 # the hash of their content, as documented).
-#   Signed: (a) the binding as signed: CLOSED without a reason, closure.json names the section, all files covered; (m)
+#   Signed: (a) the binding as signed: CLOSED without a reason, closure.json names the section, all files covered; closure.md has the
+#     line of the places the mutants never change, and none about values that rest on `same` alone, which (i) has; (m)
 #     coupling_pins.sh prints the same section; (n) a --cmake-arg as signed couples.
 #   BLOCKED at COUPLE, nothing built: (b) a binding whose impl_step returns the oracle's own answer, over a wrong
 #     implementation; (c) CMakeLists.txt edited; (d) fv.toml edited; (e) a file added; (f) a file removed; (j) a --cmake-arg that
@@ -94,7 +95,8 @@ ok() { done_+="$K "; }
 new a good clean; step couple "$T"; step close "$T"; CA="$W/task-a/couple-1/fuzz.json"
 if is 0 "$CLOSED_STATE" && jq -e '.binding_signature.state == "signed" and .binding_signature.section == "cpp diff_transfer" and .binding_signature.uncovered == []
      and (has("unsigned_binding") | not) and .fuzz.verdict == "PASS"' "$TD/closure.json" > /dev/null \
-   && grep -q 'every file signed with the spec (section cpp diff_transfer)' "$TD/closure.md"; then ok; else say "the signed binding did not close as signed"; fi
+   && jq -e '.fuzz.same_alone == [] and [.gate.passed_over[].function] == ["feeOf"]' "$TD/closure.json" > /dev/null && grep -q '^- spec_mutation, passed over (.*: feeOf 1 x \*, 1 x /, 2 x number$' "$TD/closure.md" \
+   && ! grep -q "rest on the binding's" "$TD/closure.md" && grep -q 'every file signed with the spec (section cpp diff_transfer)' "$TD/closure.md"; then ok; else say "the signed binding did not close as signed"; fi
 blocked() { # blocked PATTERN RUN_DIR : the campaign's own verdict, with nothing built
   local j="$2/fuzz.json"
   if jq -e --arg w "$1" '.exit == 2 and .verdict == "BLOCKED" and (.detail | contains("spec/coupling.pins: ") and contains($w))' "$j" > /dev/null 2>&1 && [ ! -e "$2/build" ]; then ok
@@ -164,11 +166,12 @@ for c in "g other has no section for cpp diff_transfer" "h none the signed lock 
        and (.unsigned_binding.uncovered | index("binding.hpp")) and (has("reduced_coverage") | not)' "$TD/closure.json" > /dev/null \
      && grep -q '^BINDING NOT SIGNED: c174: a reason (' <<< "$(sed '/^# Closure report/,$d' "$TD/closure.md")"; then ok; else say "close with the reason"; fi
 done
-new i none clean; jq '.classes.retention.complete = false' "$W/task-h/couple-1/fuzz.json" > "$W/i.json" 2>/dev/null; forge "$W/i.json"
+new i none clean; jq '.classes.retention.complete = false | .same_alone = ["`same` alone: C174 (x)"]' "$W/task-h/couple-1/fuzz.json" > "$W/i.json" 2>/dev/null; forge "$W/i.json"
 step close "$T" --unsigned-binding "c174: one"; a1="$rc:$S"; step close "$T" --reduced-coverage "c174: two"; a2="$rc:$S"
 step close "$T" --unsigned-binding "c174: one" --reduced-coverage "c174: two"
 if [ "$a1 $a2" = "11:CLOSE 11:CLOSE" ] && is 0 "$CLOSED_STATE" && jq -e '.unsigned_binding.reason == "c174: one" and .reduced_coverage.reason == "c174: two"' "$TD/closure.json" > /dev/null \
-   && [ "$(sed '/^# Closure report/,$d' "$TD/closure.md" | grep -cE '^(BINDING NOT SIGNED: c174: one|REDUCED COVERAGE: c174: two)')" = 2 ]; then ok; else say "both gaps (one reason: $a1, $a2)"; fi
+   && [ "$(sed '/^# Closure report/,$d' "$TD/closure.md" | grep -cE '^(BINDING NOT SIGNED: c174: one|REDUCED COVERAGE: c174: two)')" = 2 ] \
+   && grep -qxF -- "- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: C174 (x)" "$TD/closure.md"; then ok; else say "both gaps (one reason: $a1, $a2)"; fi
 mkdir "$W/r" && cp -r "$W/spec-none" "$W/r/lean" && rm -rf "$W/r/lean/.git" && cp -r "$FX/impl" "$FX/fuzz" "$W/r/" && printf 'fuzz/corpus/x.h\n' > "$W/r/.gitignore" \
   && echo '#define FV_C174 1' > "$W/r/fuzz/corpus/x.h" && (cd "$W/r" && git init -q && git add -A && git -c user.name=c174 -c user.email=c174@localhost -c commit.gpgsign=false commit -qm c174) \
   && [ -z "$(git -C "$W/r" ls-files fuzz/corpus/x.h)" ] || setup "the layout of (r)"

@@ -21,7 +21,8 @@ Mutation patterns, each applied at one site at a time, outside comments and stri
     plus-minus   " + " -> " - "   minus-plus " - " -> " + "   min-max   min -> max   max-min   max -> min
     one-zero     ":= 1" -> ":= 0" (a stored constant)        zero-one  ":= 0" -> ":= 1"
     neq-eq       ≠ -> =          false-true  = false -> = true   bfalse-btrue / btrue-bfalse  ", false," <-> ", true,"
-Everything else is passed over: `*`, `/`, `%`, `^`, the bit operators, every other number, a match's arms, an `if` on a flag.
+Everything else is passed over: `*`, `/`, `%`, `^`, the bit operators, every other number, a match's arms, an `if` on a flag,
+`!`, a unary `-`, `^^`, `bif`, `∣`, a call of a library function.
 `--passed` counts these places for each function (the gate prints them as SPEC-MUT-PASSED-OVER). They are not in the module:
 the locked file would change. The definition's header (up to its first ":=") is never mutated. A mutant must still elaborate; the gate builds them.
 An `&&` or `||` that shares its expression with another `&&` or `||` (same bracket group, same depth, same
@@ -277,10 +278,12 @@ def sites(body: str, hdr_end: int):
     return out
 
 
-# The places that no pattern changes, by kind, for --passed. A reading of the text: a kind that is not listed here (a call of a
-# library function, say) is not counted at all.
+# The places that no pattern changes, by kind, for --passed. A reading of the text: a kind that is not listed here is not counted
+# at all. Of the library's functions only the arithmetic and comparison ones are ("call": `x.div y`, `Nat.ble`).
 PASSED = [("*", r"(?<![*<|/(])\*(?![*>)])"), ("/", r"(?<![/<|\\-])/(?![/\\-])"), ("%", r"%"), ("^", r"(?<!\^)\^(?!\^)"),
-          ("bits", r"&&&|\|\|\||\^\^\^|<<<|>>>"), ("number", r"(?<![\w.#])\d\w*(?!\w)"), ("zero-or-one", r"(?<![\w.#])[01](?![\w])")]
+          ("bits", r"&&&|\|\|\||\^\^\^|<<<|>>>"), ("number", r"(?<![\w.#])\d\w*(?:\.\d\w*)?(?!\w)"), ("zero-or-one", r"(?<![\w.#])[01](?!\w|\.\d)"), ("!", r"(?<![\w!?)\]'\}])!(?=[\w(])"),
+          ("unary-minus", r"(?:(?<=[(\[,=<>+*/%|&^:])|(?<=[(\[,=<>+*/%|&^:] )|(?<=\bthen )|(?<=\belse ))-(?=[\w(])"), ("^^", r"(?<!\^)\^\^(?!\^)"),
+          ("bif", r"(?<![\w.])(?:bif|cond)(?![\w'])"), ("dvd", r"∣"), ("call", r"\.(?:div|mod|mul|sub|add|pow|ble|blt|beq|not|min|max)(?![\w'!?.])")]
 
 
 def passed(body: str, hdr_end: int) -> dict:

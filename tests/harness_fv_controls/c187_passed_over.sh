@@ -7,7 +7,7 @@
 #       in spec_mutation.json say feeOf's `*`, `/` and two numbers; no hint;
 #   (d) a model with only `*`, `/` and a number, declared and not declared: exit 21 with the reasons of before ("no
 #       mutation site", "no mutant index"), the line, and the line SPEC-MUT-HINT;
-#   (e) closure.md's lines for passed_over, and none for a verdict without the field.
+#   (e) closure.md's lines for passed_over, and none for a verdict without the field (that CLOSE writes them: c174 (a)).
 # Reds, each on a copy of the harness: (r1) the stage without its line: (c) finds no line and an empty passed_over; (r2)
 # no hint: (d) finds none; (r3) a count that reads comments and strings: (b) finds other numbers.
 # Prints one line "c187_passed_over OK|WRONG|ERROR ...".
@@ -58,6 +58,11 @@ def arms (o : Option Nat) : Nat :=
   | none => 0
 def lift (f : Option (Nat → Nat)) (x : Option Nat) : Option Nat := f <*> x
 def bv (x : BitVec 8) : BitVec 8 := x + 5#8
+def calls (x y : Nat) : Nat := (x.div y).mul (Nat.sub x y)
+def logic (b c : Bool) (x : Nat) : Bool := !b ^^ (Nat.ble x 7) || (bif c then b else !c) && x != 3
+def neg (x : Int) : Int := if x < 0 then -x else x - 2
+def dvd (x : Nat) : Bool := decide (3 ∣ x)
+def real : Float := 1.5
 
 end B
 L
@@ -69,6 +74,11 @@ bits:bits=4,number=1
 flag:number=2,zero-or-one=2,if=1
 arms:number=1,zero-or-one=1,arm=3
 bv:number=1
+calls:call=3
+logic:number=2,!=2,^^=1,bif=1,call=1
+neg:number=1,zero-or-one=1,unary-minus=1
+dvd:number=1,dvd=1
+real:number=1
 L
 gen "$ROOT" --passed "$W/b" > "$W/b.out" 2>&1; cmp -s "$W/b.want" "$W/b.out" || why+="(b) other counts: $(diff "$W/b.want" "$W/b.out" | grep '^[<>]' | tr '\n' ' ' | cut -c1-400); "
 
@@ -99,14 +109,14 @@ rd() { sed -n 's/^run //p' "$W/$1/$2.txt"; }
 WANT='[{"function":"feeOf","places":{"*":1,"/":1,"number":2}}]'
 check_c() { # check_c TAG: what is wrong with a run on (c)
   local x; x=$(ex c "$1"); [ "$x" = 20 ] || echo -n "exit $x, expected 20 [$(tail -1 "$W/c/$1.txt" | cut -c1-200)]; "
-  grep -qxF 'SPEC-MUT-PASSED-OVER feeOf:*=1,/=1,number=2' "$W/c/$1.txt" || echo -n "no line of the places passed over; "
+  grep -qxF 'SPEC-MUT-PASSED-OVER feeOf:*=1,/=1,number=2 (calls of other library functions are not counted)' "$W/c/$1.txt" || echo -n "no line of the places passed over; "
   x=$(jq -c .passed_over "$(rd c "$1")/spec_mutation.json" 2>&1); [ "$x" = "$WANT" ] || echo -n "passed_over is $(cut -c1-160 <<< "$x"); "
   ! grep -q '^SPEC-MUT-HINT' "$W/c/$1.txt" || echo -n "a hint without need; "; }
 w=$(check_c out); [ -z "$w" ] || why+="(c) $w"
 check_d() { # check_d NAME TAG REASON
   local x; x=$(ex "$1" "$2"); [ "$x" = 21 ] || echo -n "exit $x, expected 21 [$(tail -1 "$W/$1/$2.txt" | cut -c1-200)]; "
   grep -qxF "SPEC-MUT-CONFIG $3" "$W/$1/$2.txt" || echo -n "not the reason \"$3\"; "
-  grep -qxF 'SPEC-MUT-PASSED-OVER rate:*=1,/=1,number=1' "$W/$1/$2.txt" || echo -n "no line of the places passed over; "
+  grep -qxF 'SPEC-MUT-PASSED-OVER rate:*=1,/=1,number=1 (calls of other library functions are not counted)' "$W/$1/$2.txt" || echo -n "no line of the places passed over; "
   [ "$(grep -c '^SPEC-MUT-HINT this check changes the model at one place' "$W/$1/$2.txt")" = 1 ] || echo -n "no hint; "; }
 w=$(check_d d1 out 'declared function rate has no mutant (no mutation site)'); [ -z "$w" ] || why+="(d) declared: $w"
 w=$(check_d d2 out 'the generator produced no mutant index'); [ -z "$w" ] || why+="(d) not declared: $w"

@@ -276,7 +276,7 @@ if jq -e '((.spec_methods // []) | index("mutation")) and (.mutation | type == "
     # The places that no pattern changes (`*`, `/`, most numbers, ...), for every model function: no verdict rests on this
     # line. It says what the mutants say nothing about.
     over=$(python3 -I -B "$HERE/spec_mutate.py" --passed "$RUN/trusted") || { echo "SPEC-MUT-CONFIG the places the generator passes over could not be listed"; exit 4; }
-    echo "SPEC-MUT-PASSED-OVER $([ -n "$over" ] && paste -sd' ' <<< "$over" || echo none)"
+    echo "SPEC-MUT-PASSED-OVER $([ -n "$over" ] && paste -sd' ' <<< "$over" || echo none) (calls of other library functions are not counted)"
     while IFS=: read -r f n; do
       [ -n "$f" ] || continue
       if grep -qxF "$f" <<< "$decl"; then
@@ -372,7 +372,7 @@ print(" ".join(out))
   sc=$(grep -m1 '^SPEC-MUT-SCORE ' "$RUN/stages/spec_mutation.log")
   zl=$(sed -n 's/^SPEC-MUT-ZERO //p' "$RUN/stages/spec_mutation.log" | head -1)
   ul=$(sed -n 's/^SPEC-MUT-UNMUTATED //p' "$RUN/stages/spec_mutation.log" | head -1)
-  ol=$(sed -n 's/^SPEC-MUT-PASSED-OVER //p' "$RUN/stages/spec_mutation.log" | head -1)
+  ol=$(sed -n 's/^SPEC-MUT-PASSED-OVER \(.*\) (calls of .*/\1/p' "$RUN/stages/spec_mutation.log" | head -1)
   # passed_over: per model function, how many places of which kind no pattern changes.
   # unmutated_sites: the sites the generator did not mutate (an && or || whose swap would regroup its expression), so
   # a reader of the verdict sees which sites the spec's form exempted
