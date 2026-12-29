@@ -808,9 +808,14 @@ A difference is an ERROR, no finding of the implementation: "`same` must be bit-
 `pos.v`". Either a type has a loose equality, or `same` leaves a field out. In both cases the remedy is a state of the binding's
 own that holds plain numbers, with a conversion in `impl_step` (in Python: `int(x)`), and without the field that does not count.
 
-Some values cannot be judged from outside: two different pointers, a union, a class that hides a pointer behind its interface. They
-rest on `same` alone. The run then says so behind a PASS, with the place, and so do `fuzz.json` (`same_alone`) and `closure.md`.
+Some values cannot be judged from outside: two different pointers, a union, a class that hides a pointer behind its interface, what
+is nested deeper than 200 levels (60 in Python). With a clang older than 15 it is every class, because only since then the compiler
+can list a class's fields. They rest on `same` alone. The run then says so behind a PASS, with the place, and so do `fuzz.json` (`same_alone`) and `closure.md`.
 For Rust and the JVM a state that was compared by its text is named there too, because the text may leave out a field.
+
+In C++, C and Go a project may vendor an older `diff_oracle_template.cpp`, which does not look. Such a campaign runs as before, and
+the run says in the same three places that every value rests on `same` alone, with the commit of that driver. Rust and Python always
+run the harness's own driver.
 
 ## The binding under the spec owner's signature
 

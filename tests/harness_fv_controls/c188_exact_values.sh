@@ -2,14 +2,18 @@
 # c188_exact_values.sh OUTDIR — control c188: where the binding's `same` says "equal", the driver compares the values itself.
 # `same` compares with the `==` of the types it is given. If such a type is the implementation's and has a loose `==` (an
 # amount with a tolerance), `same` calls two different states equal, and up to v0.4.7 the campaign passed.
-#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 18 states with a difference
+#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 19 states with a difference
 #       (a class with private fields, in a vector, a map, a union's neighbour, a bit-field, a base class, ...): ERROR, exit
-#       88. 9 equal states whose bytes differ (padding, capacity, two addresses of one text, a hash map's order): no word.
-#       4 that nobody can judge from outside (two pointers, a union, a class with a pointer behind an interface): a NOTE;
-#   (b) Python: the same with the driver's own functions, on 38 pairs of values;
+#       88. 11 equal states whose bytes differ (padding, capacity, two addresses of one text, a hash map's order, 100,000
+#       elements): no word. 7 that nobody can judge: a NOTE (two pointers, a union, a class with a pointer behind an
+#       interface, a difference 1000 levels deep, a compiler that lists no fields, fields that it leaves out without a word);
+#   (b) Python: the same with the driver's own functions, on 38 pairs of values; Rust: three states of a small binding: a
+#       difference in the text: ERROR; a text that rounds the difference away: a NOTE; the same bytes: no word;
 #   (c) campaigns on examples/risk-limit with a drift of one unit and a type that takes two amounts one apart as equal, in
 #       C++, Python and Rust: ERROR, and the reason quotes `same`. The same drift with plain numbers: FAIL (C++);
-#   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the lines behind the PASS and in the closure.
+#   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the lines behind the PASS and in the closure;
+#   (e) C++: a project that vendors an older driver, which does not look: PASS as before, and the run says that every value
+#       rests on `same` alone, with the driver's commit.
 # Reds: the campaigns of (c) with a copy of the harness whose drivers do not look again (as v0.4.7): PASS, each of them.
 # A language whose toolchain is absent is left out and named. Prints one line "c188_exact_values OK|WRONG|ERROR ...".
 set -uo pipefail
@@ -84,6 +88,8 @@ struct S { unsigned __int128 w; std::string s; }; TWO(S, A(S{(unsigned __int128)
 using M = std::unordered_set<int>; TWO(M, A({1, 2}), A({1, 3}))
 #elif CASE == 18
 struct S { struct { int q; std::deque<Amount> d; } in; }; TWO(S, A(S{{1, {1, 2}}}), A(S{{1, {1, 3}}}))
+#elif CASE == 19
+struct S { Amount v; std::vector<S> kids; }; TWO(S, A(S{1, {S{2, {}}, S{3, {S{4, {}}}}}}), A(S{1, {S{2, {}}, S{3, {S{5, {}}}}}}))
 // 20-39: equal values in different clothes, must pass without a NOTE
 #elif CASE == 20
 struct S { uint64_t a; bool b; };
@@ -106,6 +112,10 @@ struct S { std::span<const uint64_t> v; bool b; }; TWO(S, A(S{{&cell1, 1}, true}
 TWO(int, 1, 1)
 #elif CASE == 28
 struct S { const uint64_t* p; bool b; }; TWO(S, A(S{&cell1, true}), A(S{&cell1, true}))
+#elif CASE == 29
+struct S { Amount v; std::vector<S> kids; }; static S wide() { S s{1, {}}; for (int i = 0; i < 100000; ++i) s.kids.push_back(S{7, {}}); return s; } TWO(S, wide(), wide())
+#elif CASE == 30
+struct V { virtual ~V() = default; uint64_t a = 1; bool b = true; }; struct S : V { std::vector<int> v{1}; }; TWO(S, S(), S())
 // 40-49: cannot be judged, must pass with a NOTE
 #elif CASE == 40
 struct S { const uint64_t* p; bool b; }; TWO(S, A(S{&cell1, true}), A(S{&cell2, true}))
@@ -115,6 +125,10 @@ struct S { int tag; union { uint32_t small; uint64_t big; } u; }; static S mk(ui
 struct S { int a; Buf b; }; TWO(S, A(S{1, Buf(5, 4)}), A(S{1, Buf(5, 8)}))
 #elif CASE == 43
 struct S { std::shared_ptr<int> p; }; TWO(S, A(S{std::make_shared<int>(1)}), A(S{std::make_shared<int>(1)}))
+#elif CASE == 44
+struct S { Amount v; std::vector<S> kids; }; static S deep(uint64_t last) { S s{last, {}}; for (int i = 0; i < 1000; ++i) { S t{7, {}}; t.kids.push_back(std::move(s)); s = std::move(t); } return s; } TWO(S, deep(1), deep(2))
+#elif CASE == 45 || CASE == 46   // built with a driver whose compiler lists no field (45), and one that lists none and says nothing (46)
+struct S { Amount pos; bool b; std::string s; }; TWO(S, A(S{5, true, ""}), A(S{6, true, ""}))
 #endif
 #if CASE == 20
 static S pad(int fill) { S s; std::memset(static_cast<void*>(&s), fill, sizeof s); s.a = 5; s.b = true; return s; }
@@ -133,19 +147,28 @@ inline void warm_up() {}
 extern "C" int fv_oracle_init(void) { return 0; }
 H
 export FV_FUZZ_ARTIFACT_DIR="$W/a"; mkdir "$W/a"
-one() { # one CASE STD WANT
+one() { # one CASE STD WANT [DRIVER]
   clang++ -std=c++$2 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all "-DCASE=$1" -DDIFF_ORACLE_BINDING='"types.hpp"' -I"$W" -I"$ROOT/fuzz" \
-    "$ROOT/fuzz/diff_oracle_template.cpp" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return; }
+    "${4:-$ROOT/fuzz/diff_oracle_template.cpp}" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return; }
   "$W/a/t$1" -runs=3 > "$W/a/o$1" 2>&1; local rc=$? got=ok
   if [ $rc = 88 ] && [[ "$(grep -c '^diff-oracle: SETUP ERROR: `same` must be bit-exact' "$W/a/o$1")" = 1 ]]; then got=different
   elif [ $rc != 0 ]; then got="exit $rc"; elif [[ "$(grep -c '^diff-oracle: NOTE compared by `same` alone' "$W/a/o$1")" != 0 ]]; then got=note; fi
   [ "$got" = "$3" ] || echo "(a) $1: $got, want $3; "; rm -f "$W/a/t$1"; }
-n=0; for c in $(seq 1 18) $(seq 20 28) $(seq 40 43); do
+python3 -I - "$ROOT/fuzz/diff_oracle_template.cpp" "$W" <<'P' || err "the two drivers without a list of fields could not be written"
+import sys
+s = open(sys.argv[1]).read()
+for n, a, b in ((45, "__clang_major__ >= 15", "__clang_major__ >= 1500"), (46, "  __builtin_dump_struct(std::addressof(t), Reader{p, p + sizeof(T), l, bits});", "  (void)Reader{p, p + sizeof(T), l, bits};")):
+    if s.count(a) != 1: sys.exit(a)
+    open(f"{sys.argv[2]}/driver{n}.cpp", "w").write(s.replace(a, b))
+P
+n=0; for c in $(seq 1 30) $(seq 40 46); do
   want=different; [ $c -lt 20 ] || want=ok; [ $c -lt 40 ] || want=note; std=17; [ $c != 27 ] || std=20
-  one $c $std $want > "$W/a/r$c" & n=$((n + 1)); [ $((n % 2)) = 1 ] || wait; done; wait
-[ "$(ls "$W"/a/r* | wc -l)" = 31 ] && [ "$(ls "$W"/a/o* | wc -l)" = 31 ] || why+="(a) not all 31 cases ran; "
+  d=""; [ $c -lt 45 ] || d="$W/driver$c.cpp"; one $c $std $want $d > "$W/a/r$c" & n=$((n + 1)); [ $((n % 2)) = 1 ] || wait; done; wait
+[ "$(ls "$W"/a/r* | wc -l)" = 37 ] && [ "$(ls "$W"/a/o* | wc -l)" = 37 ] || why+="(a) not all 37 cases ran; "
 why+=$(cat "$W"/a/r*)
 [[ "$(grep -hc 'NOTE compared by `same` alone: p (const' "$W/a/o40")" = 1 ]] || why+="(a) 40: the place is not named once [$(grep -m1 NOTE "$W/a/o40" | cut -c1-120)]; "
+said() { grep -qF "$2" "$W/a/o$1" || why+="(a) $1: the note does not say '$2' [$(grep -m1 NOTE "$W/a/o$1" | cut -c1-200)]; "; }
+said 44 'nested deeper than 200'; said 45 'whose fields this compiler cannot list: clang 15 or newer can'; said 46 'bytes that belong to no known field'
 unset FV_FUZZ_ARTIFACT_DIR
 
 cat > "$W/values.py" <<'P'
@@ -251,6 +274,7 @@ for f, a in (("diff_oracle_template.cpp", "    check_equal(data, size, i, s, op,
     if s.count(a) != 1: sys.exit(f"{f}: {s.count(a)}")
     open(p, "w").write(s.replace(a, ""))
 P
+mkdir "$W/new" && bash "$ROOT/tests/harness_fv_controls/lib_copy.sh" "$W/new" --exclude=./tests || err "the copy for (e) could not be made"
 campaign() { # campaign NAME HARNESS LANG IMPL EXIT DETAIL: the detail must contain DETAIL
   local ex="$2/examples/risk-limit" la=() rc d; case $3 in cpp) ex+=/cpp ;; python) ex+=-py; la=(--lang python) ;; rust) ex+=-rust; la=(--lang rust) ;; esac
   cp -r "$ex/fuzz/corpus" "$W/corpus-$1"
@@ -263,16 +287,54 @@ PY="${FV_PY:-$FV_ROOT/py/venv/bin/python}"
 [ -x "$PY" ] && "$PY" -I -c 'import atheris' 2> /dev/null && langs+=" python" || left+=" python"
 [ -x "${FV_RUST_HOME:-$FV_ROOT/rust}/cargo/bin/cargo-fuzz" ] && langs+=" rust" || left+=" rust"
 for l in $left; do [[ " ${FV_REQUIRE_LANGS:-} " != *" $l "* ]] || why+="required language $l (FV_REQUIRE_LANGS), but no toolchain; "; done
+if [[ " $langs " == *" rust "* ]]; then
+  cat > "$W/toy.rs" <<'R'
+#[macro_use] #[allow(dead_code)] mod fv_diff { include!(env!("FV_DIFF_RS")); }
+#[no_mangle] extern "C" fn __lsan_disable() {}
+#[no_mangle] extern "C" fn __lsan_enable() {}
+#[derive(Clone)] struct S(u64, Vec<u8>);
+struct T;
+impl fv_diff::Binding for T {
+    type State = S; type Op = u64;
+    fn initial_state(_: &mut fv_diff::Input) -> S { S(0, vec![]) }
+    fn make_op(_: &mut fv_diff::Input, _: &S) -> u64 { 0 }
+    fn oracle_step(_: &S, _: &u64) -> S { S(10, vec![]) }
+    fn impl_step(_: &S, _: &u64) -> S { match std::env::args().nth(1).unwrap().as_str() { "text" => S(20, vec![]), "round" => S(11, vec![]), _ => S(10, vec![]) } }
+    fn same(_: &S, _: &S) -> bool { true }
+    fn show_state(s: &S) -> String { format!("{}", s.0 / 10) }
+    fn show_op(_: &u64) -> String { String::new() }
+    fn warm_up() {}
+}
+fn main() { fv_diff::run::<T>(&[1, 2, 3]); }
+R
+  RH="${FV_RUST_HOME:-$FV_ROOT/rust}"; mkdir "$W/r"
+  if ! env FV_DIFF_RS="$ROOT/fuzz/rust/fv_diff.rs" CARGO_HOME="$RH/cargo" RUSTUP_HOME="$RH/rustup" "$RH/cargo/bin/rustc" --edition 2021 -o "$W/r/toy" "$W/toy.rs" > "$W/r/build" 2>&1; then
+    why+="(b) Rust: not built [$(grep -m2 '^error' "$W/r/build" | tr '\n' ' ' | cut -c1-300)]; "
+  else for c in text:88:SETUP round:0:NOTE none:0:; do IFS=: read -r a rc x <<< "$c"
+      FV_FUZZ_ARTIFACT_DIR="$W/r" "$W/r/toy" $a > "$W/r/$a" 2>&1; got=$?; w=$(grep -oE 'SETUP|NOTE' "$W/r/$a" | tr -d '\n'); [ "$got:$w" = "$rc:$x" ] || why+="(b) Rust $a: exit $got $w, want $rc $x; "; done; fi
+fi
 campaign plain "$ROOT" cpp cpp-plain 1 mismatch
 for l in $langs; do i=$l; [ $l != python ] || i=py
   campaign $i-loose "$ROOT" $l $i-loose 3 '`same` must be bit-exact'
   campaign red-$i "$W/red" $l $i-loose 0 'no mismatch'; done
 campaign pointer "$ROOT" cpp cpp-pointer 0 'no mismatch'
+# (e): the older driver is the present one without the look and without its mark, under a pin of its own in the copy
+. "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"; unpinned_specs "$W/unpinned" risk-limit="$ROOT/examples/risk-limit/lean" || err "the unpinned spec could not be made"
+V="$W/vendored"; cp -r "$ROOT/examples/risk-limit/cpp/fuzz" "$V"; sed -i '/kLooksItself/d' "$W/red/fuzz/diff_oracle_template.cpp"
+for f in LeanOracle.cmake diff_oracle_template.cpp fv_classify.hpp; do c='//'; [ $f != LeanOracle.cmake ] || c='#'
+  { echo "$c Vendored from fv-harness v0.0.1 ($f)"; echo "$c"; cat "$W/red/fuzz/$f"; } > "$V/$f"
+  echo "v0.0.1 $f $(sha256sum < "$W/red/fuzz/$f" | cut -d' ' -f1)" >> "$W/new/fuzz/VENDORED.sha256"; done
+sed -i 's|^include("${FV_HARNESS_DIR}/fuzz/LeanOracle.cmake")$|include("${CMAKE_CURRENT_SOURCE_DIR}/LeanOracle.cmake")|' "$V/CMakeLists.txt"   # as a project does that vendors it
+cp -r "$V/corpus" "$W/corpus-old"
+env "${UP_ENV[@]}" "$W/new/fuzz/run_fuzz.sh" --lean-project "$(up_lean risk-limit)" --lock "$(up_lock risk-limit)" --cmake-dir "$V" --target diff_risk --impl-dir "$W/cpp-loose" \
+  --corpus "$W/corpus-old" --no-merge --runs 20000 --out "$W/run-old" > "$W/old.out" 2>&1; rc=$?
+s=$(jq -c '[.verdict, .same_alone]' "$W/run-old/fuzz.json"); [ $rc = 0 ] && [ "$s" = '["PASS",["`same` alone: every value (the vendored driver of commit v0.0.1 does not look at the values itself)"]]' ] \
+  && [[ "$(cat "$W/old.out")" == *"THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for every value"* ]] || why+="(e) exit $rc $s $(jq -r .detail "$W/run-old/fuzz.json" | cut -c1-200); "
 s=$(jq -c .same_alone "$W/run-pointer/fuzz.json"); [[ "$s" == '["`same` alone: by (const char'*'"]' ]] || why+="(d) same_alone: $s; "
 [[ "$(grep -rc "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for by" "$W/pointer.out")" != 0 ]] || why+="(d) no line behind the PASS; "
 m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.same_alone_md([sys.argv[1]]), f.same_alone_md([]), f.same_alone_md(None))' '`same` alone: by (x)' 2>&1)
 [ "$m" = "['- comparison: the harness could not check these values itself; they rest on the binding\\'s \`same\` alone: by (x)'] [] []" ] \
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
-find "$W/red" -mindepth 1 -delete
+find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 18 states that differ behind an equal: ERROR; 9 equal ones in other bytes: nothing said; 4 that cannot be judged: a NOTE; (b) Python: 38 pairs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 19 states that differ behind an equal: ERROR; 11 equal ones in other bytes: nothing said; 7 that cannot be judged: a NOTE; (b) Python: 38 pairs; Rust: three states of a small binding; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"

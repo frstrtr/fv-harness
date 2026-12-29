@@ -1030,8 +1030,11 @@ names_apart() {
 READY_JSON=null
 # Where the driver could not compare the values itself after the binding's `same` said "equal" (control c188): the places,
 # from the NOTE lines of every process of the verdict binary. fuzz.json "same_alone"; also behind a PASS and in the closure.
+# In C++, C and Go the driver may be an older one that the project vendors, which does not look: then every value is meant.
 same_alone() { # a JSON array of "`same` alone: <place> (<type>)" and "`same` and the text of show_state: <type>"
-  cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null \
+  { case "$lang" in cpp|go) [ ! -f "${BIN:-}" ] || LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" \
+      || echo "diff-oracle: NOTE compared by \`same\` alone: every value (the vendored driver of commit $(jq -r '.["diff_oracle_template.cpp"].cited_commit // "unknown"' <<< "${VENDORED_JSON:-null}") does not look at the values itself)" ;; esac
+  cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null; } \
     | grep -aoE '^diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u | head -40 | jq -Rcs 'split("\n") | map(select(. != ""))'; }
 ready_made_said() { # the line behind a PASS, or nothing
   jq -r --arg l "$lang" --arg w "$LINK_WHY" 'if . == null then (if $w != "" then "which libraries it took is not known: " + $w else empty end)

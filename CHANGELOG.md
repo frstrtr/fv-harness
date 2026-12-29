@@ -33,10 +33,13 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 - A campaign could PASS although the implementation's results differed from the oracle's, if the implementation brings a type with a loose
   `==` of its own and the binding compares with it. An amount type that takes two values one apart as equal hid a drift of one unit in
   C++, Python and Rust. The driver now compares the values itself where the binding's `same` says "equal"; a difference is ERROR, with
-  the place. What it cannot judge (two pointers, a union) is named behind the PASS, in `fuzz.json` and in `closure.md`
-  (`docs/LANGUAGES.md`, "What `same` may not decide alone"; control c188). All releases before have the fault, C++ since v0.1.0. No locked
-  file and no binding changes. The JVM and JavaScript drivers look again too: their shipped bindings compare plain values, but one that
-  calls the implementation's `equals` had the same fault (control c189). A binding whose `same` left a field out on purpose is now ERROR: it needs a state without that field.
+  the place. What it cannot judge (two pointers, a union, everything under an older vendored driver) is named behind the PASS, in
+  `fuzz.json` and in `closure.md` (`docs/LANGUAGES.md`, "What `same` may not decide alone"; control c188). All releases before have the
+  fault, C++ since v0.1.0. The JVM and JavaScript drivers look too: their shipped bindings compare plain values, but one that calls the
+  implementation's `equals` had the same fault (control c189).
+
+  No locked file and no shipped binding changes. A binding whose `same` leaves a field out on purpose is now ERROR: it needs a state
+  without that field.
 
 ### Changed
 
