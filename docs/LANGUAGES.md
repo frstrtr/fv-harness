@@ -807,16 +807,20 @@ looks itself where `same` says "equal" (controls c188 to c190):
 A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that have pos=5
 and pos=6". Either a type has a loose equality, or `same` leaves a field out, or the state holds storage that is not in use
 (elements behind a count, a cache) and prints it. The remedy is a state of the binding's own that holds plain values, with a
-conversion in `impl_step`, and without what does not count.
+conversion in `impl_step`, and without what does not count. The ERROR does not say which side is wrong: once the binding has such a
+state, the campaign says FAIL if the implementation really differs. The input is kept as `artifacts/binding-error-<hash>` in the
+output directory (JavaScript keeps none).
 
 **A difference that neither `same` nor `print_state` / `show_state` / `showState` shows is not found; the run only says that the text
-was compared.** So print every field of the state.
+was compared.** So print every field of the state. In Python and JavaScript the text is not compared: there, a value that an object
+keeps outside its fields (in a table beside the class) is not found unless `u64_values` / `u64Values` lists it, and if the object has
+another field the run does not say so.
 
 What the driver cannot decide rests on `same` alone. The run says so behind the PASS, with the place, and so do `fuzz.json`
 (`same_alone`) and `closure.md`:
 
 - two texts that differ only in the order of their words (an unordered container, or two values exchanged; both texts are in the log),
-  in the sign of a zero or a NaN, in zeros at a number's end, or in an address (an identity hash in the JVM);
+  in blanks, in the sign of a zero or a NaN, in zeros at a number's end, or in an address (an identity hash in the JVM);
 - a text that is no function of the state (a counter, a time): asked twice about the oracle's state, it says two things;
 - a `print_state` that writes nothing, or to something else than the file it is given, and bytes that are no padding and that the text
   does not show;
@@ -829,14 +833,17 @@ That a state was compared by its text stands in `fuzz.json` and `closure.md`, no
 is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
 The driver asks for these texts in campaigns that pass, too, first for the oracle's state, then for the one that the implementation
 returned. If `print_state`, `show_state` or `showState` throws there, that is an ERROR, not a finding, and it says which of the two
-states was printed. So it is in C++, C, Go and Rust if a sanitizer, `abort()` or the time limit ends the process there (control c190).
-**If it was the implementation's state, the fault may be the implementation's:** `impl_step` may have left a pointer into freed memory
-or a value out of range, and the text is only the first to touch it. Read the report before you change the binding. Memory that runs
-out or leaks stays a FAIL, and so does everything on a remote worker or in a run of the fuzz binary by hand.
+states was printed. So it is in C++, C, Go, Rust and EVM if a sanitizer, `abort()` or the time limit ends the process there (control
+c190). **If it was the implementation's state, the fault may be the implementation's:** `impl_step` may have left a pointer into freed
+memory or a value out of range, and the text is only the first to touch it. Read the report before you change the binding. Memory that
+runs out or leaks stays a FAIL. So does a process that a sanitizer, `abort()` or the time limit ends in the look on a remote worker,
+or in a run of the fuzz binary by hand.
 
 In C++, C and Go a project may vendor an older `diff_oracle_template.cpp`, which does not look. Such a campaign runs as before, and
-the run says in the same three places that every value rests on `same` alone, with the commit of that driver. The other languages
-always run the harness's own driver.
+the run says in the same three places that every value rests on `same` alone, with the commit of that driver.
+In Rust and EVM `run_fuzz.sh` gives the build the harness's driver (`FV_DIFF_RS`), and the examples' `build.rs` takes it. A `build.rs`
+or target that includes a vendored `fv_diff.rs` by its path runs that copy instead, and nothing says so. Python, the JVM and
+JavaScript always run the harness's own driver.
 
 ## The binding under the spec owner's signature
 

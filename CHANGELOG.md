@@ -4,7 +4,7 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.8 | in work | |
+| v0.4.8 | this release (the signed tag carries its date) | |
 | v0.4.7 | 2026-12-28 | |
 | v0.4.6 | 2026-12-27 | |
 | v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
@@ -26,58 +26,84 @@ Newest first. Release tags (signed) and their dates:
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
 
-## v0.4.8 (in work)
+## Changes in v0.4.8
 
 ### Fixed
 
-- A campaign could PASS although the implementation's results differed from the oracle's, if the implementation brings a type with a loose
-  `==` of its own and the binding compares with it. An amount type that takes two values one apart as equal hid a drift of one unit in
-  C++, Python and Rust. The driver now looks itself where the binding's `same` says "equal": in C++, C, Go, Rust and the JVM at the
-  bytes or plain values and then at the text of `print_state` / `show_state` / `showState`, in Python and JavaScript at the values. A
-  difference is ERROR, with the two words or the place. What it cannot decide is named behind the PASS, in `fuzz.json` and in
-  `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may not decide alone"; controls
-  c188 to c190). All releases before have the fault, C++ since v0.1.0.
+- **A wrong PASS, in every release up to v0.4.7.** The binding's `same` alone decided whether two states are equal. If it compares with
+  an `==`, `__eq__`, `PartialEq` or `equals` that the implementation defines, and that comparison is loose, a campaign could PASS
+  although the results differed: an amount type that takes two values one apart as equal hid a drift of one unit. C++ since v0.1.0,
+  Python and Rust since v0.2.0, Java/Kotlin and JavaScript since v0.4.2. In C, Go, EVM, TRON-TVM and TON-TVM the implementation
+  cannot bring such a type; a `same` that is loose itself passed there too. Who has to run a campaign again: "Upgrading from v0.4.7"
+  below.
+
+  The driver now looks itself where `same` says "equal": in C++, C, Go, Rust, EVM and the JVM at the bytes or plain values and then at
+  the text of `print_state` / `show_state` / `showState`, in Python (also TRON-TVM and TON-TVM) and JavaScript at the values. A
+  difference is ERROR, with the two words or the place. The ERROR does not say which side is wrong: once the binding has a state of
+  plain values, the campaign says FAIL if the implementation really differs. What the driver cannot decide is named behind the PASS,
+  in `fuzz.json` and in `closure.md`, and so is everything under an older vendored C++ driver (`docs/LANGUAGES.md`, "What `same` may
+  not decide alone", which also says what is passed over without a word; controls c188 to c190).
 
   A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
   compared. Print every field of the state.
 
 ### Upgrading from v0.4.7
 
-Run an earlier campaign again, whichever release it ran on, if its binding compares states with an `==`, `equals` or `PartialEq` that the
-implementation defines: such a PASS may hide a difference.
+**Run an earlier campaign again, whichever release it ran on,** if its binding compares states, or one field of them, with an `==`,
+`__eq__`, `PartialEq` or `equals` that the implementation defines. Such a PASS may hide a difference. If you are not sure, run it
+again.
 
-No locked file and no shipped binding changes. A campaign that passed before can now end as ERROR with "`same` must be bit-exact":
+- **C++, C and Go: replace a vendored `diff_oracle_template.cpp` first,** and write `Vendored from fv-harness v0.4.8` in its header.
+  An older copy stays valid but does not look: the run PASSes as before and says behind the PASS that every value rests on `same`
+  alone. If `spec/coupling.pins` covers the fuzz directory, print its section again (`scripts/coupling_pins.sh`), lock and sign the
+  spec again, then run AUDIT again.
+- `fv_diff.rs` and `fv_diff.py` have changed too. `fuzz/run_fuzz.sh` always runs its own `fv_diff.py`, and gives a Rust or EVM build
+  its own `fv_diff.rs` (`FV_DIFF_RS`). A vendored copy of these matters only where you build without `run_fuzz.sh`, or where a
+  `build.rs` or target takes the copy by its path: replace it there, for nothing says that an older one ran.
+- Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again. A task that was closed on an earlier PASS
+  stays closed: if its campaign ends otherwise now, make a new task for it.
+
+No locked file of the examples and no shipped binding changes. A campaign that passed before can now end as ERROR with "`same` must be
+bit-exact":
 
 - `same` leaves a field out, or compares with a tolerance, and the text or the value shows the difference;
 - the state holds storage that is not in use (elements behind a count, a cache), and `print_state` prints it, or (Python,
   JavaScript) it is a field of the state;
-- the state holds a handle or a serial number that differs between the two sides (a pointer into WebAssembly memory is a plain number);
+- the state holds a handle or a serial number that differs between the two sides (a pointer into WebAssembly memory is a plain
+  number);
 - the text changes in a way that the driver does not see when it asks twice, for example a time in whole seconds;
-- Python and JavaScript: `None` (`null`) against 0, or a dict or `Map` with a zero entry on one side only, where `same` calls them equal.
+- Python and JavaScript: `None` (`null`) against 0, or a dict or `Map` with a zero entry on one side only, where `same` calls them
+  equal.
 
-The remedy is a state of the binding's own with plain values. `print_state`, `show_state` and `showState` now run in campaigns that
-pass, at every step whose states are not equal byte for byte. One that throws ends the run as ERROR; in C++, C, Go and Rust so does one
-in which a sanitizer, `abort()` or the time limit ends the process. The reason says whether the oracle's state was being printed or the
-one that `impl_step` returned; in the second case the fault may be the implementation's, which left the state so. A campaign becomes slower by the time the
-text takes: a C++ struct with a vector of 1 KiB took 2 us a step and takes 167 us now. After 4 MiB of text or 2 s in one input the
-driver stops looking and says so.
+The remedy is a state of the binding's own with plain values. `print_state` and `show_state` now run in campaigns that pass, at every
+step whose states are not equal byte for byte (C++, C, Go, Rust, EVM), and so does `showState` where the state is no array and no plain
+value of the JDK (JVM). Python and JavaScript ask `u64_values` / `u64Values` for the oracle's state too. A `print_state`, `show_state`
+or `showState` that throws ends the run as ERROR; in C++, C, Go, Rust and EVM so does one in which a sanitizer, `abort()` or the time
+limit ends the process. The reason says whether the oracle's state was being printed or the one that `impl_step` returned; in the
+second case the fault may be the implementation's, which left the state so.
+
+A campaign becomes slower by the time the text takes: a C++ struct with a vector of 1 KiB took 2 us a step and takes 167 us now. After
+4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values) the driver stops looking and says so.
 
 ### Changed
 
 - The gate says which places of a model its mutants never change. `*`, `/`, `%`, `^`, the bit operators, most numbers, match arms and an
-  `if` on a flag have no pattern, nor have `!`, a unary `-`, `^^`, `bif`, `∣` and calls such as `x.div y`, and until now nothing in the result said so: a line `SPEC-MUT-PASSED-OVER` in the stage's log, `passed_over`
-  in `spec_mutation.json` and the verdict, and a line for each such function in `closure.md`. `scripts/spec_check.sh` prints the line for a draft, and
-  `scripts/oracle_mutants.py` counts the places. No verdict changes, and no locked file: the mutants are the same, byte for byte.
+  `if` on a flag have no pattern, nor have `!`, a unary `-`, `^^`, `bif`, `∣` and calls such as `x.div y`, and until now nothing in the
+  result said so: a line `SPEC-MUT-PASSED-OVER` in `stages/spec_mutation.log`, `passed_over` in `spec_mutation.json` and the verdict,
+  and a line for each such function in `closure.md`. `scripts/spec_check.sh` prints the line for a draft, and
+  `scripts/oracle_mutants.py` counts the places. No verdict changes, and no locked file: the mutants are the same, byte for byte
+  (control c187).
 - A model in which the generator can change nothing was refused before, with the reason "no mutation site" or "no mutant index". A line
-  `SPEC-MUT-HINT` now says what the check changes, and what it found instead.
+  `SPEC-MUT-HINT` now says what the check changes, and what it found instead (control c187).
 
-- `scripts/freeze_table.py`: a control script whose last run was not OK stays in the record as such (a line `N`), beside the whole run before
-  it. Before, `record` left the script out, and `merge` into an older record brought its older whole run back: the table then said that
-  nothing had to run again. A whole run on a later commit before the one that failed is kept too. A record of v0.4.8 with such a line is refused by the older versions; theirs are read as before.
+### Controls
+
+- `scripts/freeze_table.py`: a control script whose last run was not OK stays in the record as such (a line `N`), beside the whole run
+  before it. Before, `record` left the script out, and `merge` into an older record brought its older whole run back: the table then
+  said that nothing had to run again. A whole run on a later commit before the one that failed is kept too. A record of v0.4.8 with
+  such a line is refused by the older versions; theirs are read as before (control c181).
 - c129 compares its two copies of the harness by size and time, and opens only what differs. It opened every file, so any change
   asked for its whole run again.
-
-Controls c187 and c181.
 
 ## Changes in v0.4.7
 

@@ -184,7 +184,7 @@ Then rename and fill in:
 | `lean/comparator.json` | `theorem_names` = every statement, fully qualified; `permitted_axioms` stays exactly the three |
 | `lean/spec/challenge/<Spec>/Oracle.lean` | `@[export your_c_name]` wrappers taking and returning `UInt64` (or a byte codec for structured data), reducing outputs mod 2^64 the way the C++ does |
 | `lean/spec/solution/Solution.lean` | the proofs (or a `sorry` skeleton for the provers to fill) |
-| `cpp/fuzz/binding.hpp` | `State`, `Op`, `initial_state` (generate **admissible** states only: the ones your hypotheses assume), `make_op`, `oracle_step` (call your exported functions), `impl_step` (call **your production function**), `same`, `print_*`, `warm_up`; optionally `describe()` (the fields, sizes, divisions and outcome label the edge-case classifier should watch) |
+| `cpp/fuzz/binding.hpp` | `State`, `Op`, `initial_state` (generate **admissible** states only: the ones your hypotheses assume), `make_op`, `oracle_step` (call your exported functions), `impl_step` (call **your production function**), `same`, `print_*`, `warm_up`. `same` must be bit-exact, on plain values; `print_state` must print every field (`docs/LANGUAGES.md`, "What `same` may not decide alone"). Optionally `describe()` (the fields, sizes, divisions and outcome label the edge-case classifier should watch) |
 | `cpp/fuzz/classes.hpp` | optional: your domain edge cases, one `FV_CLASS("name", predicate)` each over `before`, `op` and the oracle's `after` (e.g. "order exactly fills the headroom"). Use `fvfuzz::u128` for sums that could pass 2^64 |
 | `cpp/fuzz/CMakeLists.txt` | `lean_oracle_library(... PACKAGE <lake package> LEAN_LIB <Spec> INIT_MODULES <Spec>.Oracle)`; `add_diff_fuzzer(<target> ...)` as below |
 

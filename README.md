@@ -163,7 +163,20 @@ A language control SKIPs when its toolchain is absent (listed, not a failure). C
 `tests/harness_fv_controls/evidence/summary.txt`. Then adopt it for your own code: `docs/USAGE.md`, "Adopt it in
 your project".
 
-## Latest release: v0.4.7
+## Latest release: v0.4.8
+
+- **Fixed: a wrong PASS that every earlier release can give.** If your binding's `same` compares with an `==`, `__eq__`,
+  `PartialEq` or `equals` that the implementation defines, and that comparison is loose (an amount with a tolerance, for
+  example), a campaign could PASS although the results differed. C++ since v0.1.0, Python and Rust since v0.2.0,
+  Java/Kotlin and JavaScript since v0.4.2. Now the driver looks itself where `same` says "equal" (controls c188 to c190).
+- **Run such a campaign again, whichever release it ran on.** In C++, C and Go, first replace a vendored
+  `diff_oracle_template.cpp`: an older copy does not look.
+- New: the gate names the places of a model that its mutants never change (`*`, `/`, most numbers; control c187).
+- What can end as ERROR now, and what to do about it: `CHANGELOG.md`, "Upgrading from v0.4.7".
+- No example spec or signature has changed. Three vendorable files have: `diff_oracle_template.cpp`, `fv_diff.rs`,
+  `fv_diff.py`. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
+
+### v0.4.7
 
 - Fixed: `INIT_MODULES` in the fuzz directory's `CMakeLists.txt` could name the wrong module of the spec, unseen. A constant that
   Lean computes when a module starts (a table or a sum, for example) could then be 0 in the oracle, and a wrong implementation
@@ -500,7 +513,7 @@ key is in `docs/release-signers` (fingerprint `SHA256:5G399uDfSK3W9eGKawFXsdrm9M
 repository's top directory:
 
 ```sh
-git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.7
+git -c gpg.ssh.allowedSignersFile=docs/release-signers tag -v v0.4.8
 # Good "git" signature for release@fv-harness with ED25519 key SHA256:5G399uDf…
 ```
 
@@ -621,7 +634,7 @@ builds the Lean library's static facet from that copy itself, before any step of
 What the template does:
 - Inputs are structure-aware: an initial state, then 1–64 operations or one operation repeated (saturation).
 - Values favour boundaries: 0, 1, 9999/10000/10001, 2^32, 2^63, 2^64−1 and their neighbours.
-- States are compared bit-exactly after every step.
+- The binding's `same` compares the states after every step; where it says "equal", the driver looks itself.
 - A mismatch prints both states, writes `mismatch-<hash>` and exits 86.
 
 What `run_fuzz.sh` does:
