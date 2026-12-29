@@ -5,7 +5,7 @@ Newest first. Release tags (signed) and their dates:
 | Release | Tag date | Notes |
 |---|---|---|
 | v0.4.8 | in work | |
-| v0.4.7 | this release (the signed tag carries its date) | |
+| v0.4.7 | 2026-12-28 | |
 | v0.4.6 | 2026-12-27 | |
 | v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
 | v0.4.4 | 2026-12-24 | |
@@ -32,19 +32,35 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - A campaign could PASS although the implementation's results differed from the oracle's, if the implementation brings a type with a loose
   `==` of its own and the binding compares with it. An amount type that takes two values one apart as equal hid a drift of one unit in
-  C++, Python and Rust. The driver now compares the values itself where the binding's `same` says "equal"; a difference is ERROR, with
-  the place. What it cannot judge (two pointers, a union, everything under an older vendored driver) is named behind the PASS, in
-  `fuzz.json` and in `closure.md` (`docs/LANGUAGES.md`, "What `same` may not decide alone"; control c188). All releases before have the
-  fault, C++ since v0.1.0. The JVM and JavaScript drivers look too: their shipped bindings compare plain values, but one that calls the
-  implementation's `equals` had the same fault (control c189).
+  C++, Python and Rust. The driver now looks itself where the binding's `same` says "equal": in C++, C, Go, Rust and the JVM at the
+  bytes or plain values and then at the text of `print_state` / `show_state` / `showState`, in Python and JavaScript at the values. A
+  difference is ERROR, with the two words or the place. What it cannot decide is named behind the PASS, in `fuzz.json` and in
+  `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may not decide alone"; controls
+  c188 and c189). All releases before have the fault, C++ since v0.1.0.
 
-  No locked file and no shipped binding changes. A binding whose `same` leaves a field out on purpose is now ERROR: it needs a state
-  without that field.
+  A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
+  compared. Print every field of the state.
+
+### Upgrading from v0.4.7
+
+Run an earlier campaign again, whichever release it ran on, if its binding compares states with an `==`, `equals` or `PartialEq` that the
+implementation defines: such a PASS may hide a difference.
+
+No locked file and no shipped binding changes. A campaign that passed before can now end as ERROR with "`same` must be bit-exact":
+
+- `same` leaves a field out, or compares with a tolerance, and the text or the value shows the difference;
+- the state holds storage that is not in use (elements behind a count, a cache), and `print_state` prints it, or (Python,
+  JavaScript) it is a field of the state;
+- Python and JavaScript: `None` (`null`) against 0, where `same` calls them equal.
+
+The remedy is a state of the binding's own with plain values. `print_state`, `show_state` and `showState` now run in campaigns that
+pass, at every step whose states are not equal byte for byte: one that throws ends the run as ERROR and is named. A large state makes a
+campaign slower by the time its text takes.
 
 ### Changed
 
 - The gate says which places of a model its mutants never change. `*`, `/`, `%`, `^`, the bit operators, most numbers, match arms and an
-  `if` on a flag have no pattern, and until now nothing in the result said so: a line `SPEC-MUT-PASSED-OVER` in the stage's log, `passed_over`
+  `if` on a flag have no pattern, nor have `!`, a unary `-`, `^^`, `bif`, `∣` and calls such as `x.div y`, and until now nothing in the result said so: a line `SPEC-MUT-PASSED-OVER` in the stage's log, `passed_over`
   in `spec_mutation.json` and the verdict, and a line for each such function in `closure.md`. `scripts/spec_check.sh` prints the line for a draft, and
   `scripts/oracle_mutants.py` counts the places. No verdict changes, and no locked file: the mutants are the same, byte for byte.
 - A model in which the generator can change nothing was refused before, with the reason "no mutation site" or "no mutant index". A line
@@ -52,7 +68,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
 
 - `scripts/freeze_table.py`: a control script whose last run was not OK stays in the record as such (a line `N`), beside the whole run before
   it. Before, `record` left the script out, and `merge` into an older record brought its older whole run back: the table then said that
-  nothing had to run again. A record of v0.4.8 with such a line is refused by the older versions; theirs are read as before.
+  nothing had to run again. A whole run on a later commit before the one that failed is kept too. A record of v0.4.8 with such a line is refused by the older versions; theirs are read as before.
 - c129 compares its two copies of the harness by size and time, and opens only what differs. It opened every file, so any change
   asked for its whole run again.
 

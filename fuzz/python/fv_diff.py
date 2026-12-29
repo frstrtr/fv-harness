@@ -31,13 +31,15 @@
 #   u64_values(state) -> [(name, value), ...]    the values that must lie in [0, 2^64)
 #   same(a, b) -> bool;  show_state(state) -> str;  show_op(op) -> str
 
+import datetime
+import decimal
 import enum
 import hashlib
-import marshal
 import os
 import re
 import struct
 import sys
+import types
 
 import atheris
 
@@ -114,104 +116,173 @@ def _fail(kind: str, data: bytes, step: int, before, op, want, got, extra: str =
 
 
 # --- the values behind `same` -----------------------------------------------------------------------------------------
-# Every read below goes through the built-in type's own method (int.__int__, tuple.__iter__, ...), so no operator of a
-# project's class runs.
-def _plain(x):
-    """(kind, exact value) of x: a subclass of a built-in type counts as the built-in value it holds."""
-    if x is None:
-        return "none", None
-    if isinstance(x, int):  # bool and IntEnum too
-        return "int", int.__int__(x)
-    if isinstance(x, str):
-        return "str", str.__str__(x)
-    if isinstance(x, (bytes, bytearray, memoryview)):
-        return "bytes", b"".join((x,))
-    if isinstance(x, float):
-        return "float", struct.pack("<d", float.__float__(x))
-    if isinstance(x, tuple):
-        return "list", list(tuple.__iter__(x))
-    if isinstance(x, list):
-        return "list", list(list.__iter__(x))
-    if isinstance(x, (set, frozenset)):
-        return "set", list((set if isinstance(x, set) else frozenset).__iter__(x))
-    if isinstance(x, dict):
-        return "dict", list(dict.items(x))
-    if isinstance(x, enum.Enum):
-        return "enum", object.__getattribute__(x, "_value_")
-    if isinstance(x, type) or callable(x):
-        return "other", None
+# A list of what this walk knows; everything else rests on `same` alone and is named. It is an ERROR only where Python's own
+# == on built-in values says "different". Every read goes through the built-in type's own method (int.__int__,
+# tuple.__iter__, ...), so no operator of a project's class runs.
+KNOWN = [(int, "int", int.__int__), (str, "str", str.__str__), (bytes, "bytes", lambda x: b"".join((x,))), (bytearray, "bytes", lambda x: b"".join((x,))),
+         (float, "float", float.__float__), (tuple, "list", lambda x: list(tuple.__iter__(x))), (list, "list", lambda x: list(list.__iter__(x))),
+         (set, "set", lambda x: list(set.__iter__(x))), (frozenset, "set", lambda x: list(frozenset.__iter__(x))), (dict, "dict", lambda x: list(dict.items(x))),
+         (decimal.Decimal, "decimal", lambda x: x), (datetime.datetime, "datetime", lambda x: x), (datetime.date, "date", lambda x: x),
+         (datetime.time, "time", lambda x: x), (datetime.timedelta, "timedelta", lambda x: x)]
+KNOWN = {t: (kind, read) for t, kind, read in KNOWN}
+FLAT = frozenset({int, bool, str, bytes, type(None)})   # on these alone the built-in == is exact
+MISSING = object()
+LEFT = [0]   # how many values may still be looked at in this input, so that a large state does not end as a HANG
+
+
+LAYOUT = {}
+
+
+def _layout(cls):
+    """(built-in base or None, the slots' readers, whether there is a __dict__). None: its objects may hold more than that."""
+    base = next((c for c in cls.__mro__ if c in KNOWN), None)
+    get = lambda n, c: type.__dict__[n].__get__(c)
+    slots, size = [], get("__basicsize__", base or object)
+    if cls is base:
+        return base, slots, False
+    for i, c in enumerate(reversed(cls.__mro__)):   # a class and its base may each have a slot of one name
+        for n, d in vars(c).items() if c is not base else ():
+            if type(d) is types.MemberDescriptorType and n != "__dict__":
+                slots.append(((i, n), d))
+    for n in ("__dictoffset__", "__weakrefoffset__"):   # above 0: a pointer of its own in the object
+        size += 8 if get(n, cls) > 0 and not get(n, base or object) > 0 else 0
+    if size + 8 * len(slots) != get("__basicsize__", cls):   # a class written in C with data that nothing here reads
+        return None
+    return base, slots, bool(get("__dictoffset__", cls))
+
+
+def _own(x):
+    """(built-in base or None, {(place of the class, name): value} of the attributes and slots of x), or None."""
+    cls = type(x)
+    if cls not in LAYOUT:
+        LAYOUT[cls] = _layout(cls)
+    if LAYOUT[cls] is None:
+        return None
+    base, slots, has_dict = LAYOUT[cls]
     fields = {}
-    for c in type.__dict__["__mro__"].__get__(type(x)):
-        slots = c.__dict__.get("__slots__", ())
-        for n in (slots,) if isinstance(slots, str) else slots:
-            d = c.__dict__.get(f"_{c.__name__.lstrip('_')}{n}" if n.startswith("__") and not n.endswith("__") else n)
-            if type(d).__name__ == "member_descriptor":
-                try:
-                    fields[n] = d.__get__(x)
-                except AttributeError:
-                    pass
-    try:
-        fields.update(object.__getattribute__(x, "__dict__"))
-    except AttributeError:
-        if not fields:
-            return "other", None
-    return "object", fields
+    for k, d in slots:
+        try:
+            fields[k] = d.__get__(x)
+        except AttributeError:   # not set
+            pass
+    if has_dict:
+        try:
+            fields.update(((None, n), v) for n, v in dict.items(object.__getattribute__(x, "__dict__")))
+        except (AttributeError, TypeError):
+            return None
+    return (base, fields) if base or slots or has_dict else None   # object() says nothing about itself
+
+
+def _member(x):
+    return enum.Enum in type(x).__mro__   # isinstance would believe an object that lies about its class
 
 
 def _key(x):
     """x as a hashable exact value, or None if it has none (an object in a set)."""
-    k, v = _plain(x)
-    if k in ("none", "int", "str", "bytes", "float"):
-        return k, v
-    if k == "list":
+    if _member(x) and not isinstance(x, (int, str)):
+        return "enum", id(x)   # its members are single objects
+    o = _own(x) if x is not None else (None, {})
+    if o is None or o[1] and not _member(x):
+        return None
+    kind, v = ("none", None) if x is None else (KNOWN[o[0]][0], KNOWN[o[0]][1](x)) if o[0] else ("", None)
+    if kind in ("none", "int", "str", "bytes"):
+        return kind, v
+    if kind == "list":
         v = [_key(e) for e in v]
-        return None if None in v else (k, tuple(v))
+        return None if None in v else (kind, tuple(v))
     return None
 
 
-def _compare(a, b, at, unknown, depth=0):
-    """The first place where a and b hold different values, or None; places that cannot be judged go into unknown."""
-    if a is b:
-        return None
-    (k, x), (m, y) = _plain(a), _plain(b)
-    here = at or "(the state)"
-    if k != m or k == "other" or depth > 60:
-        unknown.append((here, f"{type(a).__name__} and {type(b).__name__}"))
-        return None
-    if k in ("none", "int", "str", "bytes", "float"):
-        return None if x == y else here
-    if k == "enum":
-        return _compare(x, y, here, unknown, depth + 1)
-    if k == "object":
-        if set(x) != set(y):
-            unknown.append((here, f"{type(a).__name__} and {type(b).__name__}"))
-        for n in x:
-            if n in y:
-                d = _compare(x[n], y[n], f"{at}.{n}" if at else n, unknown, depth + 1)
-                if d:
-                    return d
-        return None
-    if len(x) != len(y):
-        return f"{here} (its length)"
-    if k == "list":
-        for i, (u, v) in enumerate(zip(x, y)):
-            d = _compare(u, v, f"{at}[{i}]", unknown, depth + 1)
+class _Enough(Exception):
+    pass
+
+
+class _Walk:
+    def __init__(self):
+        self.unknown, self.seen = [], set()
+
+    def note(self, at, a, b, why=""):
+        self.unknown.append((at or "(the state)", why or " and ".join(dict.fromkeys(f"{type(z).__module__}.{type(z).__qualname__}".removeprefix("builtins.") for z in (a, b)))))
+
+    def differ(self, a, b, at="", depth=0):
+        """The first place where a and b hold different values, or None. What cannot be judged goes into `unknown`."""
+        here = at or "(the state)"
+        LEFT[0] -= 1
+        if LEFT[0] < 0:
+            raise _Enough
+        if a is b:
+            return None
+        if a is None or b is None:
+            return here   # None equals nothing else
+        if depth > 100:
+            return self.note("(the state)", a, b, "more than 100 levels: the rest is not looked at")
+        if _member(a) and _member(b):
+            if type(a) is not type(b):
+                return self.note(at, a, b)
+            x, y = (object.__getattribute__(z, "_value_") for z in (a, b))
+            return self.differ(x, y, here, depth + 1) or self.note(at, a, b, f"two members of {type(a).__name__} with one value")
+        x, y = _own(a), _own(b)
+        if x is None or y is None:
+            return self.note(at, a, b)
+        if (id(a), id(b)) in self.seen:   # objects that name each other
+            return None
+        self.seen.add((id(a), id(b)))
+        (base, fields), (other, more) = x, y
+        if _member(a) or _member(b):   # a member against a plain value: its name is no part of it
+            fields = more = {}
+        if not base or not other:
+            if type(a) is not type(b):
+                return self.note(at, a, b)
+        else:
+            d = self.values(KNOWN[base], KNOWN[other], a, b, at, depth)
+            if d:
+                return d
+        if fields.keys() != more.keys():
+            self.note(at, a, b, f"{type(a).__name__} and {type(b).__name__}: other attributes")
+        for k, v in fields.items():
+            w = more.get(k, MISSING)
+            d = None if w is MISSING else self.differ(v, w, f"{at}.{k[1]}" if at else k[1], depth + 1)
             if d:
                 return d
         return None
-    left, right = ([_key(e[0] if k == "dict" else e) for e in z] for z in (x, y))
-    if None in left or None in right or len(set(left)) != len(left):
-        unknown.append((here, f"a {k} of objects"))
+
+    def values(self, x, y, a, b, at, depth):
+        """The same for the built-in values of a and b."""
+        here = at or "(the state)"
+        (k, read), (m, read2) = x, y
+        u, v = read(a), read2(b)
+        if k in ("int", "float") and m in ("int", "float"):
+            if k == m == "int" or u != v and (u == u or v == v):
+                return None if u == v else here
+            if k == m and struct.pack("<d", u) == struct.pack("<d", v):
+                return None
+            return self.note(at, a, b, "an integer and a float" if k != m else "a NaN in other bits" if u != u else "0.0 and -0.0")
+        if k != m:
+            return self.note(at, a, b)
+        if k in ("str", "bytes"):
+            return None if u == v else here
+        if k not in ("list", "set", "dict"):   # Decimal and datetime: the base class's own ==
+            try:
+                if vars(next(t for t in KNOWN if KNOWN[t][0] == k))["__eq__"](u, v) is True:
+                    return None
+                return here if u == u and v == v else self.note(at, a, b, "a NaN")
+            except Exception:   # a signalling NaN, a time zone of the project
+                return self.note(at, a, b)
+        if len(u) != len(v):
+            return f"{here} (its length)"
+        if k == "list":
+            if FLAT.issuperset(map(type, u)) and FLAT.issuperset(map(type, v)) and u == v:
+                return None
+            return next((d for i, (p, q) in enumerate(zip(u, v)) if (d := self.differ(p, q, f"{at}[{i}]", depth + 1))), None)
+        left, right = ([_key(e[0] if k == "dict" else e) for e in z] for z in (u, v))
+        if None in left or None in right or len(set(left)) != len(left):
+            return self.note(at, a, b, f"a {k} of objects")
+        if set(left) != set(right):
+            return f"{here} (its {'keys' if k == 'dict' else 'elements'})"
+        if k == "dict":
+            by_key = dict(zip(right, (e[1] for e in v)))
+            return next((d for n, (_, p) in zip(left, u) if (d := self.differ(p, by_key[n], f"{at}[{str(n[1])[:40]!r}]", depth + 1))), None)
         return None
-    if set(left) != set(right):
-        return f"{here} (its {'keys' if k == 'dict' else 'elements'})"
-    if k == "dict":
-        other = dict(zip(right, (e[1] for e in y)))
-        for kk, (_, v) in zip(left, x):
-            d = _compare(v, other[kk], f"{at}[{kk[1]!r}]"[:120], unknown, depth + 1)
-            if d:
-                return d
-    return None
 
 
 SAID = set()  # places already named as resting on `same` alone
@@ -219,22 +290,28 @@ SAID = set()  # places already named as resting on `same` alone
 
 def _check_equal(data, step, before, op, want, got) -> None:
     """`same` said "equal": are the values?"""
+    if step == 0:
+        LEFT[0] = 200_000
+    if LEFT[0] < 0:
+        return
+    w, d = _Walk(), None
     try:
-        if marshal.dumps(want, 2) == marshal.dumps(got, 2):  # exact built-in values only: a subclass raises ValueError
-            return
-    except ValueError:
-        pass
-    unknown = []
-    d = _compare(want, got, "", unknown)
-    if d is None:  # u64_values may reach values that the walk cannot (a state of the implementation's own kind)
-        x, y = ([(n, _plain(v)) for n, v in B.u64_values(z)] for z in (want, got))
-        d = next((f"u64_values: {p[0]}" for p, q in zip(x, y) if p != q), None) or ("u64_values (its length)" if len(x) != len(y) else None)
+        x, y = (list(B.u64_values(z)) for z in (want, got))   # these may reach values that the walk cannot
+        d = "u64_values (its length)" if len(x) != len(y) else next((f"u64_values: {p[0]}" for p, q in zip(x, y) if int.__int__(p[1]) != int.__int__(q[1])), None)
+        d = w.differ(want, got) or d
+    except _Enough:
+        w.note("", want, got, "more than 200,000 values in one input: the rest is not looked at")
+    except Exception as err:   # the look itself must never make a finding
+        w.note("", want, got, f"the look at the values ended with {type(err).__name__}")
     if d is not None:
         e = sys.stderr
-        e.write(f"diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that differ in {d[:60]}: "
-                f"a type with a loose == of its own, or a field that `same` leaves out (step {step})\n")
-        e.write(f"  before {B.show_state(before)}\n  op     {B.show_op(op)}\n")
-        e.write(f"  oracle {B.show_state(want)}\n  impl   {B.show_state(got)}\n")
+        e.write(f"\ndiff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that differ in {d[:60]}. Give the "
+                f"binding a state of plain values: a type has a loose ==, `same` leaves a field out, or a field is not in use (step {step})\n")
+        for name, show, v in (("before", "show_state", before), ("op    ", "show_op", op), ("oracle", "show_state", want), ("impl  ", "show_state", got)):
+            try:
+                e.write(f"  {name} {getattr(B, show)(v)}\n")
+            except Exception as err:
+                e.write(f"  {name} ({show} raised {type(err).__name__})\n")
         path = f"{os.environ.get('FV_FUZZ_ARTIFACT_DIR') or '.'}/binding-error-{hashlib.sha1(data).hexdigest()}"
         try:
             with open(path, "wb") as f:
@@ -244,11 +321,11 @@ def _check_equal(data, step, before, op, want, got) -> None:
             e.write(f"diff-oracle: could not write the input to {path}: {err}\n")
         e.flush()
         os._exit(SETUP_EXIT)
-    for at, what in unknown:
+    for at, what in w.unknown:
         at = _INDEX.sub("[]", at)
-        if at not in SAID and len(SAID) < 20:
+        if at not in SAID and len(SAID) <= 20:
             SAID.add(at)
-            sys.stderr.write(f"diff-oracle: NOTE compared by `same` alone: {at} ({what[:100]})\n")
+            sys.stderr.write(f"\ndiff-oracle: NOTE compared by `same` alone: {f'{at} ({what[:100]})' if len(SAID) <= 20 else 'more than these 20 places'}\n")
             sys.stderr.flush()
 
 

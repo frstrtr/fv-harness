@@ -2,16 +2,20 @@
 # c188_exact_values.sh OUTDIR — control c188: where the binding's `same` says "equal", the driver compares the values itself.
 # `same` compares with the `==` of the types it is given. If such a type is the implementation's and has a loose `==` (an
 # amount with a tolerance), `same` calls two different states equal, and up to v0.4.7 the campaign passed.
-#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 19 states with a difference
-#       (a class with private fields, in a vector, a map, a union's neighbour, a bit-field, a base class, ...): ERROR, exit
-#       88. 11 equal states whose bytes differ (padding, capacity, two addresses of one text, a hash map's order, 100,000
-#       elements): no word. 7 that nobody can judge: a NOTE (two pointers, a union, a class with a pointer behind an
-#       interface, a difference 1000 levels deep, a compiler that lists no fields, fields that it leaves out without a word);
-#   (b) Python: the same with the driver's own functions, on 38 pairs of values; Rust: three states of a small binding: a
-#       difference in the text: ERROR; a text that rounds the difference away: a NOTE; the same bytes: no word;
+#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 7 states that differ (a type with a loose
+#       ==, one in a vector or a map; a plain vector, array or string, exact even if the text shows only its beginning): ERROR, exit
+#       88. 4 equal ones: no word. 10 honest ones whose bytes differ or cannot be compared (padding, a packed struct, pointers to
+#       a type that is only declared, a container without iterator_traits, a union with stale bytes, bit-fields, elements not in use): built,
+#       and a note that the text was compared. 2 whose text hides the difference: a NOTE that they rest on `same` alone. One state that
+#       is only a text, and 31 pairs of texts: different words, a flag or a hash in hex, a swap inside a map: ERROR; the sign of a
+#       zero, a NaN, an address, another order (both texts printed): a NOTE; print_state throws or is stopped by a sanitizer: its own
+#       ERROR, no finding; it leaks: nothing; it writes elsewhere: asked once, and a NOTE;
+#   (b) Python: 87 pairs of values with the driver's own functions, in 20 s each (built-in types, subclasses with a loose == and with
+#       attributes, types written in C, two classes, objects that name each other, a state of 140,000 values); Rust: the pairs of texts of
+#       (a), a panic in show_state, the same bytes;
 #   (c) campaigns on examples/risk-limit with a drift of one unit and a type that takes two amounts one apart as equal, in
 #       C++, Python and Rust: ERROR, and the reason quotes `same`. The same drift with plain numbers: FAIL (C++);
-#   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the lines behind the PASS and in the closure;
+#   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the line behind the PASS (in the closure: c174 (i));
 #   (e) C++: a project that vendors an older driver, which does not look: PASS as before, and the run says that every value
 #       rests on `same` alone, with the driver's commit.
 # Reds: the campaigns of (c) with a copy of the harness whose drivers do not look again (as v0.4.7): PASS, each of them.
@@ -26,113 +30,94 @@ why="" left=""
 cat > "$W/types.hpp" <<'H'
 // One state type for each CASE; the oracle's side returns one(), the implementation's two(). `same` says "equal".
 #include <array>
-#include <deque>
+#include <cinttypes>
 #include <map>
-#include <string_view>
+#include <memory>
 #include <unordered_map>
-#include <unordered_set>
-#if __cplusplus >= 202002L
-#include <span>
-#endif
 namespace binding {
 struct Amount { uint64_t v; Amount(uint64_t x = 0) : v(x) {} operator uint64_t() const { return v; } };  // its == may be anything
-class Hidden { uint64_t v; public: explicit Hidden(uint64_t x) : v(x) {} };
-struct Base { uint64_t b; };
-enum class E : uint8_t { a, b };
-class Buf {  // a list of its own, with a capacity: honest, two equal ones may differ in cap
-  int* p; size_t n, cap;
+struct Impl;                                                   // declared only
+struct __attribute__((packed)) Wire { uint8_t t; uint64_t px; };
+template <class T> class Ring {                                // a container that range-for accepts, without iterator_traits
+  T buf[8]{}; size_t n = 0;
  public:
-  Buf(int x, size_t c) : p(new int[c]), n(1), cap(c) { p[0] = x; }
-  Buf(const Buf& o) : p(new int[o.cap]), n(o.n), cap(o.cap) { p[0] = o.p[0]; }
-  Buf& operator=(const Buf& o) { p[0] = o.p[0]; return *this; }
-  ~Buf() { delete[] p; }
+  using value_type = T;
+  struct const_iterator { const T* p; const T& operator*() const { return *p; } const_iterator& operator++() { ++p; return *this; }
+                          bool operator!=(const const_iterator& o) const { return p != o.p; } };
+  const_iterator begin() const { return {buf}; }
+  const_iterator end() const { return {buf + n}; }
 };
 static uint64_t cell1 = 7, cell2 = 7;
-static char text1[] = "same", text2[] = "same";
+template <class S> S stale(int fill) { S s; std::memset(static_cast<void*>(&s), fill, sizeof s); asm volatile("" : : "r"(&s) : "memory"); return s; }   // what lies in unused bytes
 #define TWO(T, X, Y) using State = T; static State one() { return X; } static State two() { return Y; }
 #define A(...) __VA_ARGS__
-// 1-19: different values, must be an ERROR
-#if CASE == 1
-TWO(Amount, Amount(5), Amount(6))
-#elif CASE == 2
-struct S { uint64_t a; Amount pos; }; TWO(S, A(S{1, 5}), A(S{1, 6}))
-#elif CASE == 3
-struct S { bool ok; Hidden h; }; TWO(S, A(S{true, Hidden(5)}), A(S{true, Hidden(6)}))
-#elif CASE == 4
-TWO(std::vector<Amount>, A({1, 2, 3}), A({1, 2, 4}))
-#elif CASE == 5
-struct S { std::optional<Amount> o; }; TWO(S, A(S{Amount(1)}), A(S{Amount(2)}))
-#elif CASE == 6
-using M = std::map<int, Amount>; TWO(M, A({{1, 5}, {2, 6}}), A({{1, 5}, {2, 7}}))
-#elif CASE == 7
-using M = std::unordered_map<int, Amount>; TWO(M, A({{1, 5}, {2, 6}}), A({{2, 7}, {1, 5}}))
-#elif CASE == 8
-TWO(E, E::a, E::b)
-#elif CASE == 9
-struct S { unsigned x : 3; unsigned y : 5; }; TWO(S, A(S{1, 9}), A(S{1, 8}))
-#elif CASE == 10
-struct S : Base { bool z; }; TWO(S, A(S{{1}, true}), A(S{{2}, true}))
-#elif CASE == 11
-struct S { Amount a[2]; double d; }; TWO(S, A(S{{1, 2}, 1.5}), A(S{{1, 3}, 1.5}))
-#elif CASE == 12
-struct S { double d; bool b; }; TWO(S, A(S{0.0, true}), A(S{-0.0, true}))
-#elif CASE == 13
-using P = std::tuple<std::string, std::pair<int, Amount>>; TWO(P, A({"x", {1, 5}}), A({"x", {1, 6}}))
-#elif CASE == 14
-TWO(std::vector<int>, A({1, 2, 3}), A({1, 2}))
-#elif CASE == 15
-struct S { const char* p; Amount a; }; TWO(S, A(S{text1, 5}), A(S{text2, 6}))
-#elif CASE == 16
-struct S { unsigned __int128 w; std::string s; }; TWO(S, A(S{(unsigned __int128)1 << 100, ""}), A(S{(unsigned __int128)1 << 99, ""}))
-#elif CASE == 17
-using M = std::unordered_set<int>; TWO(M, A({1, 2}), A({1, 3}))
-#elif CASE == 18
-struct S { struct { int q; std::deque<Amount> d; } in; }; TWO(S, A(S{{1, {1, 2}}}), A(S{{1, {1, 3}}}))
-#elif CASE == 19
-struct S { Amount v; std::vector<S> kids; }; TWO(S, A(S{1, {S{2, {}}, S{3, {S{4, {}}}}}}), A(S{1, {S{2, {}}, S{3, {S{5, {}}}}}}))
-// 20-39: equal values in different clothes, must pass without a NOTE
-#elif CASE == 20
-struct S { uint64_t a; bool b; };
-#elif CASE == 21
-static std::vector<int> grown() { std::vector<int> v; v.reserve(100); v.push_back(1); return v; } TWO(std::vector<int>, A({1}), grown())
-#elif CASE == 22
-struct S { std::string s; bool b; }; TWO(S, A(S{std::string(40, 'x'), true}), A(S{std::string(40, 'x'), true}))
-#elif CASE == 23
-struct S { std::string_view v; bool b; }; TWO(S, A(S{text1, true}), A(S{text2, true}))
-#elif CASE == 24
-static std::unordered_map<int, int> other() { std::unordered_map<int, int> m; m.reserve(500); for (int i = 9; i >= 0; --i) m[i] = i; return m; }
-static std::unordered_map<int, int> first() { std::unordered_map<int, int> m; for (int i = 0; i < 10; ++i) m[i] = i; return m; } using M = std::unordered_map<int, int>; TWO(M, first(), other())
-#elif CASE == 25
-struct S { std::vector<bool> v; std::optional<int> o; std::array<uint8_t, 4> a; }; TWO(S, A(S{{true, false}, {}, {1, 2}}), A(S{{true, false}, {}, {1, 2}}))
-#elif CASE == 26
-struct S { unsigned x : 3; bool b; long double d; E e; }; TWO(S, A(S{1, true, 1.5L, E::b}), A(S{1, true, 1.5L, E::b}))
-#elif CASE == 27 && __cplusplus >= 202002L
-struct S { std::span<const uint64_t> v; bool b; }; TWO(S, A(S{{&cell1, 1}, true}), A(S{{&cell2, 1}, true}))
-#elif CASE == 27
-TWO(int, 1, 1)
-#elif CASE == 28
-struct S { const uint64_t* p; bool b; }; TWO(S, A(S{&cell1, true}), A(S{&cell1, true}))
-#elif CASE == 29
-struct S { Amount v; std::vector<S> kids; }; static S wide() { S s{1, {}}; for (int i = 0; i < 100000; ++i) s.kids.push_back(S{7, {}}); return s; } TWO(S, wide(), wide())
-#elif CASE == 30
-struct V { virtual ~V() = default; uint64_t a = 1; bool b = true; }; struct S : V { std::vector<int> v{1}; }; TWO(S, S(), S())
-// 40-49: cannot be judged, must pass with a NOTE
-#elif CASE == 40
-struct S { const uint64_t* p; bool b; }; TWO(S, A(S{&cell1, true}), A(S{&cell2, true}))
-#elif CASE == 41
-struct S { int tag; union { uint32_t small; uint64_t big; } u; }; static S mk(uint64_t hi) { S s; s.tag = 0; s.u.big = hi << 32; s.u.small = 5; return s; } TWO(S, mk(1), mk(2))
-#elif CASE == 42
-struct S { int a; Buf b; }; TWO(S, A(S{1, Buf(5, 4)}), A(S{1, Buf(5, 8)}))
-#elif CASE == 43
-struct S { std::shared_ptr<int> p; }; TWO(S, A(S{std::make_shared<int>(1)}), A(S{std::make_shared<int>(1)}))
-#elif CASE == 44
-struct S { Amount v; std::vector<S> kids; }; static S deep(uint64_t last) { S s{last, {}}; for (int i = 0; i < 1000; ++i) { S t{7, {}}; t.kids.push_back(std::move(s)); s = std::move(t); } return s; } TWO(S, deep(1), deep(2))
-#elif CASE == 45 || CASE == 46   // built with a driver whose compiler lists no field (45), and one that lists none and says nothing (46)
-struct S { Amount pos; bool b; std::string s; }; TWO(S, A(S{5, true, ""}), A(S{6, true, ""}))
+#define SHOW(...) inline void print_state(FILE* f, const char* tag, const State& s) { (void)s; std::fprintf(f, "  %s ", tag); std::fprintf(f, __VA_ARGS__); std::fprintf(f, "\n"); }
+#if CASE == 0      // the text is all there is to it: ONE and TWO in the environment
+struct S { std::string t; }; TWO(S, A(S{std::getenv("ONE")}), A(S{std::getenv("TWO")}))
+inline void print_state(FILE* f, const char* tag, const State& s) {
+  const char* how = std::getenv("HOW"); const std::string h = how ? how : "";
+  if (h == "elsewhere") { std::fprintf(stderr, "ELSEWHERE\n"); return; }
+#ifdef __cpp_exceptions
+  if (h == "throw") throw 1;
 #endif
-#if CASE == 20
-static S pad(int fill) { S s; std::memset(static_cast<void*>(&s), fill, sizeof s); s.a = 5; s.b = true; return s; }
-using State = S; static State one() { return pad(0); } static State two() { return pad(255); }
+  if (h == "null") std::fprintf(f, "%d", *reinterpret_cast<volatile int*>(s.t.size() - s.t.size()));
+  if (h == "bool") { volatile unsigned char c = 17; std::fprintf(f, "%d", *reinterpret_cast<volatile bool*>(&c)); }
+  if (h == "leak") { int* volatile p = new int[4]; p = nullptr; }
+  std::fprintf(f, "  %s %s\n", tag, s.t.c_str());
+}
+// 1-9: different, must be an ERROR
+#elif CASE == 1
+TWO(Amount, Amount(5), Amount(6)) SHOW("%" PRIu64, s.v)
+#elif CASE == 2
+struct S { bool ok; std::vector<Amount> v; }; TWO(S, A(S{true, {1, 2}}), A(S{true, {1, 3}})) SHOW("%" PRIu64 ",%" PRIu64, s.v[0].v, s.v[1].v)
+#elif CASE == 3    // the text shows the first byte only
+using S = std::vector<uint8_t>; TWO(S, S(1000, 7), [] { S s(1000, 7); s[999] = 8; return s; }()) SHOW("%d", s[0])
+#elif CASE == 4
+using S = std::vector<uint32_t>; TWO(S, S(3, 7), S(4, 7)) SHOW("%u", s[0])
+#elif CASE == 5
+using S = std::array<uint64_t, 3>; TWO(S, A(S{1, 2, 3}), A(S{1, 2, 4})) SHOW("%" PRIu64, s[0])
+#elif CASE == 6
+TWO(std::string, "abc", "abd") SHOW("%zu", s.size())
+#elif CASE == 7    // a map whose text shows the difference
+using M = std::map<int, Amount>; TWO(M, A({{1, 5}, {2, 6}}), A({{1, 5}, {2, 7}})) inline void print_state(FILE* f, const char*, const State& s) { for (const auto& e : s) std::fprintf(f, "%d: %" PRIu64 ", ", e.first, e.second.v); }
+// 20-29: equal values, no word
+#elif CASE == 20   // a capacity
+using S = std::vector<uint8_t>; TWO(S, S(9, 7), [] { S s(500, 7); s.resize(9); return s; }()) SHOW("%d", s[0])
+#elif CASE == 21
+TWO(std::string, "a text that is too long to lie in place", std::string("a text that is too long to lie in place")) SHOW("x")
+#elif CASE == 22   // a pointer to a type that is only declared, and the same bytes
+struct S { uint64_t q; Impl* h; }; TWO(S, A(S{1, nullptr}), A(S{1, nullptr})) SHOW("%" PRIu64, s.q)
+#elif CASE == 23
+struct S { Amount a; int e[4]; bool b; }; static S mk() { S s = stale<S>(3); s.a = 5; for (int& x : s.e) x = 1; s.b = true; return s; } TWO(S, mk(), mk()) SHOW("x")
+// 30-49: the bytes differ or cannot be compared, the texts are the same: a NOTE for the record
+#elif CASE == 30   // padding
+struct S { uint64_t a; bool b; }; static S mk(int f) { S s = stale<S>(f); s.a = 5; s.b = true; asm volatile("" : : "r"(&s) : "memory"); return s; } TWO(S, mk(0), mk(255)) SHOW("%" PRIu64 " %d", s.a, s.b)
+#elif CASE == 31   // a packed struct beside a string
+struct S { Wire w; std::string name; }; TWO(S, A(S{{1, 5}, "x"}), A(S{{1, 5}, "x"})) SHOW("%" PRIu64, uint64_t(s.w.px))
+#elif CASE == 32
+struct S { uint64_t q; std::shared_ptr<Impl> h; }; TWO(S, A(S{1, nullptr}), A(S{1, nullptr})) SHOW("%" PRIu64, s.q)
+#elif CASE == 33
+struct S { uint64_t q; FILE* log; std::string t; }; TWO(S, A(S{1, nullptr, ""}), A(S{1, nullptr, ""})) SHOW("%" PRIu64, s.q)
+#elif CASE == 34
+struct S { uint64_t q; Ring<uint64_t> r; std::string t; }; TWO(S, A(S{1, {}, ""}), A(S{1, {}, ""})) SHOW("%" PRIu64, s.q)
+#elif CASE == 35 || CASE == 36   // a tagged union whose other arm is longer, with stale bytes in it (36: a bool there)
+#if CASE == 35
+struct S { uint64_t seq; int tag; union { struct { uint64_t amount; } deposit; struct { uint64_t amount, fee; } withdraw; } u; };
+#else
+struct S { uint64_t seq; int tag; union { struct { uint64_t amount; } deposit; struct { uint64_t amount; bool fast; } withdraw; } u; };
+#endif
+static S dep(int f) { S s = stale<S>(f); s.seq = 1; s.tag = 0; s.u.deposit.amount = 5; return s; } TWO(S, dep(0), dep(17)) SHOW("%" PRIu64, s.u.deposit.amount)
+#elif CASE == 37   // bit-fields that nobody can take the address of
+struct S { unsigned __int128 w : 100; char16_t c : 9; bool b : 1; std::string t; }; TWO(S, A(S{1, 1, true, ""}), A(S{1, 1, true, ""})) SHOW("%d", int(s.b))
+#elif CASE == 38   // elements that are not in use, and a text that shows those in use
+struct S { uint64_t items[4]; size_t n; bool b; }; static S mk(uint64_t old) { S s = stale<S>(0); s.items[0] = 5; s.items[1] = old; s.n = 1; return s; } TWO(S, mk(0), mk(2)) SHOW("%" PRIu64, s.items[0])
+#elif CASE == 39   // no copy, no move, virtual
+struct S { std::unique_ptr<int> p; uint64_t q; virtual ~S() = default; explicit S(uint64_t x) : p(new int(1)), q(x) {} S(const S& o) : p(new int(*o.p)), q(o.q) {} S& operator=(const S& o) { q = o.q; return *this; } }; TWO(S, S(1), S(1)) SHOW("%" PRIu64, s.q)
+// 50-: a difference that the text does not show: a NOTE behind the PASS
+#elif CASE == 50
+struct S { uint64_t a, hidden; }; TWO(S, A(S{1, 2}), A(S{1, 3})) SHOW("%" PRIu64, s.a)
+#elif CASE == 51
+struct S { const uint64_t* p; }; TWO(S, A(S{&cell1}), A(S{&cell2})) SHOW("%" PRIu64, *s.p)
 #endif
 struct Op {};
 inline State initial_state(FuzzedDataProvider&) { return one(); }
@@ -140,43 +125,79 @@ inline Op make_op(FuzzedDataProvider&, const State&) { return {}; }
 inline State oracle_step(const State&, const Op&) { return one(); }
 inline State impl_step(const State&, const Op&) { return two(); }
 inline bool same(const State&, const State&) { return true; }
-inline void print_state(FILE* f, const char* tag, const State&) { std::fprintf(f, "  %s\n", tag); }
 inline void print_op(FILE*, const Op&) {}
 inline void warm_up() {}
 }  // namespace binding
 extern "C" int fv_oracle_init(void) { return 0; }
 H
 export FV_FUZZ_ARTIFACT_DIR="$W/a"; mkdir "$W/a"
-one() { # one CASE STD WANT [DRIVER]
-  clang++ -std=c++$2 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all "-DCASE=$1" -DDIFF_ORACLE_BINDING='"types.hpp"' -I"$W" -I"$ROOT/fuzz" \
-    "${4:-$ROOT/fuzz/diff_oracle_template.cpp}" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return; }
-  "$W/a/t$1" -runs=3 > "$W/a/o$1" 2>&1; local rc=$? got=ok
-  if [ $rc = 88 ] && [[ "$(grep -c '^diff-oracle: SETUP ERROR: `same` must be bit-exact' "$W/a/o$1")" = 1 ]]; then got=different
-  elif [ $rc != 0 ]; then got="exit $rc"; elif [[ "$(grep -c '^diff-oracle: NOTE compared by `same` alone' "$W/a/o$1")" != 0 ]]; then got=note; fi
-  [ "$got" = "$3" ] || echo "(a) $1: $got, want $3; "; rm -f "$W/a/t$1"; }
-python3 -I - "$ROOT/fuzz/diff_oracle_template.cpp" "$W" <<'P' || err "the two drivers without a list of fields could not be written"
-import sys
-s = open(sys.argv[1]).read()
-for n, a, b in ((45, "__clang_major__ >= 15", "__clang_major__ >= 1500"), (46, "  __builtin_dump_struct(std::addressof(t), Reader{p, p + sizeof(T), l, bits});", "  (void)Reader{p, p + sizeof(T), l, bits};")):
-    if s.count(a) != 1: sys.exit(a)
-    open(f"{sys.argv[2]}/driver{n}.cpp", "w").write(s.replace(a, b))
-P
-n=0; for c in $(seq 1 30) $(seq 40 46); do
-  want=different; [ $c -lt 20 ] || want=ok; [ $c -lt 40 ] || want=note; std=17; [ $c != 27 ] || std=20
-  d=""; [ $c -lt 45 ] || d="$W/driver$c.cpp"; one $c $std $want $d > "$W/a/r$c" & n=$((n + 1)); [ $((n % 2)) = 1 ] || wait; done; wait
-[ "$(ls "$W"/a/r* | wc -l)" = 37 ] && [ "$(ls "$W"/a/o* | wc -l)" = 37 ] || why+="(a) not all 37 cases ran; "
+seen() { # seen FILE STATUS: what the driver said: different | broken (print_state's own fault) | alone | text | ok
+  if grep -q '^diff-oracle: SETUP ERROR: `same` must be bit-exact' "$1"; then [ "$2" = 88 ] && echo different || echo "exit $2"
+  elif grep -q '^diff-oracle: SETUP ERROR: print_state' "$1"; then echo broken
+  elif [ "$2" != 0 ]; then echo "exit $2"
+  elif grep -q '^diff-oracle: NOTE compared by `same` alone' "$1"; then echo alone
+  elif grep -q '^diff-oracle: NOTE compared by `same` and the text of [a-z]*_\?[sS]tate' "$1"; then echo text; else echo ok; fi; }
+built() { # built CASE STD [FLAGS]
+  clang++ -std=c++$2 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all ${3:-} "-DCASE=$1" -DDIFF_ORACLE_BINDING='"types.hpp"' -I"$W" -I"$ROOT/fuzz" \
+    "$ROOT/fuzz/diff_oracle_template.cpp" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return 1; }; }
+one() { # one CASE STD WANT
+  built $1 $2 || return; local got; "$W/a/t$1" -runs=3 > "$W/a/o$1" 2>&1; got=$(seen "$W/a/o$1" $?); [ "$got" = "$3" ] || echo "(a) $1: $got, want $3; "; rm -f "$W/a/t$1"; }
+n=0; states=$(seq 1 7; seq 20 23; seq 30 39; echo 50 51)
+for c in $states; do want=different; [ $c -lt 20 ] || want=ok; [ $c -lt 30 ] || want=text; [ $c -lt 50 ] || want=alone; std=17; [ $((c % 3)) != 0 ] || std=20
+  one $c $std $want > "$W/a/r$c" & n=$((n + 1)); [ $((n % 2)) = 1 ] || wait; done; wait
+[ "$(ls "$W"/a/r* | wc -l)" = 23 ] && [ "$(ls "$W"/a/o* | wc -l)" = 23 ] || why+="(a) not all 23 states ran; "
 why+=$(cat "$W"/a/r*)
-[[ "$(grep -hc 'NOTE compared by `same` alone: p (const' "$W/a/o40")" = 1 ]] || why+="(a) 40: the place is not named once [$(grep -m1 NOTE "$W/a/o40" | cut -c1-120)]; "
-said() { grep -qF "$2" "$W/a/o$1" || why+="(a) $1: the note does not say '$2' [$(grep -m1 NOTE "$W/a/o$1" | cut -c1-200)]; "; }
-said 44 'nested deeper than 200'; said 45 'whose fields this compiler cannot list: clang 15 or newer can'; said 46 'bytes that belong to no known field'
+# one state, many pairs of texts: WANT|ONE|TWO[|HOW]
+cat > "$W/pairs" <<'H'
+different|pos=5 open=1|pos=6 open=1
+different|pos: 5, open: 1|pos: 1, open: 5
+different|{1: 5, 2: 6}|{1: 6, 2: 5}
+different|flags=0x5|flags=0x6
+different|h=0x00006020000000a0|h=0x00006020000000b0
+different|h=0x6020000000|h=0x6020000001
+different|v=-1|v=1
+different|v=-0.5|v=0.5
+different|v=0|v=nan
+different|v=100|v=1
+different|v=0.10|v=0.01
+different|1 2|1 2 2
+different|BUY 5@100|BUY 5@101
+different|a=|a=5
+different|v=1e10|v=1e1
+ok-text|same|same
+alone|v=-0.0|v=0.0
+alone|v=-0|v=0
+alone|v=-0e+00|v=0e+00
+alone|v=nan|v=-nan
+alone|v=1.50|v=1.5
+alone|v=5.0|v=5
+alone|p=0x602000000010 q=1|p=0x5020000000a0 q=1
+alone|p=0x7fff0000001|p=0x7fff0000002
+alone|{1: 5, 2: 6}|{2: 6, 1: 5}
+alone|5 6|6 5
+alone|x|y|elsewhere
+broken|x|x|throw
+broken|x|x|null
+broken|x|x|bool
+ok-text|x|x|leak
+H
+if why+=$(built 0 17); then n=0; while IFS='|' read -r want x y how; do n=$((n + 1))
+    ONE=$x TWO=$y HOW=$how "$W/a/t0" -runs=3 > "$W/a/p$n" 2>&1; got=$(seen "$W/a/p$n" $?); [ "$got" = "${want#ok-}" ] || why+="(a) texts [$x] [$y] $how: $got, want $want; "; done < "$W/pairs"
+  [ $n = 31 ] || why+="(a) $n of 31 pairs of texts ran; "
+  p() { grep -l -- "$1" "$W"/a/p* | wc -l; }
+  [ "$(grep -hc ELSEWHERE "$W/a/p27")" = 1 ] || why+="(a) a print_state that writes elsewhere was asked again; "
+  [ "$(p 'an unordered container, or two values exchanged')" = 2 ] && grep -q '^  impl:     state 6 5$' "$W/a/p26" || why+="(a) another order: not both causes, or not both texts; "
+  grep -q 'SETUP ERROR: print_state throws' "$W/a/p28" && grep -q 'print_state is stopped by AddressSanitizer' "$W/a/p29" && grep -q 'print_state is stopped by UndefinedBehaviorSanitizer' "$W/a/p30" || why+="(a) print_state's own fault is not named; "
+fi; built 0 20 "-fno-exceptions -fno-rtti" > "$W/a/r0" || why+=$(cat "$W/a/r0"); rm -f "$W/a/t0"
 unset FV_FUZZ_ARTIFACT_DIR
 
 cat > "$W/values.py" <<'P'
-import sys,types,os,re,enum,collections,dataclasses,array
+import sys,types,os,re,enum,collections,dataclasses,array,ctypes,datetime,decimal,fractions,signal
+from decimal import Decimal as Dec
 src=open(sys.argv[1]).read()
 class Exit(Exception): pass
 a=src.index("# --- the values behind"); b=src.index('PHASE = ["start"]')
-ns={}; exec("import enum,hashlib,marshal,os,re,struct,sys\nSETUP_EXIT=88\n"+src[a:b],ns)
+ns={}; exec("import datetime,decimal,enum,hashlib,os,re,struct,sys,types\nSETUP_EXIT=88\n"+src[a:b],ns)
 class B:
     show_state=staticmethod(repr); show_op=staticmethod(repr); u=None
     @staticmethod
@@ -201,17 +222,53 @@ class LD(dict):
 N=collections.namedtuple("N","pos last")
 class LT(tuple):
     def __iter__(self): return iter(())
+def sub(t,**d): return type("X",(t,),{"__eq__":lambda s,o:True,"__hash__":None,**d})
+def put(x,**kw):
+    for k,v in kw.items(): setattr(x,k,v)
+    return x
+XDec,XDeque,XTime,XArray,XComplex,XErr,XDict,XList,XInt,XFloat=[sub(t) for t in (Dec,collections.deque,datetime.datetime,array.array,complex,ValueError,dict,list,int,float)]
+class XC(ctypes.Structure): _fields_=[("v",ctypes.c_uint64)]
+class Order:
+    def __init__(s,q): s.qty=q
+    def __eq__(s,o): return s.qty==o.qty
+class Buy(Order): pass
+class Sell(Order): pass
+class Open: pass
+class Closed: pass
+class Up(S):
+    __slots__=("__priv",)
+    def __init__(s,p,q,r): S.__init__(s,p,q); s.__priv=r
+S2=type("S",(S,),{"__slots__":("_S__priv",)})   # the same name and slot in a class and in its base: one key
+class Q(enum.Enum): X=1
+class Node:
+    def __init__(s,v): s.v,s.prev,s.next=v,None,None
+def ring(*vs):
+    n=[Node(v) for v in vs]
+    for i,x in enumerate(n): x.prev=n[i-1]; x.next=n[(i+1)%len(n)]
+    return n
+class Tree:
+    def __init__(s,up,d): s.up=up; s.kids=[Tree(s,d-1) for _ in range(3)] if d else []
+class Liar:
+    __class__=Q
+    __slots__=()
+T0=datetime.datetime(2026,1,1); NAN2=__import__("struct").unpack("<d",b"\1\0\0\0\0\0\xf8\x7f")[0]
 class R:
     def __init__(s,v): s.v=v; s.me=s
 cases=[("bad",(1,L(5)),(1,6)),("bad",(1,5),(1,L(6))),("bad",[LS("a")],["b"]),("bad",D(1),D(2)),("bad",S(1),S(2)),("bad",S(1,1),S(1,2)),("bad",{"a":L(1)},{"a":2}),("bad",LD(a=1),LD(a=2)),
-("bad",N(1,L(1)),N(1,L(2))),("bad",LT((1,2)),LT((1,3))),("bad",{1,2},{1,3}),("bad",(1,2),(1,2,3)),("bad",0.0,-0.0),("bad",I.X,I.Y),("bad",{L(5):1},{6:1}),("bad",(1,(b"ab",)),(1,(b"ac",))),("bad",P.X,P.Y),("bad",{"a":{"b":[1,L(2)]}},{"a":{"b":[1,3]}}),("bad",True,0),
+("bad",N(1,L(1)),N(1,L(2))),("bad",LT((1,2)),LT((1,3))),("bad",{1,2},{1,3}),("bad",(1,2),(1,2,3)),("bad",I.X,I.Y),("bad",{L(5):1},{6:1}),("bad",(1,(b"ab",)),(1,(b"ac",))),("bad",P.X,P.Y),("bad",{"a":{"b":[1,L(2)]}},{"a":{"b":[1,3]}}),("bad",True,0),
 ("ok",(1,True),(1,1)),("ok",(1,L(5)),(1,5)),("ok",[1,2],(1,2)),("ok",{"a":1,"b":2},{"b":2,"a":1}),("ok",{3,1,2},{1,2,3}),("ok",D(1),D(1)),("ok",S(1),S(1)),("ok",I.X,1),("ok",N(1,2),(1,2)),("ok",None,None),("ok",bytearray(b"x"),b"x"),("ok",float("nan"),float("nan")),("ok",{(1,"a"):1},{(1,"a"):1}),("ok",2**70,2**70),("ok",("same"*3,),("".join(["same"]*3),)),
-("note",D(1),(1,"a")),("note",(1,object()),(1,object())),("note",R(1),R(1)),("note",{D(1).pos:lambda:1},{1:lambda:2})]
+("bad",(None,),(0,)),("bad",5,5.5),("bad",(1,2.5),(1,2.25)),("bad",Dec("1.0"),Dec("1.1")),("bad",XComplex(1),XComplex(2)),("bad",XDec(5),XDec(6)),("bad",T0,T0+datetime.timedelta(0,1)),("bad",XTime(2026,1,1),XTime(2026,1,2)),("bad",datetime.timedelta(1),datetime.timedelta(2)),
+("bad",put(XDict(a=1),pos=5),put(XDict(a=1),pos=6)),("bad",put(XList([1]),total=5),put(XList([1]),total=6)),("bad",put(XInt(1),cur="a"),put(XInt(1),cur="b")),("bad",Up(1,2,3),Up(1,2,4)),("bad",S2(1,2),S2(1,3)),("bad",Up(1,2,3),Up(1,3,3)),("bad",ring(1,2,3),ring(1,2,4)),("bad",{Q.X:L(1)},{Q.X:2}),
+("ok",Dec("1.0"),Dec("1.00")),("ok",XDec("1.0"),Dec("1.00")),("ok",T0,datetime.datetime(2026,1,1)),("ok",ring(1,2,3),ring(1,2,3)),("ok",Tree(None,6),Tree(None,6)),("ok",Open(),Open()),("ok",fractions.Fraction(1,3),fractions.Fraction(2,6)),("ok",{Q.X:1},{Q.X:1}),
+("ok",types.SimpleNamespace(a=1),types.SimpleNamespace(a=1)),("ok",[(i,str(i)) for i in range(20000)],[(i,str(i)) for i in range(20000)]),("ok",{1,"a"},frozenset({"a",1})),
+("note",0.0,-0.0),("note",float("nan"),NAN2),("note",(5,),(5.0,)),("note",Dec("nan"),Dec("nan")),("note",XDeque([1]),XDeque([2])),("note",XArray("Q",[1]),XArray("Q",[2])),("note",array.array("Q",[1,2]),array.array("I",[1,0,2,0])),("note",XErr(1),XErr(2)),("note",XC(1),XC(2)),("note",collections.deque([1]),collections.deque([1])),
+("note",[Buy(5)],[Sell(5)]),("note",Open(),Closed()),("note",P.X,Q.X),("note",put(XInt(1),cur="a"),1),("note","5",5),("note",memoryview(b"a"),b"a"),("note",iter([1]),iter([2])),("note",Order(1).__eq__,Order(2).__eq__),("note",type,int),("note",Liar(),Liar()),("note",[[i,L(i)] for i in range(70000)],[[i,L(i)] for i in range(70000)]),
+("note",D(1),(1,"a")),("note",(1,object()),(1,object())),("ok",R(1),R(1)),("bad",R(1),R(2)),("note",{D(1).pos:lambda:1},{1:lambda:2})]
 bad=0
 for i,(w,x,y) in enumerate(cases):
     r,wr=os.pipe(); pid=os.fork()
     if pid==0:
-        os.dup2(wr,2); os.environ["FV_FUZZ_ARTIFACT_DIR"]=sys.argv[2]
+        signal.alarm(20); os.dup2(wr,2); os.environ["FV_FUZZ_ARTIFACT_DIR"]=sys.argv[2]
         try: ns["_check_equal"](b"",0,None,None,x,y)
         except BaseException as e: os.write(2,repr(e).encode()); os._exit(9)
         os._exit(0)
@@ -220,7 +277,7 @@ for i,(w,x,y) in enumerate(cases):
     if g!=w: bad+=1; print(i,w,g,x if not isinstance(x,LT) else "LT",out[:300])
 print("cases",len(cases),"wrong",bad)
 P
-mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 38 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 87 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 
 # (c), (d): the implementations
 python3 -I - "$ROOT/examples" "$W" <<'P' || err "the implementations could not be written"
@@ -292,26 +349,46 @@ if [[ " $langs " == *" rust "* ]]; then
 #[macro_use] #[allow(dead_code)] mod fv_diff { include!(env!("FV_DIFF_RS")); }
 #[no_mangle] extern "C" fn __lsan_disable() {}
 #[no_mangle] extern "C" fn __lsan_enable() {}
-#[derive(Clone)] struct S(u64, Vec<u8>);
+#[derive(Clone)] struct S(String, Vec<u8>);
 struct T;
+fn arg(n: usize) -> String { std::env::args().nth(n).unwrap() }
 impl fv_diff::Binding for T {
     type State = S; type Op = u64;
-    fn initial_state(_: &mut fv_diff::Input) -> S { S(0, vec![]) }
+    fn initial_state(_: &mut fv_diff::Input) -> S { S(String::new(), vec![]) }
     fn make_op(_: &mut fv_diff::Input, _: &S) -> u64 { 0 }
-    fn oracle_step(_: &S, _: &u64) -> S { S(10, vec![]) }
-    fn impl_step(_: &S, _: &u64) -> S { match std::env::args().nth(1).unwrap().as_str() { "text" => S(20, vec![]), "round" => S(11, vec![]), _ => S(10, vec![]) } }
+    fn oracle_step(_: &S, _: &u64) -> S { S(arg(1), vec![1]) }
+    fn impl_step(_: &S, _: &u64) -> S { S(arg(2), vec![1]) }
     fn same(_: &S, _: &S) -> bool { true }
-    fn show_state(s: &S) -> String { format!("{}", s.0 / 10) }
+    fn show_state(s: &S) -> String { if s.0 == "panic" { panic!("no text") } s.0.clone() }
     fn show_op(_: &u64) -> String { String::new() }
     fn warm_up() {}
 }
-fn main() { fv_diff::run::<T>(&[1, 2, 3]); }
+struct P;   // plain numbers, the same bytes
+impl fv_diff::Binding for P {
+    type State = u64; type Op = u64;
+    fn initial_state(_: &mut fv_diff::Input) -> u64 { 0 }
+    fn make_op(_: &mut fv_diff::Input, _: &u64) -> u64 { 0 }
+    fn oracle_step(_: &u64, _: &u64) -> u64 { 5 }
+    fn impl_step(_: &u64, _: &u64) -> u64 { 5 }
+    fn same(_: &u64, _: &u64) -> bool { true }
+    fn show_state(_: &u64) -> String { panic!("not asked for") }
+    fn show_op(_: &u64) -> String { String::new() }
+    fn warm_up() {}
+}
+fn main() {
+    if arg(1) == "bytes" { return fv_diff::run::<P>(&[1, 2, 3]); }
+    std::panic::set_hook(Box::new(|_| std::process::abort()));   // as libfuzzer-sys does
+    fv_diff::run::<T>(&[1, 2, 3]);
+}
 R
   RH="${FV_RUST_HOME:-$FV_ROOT/rust}"; mkdir "$W/r"
   if ! env FV_DIFF_RS="$ROOT/fuzz/rust/fv_diff.rs" CARGO_HOME="$RH/cargo" RUSTUP_HOME="$RH/rustup" "$RH/cargo/bin/rustc" --edition 2021 -o "$W/r/toy" "$W/toy.rs" > "$W/r/build" 2>&1; then
     why+="(b) Rust: not built [$(grep -m2 '^error' "$W/r/build" | tr '\n' ' ' | cut -c1-300)]; "
-  else for c in text:88:SETUP round:0:NOTE none:0:; do IFS=: read -r a rc x <<< "$c"
-      FV_FUZZ_ARTIFACT_DIR="$W/r" "$W/r/toy" $a > "$W/r/$a" 2>&1; got=$?; w=$(grep -oE 'SETUP|NOTE' "$W/r/$a" | tr -d '\n'); [ "$got:$w" = "$rc:$x" ] || why+="(b) Rust $a: exit $got $w, want $rc $x; "; done; fi
+  else n=0; while IFS='|' read -r want x y how; do [ -z "$how" ] || continue; n=$((n + 1))   # the pairs of texts of (a)
+      FV_FUZZ_ARTIFACT_DIR="$W/r" "$W/r/toy" "$x" "$y" > "$W/r/p$n" 2>&1; got=$(seen "$W/r/p$n" $?); [ "$got" = "${want#ok-}" ] || why+="(b) Rust texts [$x] [$y]: $got, want $want; "; done < "$W/pairs"
+    [ $n = 26 ] || why+="(b) Rust: $n of 26 pairs of texts ran; "
+    "$W/r/toy" panic x > "$W/r/panic" 2>&1; [ $? = 88 ] && grep -q '^diff-oracle: SETUP ERROR: show_state panics' "$W/r/panic" || why+="(b) Rust: a panic in show_state is not the binding's fault; "
+    "$W/r/toy" bytes > "$W/r/bytes" 2>&1 && [ ! -s "$W/r/bytes" ] || why+="(b) Rust: the same bytes, and a word about them; "; fi
 fi
 campaign plain "$ROOT" cpp cpp-plain 1 mismatch
 for l in $langs; do i=$l; [ $l != python ] || i=py
@@ -330,11 +407,11 @@ env "${UP_ENV[@]}" "$W/new/fuzz/run_fuzz.sh" --lean-project "$(up_lean risk-limi
   --corpus "$W/corpus-old" --no-merge --runs 20000 --out "$W/run-old" > "$W/old.out" 2>&1; rc=$?
 s=$(jq -c '[.verdict, .same_alone]' "$W/run-old/fuzz.json"); [ $rc = 0 ] && [ "$s" = '["PASS",["`same` alone: every value (the vendored driver of commit v0.0.1 does not look at the values itself)"]]' ] \
   && [[ "$(cat "$W/old.out")" == *"THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for every value"* ]] || why+="(e) exit $rc $s $(jq -r .detail "$W/run-old/fuzz.json" | cut -c1-200); "
-s=$(jq -c .same_alone "$W/run-pointer/fuzz.json"); [[ "$s" == '["`same` alone: by (const char'*'"]' ]] || why+="(d) same_alone: $s; "
-[[ "$(grep -rc "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for by" "$W/pointer.out")" != 0 ]] || why+="(d) no line behind the PASS; "
+s=$(jq -c .same_alone "$W/run-pointer/fuzz.json"); [[ "$s" == '["`same` alone: a part of risk::State (bytes that are no padding differ'*'"]' ]] || why+="(d) same_alone: $s; "
+[[ "$(grep -rc "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for a part of risk::State" "$W/pointer.out")" != 0 ]] || why+="(d) no line behind the PASS; "
 m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.same_alone_md([sys.argv[1]]), f.same_alone_md([]), f.same_alone_md(None))' '`same` alone: by (x)' 2>&1)
 [ "$m" = "['- comparison: the harness could not check these values itself; they rest on the binding\\'s \`same\` alone: by (x)'] [] []" ] \
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
 find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 19 states that differ behind an equal: ERROR; 11 equal ones in other bytes: nothing said; 7 that cannot be judged: a NOTE; (b) Python: 38 pairs; Rust: three states of a small binding; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 7 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 31 pairs of texts; print_state's own faults are no finding; (b) Python: 87 pairs; Rust: 26 pairs of texts, a panic, the same bytes; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"

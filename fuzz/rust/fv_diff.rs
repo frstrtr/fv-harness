@@ -248,8 +248,8 @@ pub trait Binding {
     /// The implementation under test.
     fn impl_step(s: &Self::State, op: &Self::Op) -> Self::State;
     /// Bit-exact equality of two states. Where it says "equal" the driver looks itself: at the bytes of the two values,
-    /// and, where these differ (padding, memory on the heap), at the text of `show_state`. Two texts that differ are an
-    /// ERROR: the type's `PartialEq` is loose, or a field is left out.
+    /// and, where these differ (padding, memory on the heap), at the text of `show_state`. Two texts that say different
+    /// things are an ERROR: the type's `PartialEq` is loose, or a field is left out.
     fn same(a: &Self::State, b: &Self::State) -> bool;
     fn show_state(s: &Self::State) -> String;
     fn show_op(op: &Self::Op) -> String;
@@ -341,6 +341,91 @@ extern "C" {
     fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
 }
 
+/// What a word of a text says, without what does not make a value another one: the sign of a zero or a NaN, zeros at the end
+/// of a decimal fraction, an address (0x and 11 or 12 digits; a flag, an amount or a hash in hex has another length).
+#[cfg(not(fv_classify))]
+fn word_value(w: &str) -> String {
+    let at = w.rfind(|c| c == '=' || c == ':').map_or(0, |i| i + 1);
+    let (name, v) = w.split_at(at);
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if let Some(h) = v.strip_prefix("0x") {
+        if (h.len() == 11 || h.len() == 12) && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+            return format!("{name}0x");
+        }
+    }
+    let (minus, mut u) = match v.strip_prefix('-') { Some(r) => ("-", r), None => ("", v) };
+    if let Some((a, b)) = u.split_once('.') {
+        if digits(a) && digits(b) {
+            u = u.trim_end_matches('0').trim_end_matches('.');
+        }
+    }
+    let zero = u.starts_with('0') && (u.bytes().all(|b| b == b'0') || u.bytes().all(|b| b"0.e+-".contains(&b)));
+    format!("{name}{}{u}", if zero || u.eq_ignore_ascii_case("nan") { "" } else { minus })
+}
+
+/// The words of a text: `pos=5`, `pos: 5` and `5` are one word each; blanks, commas and brackets part them.
+#[cfg(not(fv_classify))]
+fn words(t: &str) -> Vec<String> {
+    let mut r = vec![String::new()];
+    for c in t.chars() {
+        let w = r.last_mut().unwrap();
+        if c.is_whitespace() && (w.ends_with(':') || w.ends_with('=')) {
+            continue;
+        }
+        if c.is_whitespace() || ",;()[]{}".contains(c) {
+            if !w.is_empty() { r.push(String::new()); }
+        } else {
+            w.push(c);
+        }
+    }
+    r.retain(|w| !w.is_empty());
+    r
+}
+
+/// Do two different texts say different things? Err: no, and what the difference is. Ok: the first two words that differ.
+#[cfg(not(fv_classify))]
+fn say_different(a: &str, b: &str) -> Result<String, &'static str> {
+    let (x, y) = (words(a), words(b));
+    let (mut u, mut v): (Vec<_>, Vec<_>) = (x.iter().map(|w| word_value(w)).collect(), y.iter().map(|w| word_value(w)).collect());
+    if u == v {
+        return Err("the two texts differ only in the sign of a zero or a NaN, in zeros at a number's end, in blanks or in an address");
+    }
+    let i = u.iter().zip(&v).take_while(|(p, q)| p == q).count();
+    let word = |z: &Vec<String>| z.get(i).map_or("nothing".to_string(), |w| w.chars().take(40).collect());
+    let first = format!("{} and {}", word(&x), word(&y));
+    u.sort();
+    v.sort();
+    if u == v {
+        return Err("the texts have the same words in another order: an unordered container, or two values exchanged");
+    }
+    Ok(first)
+}
+
+/// The text of `show_state`, asked for by the driver itself: a panic in it is the binding's fault, no finding.
+#[cfg(not(fv_classify))]
+fn text_of<B: Binding>(s: &B::State) -> String {
+    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+    static IN_TEXT: AtomicBool = AtomicBool::new(false);
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {   // libFuzzer's own hook, set before, ends the process with a finding
+        let before = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |p| {
+            if IN_TEXT.load(Relaxed) {
+                let _ = writeln!(std::io::stderr(), "\ndiff-oracle: SETUP ERROR: show_state panics; the driver asks it for the text of every state that `same` calls equal: {p}");
+                std::process::exit(SETUP_EXIT);
+            }
+            before(p)
+        }));
+    });
+    IN_TEXT.store(true, Relaxed);
+    let t = B::show_state(s);
+    IN_TEXT.store(false, Relaxed);
+    t
+}
+
+#[cfg(not(fv_classify))]
+const MAX_TEXT: usize = 16 << 20;
+
 /// `same` said "equal": are the values?
 #[cfg(not(fv_classify))]
 fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op, want: &B::State, got: &B::State) {
@@ -348,23 +433,45 @@ fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::
     if unsafe { memcmp(want as *const B::State as *const u8, got as *const B::State as *const u8, n) } == 0 {
         return;
     }
+    static SPENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);   // bytes of text in this input: a large state must not end as a HANG
+    use std::sync::atomic::Ordering::Relaxed;
     let mut e = std::io::stderr();
-    let (w, g) = (B::show_state(want), B::show_state(got));
-    if w != g {
-        let _ = writeln!(e, "diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that show_state shows as different: \
-                             a type with a loose == of its own, or a field that `same` leaves out (step {step})");
-        let _ = writeln!(e, "  before {}", B::show_state(before));
-        let _ = writeln!(e, "  op     {}", B::show_op(op));
-        let _ = writeln!(e, "  oracle {w}");
-        let _ = writeln!(e, "  impl   {g}");
-        write_input("binding-error", data);
-        let _ = e.flush();
-        std::process::exit(SETUP_EXIT);
+    if step == 0 { SPENT.store(0, Relaxed); }
+    if SPENT.load(Relaxed) > MAX_TEXT { return; }
+    let (w, g) = (text_of::<B>(want), text_of::<B>(got));
+    let ty = std::any::type_name::<B::State>();
+    if SPENT.fetch_add(w.len() + g.len(), Relaxed) + w.len() + g.len() > MAX_TEXT {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| { let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` alone: {ty} (more than 16 MiB of text in one input: the later steps are not looked at)"); });
+        return;
     }
-    static SAID: std::sync::Once = std::sync::Once::new();
-    SAID.call_once(|| {
-        let _ = writeln!(e, "diff-oracle: NOTE compared by `same` and the text of show_state: {}", std::any::type_name::<B::State>());
-    });
+    if w == g {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| { let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` and the text of show_state: {ty}"); });
+        return;
+    }
+    match say_different(&w, &g) {
+        Err(why) => {
+            static SAID: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+            let mut said = SAID.lock().unwrap();
+            if !said.contains(&why) {
+                said.push(why);
+                let cut = |t: &str| t.chars().take(2000).collect::<String>();
+                let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` alone: {ty} ({why})\n  oracle: {}\n  impl:   {}", cut(&w), cut(&g));
+            }
+        }
+        Ok(first) => {
+            let _ = writeln!(e, "\ndiff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that have {first}. \
+                                 Give the binding a state of plain values: a type has a loose ==, `same` leaves a field out, or storage that is not in use is printed (step {step})");
+            let _ = writeln!(e, "  before {}", B::show_state(before));
+            let _ = writeln!(e, "  op     {}", B::show_op(op));
+            let _ = writeln!(e, "  oracle {w}");
+            let _ = writeln!(e, "  impl   {g}");
+            write_input("binding-error", data);
+            let _ = e.flush();
+            std::process::exit(SETUP_EXIT);
+        }
+    }
 }
 
 /// One fuzz input: decode, then compare the oracle and the implementation after every step.

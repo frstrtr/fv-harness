@@ -798,24 +798,38 @@ looks itself where `same` says "equal" (controls c188 and c189):
 
 | Language | What the driver compares |
 |---|---|
-| C++, C, Go | Each field, private ones too, and each element of the standard library's containers. Padding, a capacity, or the address of a text do not count. A `double` is compared by its bits |
-| Python (also TRON-TVM and TON-TVM) | The built-in values that the state holds: a subclass counts as the number, text or list in it. Objects field by field. Then the two lists of `u64_values` |
+| C++, C, Go | The bytes of the two states, if they can be copied as bytes. If these differ, or cannot be compared, the text of `print_state`. A `State` that is a `std::vector`, `std::array` or `std::basic_string` of integers is compared exactly, by its elements |
 | Rust, EVM | The bytes of the two values; if these differ, the text of `show_state` |
-| JVM | Arrays and plain values of the JDK by value; any other state by the text of `showState` |
-| JavaScript | The two lists of `u64Values`, then the text of `showState` |
+| JVM | Arrays of numbers and plain values of the JDK by value; any other state by the text of `showState` |
+| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Then the two lists of `u64_values` |
+| JavaScript | The two lists of `u64Values`, then the values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates |
 
-A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that differ in
-`pos.v`". Either a type has a loose equality, or `same` leaves a field out. In both cases the remedy is a state of the binding's
-own that holds plain numbers, with a conversion in `impl_step` (in Python: `int(x)`), and without the field that does not count.
+A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that have pos=5
+and pos=6". Either a type has a loose equality, or `same` leaves a field out, or the state holds storage that is not in use
+(elements behind a count, a cache) and prints it. The remedy is a state of the binding's own that holds plain values, with a
+conversion in `impl_step`, and without what does not count.
 
-Some values cannot be judged from outside: two different pointers, a union, a class that hides a pointer behind its interface, what
-is nested deeper than 200 levels (60 in Python). With a clang older than 15 it is every class, because only since then the compiler
-can list a class's fields. They rest on `same` alone. The run then says so behind a PASS, with the place, and so do `fuzz.json` (`same_alone`) and `closure.md`.
-For Rust and the JVM a state that was compared by its text is named there too, because the text may leave out a field.
+**A difference that neither `same` nor `print_state` / `show_state` / `showState` shows is not found; the run only says that the text
+was compared.** So print every field of the state.
+
+What the driver cannot decide rests on `same` alone. The run says so behind the PASS, with the place, and so do `fuzz.json`
+(`same_alone`) and `closure.md`:
+
+- two texts that differ only in the order of their words (an unordered container, or two values exchanged; both texts are in the log),
+  in the sign of a zero or a NaN, in zeros at a number's end, or in an address (an identity hash in the JVM);
+- a `print_state` that writes to something else than the file it is given, and bytes that are no padding and that the text does not show;
+- in Python and JavaScript: two objects of different classes, functions, `0.0` against `-0.0`, `5` against `5.0`, a class written in
+  C, private fields (`#x`), a getter, a Proxy, and what lies more than 100 levels deep;
+- a large state: after 16 MiB of text or 200,000 values in one input the later steps are not looked at.
+
+That a state was compared by its text stands in `fuzz.json` and `closure.md`, not behind the PASS: every state with memory on the heap
+is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
+The driver asks for these texts in campaigns that pass, too. If `print_state`, `show_state` or `showState` throws there, or a
+sanitizer stops inside `print_state`, that is an ERROR that names it, not a finding.
 
 In C++, C and Go a project may vendor an older `diff_oracle_template.cpp`, which does not look. Such a campaign runs as before, and
-the run says in the same three places that every value rests on `same` alone, with the commit of that driver. Rust and Python always
-run the harness's own driver.
+the run says in the same three places that every value rests on `same` alone, with the commit of that driver. The other languages
+always run the harness's own driver.
 
 ## The binding under the spec owner's signature
 

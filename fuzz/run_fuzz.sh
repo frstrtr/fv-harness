@@ -1035,7 +1035,8 @@ same_alone() { # a JSON array of "`same` alone: <place> (<type>)" and "`same` an
   { case "$lang" in cpp|go) [ ! -f "${BIN:-}" ] || LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" \
       || echo "diff-oracle: NOTE compared by \`same\` alone: every value (the vendored driver of commit $(jq -r '.["diff_oracle_template.cpp"].cited_commit // "unknown"' <<< "${VENDORED_JSON:-null}") does not look at the values itself)" ;; esac
   cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null; } \
-    | grep -aoE '^diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u | head -40 | jq -Rcs 'split("\n") | map(select(. != ""))'; }
+    | grep -aoE 'diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u \
+    | jq -Rcs 'split("\n") | map(select(. != "")) | .[:40] + (if length > 40 then ["`same` alone: \(length - 40) more places"] else [] end)'; }
 ready_made_said() { # the line behind a PASS, or nothing
   jq -r --arg l "$lang" --arg w "$LINK_WHY" 'if . == null then (if $w != "" then "which libraries it took is not known: " + $w else empty end)
     elif length == 0 then empty

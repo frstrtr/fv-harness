@@ -58,12 +58,7 @@ public final class FvDiff {
       if (c != e) err.println("    caused by " + c);
       for (StackTraceElement t : c.getStackTrace()) { err.println("        at " + t); }
     }
-    if (data != null) {
-      String dir = System.getenv("FV_FUZZ_ARTIFACT_DIR");
-      String path = (dir == null || dir.isEmpty() ? "." : dir) + "/binding-error-" + Input.sha1(data);
-      try (FileOutputStream f = new FileOutputStream(path)) { f.write(data); err.println("diff-oracle: input written to " + path); }
-      catch (java.io.IOException x) { err.println("diff-oracle: could not write the input to " + path + ": " + x); }
-    }
+    if (data != null) keepInput(data, err);
     err.flush();
     Runtime.getRuntime().halt(ERROR_EXIT);
   }
@@ -99,7 +94,9 @@ public final class FvDiff {
     if (a instanceof long[]) return java.util.Arrays.equals((long[]) a, (long[]) b);
     if (a instanceof int[]) return java.util.Arrays.equals((int[]) a, (int[]) b);
     if (a instanceof byte[]) return java.util.Arrays.equals((byte[]) a, (byte[]) b);
+    if (a instanceof boolean[]) return java.util.Arrays.equals((boolean[]) a, (boolean[]) b);
     Class<?> c = a.getClass();
+    if (c == java.math.BigDecimal.class) return ((java.math.BigDecimal) a).compareTo((java.math.BigDecimal) b) == 0;   // 1.0 and 1.00 are one number
     if (c == Long.class || c == Integer.class || c == Boolean.class || c == String.class || c == java.math.BigInteger.class) return a.equals(b);
     if (c == Object[].class || c == java.util.ArrayList.class) {
       Object[] x = c == Object[].class ? (Object[]) a : ((java.util.ArrayList<?>) a).toArray(), y = c == Object[].class ? (Object[]) b : ((java.util.ArrayList<?>) b).toArray();
@@ -115,28 +112,94 @@ public final class FvDiff {
     return null;
   }
 
-  private static boolean said = false;
+  private static final java.util.regex.Pattern IDENTITY = java.util.regex.Pattern.compile("(\\[*[A-Za-z_$][\\w$./-]*;?)@[0-9a-f]{1,8}(?![\\w@])");
 
-  /** same said "equal": are the values? Plain values are compared here, others by the text of showState (without identity hashes). */
+  /** t without identity hashes: Name@1b2c3d where Name is a class that can be loaded (or a lambda's); "BUY 5@100" stays. */
+  static String withoutIdentity(String t) {
+    java.util.regex.Matcher m = IDENTITY.matcher(t);
+    StringBuilder r = new StringBuilder();
+    while (m.find()) {
+      boolean known = m.group(1).contains("$$Lambda");
+      if (!known) try { Class.forName(m.group(1), false, B.getClass().getClassLoader()); known = true; } catch (Throwable e) { /* no class */ }
+      m.appendReplacement(r, java.util.regex.Matcher.quoteReplacement(known ? m.group(1) + "@" : m.group()));
+    }
+    return m.appendTail(r).toString();
+  }
+
+  /** What a word of a text says, without what does not make a value another one: the sign of a zero, zeros at the end of a decimal fraction. */
+  static String wordValue(String w) {
+    int at = Math.max(w.lastIndexOf('='), w.lastIndexOf(':')) + 1;
+    String name = w.substring(0, at), v = w.substring(at);
+    if (v.matches("-?[0-9]+\\.[0-9]+")) v = v.replaceAll("0+$", "").replaceAll("\\.$", "");
+    return name + (v.matches("-(0+|0[.]0*E[0-9]+)") ? v.substring(1) : v);
+  }
+
+  /** The words of a text: "pos=5", "pos: 5" and "5" are one word each; blanks, commas and brackets part them. */
+  static java.util.List<String> words(String t) {
+    java.util.List<String> r = new java.util.ArrayList<>();
+    for (String w : t.replaceAll("([:=])\\s+", "$1").split("[\\s,;()\\[\\]{}]+")) if (!w.isEmpty()) r.add(w);
+    return r;
+  }
+
+  /** Do two different texts say different things? {null, what the difference is} if not, else {the first two words that differ}. */
+  static String[] sayDifferent(String a, String b) {
+    java.util.List<String> x = words(withoutIdentity(a)), y = words(withoutIdentity(b)), u = new java.util.ArrayList<>(), v = new java.util.ArrayList<>();
+    for (String w : x) u.add(wordValue(w));
+    for (String w : y) v.add(wordValue(w));
+    if (u.equals(v)) return new String[] {null, "the two texts differ only in an identity hash, in the sign of a zero, in zeros at a number's end or in blanks"};
+    int i = 0;
+    while (i < u.size() && i < v.size() && u.get(i).equals(v.get(i))) i++;
+    String p = i < x.size() ? x.get(i) : "nothing", q = i < y.size() ? y.get(i) : "nothing";
+    java.util.Collections.sort(u);
+    java.util.Collections.sort(v);
+    if (u.equals(v)) return new String[] {null, "the texts have the same words in another order: an unordered container, or two values exchanged"};
+    return new String[] {p.substring(0, Math.min(40, p.length())) + " and " + q.substring(0, Math.min(40, q.length()))};
+  }
+
+  private static final java.util.Set<String> SAID = new java.util.HashSet<>();
+  private static final long MAX_TEXT = 16L << 20;
+  private static long spent = 0;   // characters of text in this input: a large state must not end as a HANG
+
+  /** same said "equal": are the values? Plain values are compared here, others by the text of showState. */
   @SuppressWarnings("unchecked")
   static void checkEqual(byte[] data, int step, Object before, Object op, Object want, Object got) {
     Boolean eq = plainEqual(want, got);
     if (Boolean.TRUE.equals(eq)) return;
-    String w = B.showState(want), g = B.showState(got);
-    if (eq == null && w.replaceAll("@[0-9a-f]+", "@").equals(g.replaceAll("@[0-9a-f]+", "@"))) {
-      if (!said) System.err.println("diff-oracle: NOTE compared by `same` and the text of showState: " + want.getClass().getName());
-      said = true;
+    if (step == 0) spent = 0;
+    if (spent > MAX_TEXT) return;
+    String w = B.showState(want), g = B.showState(got), type = want == null ? "null" : want.getClass().getName();
+    PrintStream e = System.err;
+    spent += String.valueOf(w).length() + String.valueOf(g).length();
+    if (eq == null && spent > MAX_TEXT) {
+      if (SAID.add("long")) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (more than 16 MiB of text in one input: the later steps are not looked at)");
       return;
     }
-    PrintStream e = System.err;
-    e.println("diff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that are different: "
-        + "a type with a loose equals of its own, or a field that `same` leaves out (step " + step + ")");
+    if (eq == null && String.valueOf(w).equals(String.valueOf(g))) {
+      if (SAID.add("")) e.println("\ndiff-oracle: NOTE compared by `same` and the text of showState: " + type);
+      return;
+    }
+    String[] d = eq == null ? sayDifferent(String.valueOf(w), String.valueOf(g)) : new String[] {"other plain values"};
+    if (d[0] == null) {
+      if (SAID.add(d[1])) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (" + d[1] + ")\n  oracle: " + w + "\n  impl:   " + g);
+      return;
+    }
+    e.println("\ndiff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that have " + d[0]
+        + ". Give the binding a state of plain values: a type has a loose equals, `same` leaves a field out, or storage that is not in use is printed (step " + step + ")");
     e.println("  before " + B.showState(before));
     e.println("  op     " + B.showOp(op));
     e.println("  oracle " + w);
     e.println("  impl   " + g);
+    keepInput(data, e);
     e.flush();
     Runtime.getRuntime().halt(ERROR_EXIT);
+  }
+
+  /** The input of an ERROR, as binding-error-<sha1>. */
+  static void keepInput(byte[] data, PrintStream err) {
+    String dir = System.getenv("FV_FUZZ_ARTIFACT_DIR");
+    String path = (dir == null || dir.isEmpty() ? "." : dir) + "/binding-error-" + Input.sha1(data);
+    try (FileOutputStream f = new FileOutputStream(path)) { f.write(data); err.println("diff-oracle: input written to " + path); }
+    catch (java.io.IOException x) { err.println("diff-oracle: could not write the input to " + path + ": " + x); }
   }
 
   /** A binding failure during the steps: ERROR, unless memory or stack ran out (rethrown: Jazzer's finding, a FAIL). */
@@ -164,7 +227,10 @@ public final class FvDiff {
       boolean same = false;
       try { same = B.same(want, got); } catch (Throwable e) { stepError(data, "same (step " + i + ")", e); }
       if (!same) fail(data, i, s, op, want, got);
-      try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) { stepError(data, "showState (step " + i + ")", e); }
+      try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) {   // the driver asked for the text: the binding's fault, unless memory ran out
+        String f = "showState, which the driver asks for the text of every state that same calls equal (step " + i + ")";
+        if (e instanceof OutOfMemoryError) stepError(data, f, e); else error(data, f, e);
+      }
       s = want;
     }
   }
