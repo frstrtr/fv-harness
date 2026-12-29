@@ -112,15 +112,19 @@ public final class FvDiff {
     return null;
   }
 
-  private static final java.util.regex.Pattern IDENTITY = java.util.regex.Pattern.compile("(\\[*[A-Za-z_$][\\w$./-]*;?)@[0-9a-f]{1,8}(?![\\w@])");
+  private static final java.util.regex.Pattern IDENTITY = java.util.regex.Pattern.compile("(?<![\\w$./\\[-])(\\[*[A-Za-z_$][\\w$./-]*;?)@[0-9a-f]{1,8}(?![\\w@])");
+
+  private static final java.util.Map<String, Boolean> CLASSES = new java.util.HashMap<>();
 
   /** t without identity hashes: Name@1b2c3d where Name is a class that can be loaded (or a lambda's); "BUY 5@100" stays. */
   static String withoutIdentity(String t) {
     java.util.regex.Matcher m = IDENTITY.matcher(t);
     StringBuilder r = new StringBuilder();
     while (m.find()) {
-      boolean known = m.group(1).contains("$$Lambda");
-      if (!known) try { Class.forName(m.group(1), false, B.getClass().getClassLoader()); known = true; } catch (Throwable e) { /* no class */ }
+      boolean known = CLASSES.computeIfAbsent(m.group(1), n -> {
+        if (n.contains("$$Lambda")) return true;
+        try { Class.forName(n, false, B.getClass().getClassLoader()); return true; } catch (Throwable e) { return false; }
+      });
       m.appendReplacement(r, java.util.regex.Matcher.quoteReplacement(known ? m.group(1) + "@" : m.group()));
     }
     return m.appendTail(r).toString();
@@ -157,30 +161,47 @@ public final class FvDiff {
   }
 
   private static final java.util.Set<String> SAID = new java.util.HashSet<>();
-  private static final long MAX_TEXT = 16L << 20;
-  private static long spent = 0;   // characters of text in this input: a large state must not end as a HANG
+  private static final long MAX_TEXT = 4L << 20;   // characters in one input, with 2 s of this thread's time: a large state must not end as a HANG
+  private static final java.lang.management.ThreadMXBean CLOCK = java.lang.management.ManagementFactory.getThreadMXBean();
+  private static long spent = 0, time = 0;
+  /** What showState prints while the driver asks for a text; named if it throws. */
+  private static String printed = "a state";
+
+  private static String textOf(Object s, boolean impl) {
+    printed = impl ? "the state that implStep returned, after it printed the oracle's: the fault is showState's, or implStep left it in that state" : "the oracle's state";
+    String t = String.valueOf(B.showState(s));
+    printed = "a state";
+    return t;
+  }
 
   /** same said "equal": are the values? Plain values are compared here, others by the text of showState. */
   @SuppressWarnings("unchecked")
   static void checkEqual(byte[] data, int step, Object before, Object op, Object want, Object got) {
+    if (step == 0) spent = time = 0;
     Boolean eq = plainEqual(want, got);
-    if (Boolean.TRUE.equals(eq)) return;
-    if (step == 0) spent = 0;
-    if (spent > MAX_TEXT) return;
-    String w = B.showState(want), g = B.showState(got), type = want == null ? "null" : want.getClass().getName();
+    if (Boolean.TRUE.equals(eq) || eq == null && spent > MAX_TEXT) return;
+    long start = CLOCK.getCurrentThreadCpuTime();
+    try { compareTexts(data, step, before, op, want, got, eq); } finally { time += CLOCK.getCurrentThreadCpuTime() - start; }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static void compareTexts(byte[] data, int step, Object before, Object op, Object want, Object got, Boolean eq) {
+    String w = "", g = "", type = want == null ? "null" : want.getClass().getName();
+    if (eq == null && time > 2_000_000_000L) spent = MAX_TEXT; else { w = textOf(want, false); g = textOf(got, true); }
     PrintStream e = System.err;
-    spent += String.valueOf(w).length() + String.valueOf(g).length();
+    spent += (long) w.length() + g.length() + 1;
     if (eq == null && spent > MAX_TEXT) {
-      if (SAID.add("long")) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (more than 16 MiB of text in one input: the later steps are not looked at)");
+      if (SAID.add("long")) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (a large state: after 4 Mi characters of text or 2 s in one input the later steps are not looked at)");
       return;
     }
-    if (eq == null && String.valueOf(w).equals(String.valueOf(g))) {
+    if (eq == null && w.equals(g)) {
       if (SAID.add("")) e.println("\ndiff-oracle: NOTE compared by `same` and the text of showState: " + type);
       return;
     }
-    String[] d = eq == null ? sayDifferent(String.valueOf(w), String.valueOf(g)) : new String[] {"other plain values"};
+    String[] d = eq == null ? sayDifferent(w, g) : new String[] {"other plain values"};
+    if (eq == null && d[0] != null && !textOf(want, false).equals(w)) d = new String[] {null, "showState says different things about one state"};   // a counter, a time
     if (d[0] == null) {
-      if (SAID.add(d[1])) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (" + d[1] + ")\n  oracle: " + w + "\n  impl:   " + g);
+      if (SAID.add(d[1])) e.println("\ndiff-oracle: NOTE compared by `same` alone: " + type + " (" + d[1] + ")\n  oracle: " + w.substring(0, Math.min(2000, w.length())) + "\n  impl:   " + g.substring(0, Math.min(2000, g.length())));
       return;
     }
     e.println("\ndiff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that have " + d[0]
@@ -228,7 +249,7 @@ public final class FvDiff {
       try { same = B.same(want, got); } catch (Throwable e) { stepError(data, "same (step " + i + ")", e); }
       if (!same) fail(data, i, s, op, want, got);
       try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) {   // the driver asked for the text: the binding's fault, unless memory ran out
-        String f = "showState, which the driver asks for the text of every state that same calls equal (step " + i + ")";
+        String f = "showState, while it printed " + printed + "; the driver asks it for the text of every state that same calls equal (step " + i + ")";
         if (e instanceof OutOfMemoryError) stepError(data, f, e); else error(data, f, e);
       }
       s = want;

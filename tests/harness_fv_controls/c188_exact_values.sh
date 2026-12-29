@@ -2,17 +2,18 @@
 # c188_exact_values.sh OUTDIR — control c188: where the binding's `same` says "equal", the driver compares the values itself.
 # `same` compares with the `==` of the types it is given. If such a type is the implementation's and has a loose `==` (an
 # amount with a tolerance), `same` calls two different states equal, and up to v0.4.7 the campaign passed.
-#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 7 states that differ (a type with a loose
+#   (a) C++: small bindings whose `same` always says "equal", built with the driver alone. 8 states that differ (a type with a loose
 #       ==, one in a vector or a map; a plain vector, array or string, exact even if the text shows only its beginning): ERROR, exit
 #       88. 4 equal ones: no word. 10 honest ones whose bytes differ or cannot be compared (padding, a packed struct, pointers to
 #       a type that is only declared, a container without iterator_traits, a union with stale bytes, bit-fields, elements not in use): built,
 #       and a note that the text was compared. 2 whose text hides the difference: a NOTE that they rest on `same` alone. One state that
-#       is only a text, and 31 pairs of texts: different words, a flag or a hash in hex, a swap inside a map: ERROR; the sign of a
-#       zero, a NaN, an address, another order (both texts printed): a NOTE; print_state throws or is stopped by a sanitizer: its own
-#       ERROR, no finding; it leaks: nothing; it writes elsewhere: asked once, and a NOTE;
-#   (b) Python: 87 pairs of values with the driver's own functions, in 20 s each (built-in types, subclasses with a loose == and with
+#       is only a text, and 41 pairs of texts: different words, a flag or a hash in hex, a swap inside a map: ERROR; the sign of a
+#       zero, a NaN, an address, another order (both texts printed): a NOTE; print_state throws: its own ERROR, and the
+#       input is kept; a sanitizer stops it: the driver's byte says so (the verdict: c190); it leaks: nothing; it writes elsewhere: a
+#       NOTE, and after 100 looks it is left alone; it counts its calls or prints an address: a NOTE; it is slow: 2 s in an input;
+#   (b) Python: 95 pairs of values with the driver's own functions, in 20 s each (built-in types, subclasses with a loose == and with
 #       attributes, types written in C, two classes, objects that name each other, a state of 140,000 values); Rust: the pairs of texts of
-#       (a), a panic in show_state, the same bytes;
+#       (a), a panic in show_state at either state, a counter, a large and a slow one, the same bytes;
 #   (c) campaigns on examples/risk-limit with a drift of one unit and a type that takes two amounts one apart as equal, in
 #       C++, Python and Rust: ERROR, and the reason quotes `same`. The same drift with plain numbers: FAIL (C++);
 #   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the line behind the PASS (in the closure: c174 (i));
@@ -26,11 +27,12 @@ OUT="${1:?usage: c188_exact_values.sh OUTDIR}"
 err() { echo "c188_exact_values ERROR $*"; exit 1; }
 . "$ROOT/scripts/lib.sh"
 mkdir -p "$OUT" && W=$(mktemp -d "$OUT/c188.XXXX") && W=$(cd "$W" && pwd) || err "cannot make a directory under $OUT"
-why="" left=""
+why="" left="" rs=""
 cat > "$W/types.hpp" <<'H'
 // One state type for each CASE; the oracle's side returns one(), the implementation's two(). `same` says "equal".
 #include <array>
 #include <cinttypes>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <unordered_map>
@@ -62,6 +64,11 @@ inline void print_state(FILE* f, const char* tag, const State& s) {
 #endif
   if (h == "null") std::fprintf(f, "%d", *reinterpret_cast<volatile int*>(s.t.size() - s.t.size()));
   if (h == "bool") { volatile unsigned char c = 17; std::fprintf(f, "%d", *reinterpret_cast<volatile bool*>(&c)); }
+  static int calls = 0; ++calls;
+  if (h == "count") std::fprintf(f, "#%d ", calls);              // no function of the state
+  if (h == "where") std::fprintf(f, "<S 0x%llX> ", 0x7000000000000000ull + reinterpret_cast<uintptr_t>(&s));
+  if (h == "late" && calls <= 6) return;                         // an empty book prints nothing
+  if (h == "slow") { const std::clock_t t = std::clock(); while (std::clock() - t < CLOCKS_PER_SEC / 10) {} }
   if (h == "leak") { int* volatile p = new int[4]; p = nullptr; }
   std::fprintf(f, "  %s %s\n", tag, s.t.c_str());
 }
@@ -80,6 +87,9 @@ using S = std::array<uint64_t, 3>; TWO(S, A(S{1, 2, 3}), A(S{1, 2, 4})) SHOW("%"
 TWO(std::string, "abc", "abd") SHOW("%zu", s.size())
 #elif CASE == 7    // a map whose text shows the difference
 using M = std::map<int, Amount>; TWO(M, A({{1, 5}, {2, 6}}), A({{1, 5}, {2, 7}})) inline void print_state(FILE* f, const char*, const State& s) { for (const auto& e : s) std::fprintf(f, "%d: %" PRIu64 ", ", e.first, e.second.v); }
+#elif CASE == 8    // an element whose == is not to be called
+enum class E : uint8_t { a, b }; bool operator==(E, E) = delete; bool operator<(E, E) = delete;
+using S = std::vector<E>; TWO(S, A(S{E::a, E::a}), A(S{E::a, E::b})) SHOW("%d", int(s[0]))
 // 20-29: equal values, no word
 #elif CASE == 20   // a capacity
 using S = std::vector<uint8_t>; TWO(S, S(9, 7), [] { S s(500, 7); s.resize(9); return s; }()) SHOW("%d", s[0])
@@ -134,7 +144,7 @@ export FV_FUZZ_ARTIFACT_DIR="$W/a"; mkdir "$W/a"
 seen() { # seen FILE STATUS: what the driver said: different | broken (print_state's own fault) | alone | text | ok
   if grep -q '^diff-oracle: SETUP ERROR: `same` must be bit-exact' "$1"; then [ "$2" = 88 ] && echo different || echo "exit $2"
   elif grep -q '^diff-oracle: SETUP ERROR: print_state' "$1"; then echo broken
-  elif [ "$2" != 0 ]; then echo "exit $2"
+  elif [ "$2" != 0 ]; then echo "mark $(od -An -tu1 -N1 "$1.look" 2> /dev/null | tr -d ' ')"   # what the driver did when the process died
   elif grep -q '^diff-oracle: NOTE compared by `same` alone' "$1"; then echo alone
   elif grep -q '^diff-oracle: NOTE compared by `same` and the text of [a-z]*_\?[sS]tate' "$1"; then echo text; else echo ok; fi; }
 built() { # built CASE STD [FLAGS]
@@ -142,10 +152,11 @@ built() { # built CASE STD [FLAGS]
     "$ROOT/fuzz/diff_oracle_template.cpp" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return 1; }; }
 one() { # one CASE STD WANT
   built $1 $2 || return; local got; "$W/a/t$1" -runs=3 > "$W/a/o$1" 2>&1; got=$(seen "$W/a/o$1" $?); [ "$got" = "$3" ] || echo "(a) $1: $got, want $3; "; rm -f "$W/a/t$1"; }
-n=0; states=$(seq 1 7; seq 20 23; seq 30 39; echo 50 51)
+n=0; states=$(seq 1 8; seq 20 23; seq 30 39; echo 50 51)
 for c in $states; do want=different; [ $c -lt 20 ] || want=ok; [ $c -lt 30 ] || want=text; [ $c -lt 50 ] || want=alone; std=17; [ $((c % 3)) != 0 ] || std=20
   one $c $std $want > "$W/a/r$c" & n=$((n + 1)); [ $((n % 2)) = 1 ] || wait; done; wait
-[ "$(ls "$W"/a/r* | wc -l)" = 23 ] && [ "$(ls "$W"/a/o* | wc -l)" = 23 ] || why+="(a) not all 23 states ran; "
+[ "$(ls "$W"/a/r* | wc -l)" = 24 ] && [ "$(ls "$W"/a/o* | wc -l)" = 24 ] || why+="(a) not all 24 states ran; "
+grep -q "have another element at \[1\]" "$W/a/o8" && grep -q "have 3 and 4 elements" "$W/a/o4" || why+="(a) the words for an array of integers; "
 why+=$(cat "$W"/a/r*)
 # one state, many pairs of texts: WANT|ONE|TWO[|HOW]
 cat > "$W/pairs" <<'H'
@@ -175,19 +186,34 @@ alone|p=0x602000000010 q=1|p=0x5020000000a0 q=1
 alone|p=0x7fff0000001|p=0x7fff0000002
 alone|{1: 5, 2: 6}|{2: 6, 1: 5}
 alone|5 6|6 5
+alone|p=x@0x602000000010|p=x@0x502000000010
+alone|<S 0x602000000010>|<S 0x502000000010>
+alone|0x60200000001A->0x602000000020|0x60200000002B->0x602000000030
+alone|v=0x0p+0|v=-0x0p+0|printf
+alone|a=1;b=(2)|a=1; b=( 2 )
+alone|a=b=-0|a=b=0
+different|0x60200000001A n=1|0x60200000002B n=2
 alone|x|y|elsewhere
 broken|x|x|throw
-broken|x|x|null
-broken|x|x|bool
+mark 1|x|x|null
+mark 1|x|x|bool
 ok-text|x|x|leak
+alone|x|x|count
+alone|x|x|where
+different|x|y|late
 H
 if why+=$(built 0 17); then n=0; while IFS='|' read -r want x y how; do n=$((n + 1))
-    ONE=$x TWO=$y HOW=$how "$W/a/t0" -runs=3 > "$W/a/p$n" 2>&1; got=$(seen "$W/a/p$n" $?); [ "$got" = "${want#ok-}" ] || why+="(a) texts [$x] [$y] $how: $got, want $want; "; done < "$W/pairs"
-  [ $n = 31 ] || why+="(a) $n of 31 pairs of texts ran; "
-  p() { grep -l -- "$1" "$W"/a/p* | wc -l; }
-  [ "$(grep -hc ELSEWHERE "$W/a/p27")" = 1 ] || why+="(a) a print_state that writes elsewhere was asked again; "
-  [ "$(p 'an unordered container, or two values exchanged')" = 2 ] && grep -q '^  impl:     state 6 5$' "$W/a/p26" || why+="(a) another order: not both causes, or not both texts; "
-  grep -q 'SETUP ERROR: print_state throws' "$W/a/p28" && grep -q 'print_state is stopped by AddressSanitizer' "$W/a/p29" && grep -q 'print_state is stopped by UndefinedBehaviorSanitizer' "$W/a/p30" || why+="(a) print_state's own fault is not named; "
+    runs=3; [ "$how" != elsewhere ] || runs=300; printf '\0' > "$W/a/p$n.look"
+    ONE=$x TWO=$y HOW=$how FV_LOOK_MARK="$W/a/p$n.look" "$W/a/t0" -runs=$runs > "$W/a/p$n" 2>&1; got=$(seen "$W/a/p$n" $?); [ "$got" = "${want#ok-}" ] || why+="(a) texts [$x] [$y] $how: $got, want $want; "; done < "$W/pairs"
+  [ $n = 41 ] || why+="(a) $n of 41 pairs of texts ran; "
+  p() { grep -l "$1" $(ls "$W"/a/p* | grep -v look) | wc -l; }
+  [ "$(p '^ELSEWHERE')" = 1 ] && [ "$(cat "$W"/a/p* | grep -c '^ELSEWHERE')" = 200 ] || why+="(a) a print_state that writes elsewhere: not left alone after 100 looks; "
+  [ "$(p 'an unordered container, or two values exchanged')" = 2 ] && [ "$(p '^  impl:     oracle 6 5$')" = 1 ] || why+="(a) another order: not both causes, or not both texts; "
+  [ "$(p 'print_state says different things about one state')" = 2 ] || why+="(a) a counter and an address in the text are not named; "
+  [ "$(p "SETUP ERROR: print_state throws while it prints the oracle's state; ")" = 1 ] || why+="(a) a print_state that throws is not named; "
+  mkdir "$W/a/kept"; FV_FUZZ_ARTIFACT_DIR="$W/a/kept" ONE=x TWO=x HOW=throw "$W/a/t0" -runs=3 > /dev/null 2>&1; [ "$(ls "$W/a/kept" | grep -c '^binding-error-')" = 1 ] || why+="(a) print_state throws: no input kept; "
+  head -c 16 /dev/zero | tr '\0' '\377' > "$W/a/in"; ONE=x TWO=x HOW=slow "$W/a/t0" "$W/a/in" > "$W/a/slow" 2>&1; ms=$(sed -nE 's/^Executed .* in ([0-9]+) ms$/\1/p' "$W/a/slow")   # 64 steps of 0.2 s
+  [ "${ms:-99999}" -lt 6000 ] && grep -q '(a large state: after 4 MiB of text or 2 s in one input' "$W/a/slow" || why+="(a) a slow print_state: ${ms:-no} ms, $(grep -c NOTE "$W/a/slow") notes; "
 fi; built 0 20 "-fno-exceptions -fno-rtti" > "$W/a/r0" || why+=$(cat "$W/a/r0"); rm -f "$W/a/t0"
 unset FV_FUZZ_ARTIFACT_DIR
 
@@ -248,6 +274,21 @@ def ring(*vs):
     return n
 class Tree:
     def __init__(s,up,d): s.up=up; s.kids=[Tree(s,d-1) for _ in range(3)] if d else []
+class K:
+    def __init__(s,v): s.v=v
+class Outside:                                          # its value lies in a table beside it
+    table=__import__("weakref").WeakKeyDictionary()
+    def __init__(s,v): s.table[s]=v
+class OutInt(int):
+    table={}
+    def __init__(s,v): s.table[id(s)]=v
+class XNan(Dec):
+    def __eq__(s,o): return True
+    __hash__=None
+def deep(n,v):
+    r=(v,)
+    for _ in range(n): r=(r,)
+    return r
 class Liar:
     __class__=Q
     __slots__=()
@@ -259,10 +300,10 @@ cases=[("bad",(1,L(5)),(1,6)),("bad",(1,5),(1,L(6))),("bad",[LS("a")],["b"]),("b
 ("ok",(1,True),(1,1)),("ok",(1,L(5)),(1,5)),("ok",[1,2],(1,2)),("ok",{"a":1,"b":2},{"b":2,"a":1}),("ok",{3,1,2},{1,2,3}),("ok",D(1),D(1)),("ok",S(1),S(1)),("ok",I.X,1),("ok",N(1,2),(1,2)),("ok",None,None),("ok",bytearray(b"x"),b"x"),("ok",float("nan"),float("nan")),("ok",{(1,"a"):1},{(1,"a"):1}),("ok",2**70,2**70),("ok",("same"*3,),("".join(["same"]*3),)),
 ("bad",(None,),(0,)),("bad",5,5.5),("bad",(1,2.5),(1,2.25)),("bad",Dec("1.0"),Dec("1.1")),("bad",XComplex(1),XComplex(2)),("bad",XDec(5),XDec(6)),("bad",T0,T0+datetime.timedelta(0,1)),("bad",XTime(2026,1,1),XTime(2026,1,2)),("bad",datetime.timedelta(1),datetime.timedelta(2)),
 ("bad",put(XDict(a=1),pos=5),put(XDict(a=1),pos=6)),("bad",put(XList([1]),total=5),put(XList([1]),total=6)),("bad",put(XInt(1),cur="a"),put(XInt(1),cur="b")),("bad",Up(1,2,3),Up(1,2,4)),("bad",S2(1,2),S2(1,3)),("bad",Up(1,2,3),Up(1,3,3)),("bad",ring(1,2,3),ring(1,2,4)),("bad",{Q.X:L(1)},{Q.X:2}),
-("ok",Dec("1.0"),Dec("1.00")),("ok",XDec("1.0"),Dec("1.00")),("ok",T0,datetime.datetime(2026,1,1)),("ok",ring(1,2,3),ring(1,2,3)),("ok",Tree(None,6),Tree(None,6)),("ok",Open(),Open()),("ok",fractions.Fraction(1,3),fractions.Fraction(2,6)),("ok",{Q.X:1},{Q.X:1}),
+("ok",Dec("1.0"),Dec("1.00")),("ok",XDec("1.0"),Dec("1.00")),("ok",T0,datetime.datetime(2026,1,1)),("ok",ring(1,2,3),ring(1,2,3)),("ok",Tree(None,6),Tree(None,6)),("note",Open(),Open()),("ok",fractions.Fraction(1,3),fractions.Fraction(2,6)),("ok",{Q.X:1},{Q.X:1}),
 ("ok",types.SimpleNamespace(a=1),types.SimpleNamespace(a=1)),("ok",[(i,str(i)) for i in range(20000)],[(i,str(i)) for i in range(20000)]),("ok",{1,"a"},frozenset({"a",1})),
 ("note",0.0,-0.0),("note",float("nan"),NAN2),("note",(5,),(5.0,)),("note",Dec("nan"),Dec("nan")),("note",XDeque([1]),XDeque([2])),("note",XArray("Q",[1]),XArray("Q",[2])),("note",array.array("Q",[1,2]),array.array("I",[1,0,2,0])),("note",XErr(1),XErr(2)),("note",XC(1),XC(2)),("note",collections.deque([1]),collections.deque([1])),
-("note",[Buy(5)],[Sell(5)]),("note",Open(),Closed()),("note",P.X,Q.X),("note",put(XInt(1),cur="a"),1),("note","5",5),("note",memoryview(b"a"),b"a"),("note",iter([1]),iter([2])),("note",Order(1).__eq__,Order(2).__eq__),("note",type,int),("note",Liar(),Liar()),("note",[[i,L(i)] for i in range(70000)],[[i,L(i)] for i in range(70000)]),
+("note",[Buy(5)],[Sell(5)]),("note",Open(),Closed()),("note",P.X,Q.X),("note",put(XInt(1),cur="a"),1),("note","5",5),("note",memoryview(b"a"),b"a"),("note",iter([1]),iter([2])),("note",Order(1).__eq__,Order(2).__eq__),("note",type,int),("note",Liar(),Liar()),("many",types.SimpleNamespace(**{f"f{i}":1.0*i for i in range(40)}),types.SimpleNamespace(**{f"f{i}":i for i in range(40)})),("note",{deep(5000,1):1},{deep(5000,1):1}),("note",{K(1)},{K(2)}),("note",set(range(300000)),set(range(300000))),("note",Outside(5),Outside(6)),("bad",deep(120,1),deep(120,2)),("note",XNan("nan"),XNan("nan")),("note",tuple([i] for i in range(210000)),tuple([i] for i in range(210000))),("note",[[i,L(i)] for i in range(70000)],[[i,L(i)] for i in range(70000)]),
 ("note",D(1),(1,"a")),("note",(1,object()),(1,object())),("ok",R(1),R(1)),("bad",R(1),R(2)),("note",{D(1).pos:lambda:1},{1:lambda:2})]
 bad=0
 for i,(w,x,y) in enumerate(cases):
@@ -273,11 +314,12 @@ for i,(w,x,y) in enumerate(cases):
         except BaseException as e: os.write(2,repr(e).encode()); os._exit(9)
         os._exit(0)
     os.close(wr); out=os.fdopen(r).read(); st=os.waitstatus_to_exitcode(os.waitpid(pid,0)[1])
-    g="bad" if st==88 else "crash" if st else "note" if "NOTE" in out else "ok"
+    g="bad" if st==88 else "crash" if st else "many" if out.count("NOTE compared")==21 and "more than these 20 places" in out else "note" if "NOTE" in out else "ok"
     if g!=w: bad+=1; print(i,w,g,x if not isinstance(x,LT) else "LT",out[:300])
 print("cases",len(cases),"wrong",bad)
 P
-mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 87 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 95 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+[ "$(ls "$W/b" | grep -c '^binding-error-')" = 1 ] || why+="(b) Python: no input kept; "
 
 # (c), (d): the implementations
 python3 -I - "$ROOT/examples" "$W" <<'P' || err "the implementations could not be written"
@@ -359,7 +401,15 @@ impl fv_diff::Binding for T {
     fn oracle_step(_: &S, _: &u64) -> S { S(arg(1), vec![1]) }
     fn impl_step(_: &S, _: &u64) -> S { S(arg(2), vec![1]) }
     fn same(_: &S, _: &S) -> bool { true }
-    fn show_state(s: &S) -> String { if s.0 == "panic" { panic!("no text") } s.0.clone() }
+    fn show_state(s: &S) -> String { 
+        static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        match s.0.as_str() {
+            "panic" => panic!("no text"),
+            "count" => format!("{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
+            "large" => "1 ".repeat(1 << 21),
+            "slow" => { let t = std::time::Instant::now(); while t.elapsed().as_millis() < 100 {} s.0.clone() }
+            _ => s.0.clone() }
+    }
     fn show_op(_: &u64) -> String { String::new() }
     fn warm_up() {}
 }
@@ -378,7 +428,7 @@ impl fv_diff::Binding for P {
 fn main() {
     if arg(1) == "bytes" { return fv_diff::run::<P>(&[1, 2, 3]); }
     std::panic::set_hook(Box::new(|_| std::process::abort()));   // as libfuzzer-sys does
-    fv_diff::run::<T>(&[1, 2, 3]);
+    fv_diff::run::<T>(&[255; 16]);
 }
 R
   RH="${FV_RUST_HOME:-$FV_ROOT/rust}"; mkdir "$W/r"
@@ -386,9 +436,14 @@ R
     why+="(b) Rust: not built [$(grep -m2 '^error' "$W/r/build" | tr '\n' ' ' | cut -c1-300)]; "
   else n=0; while IFS='|' read -r want x y how; do [ -z "$how" ] || continue; n=$((n + 1))   # the pairs of texts of (a)
       FV_FUZZ_ARTIFACT_DIR="$W/r" "$W/r/toy" "$x" "$y" > "$W/r/p$n" 2>&1; got=$(seen "$W/r/p$n" $?); [ "$got" = "${want#ok-}" ] || why+="(b) Rust texts [$x] [$y]: $got, want $want; "; done < "$W/pairs"
-    [ $n = 26 ] || why+="(b) Rust: $n of 26 pairs of texts ran; "
-    "$W/r/toy" panic x > "$W/r/panic" 2>&1; [ $? = 88 ] && grep -q '^diff-oracle: SETUP ERROR: show_state panics' "$W/r/panic" || why+="(b) Rust: a panic in show_state is not the binding's fault; "
+    [ $n = 32 ] || why+="(b) Rust: $n of 32 pairs of texts ran; "
+    mkdir "$W/r/kept"; for a in "panic x|the oracle's state; " "x panic|the state that impl_step returned, after it printed the oracle's"; do
+      FV_FUZZ_ARTIFACT_DIR="$W/r/kept" "$W/r/toy" ${a%%|*} > "$W/r/panic" 2>&1; [ $? = 88 ] && grep -q "^diff-oracle: SETUP ERROR: show_state panics while it prints ${a#*|}" "$W/r/panic" || why+="(b) Rust: a panic in show_state is not named; "; done
+    [ "$(ls "$W/r/kept" | grep -c '^binding-error-')" = 1 ] || why+="(b) Rust: show_state panics: no input kept; "
+    for a in "count count|says different things about one state" "large large|a large state" "slow slow|a large state"; do s0=$(date +%s%N)
+      timeout 60 "$W/r/toy" ${a%%|*} > "$W/r/note" 2>&1; r=$?; ms=$(( ($(date +%s%N) - s0) / 1000000 )); [ $r = 0 ] && [ $ms -lt 8000 ] && grep -q "NOTE compared by .same. alone: .*${a#*|}" "$W/r/note" || why+="(b) Rust [${a%%|*}]: exit $r, $ms ms, no note; "; done
     "$W/r/toy" bytes > "$W/r/bytes" 2>&1 && [ ! -s "$W/r/bytes" ] || why+="(b) Rust: the same bytes, and a word about them; "; fi
+  rs="; Rust: 32 pairs of texts, a panic at either state (the input kept), a counter, a large and a slow show_state, the same bytes"
 fi
 campaign plain "$ROOT" cpp cpp-plain 1 mismatch
 for l in $langs; do i=$l; [ $l != python ] || i=py
@@ -414,4 +469,4 @@ m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.s
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
 find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 7 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 31 pairs of texts; print_state's own faults are no finding; (b) Python: 87 pairs; Rust: 26 pairs of texts, a panic, the same bytes; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; (b) Python's own functions: 95 pairs$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"

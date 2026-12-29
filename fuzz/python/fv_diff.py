@@ -173,6 +173,16 @@ def _own(x):
     return (base, fields) if base or slots or has_dict else None   # object() says nothing about itself
 
 
+class _Enough(Exception):
+    pass
+
+
+def _count(n):
+    LEFT[0] -= n
+    if LEFT[0] < 0:
+        raise _Enough
+
+
 def _member(x):
     return enum.Enum in type(x).__mro__   # isinstance would believe an object that lies about its class
 
@@ -188,13 +198,10 @@ def _key(x):
     if kind in ("none", "int", "str", "bytes"):
         return kind, v
     if kind == "list":
+        _count(len(v))
         v = [_key(e) for e in v]
         return None if None in v else (kind, tuple(v))
     return None
-
-
-class _Enough(Exception):
-    pass
 
 
 class _Walk:
@@ -204,23 +211,19 @@ class _Walk:
     def note(self, at, a, b, why=""):
         self.unknown.append((at or "(the state)", why or " and ".join(dict.fromkeys(f"{type(z).__module__}.{type(z).__qualname__}".removeprefix("builtins.") for z in (a, b)))))
 
-    def differ(self, a, b, at="", depth=0):
+    def differ(self, a, b, at=""):
         """The first place where a and b hold different values, or None. What cannot be judged goes into `unknown`."""
         here = at or "(the state)"
-        LEFT[0] -= 1
-        if LEFT[0] < 0:
-            raise _Enough
+        _count(1)
         if a is b:
             return None
         if a is None or b is None:
             return here   # None equals nothing else
-        if depth > 100:
-            return self.note("(the state)", a, b, "more than 100 levels: the rest is not looked at")
         if _member(a) and _member(b):
             if type(a) is not type(b):
                 return self.note(at, a, b)
             x, y = (object.__getattribute__(z, "_value_") for z in (a, b))
-            return self.differ(x, y, here, depth + 1) or self.note(at, a, b, f"two members of {type(a).__name__} with one value")
+            return self.differ(x, y, here) or self.note(at, a, b, f"two members of {type(a).__name__} with one value")
         x, y = _own(a), _own(b)
         if x is None or y is None:
             return self.note(at, a, b)
@@ -233,20 +236,22 @@ class _Walk:
         if not base or not other:
             if type(a) is not type(b):
                 return self.note(at, a, b)
+            if not fields and not more:   # it says nothing of its own: its value may lie outside it
+                self.note(at, a, b, f"{type(a).__name__} without a field")
         else:
-            d = self.values(KNOWN[base], KNOWN[other], a, b, at, depth)
+            d = self.values(KNOWN[base], KNOWN[other], a, b, at)
             if d:
                 return d
         if fields.keys() != more.keys():
             self.note(at, a, b, f"{type(a).__name__} and {type(b).__name__}: other attributes")
         for k, v in fields.items():
             w = more.get(k, MISSING)
-            d = None if w is MISSING else self.differ(v, w, f"{at}.{k[1]}" if at else k[1], depth + 1)
+            d = None if w is MISSING else self.differ(v, w, f"{at}.{k[1]}" if at else k[1])
             if d:
                 return d
         return None
 
-    def values(self, x, y, a, b, at, depth):
+    def values(self, x, y, a, b, at):
         """The same for the built-in values of a and b."""
         here = at or "(the state)"
         (k, read), (m, read2) = x, y
@@ -261,19 +266,22 @@ class _Walk:
             return self.note(at, a, b)
         if k in ("str", "bytes"):
             return None if u == v else here
+        if k in ("set", "dict"):   # each key is read: counted before
+            _count(len(u))
         if k not in ("list", "set", "dict"):   # Decimal and datetime: the base class's own ==
             try:
                 if vars(next(t for t in KNOWN if KNOWN[t][0] == k))["__eq__"](u, v) is True:
                     return None
-                return here if u == u and v == v else self.note(at, a, b, "a NaN")
+                return self.note(at, a, b, "a NaN") if k == "decimal" and any(map(decimal.Decimal.is_nan, (u, v))) else here
             except Exception:   # a signalling NaN, a time zone of the project
                 return self.note(at, a, b)
         if len(u) != len(v):
             return f"{here} (its length)"
         if k == "list":
+            _count(len(u) // 16)   # plain values are read much faster
             if FLAT.issuperset(map(type, u)) and FLAT.issuperset(map(type, v)) and u == v:
                 return None
-            return next((d for i, (p, q) in enumerate(zip(u, v)) if (d := self.differ(p, q, f"{at}[{i}]", depth + 1))), None)
+            return next((d for i, (p, q) in enumerate(zip(u, v)) if (d := self.differ(p, q, f"{at}[{i}]"))), None)
         left, right = ([_key(e[0] if k == "dict" else e) for e in z] for z in (u, v))
         if None in left or None in right or len(set(left)) != len(left):
             return self.note(at, a, b, f"a {k} of objects")
@@ -281,7 +289,7 @@ class _Walk:
             return f"{here} (its {'keys' if k == 'dict' else 'elements'})"
         if k == "dict":
             by_key = dict(zip(right, (e[1] for e in v)))
-            return next((d for n, (_, p) in zip(left, u) if (d := self.differ(p, by_key[n], f"{at}[{str(n[1])[:40]!r}]", depth + 1))), None)
+            return next((d for n, (_, p) in zip(left, u) if (d := self.differ(p, by_key[n], f"{at}[{str(n[1])[:40]!r}]"))), None)
         return None
 
 
@@ -295,6 +303,7 @@ def _check_equal(data, step, before, op, want, got) -> None:
     if LEFT[0] < 0:
         return
     if type(want) is type(got) and type(want) in (tuple, list) and FLAT.issuperset(map(type, want)) and FLAT.issuperset(map(type, got)) and want == got:
+        LEFT[0] -= len(want) // 16
         return   # the common state, a list of numbers: nothing is left to ask
     w, d = _Walk(), None
     try:
@@ -302,7 +311,7 @@ def _check_equal(data, step, before, op, want, got) -> None:
             d = w.differ(want, got)
         except _Enough:
             w.note("", want, got, "more than 200,000 values in one input: the rest is not looked at")
-        if d is None and w.unknown:   # u64_values may reach values that the walk cannot
+        if d is None:   # u64_values may reach values that the walk cannot, inside an object or outside it
             x, y = (list(B.u64_values(z)) for z in (want, got))
             d = "u64_values (its length)" if len(x) != len(y) else next((f"u64_values: {p[0]}" for p, q in zip(x, y) if int.__int__(p[1]) != int.__int__(q[1])), None)
     except Exception as err:   # the look itself must never make a finding

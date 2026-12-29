@@ -339,20 +339,16 @@ fn write_input(kind: &str, data: &[u8]) {
 #[cfg(not(fv_classify))]
 extern "C" {
     fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
+    fn clock_gettime(clock: i32, t: *mut [i64; 2]) -> i32;
 }
 
 /// What a word of a text says, without what does not make a value another one: the sign of a zero or a NaN, zeros at the end
-/// of a decimal fraction, an address (0x and 11 or 12 digits; a flag, an amount or a hash in hex has another length).
+/// of a decimal fraction.
 #[cfg(not(fv_classify))]
 fn word_value(w: &str) -> String {
     let at = w.rfind(|c| c == '=' || c == ':').map_or(0, |i| i + 1);
     let (name, v) = w.split_at(at);
     let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-    if let Some(h) = v.strip_prefix("0x") {
-        if (h.len() == 11 || h.len() == 12) && h.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-            return format!("{name}0x");
-        }
-    }
     let (minus, mut u) = match v.strip_prefix('-') { Some(r) => ("-", r), None => ("", v) };
     if let Some((a, b)) = u.split_once('.') {
         if digits(a) && digits(b) {
@@ -361,6 +357,19 @@ fn word_value(w: &str) -> String {
     }
     let zero = u.starts_with('0') && (u.bytes().all(|b| b == b'0') || u.bytes().all(|b| b"0.e+-".contains(&b)));
     format!("{name}{}{u}", if zero || u.eq_ignore_ascii_case("nan") { "" } else { minus })
+}
+
+/// A text without its addresses: 0x and 11 or 12 digits. A flag, an amount or a hash in hex has another length.
+#[cfg(not(fv_classify))]
+fn no_addresses(t: &str) -> String {
+    let mut parts = t.split("0x");
+    let mut r = parts.next().unwrap_or("").to_string();
+    for p in parts {
+        let n = p.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+        r.push_str("0x");
+        r.push_str(if n == 11 || n == 12 { &p[n..] } else { p });
+    }
+    r
 }
 
 /// The words of a text: `pos=5`, `pos: 5` and `5` are one word each; blanks, commas and brackets part them.
@@ -385,7 +394,7 @@ fn words(t: &str) -> Vec<String> {
 /// Do two different texts say different things? Err: no, and what the difference is. Ok: the first two words that differ.
 #[cfg(not(fv_classify))]
 fn say_different(a: &str, b: &str) -> Result<String, &'static str> {
-    let (x, y) = (words(a), words(b));
+    let (x, y) = (words(&no_addresses(a)), words(&no_addresses(b)));
     let (mut u, mut v): (Vec<_>, Vec<_>) = (x.iter().map(|w| word_value(w)).collect(), y.iter().map(|w| word_value(w)).collect());
     if u == v {
         return Err("the two texts differ only in the sign of a zero or a NaN, in zeros at a number's end, in blanks or in an address");
@@ -401,48 +410,90 @@ fn say_different(a: &str, b: &str) -> Result<String, &'static str> {
     Ok(first)
 }
 
-/// The text of `show_state`, asked for by the driver itself: a panic in it is the binding's fault, no finding.
+/// What the driver does while it looks at two states: 1 and 2, `show_state` prints the oracle's or the implementation's; 3, the
+/// texts are compared; else 0. The byte lies in a file, so it outlives the process: if a sanitizer, an abort or a time limit ends
+/// it there, fuzz/run_fuzz.sh (executor_verdict) says ERROR, and which state was printed. Without the file it is a FAIL.
 #[cfg(not(fv_classify))]
-fn text_of<B: Binding>(s: &B::State) -> String {
-    use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-    static IN_TEXT: AtomicBool = AtomicBool::new(false);
+fn look(at: u8) {
+    use std::os::unix::fs::FileExt;
+    static MARK: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
+    LOOK.store(at, std::sync::atomic::Ordering::Relaxed);
+    let mark = MARK.get_or_init(|| {
+        let f = std::fs::OpenOptions::new().read(true).write(true).open(std::env::var_os("FV_LOOK_MARK")?).ok()?;
+        let mut b = [1u8];
+        f.read_at(&mut b, 0).ok()?;
+        if b[0] == 0 { Some(f) } else { None }   // set already: an earlier process of this log died there
+    });
+    if let Some(f) = mark { let _ = f.write_at(&[at], 0); }
+}
+#[cfg(not(fv_classify))]
+static LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// The text of `show_state`, asked for by the driver itself. A panic in it is an ERROR that says which state was printed.
+#[cfg(not(fv_classify))]
+fn text_of<B: Binding>(s: &B::State, at: u8, data: &[u8]) -> String {
+    use std::sync::atomic::Ordering::Relaxed;
     static HOOK: std::sync::Once = std::sync::Once::new();
+    static INPUT: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
     HOOK.call_once(|| {   // libFuzzer's own hook, set before, ends the process with a finding
         let before = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |p| {
-            if IN_TEXT.load(Relaxed) {
-                let _ = writeln!(std::io::stderr(), "\ndiff-oracle: SETUP ERROR: show_state panics; the driver asks it for the text of every state that `same` calls equal: {p}");
+            let at = LOOK.load(Relaxed);
+            if at == 1 || at == 2 {
+                let which = if at == 1 { "the oracle's state" } else { "the state that impl_step returned, after it printed the oracle's: the fault is show_state's, or impl_step left it in that state" };
+                let _ = writeln!(std::io::stderr(), "\ndiff-oracle: SETUP ERROR: show_state panics while it prints {which}; the driver asks it for the text of every state that `same` calls equal: {p}");
+                if let Ok(d) = INPUT.lock() { write_input("binding-error", &d); }
                 std::process::exit(SETUP_EXIT);
             }
             before(p)
         }));
     });
-    IN_TEXT.store(true, Relaxed);
+    if at == 1 { if let Ok(mut d) = INPUT.lock() { d.clear(); d.extend_from_slice(data); } }
+    look(at);
     let t = B::show_state(s);
-    IN_TEXT.store(false, Relaxed);
+    look(3);
     t
 }
 
 #[cfg(not(fv_classify))]
-const MAX_TEXT: usize = 16 << 20;
+fn cpu_ns() -> i64 {   // of this thread: a busy host must not change what is looked at
+    let mut t = [0i64; 2];
+    unsafe { clock_gettime(3, &mut t) };   // CLOCK_THREAD_CPUTIME_ID
+    t[0] * 1_000_000_000 + t[1]
+}
+
+#[cfg(not(fv_classify))]
+const MAX_TEXT: usize = 4 << 20;   // in one input, with 2 s of this thread's time: a large state must not end as a HANG
 
 /// `same` said "equal": are the values?
 #[cfg(not(fv_classify))]
 fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op, want: &B::State, got: &B::State) {
+    use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed};
+    static BYTES: AtomicUsize = AtomicUsize::new(0);
+    static TIME: AtomicI64 = AtomicI64::new(0);
+    if step == 0 { BYTES.store(0, Relaxed); TIME.store(0, Relaxed); }
     let n = std::mem::size_of::<B::State>();
     if unsafe { memcmp(want as *const B::State as *const u8, got as *const B::State as *const u8, n) } == 0 {
         return;
     }
-    static SPENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);   // bytes of text in this input: a large state must not end as a HANG
+    if BYTES.load(Relaxed) > MAX_TEXT { return; }
+    let start = cpu_ns();
+    compare_texts::<B>(data, step, before, op, want, got, &BYTES, TIME.load(Relaxed) > 2_000_000_000);
+    TIME.fetch_add(cpu_ns() - start, Relaxed);
+    look(0);
+}
+
+#[cfg(not(fv_classify))]
+fn compare_texts<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op, want: &B::State, got: &B::State,
+                             bytes: &std::sync::atomic::AtomicUsize, late: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     let mut e = std::io::stderr();
-    if step == 0 { SPENT.store(0, Relaxed); }
-    if SPENT.load(Relaxed) > MAX_TEXT { return; }
-    let (w, g) = (text_of::<B>(want), text_of::<B>(got));
     let ty = std::any::type_name::<B::State>();
-    if SPENT.fetch_add(w.len() + g.len(), Relaxed) + w.len() + g.len() > MAX_TEXT {
+    let (w, g) = if late { bytes.store(MAX_TEXT, Relaxed); (String::new(), String::new()) } else { (text_of::<B>(want, 1, data), text_of::<B>(got, 2, data)) };
+    let n = w.len() + g.len() + 1;
+    if bytes.fetch_add(n, Relaxed) + n > MAX_TEXT {
         static SAID: std::sync::Once = std::sync::Once::new();
-        SAID.call_once(|| { let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` alone: {ty} (more than 16 MiB of text in one input: the later steps are not looked at)"); });
+        SAID.call_once(|| { let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` alone: {ty} (a large state: after 4 MiB of text or 2 s in one input the later steps are not looked at)"); });
         return;
     }
     if w == g {
@@ -450,7 +501,9 @@ fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::
         SAID.call_once(|| { let _ = writeln!(e, "\ndiff-oracle: NOTE compared by `same` and the text of show_state: {ty}"); });
         return;
     }
-    match say_different(&w, &g) {
+    let mut said = say_different(&w, &g);
+    if said.is_ok() && text_of::<B>(want, 1, data) != w { said = Err("show_state says different things about one state"); }   // a counter, a time
+    match said {
         Err(why) => {
             static SAID: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
             let mut said = SAID.lock().unwrap();

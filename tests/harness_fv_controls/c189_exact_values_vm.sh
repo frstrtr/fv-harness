@@ -17,7 +17,7 @@ OUT="${1:?usage: c189_exact_values_vm.sh OUTDIR}"
 err() { echo "c189_exact_values_vm ERROR $*"; exit 1; }
 . "$ROOT/scripts/lib.sh"; . "$ROOT/tests/harness_fv_controls/lib_unpinned.sh"
 mkdir -p "$OUT" && W=$(mktemp -d "$OUT/c189.XXXX") && W=$(cd "$W" && pwd -P) || err "cannot make a directory under $OUT"
-why="" langs="" left=""
+why="" langs="" left="" ran=""
 [ -x "${FV_JDK21_HOME:-$FV_ROOT/jdk-${FV_JDK21_VERSION:-21.0.13.1+2}}/bin/javac" ] && [ -x "${FV_JAZZER_HOME:-$FV_ROOT/jazzer-${FV_JAZZER_VERSION:-0.30.0}}/jazzer" ] && langs+=" jvm" || left+=" jvm"
 [ -x "${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}/bin/node" ] && [ -d "${FV_NPM_CACHE:-$FV_ROOT/npm-cache}/_cacache" ] && langs+=" js" || left+=" js"
 for l in $left; do [[ " ${FV_REQUIRE_LANGS:-} " != *" $l "* ]] || why+="required language $l (FV_REQUIRE_LANGS), but no toolchain; "; done
@@ -100,6 +100,7 @@ P
 done
 # (c)
 if [[ "$langs" == *js* ]]; then
+  ran+="; JavaScript: the position not in u64Values, and the driver's own functions on 66 pairs of values"
   cat > "$W/values.js" <<'P'
 "use strict";
 const util = require("util"), fs = require("fs"), src = fs.readFileSync(process.argv[2], "utf8");
@@ -115,6 +116,14 @@ class Money extends Map { constructor(m, c) { super(m); this.cur = c; } }
 class Buy extends Loose {} class Sell extends Loose {}
 const ring = (...v) => { const n = v.map((x) => ({ x })); n.forEach((e, i) => { e.next = n[(i + 1) % n.length]; e.prev = n[(i || n.length) - 1]; }); return n; };
 const tree = (up, d) => { const t = { up, kids: [] }; if (d) for (let i = 0; i < 3; i++) t.kids.push(tree(t, d - 1)); return t; };
+// #pos as compilers that aim below ES2022 write it: a WeakMap beside the class
+const set1 = (o, m, v) => (m.set(o, v), v), chk = (o, m) => m.add ? m.add(o) : 0, weak = [
+  (() => { const p = new WeakMap(); return class { constructor(v) { p.set(this, v); } }; })(),
+  (() => { var _p = new WeakMap(); function __classPrivateFieldSet(o, m, v) { m.set(o, v); } return class { constructor(v) { _p.set(this, void 0); __classPrivateFieldSet(this, _p, v); } }; })(),
+  (() => { var _p = new WeakMap(); function _classPrivateFieldInitSpec(o, m, v) { m.set(o, v); } return class { constructor(v) { _classPrivateFieldInitSpec(this, _p, v); } }; })(),
+  (() => { var _p = new WeakMap(), __privateAdd = (o, m, v) => m.set(o, v); return class { constructor(v) { __privateAdd(this, _p, v); } }; })()];
+const outside = (() => { const m = new WeakMap(), keep = (o, v) => { m.set(o, v); }; return class { constructor(v) { keep(this, v); } }; })();   // no word of it in the class
+const deep = (n, v) => { let r = [v]; while (n--) r = [r]; return r; };
 const f = () => 1, many = () => Array.from({ length: 210000 }, (_, i) => [i]);
 const cases = [
   ["bad", { pos: 1n, book: new Map([[1, 2n]]) }, { pos: 1n, book: new Map([[1, 3n]]) }], ["bad", { side: "BUY" }, { side: "SELL" }], ["bad", new Loose(1n), new Loose(2n)], ["bad", [1, 2], [1, 2, 3]],
@@ -124,7 +133,10 @@ const cases = [
   ["bad", Object.assign(() => 1, { list: [["pos", 1n]] }), Object.assign(() => 1, { list: [["pos", 2n]] })], ["bad", Object.assign(() => 1, { list: [["pos", 1n]] }), Object.assign(() => 1, { list: [] , a: 1 })],
   ["ok", { a: 1n, b: [1, "x", null] }, { b: [1, "x", null], a: 1n }], ["ok", new Loose(1n), new Loose(1n)], ["ok", new Map([[1, 2n], ["a", 3]]), new Map([["a", 3], [1, 2n]])], ["ok", ring(1, 2, 3), ring(1, 2, 3)], ["ok", tree(null, 6), tree(null, 6)],
   ["ok", NaN, NaN], ["ok", new Uint8Array([1, 2]), new Uint8Array([1, 2])], ["ok", Buffer.from("ab"), Buffer.from("ab")], ["ok", new Date(5), new Date(5)], ["ok", { f }, { f }], ["ok", Object.assign(Object.create(null), { a: 1 }), Object.assign(Object.create(null), { a: 1 })],
-  ["ok", new Money([[1, 2]], "a"), new Money([[1, 2]], "a")], ["ok", new Uint8Array(1000000), new Uint8Array(1000000)],
+  ["ok", new Money([[1, 2]], "a"), new Money([[1, 2]], "a")], ["ok", new Uint8Array(100000), new Uint8Array(100000)],
+  ["note", new Uint8Array(1000000), new Uint8Array(1000000)], ["note", new Set(Array(300000).keys()), new Set(Array(300000).keys())], ["bad", deep(120, 1), deep(120, 2)], ["note", deep(50000, 1), deep(50000, 2)],
+  ...weak.map((C) => ["note", { last: 1n, pos: new C(5n) }, { last: 1n, pos: new C(6n) }]), ["note", new outside(5n), new outside(6n)], ["note", { a: 1, pos: new outside(5n) }, { a: 1, pos: new outside(6n) }],
+  ["many", Object.fromEntries(Array.from({ length: 40 }, (_, i) => ["f" + i, BigInt(i)])), Object.fromEntries(Array.from({ length: 40 }, (_, i) => ["f" + i, i]))], ["note", { get list() { throw new Error("no method"); } }, { list: [] }],
   ["note", 0, -0], ["note", { a: 5n }, { a: 5 }], ["note", "5", 5], ["note", { a: undefined }, { a: null }], ["note", { a: undefined }, {}], ["note", new Hidden(1), new Hidden(2)], ["note", { h: new Hidden(1) }, { h: new Hidden(1) }], ["note", new Buy(5), new Sell(5)],
   ["note", { f() { return 1; } }, { f() { return 2; } }], ["note", new Proxy({ a: 1 }, {}), new Proxy({ a: 2 }, {})], ["note", { get a() { return 1; } }, { get a() { return 2; } }], ["note", Promise.resolve(1), Promise.resolve(2)], ["note", /a/, /b/],
   ["note", new Map([[{}, 1]]), new Map([[{}, 2]])], ["note", Symbol("a"), Symbol("b")], ["note", new Float64Array([0]), new Float64Array([-0])], ["bad", new Float64Array([1]), new Float64Array([2])], ["note", many(), many()], ["note", [1], new Set([1])], ["note", new Error("a"), new Error("a")],
@@ -133,26 +145,33 @@ let bad = 0;
 cases.forEach(([want, x, y], i) => {
   out = ""; let got = "ok";
   try { checkEqual(0, x, y); if (out.includes("NOTE")) got = "note"; } catch (e) { if (!(e instanceof Exit)) out += e.stack; got = e instanceof Exit ? "bad" : "crash"; }
+  if (out.split("NOTE compared").length === 22 && out.includes("more than these 20 places")) got = "many";
   if (got !== want) { bad++; console.log(i, want, got, out.slice(0, 300)); }
 });
 console.log(`cases ${cases.length} wrong ${bad}`);
 P
-  o=$("${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}/bin/node" "$W/values.js" "$ROOT/fuzz/js/fv_diff.js" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 54 wrong 0" ] || why+="(c) js [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+  o=$("${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}/bin/node" "$W/values.js" "$ROOT/fuzz/js/fv_diff.js" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 66 wrong 0" ] || why+="(c) js [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 fi
 if [[ "$langs" == *jvm* ]]; then
+  ran+="; JVM: the position behind an @, the driver's own functions on 36 pairs of values and texts, a showState that throws at either state (the input kept), counts, is large or slow"
   J="${FV_JDK21_HOME:-$FV_ROOT/jdk-${FV_JDK21_VERSION:-21.0.13.1+2}}/bin"; mkdir -p "$W/v/src/fv" "$W/v/out"
   cat > "$W/v/src/fv/Values.java" <<'P'
 package fv;
 import java.math.*;
 import java.util.*;
 public class Values {
+  static int shown = 0;
+  record T(String how) { String show() { shown++; if (how.equals("throw")) throw new IllegalStateException("no text"); if (how.equals("count")) return "n=" + shown; if (how.equals("large")) return "1 ".repeat(1 << 21);
+    if (how.equals("slow")) { long t = System.nanoTime(); while (System.nanoTime() - t < 100_000_000L) { } } return how; } }
   static int bad = 0, n = 0;
   static void plain(Boolean want, Object a, Object b) { n++; Boolean g = FvDiff.plainEqual(a, b); if (!Objects.equals(want, g)) { bad++; System.out.println("plain " + n + " want " + want + " got " + g); } }
   static void text(String want, String a, String b) { n++; String[] d = FvDiff.sayDifferent(a, b);
     String g = d[0] != null ? "bad" : d[1].contains("order") ? "order" : "note"; if (!want.equals(g)) { bad++; System.out.println("text [" + a + "] [" + b + "] want " + want + " got " + String.join(" ", String.valueOf(d[0]))); } }
   public static void main(String[] x) throws Exception {
     java.lang.reflect.Field f = FvDiff.class.getDeclaredField("B"); f.setAccessible(true);
-    f.set(null, java.lang.reflect.Proxy.newProxyInstance(Values.class.getClassLoader(), new Class<?>[] {Binding.class}, (p, m, a) -> null));
+    f.set(null, java.lang.reflect.Proxy.newProxyInstance(Values.class.getClassLoader(), new Class<?>[] {Binding.class}, (p, m, a) -> switch (m.getName()) {
+      case "initialState", "oracleStep" -> new T(x[0]); case "implStep" -> new T(x[1]); case "same" -> true; case "showState" -> ((T) a[0]).show(); default -> null; }));
+    if (x.length > 0) { byte[] d = new byte[16]; Arrays.fill(d, (byte) 255); FvDiff.fuzzerTestOneInput(d); return; }
     plain(true, new long[] {1, 2}, new long[] {1, 2}); plain(false, new long[] {1, 2}, new long[] {1, 3}); plain(false, new long[] {1}, new long[] {1, 0}); plain(false, new int[] {1}, new int[] {2}); plain(false, new byte[] {1}, new byte[] {2});
     plain(false, new boolean[] {true}, new boolean[] {false}); plain(true, 5L, 5L); plain(false, 5L, 6L); plain(null, 5L, 5); plain(false, "a", "b"); plain(false, new BigInteger("5"), new BigInteger("6"));
     plain(true, new BigDecimal("1.0"), new BigDecimal("1.00")); plain(false, new BigDecimal("1.0"), new BigDecimal("1.1")); plain(null, 0.0, -0.0); plain(null, null, 5L); plain(true, null, null);
@@ -166,8 +185,13 @@ public class Values {
 P
   jz="${FV_JAZZER_HOME:-$FV_ROOT/jazzer-${FV_JAZZER_VERSION:-0.30.0}}"
   "$J/javac" -nowarn -cp "$(ls "$jz"/*.jar | paste -sd:)" -d "$W/v/out" "$ROOT"/fuzz/jvm/fv/*.java "$W/v/src/fv/Values.java" > "$W/v/build" 2>&1 && o=$("$J/java" -cp "$W/v/out" fv.Values 2>&1) || o="not built or not run: $(grep -m2 error "$W/v/build" | tr '\n' ' ')${o:-}"
+  mkdir "$W/v/kept"; for a in "throw x|88|showState, while it printed the oracle's state; " "x throw|88|showState, while it printed the state that implStep returned, after it printed the oracle's" "count count|0|says different things about one state" \
+    "large large|0|a large state" "slow slow|0|a large state" "x y|88|must be bit-exact"; do IFS='|' read -r t e m <<< "$a"; s0=$(date +%s%N)
+    FV_FUZZ_ARTIFACT_DIR="$W/v/kept" timeout 60 "$J/java" -cp "$W/v/out:$(ls "$jz"/*.jar | paste -sd:)" fv.Values $t > "$W/v/said" 2>&1; r=$?; ms=$(( ($(date +%s%N) - s0) / 1000000 ))
+    [ $r = $e ] && [ $ms -lt 8000 ] && grep -q "$m" "$W/v/said" || why+="(c) jvm [$t]: exit $r, $ms ms [$(grep -m1 -E 'ERROR|NOTE|Exception' "$W/v/said" | cut -c1-200)]; "; done
+  [ "$(ls "$W/v/kept" | grep -c '^binding-error-')" = 1 ] || why+="(c) jvm: no input kept; "
   [ "$(tail -1 <<< "$o")" = "cases 36 wrong 0" ] || why+="(c) jvm [$(tail -5 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 fi
 chmod -R u+w "$W" 2> /dev/null; find "$W/red" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c189_exact_values_vm WRONG $why"; exit 1; }
-echo "c189_exact_values_vm OK$langs: a binding that calls a loose equals of the implementation, over a drift: ERROR, with the position behind an @ (JVM) or not in u64Values (JavaScript) too, and PASS where the driver does not look again; without the drift: PASS that says what rests on its text or on \`same\`; the drivers' own functions on 54 pairs of values (JavaScript) and 36 of values and texts (JVM)${left:+; toolchain absent, not run:$left}"
+echo "c189_exact_values_vm OK$langs: a binding that calls a loose equals of the implementation, over a drift: ERROR, also with the position where only the driver's look sees it, and PASS where the driver does not look again; without the drift: PASS that says what rests on its text or on \`same\`$ran${left:+; toolchain absent, not run:$left}"

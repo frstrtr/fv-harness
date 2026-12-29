@@ -794,14 +794,14 @@ The binding's `same` says whether the oracle's state and the implementation's ar
 the `==` of the types it is given. If such a type is the implementation's (`using State = risk::State`, an `int` subclass, a Rust
 struct with its own `PartialEq`) and its `==` is loose, for example an amount with a tolerance, `same` calls two different states
 equal. The implementation is not signed, so nobody would see it. Up to v0.4.7 such a campaign passed. Since v0.4.8 the driver
-looks itself where `same` says "equal" (controls c188 and c189):
+looks itself where `same` says "equal" (controls c188 to c190):
 
 | Language | What the driver compares |
 |---|---|
 | C++, C, Go | The bytes of the two states, if they can be copied as bytes. If these differ, or cannot be compared, the text of `print_state`. A `State` that is a `std::vector`, `std::array` or `std::basic_string` of integers is compared exactly, by its elements |
 | Rust, EVM | The bytes of the two values; if these differ, the text of `show_state` |
-| JVM | Arrays of numbers and plain values of the JDK by value; any other state by the text of `showState` |
-| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Where a part cannot be judged, the two lists of `u64_values` too |
+| JVM | Arrays of `long`, `int`, `byte` and `boolean` and plain values of the JDK by value; any other state by the text of `showState` |
+| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Then the two lists of `u64_values`, unless the state is a plain list of numbers |
 | JavaScript | The two lists of `u64Values`, then the values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates |
 
 A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that have pos=5
@@ -817,15 +817,22 @@ What the driver cannot decide rests on `same` alone. The run says so behind the 
 
 - two texts that differ only in the order of their words (an unordered container, or two values exchanged; both texts are in the log),
   in the sign of a zero or a NaN, in zeros at a number's end, or in an address (an identity hash in the JVM);
-- a `print_state` that writes to something else than the file it is given, and bytes that are no padding and that the text does not show;
+- a text that is no function of the state (a counter, a time): asked twice about the oracle's state, it says two things;
+- a `print_state` that writes nothing, or to something else than the file it is given, and bytes that are no padding and that the text
+  does not show;
 - in Python and JavaScript: two objects of different classes, functions, `0.0` against `-0.0`, `5` against `5.0`, a class written in
-  C, private fields (`#x`), a getter, a Proxy, and what lies more than 100 levels deep;
-- a large state: after 16 MiB of text or 200,000 values in one input the later steps are not looked at.
+  C, private fields (`#x`, or the `WeakMap` that a compiler makes of one), an object of a class without any field, a getter, a Proxy,
+  and what lies too deep to follow;
+- a large state: after 4 MiB of text, 2 s of the look's own time or 200,000 values in one input the later steps are not looked at.
 
 That a state was compared by its text stands in `fuzz.json` and `closure.md`, not behind the PASS: every state with memory on the heap
 is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
-The driver asks for these texts in campaigns that pass, too. If `print_state`, `show_state` or `showState` throws there, or a
-sanitizer stops inside `print_state`, that is an ERROR that names it, not a finding.
+The driver asks for these texts in campaigns that pass, too, first for the oracle's state, then for the one that the implementation
+returned. If `print_state`, `show_state` or `showState` throws there, that is an ERROR, not a finding, and it says which of the two
+states was printed. So it is in C++, C, Go and Rust if a sanitizer, `abort()` or the time limit ends the process there (control c190).
+**If it was the implementation's state, the fault may be the implementation's:** `impl_step` may have left a pointer into freed memory
+or a value out of range, and the text is only the first to touch it. Read the report before you change the binding. Memory that runs
+out or leaks stays a FAIL, and so does everything on a remote worker or in a run of the fuzz binary by hand.
 
 In C++, C and Go a project may vendor an older `diff_oracle_template.cpp`, which does not look. Such a campaign runs as before, and
 the run says in the same three places that every value rests on `same` alone, with the commit of that driver. The other languages

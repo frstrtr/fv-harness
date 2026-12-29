@@ -34,6 +34,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,11 @@
 #include <string>
 #include <type_traits>
 #include <vector>
+
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <time.h>
+#include <unistd.h>
 
 namespace fvfuzz {
 
@@ -173,13 +179,12 @@ static binding::Op decode_op(FuzzedDataProvider& in, const Decoded& d, const bin
 namespace fvexact {
 
 // What a word of a text says, without what does not make a value another one: the sign of a zero or a NaN, zeros at the end
-// of a decimal fraction, an address (0x and 11 or 12 digits; a flag, an amount or a hash in hex has another length).
+// of a decimal fraction.
 inline std::string word_value(std::string w) {
   const size_t eq = w.find_last_of("=:");
   const size_t b = eq == std::string::npos ? 0 : eq + 1;
-  std::string v = w.substr(b);
+  const std::string v = w.substr(b);
   const auto only = [](const std::string& t, const char* set) { return t.find_first_not_of(set) == std::string::npos; };
-  if ((v.size() == 13 || v.size() == 14) && v[0] == '0' && v[1] == 'x' && only(v.substr(2), "0123456789abcdef")) v = "0x";
   const bool minus = !v.empty() && v[0] == '-';
   std::string u = minus ? v.substr(1) : v;
   const size_t dot = u.find('.');
@@ -189,6 +194,17 @@ inline std::string word_value(std::string w) {
   }
   const bool zero = !u.empty() && u[0] == '0' && (only(u, "0") || only(u, "0.e+-") || u == "0x0p+0");
   return w.substr(0, b) + (minus && !zero && u != "nan" ? "-" : "") + u;
+}
+// A text without its addresses: 0x and 11 or 12 digits. A flag, an amount or a hash in hex has another length.
+inline std::string no_addresses(const std::string& t) {
+  std::string r;
+  for (size_t i = 0; i < t.size();) {
+    size_t n = 0;
+    if (t[i] == '0' && i + 1 < t.size() && t[i + 1] == 'x') while (i + 2 + n < t.size() && std::isxdigit(static_cast<unsigned char>(t[i + 2 + n]))) ++n;
+    r.append(t, i, n == 0 ? 1 : 2);
+    i += n == 11 || n == 12 ? 2 + n : n == 0 ? 1 : 2;
+  }
+  return r;
 }
 // The words of a text: "pos=5", "pos: 5" and "5" are one word each; blanks, commas and brackets part them.
 inline std::vector<std::string> words(const std::string& t) {
@@ -205,7 +221,7 @@ inline std::vector<std::string> words(const std::string& t) {
 }
 // Do two different texts say different things? If not, `why` says what the difference is. Else `why` has the first two words that differ.
 inline bool say_different(const std::string& a, const std::string& b, std::string& why) {
-  std::vector<std::string> x = words(a), y = words(b), u, v;
+  std::vector<std::string> x = words(no_addresses(a)), y = words(no_addresses(b)), u, v;
   for (const auto& w : x) u.push_back(word_value(w));
   for (const auto& w : y) v.push_back(word_value(w));
   if (u == v) { why = "the two texts differ only in the sign of a zero or a NaN, in zeros at a number's end, in blanks or in an address"; return false; }
@@ -225,12 +241,12 @@ template <class V, size_t N> struct IsBlock<std::array<V, N>> : std::bool_consta
 template <class V, class R, class M> struct IsBlock<std::basic_string<V, R, M>> : std::bool_constant<kPlain<V>> {};
 // The first place where two such states differ, or an empty text.
 template <class T> std::string block_difference(const T& a, const T& b) {
-  if (a.size() == b.size() && (a.empty() || std::memcmp(a.data(), b.data(), a.size() * sizeof(typename T::value_type)) == 0)) return {};
+  if (a.size() != b.size()) return std::to_string(a.size()) + " and " + std::to_string(b.size()) + " elements";
+  constexpr size_t w = sizeof(typename T::value_type);
   size_t i = 0;
-  while (i < a.size() && i < b.size() && a.data()[i] == b.data()[i]) ++i;
-  if (i == a.size() || i == b.size()) return std::to_string(a.size()) + " and " + std::to_string(b.size()) + " elements";
-  const auto n = [](auto v) { return v < decltype(v){} ? std::to_string(static_cast<long long>(v)) : std::to_string(static_cast<unsigned long long>(v)); };
-  return n(a.data()[i]) + " and " + n(b.data()[i]) + " at [" + std::to_string(i) + "]";
+  if (a.empty() || std::memcmp(a.data(), b.data(), a.size() * w) == 0) return {};
+  while (std::memcmp(a.data() + i, b.data() + i, w) == 0) ++i;   // no operator of the project
+  return "another element at [" + std::to_string(i) + "]";
 }
 
 template <class T> std::string type_name() {
@@ -239,45 +255,63 @@ template <class T> std::string type_name() {
   return a == std::string::npos ? s : s.substr(a + 4, s.size() - a - 5);
 }
 
-// While the driver itself asks for a text, whatever goes wrong is the binding's fault and no finding of the implementation.
-inline bool in_text = false;
-inline void text_failed(const char* how) {
-  if (!in_text) return;
-  in_text = false;
-  std::fprintf(stderr, "\ndiff-oracle: SETUP ERROR: print_state %s; the driver asks it for the text of every state that `same` calls equal\n", how);
-  std::fflush(stderr);
+static constexpr int kSetupExit = 88;  // as the Python, JVM and JavaScript drivers: an ERROR, no finding
+
+// What the driver does while it looks at two states: 1 and 2, print_state prints the oracle's or the implementation's; 3, the
+// texts are compared; else 0. The byte lies in a mapped file, so it outlives the process: if a sanitizer, abort() or a time limit
+// ends it there, fuzz/run_fuzz.sh (executor_verdict) says ERROR, and which state was printed. Without the file it is a FAIL.
+inline void look(char at) {
+  static volatile char* const mark = [] {
+    static char none = 0;
+    const char* p = std::getenv("FV_LOOK_MARK");
+    const int fd = p && *p ? ::open(p, O_RDWR | O_CLOEXEC) : -1;
+    void* m = fd < 0 ? MAP_FAILED : ::mmap(nullptr, 1, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    if (fd >= 0) ::close(fd);
+    return m == MAP_FAILED || *static_cast<char*>(m) != 0 ? &none : static_cast<char*>(m);   // set already: an earlier process of this log died there
+  }();
+  *mark = at;
+}
+inline double cpu_seconds() {   // of this thread: a busy host must not change what is looked at
+  timespec t{};
+  ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return static_cast<double>(t.tv_sec) + 1e-9 * static_cast<double>(t.tv_nsec);
 }
 // The text of print_state; it stays empty if print_state writes to something else than the file it is given.
-inline std::string text_of(const binding::State& s) {
+inline std::string text_of(const binding::State& s, char at, const uint8_t* data, size_t size) {
   static char* buf = nullptr;
   static size_t len = 0;
   __lsan::ScopedDisabler lsan_off;
   static FILE* f = ::open_memstream(&buf, &len);
   if (!f) return {};
   std::rewind(f);
-  in_text = true;
+  look(at);
 #if defined(__cpp_exceptions)
-  try { binding::print_state(f, "state", s); } catch (...) { text_failed("throws"); std::_Exit(88); }
+  try { binding::print_state(f, "oracle", s); } catch (...) {
+    std::fprintf(stderr, "\ndiff-oracle: SETUP ERROR: print_state throws while it prints %s; the driver asks it for the text of every state that `same` calls equal\n",
+                 at == 1 ? "the oracle's state" : "the state that impl_step returned, after it printed the oracle's: the fault is print_state's, or impl_step left it in that state");
+    write_reproducer(data, size, "binding-error");
+    std::fflush(stderr);
+    std::_Exit(kSetupExit);
+  }
 #else
-  binding::print_state(f, "state", s);
+  (void)data; (void)size;
+  binding::print_state(f, "oracle", s);
 #endif
-  in_text = false;
+  look(3);
   return std::fflush(f) == 0 ? std::string(buf, len) : std::string();
 }
 
 }  // namespace fvexact
 
-// The sanitizers call these when they report; their own runtime has empty weak ones for a program to replace.
-extern "C" void __asan_on_error() { fvexact::text_failed("is stopped by AddressSanitizer"); }
-extern "C" void __ubsan_on_report() { fvexact::text_failed("is stopped by UndefinedBehaviorSanitizer"); }
-
-static constexpr size_t kMaxText = 16u << 20;
-static constexpr int kSetupExit = 88;  // as the Python, JVM and JavaScript drivers: an ERROR, no finding
+static constexpr size_t kMaxText = 4u << 20;   // in one input, with 2 s of this thread's time: a large state must not end as a HANG
 
 // `same` said "equal": are the values?
 static void check_equal(const uint8_t* data, size_t size, int step, const binding::State& before, const binding::Op& op,
                         const binding::State& want, const binding::State& got) {
   using S = std::remove_cv_t<binding::State>;
+  [[maybe_unused]] static size_t bytes = 0;
+  [[maybe_unused]] static double seconds = 0;
+  if (step == 0) { bytes = 0; seconds = 0; }
   if constexpr (std::is_trivially_copyable_v<S>)
     if (std::memcmp(static_cast<const void*>(std::addressof(want)), static_cast<const void*>(std::addressof(got)), sizeof(S)) == 0) return;
   std::string why;
@@ -285,30 +319,34 @@ static void check_equal(const uint8_t* data, size_t size, int step, const bindin
     why = fvexact::block_difference(want, got);
     if (why.empty()) return;
   } else {
-    static bool no_text = false;
     static std::set<std::string> said;
-    static size_t spent = 0;  // bytes of text in this input: a large state must not end as a HANG
-    if (step == 0) spent = 0;
-    if (no_text || spent > kMaxText) return;
-    const std::string w = fvexact::text_of(want), g = w.empty() ? w : fvexact::text_of(got);
+    static int empty = 0;   // looks that got no text: after 100 of them, and never one, it is not asked again
+    if (empty >= 100 || bytes > kMaxText) return;
+    struct Look { double t = fvexact::cpu_seconds(); ~Look() { seconds += fvexact::cpu_seconds() - t; fvexact::look(0); } } on;
+    std::string w, g;
     const auto note = [&](const std::string& how, bool texts) {
       if (!said.insert(how).second) return;
       std::fprintf(stderr, "\ndiff-oracle: NOTE compared by %s\n", how.c_str());
       if (texts) std::fprintf(stderr, "  oracle: %s\n  impl:   %s\n", w.substr(0, 2000).c_str(), g.substr(0, 2000).c_str());
     };
     const std::string type = fvexact::type_name<S>().substr(0, 100);
-    spent += w.size() + g.size();
-    if (spent > kMaxText) return note("`same` alone: " + type + " (more than 16 MiB of text in one input: the later steps are not looked at)", false);
-    if (w.empty()) {  // asked once only: it may write elsewhere, at every step
-      no_text = true;
-      return note("`same` alone: every value (" + type + "; print_state writes nothing to the file it is given)", false);
-    }
+    if (seconds <= 2) {
+      w = fvexact::text_of(want, 1, data, size);
+      g = fvexact::text_of(got, 2, data, size);
+    } else { bytes = kMaxText; }
+    bytes += w.size() + g.size() + 1;
+    if (bytes > kMaxText) return note("`same` alone: " + type + " (a large state: after 4 MiB of text or 2 s in one input the later steps are not looked at)", false);
+    if (w.empty() && g.empty()) { ++empty; return note("`same` alone: every " + type + " for which print_state writes nothing to the file it is given", false); }
+    empty = -(1 << 30);
     if (w == g) {
       if constexpr (std::is_trivially_copyable_v<S> && std::has_unique_object_representations_v<S>)
         return note("`same` alone: a part of " + type + " (bytes that are no padding differ, and the text of print_state does not show them)", false);
       return note("`same` and the text of print_state: " + type, false);
     }
     if (!fvexact::say_different(w, g, why)) return note("`same` alone: " + type + " (" + why + ")", true);
+    const S copy = want;   // a counter, a time or an address in the text says nothing about the state
+    if (fvexact::text_of(want, 1, data, size) != w || fvexact::text_of(copy, 1, data, size) != w)
+      return note("`same` alone: " + type + " (print_state says different things about one state)", true);
   }
   std::fprintf(stderr, "\ndiff-oracle: SETUP ERROR: `same` must be bit-exact, and calls two states equal that have %s. "
                "Give the binding a state of plain values: a type has a loose ==, `same` leaves a field out, or storage that is not in use is printed (step %d)\n",
@@ -319,7 +357,7 @@ static void check_equal(const uint8_t* data, size_t size, int step, const bindin
   binding::print_state(stderr, "impl  ", got);
   write_reproducer(data, size, "binding-error");
   std::fflush(stderr);
-  std::_Exit(kSetupExit);
+  std::_Exit(fvexact::kSetupExit);
 }
 #endif
 

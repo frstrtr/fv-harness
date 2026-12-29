@@ -36,7 +36,7 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   bytes or plain values and then at the text of `print_state` / `show_state` / `showState`, in Python and JavaScript at the values. A
   difference is ERROR, with the two words or the place. What it cannot decide is named behind the PASS, in `fuzz.json` and in
   `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may not decide alone"; controls
-  c188 and c189). All releases before have the fault, C++ since v0.1.0.
+  c188 to c190). All releases before have the fault, C++ since v0.1.0.
 
   A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
   compared. Print every field of the state.
@@ -51,11 +51,16 @@ No locked file and no shipped binding changes. A campaign that passed before can
 - `same` leaves a field out, or compares with a tolerance, and the text or the value shows the difference;
 - the state holds storage that is not in use (elements behind a count, a cache), and `print_state` prints it, or (Python,
   JavaScript) it is a field of the state;
-- Python and JavaScript: `None` (`null`) against 0, where `same` calls them equal.
+- the state holds a handle or a serial number that differs between the two sides (a pointer into WebAssembly memory is a plain number);
+- the text changes in a way that the driver does not see when it asks twice, for example a time in whole seconds;
+- Python and JavaScript: `None` (`null`) against 0, or a dict or `Map` with a zero entry on one side only, where `same` calls them equal.
 
 The remedy is a state of the binding's own with plain values. `print_state`, `show_state` and `showState` now run in campaigns that
-pass, at every step whose states are not equal byte for byte: one that throws ends the run as ERROR and is named. A large state makes a
-campaign slower by the time its text takes.
+pass, at every step whose states are not equal byte for byte. One that throws ends the run as ERROR; in C++, C, Go and Rust so does one
+in which a sanitizer, `abort()` or the time limit ends the process. The reason says whether the oracle's state was being printed or the
+one that `impl_step` returned; in the second case the fault may be the implementation's, which left the state so. A campaign becomes slower by the time the
+text takes: a C++ struct with a vector of 1 KiB took 2 us a step and takes 167 us now. After 4 MiB of text or 2 s in one input the
+driver stops looking and says so.
 
 ### Changed
 

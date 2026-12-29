@@ -179,6 +179,7 @@ function fail(kind, data, step, before, op, want, got, extra) {
 const T = util.types, desc = Object.getOwnPropertyDescriptor;
 const typedBytes = desc(Object.getPrototypeOf(Uint8Array.prototype), "byteLength").get, typedAt = desc(Object.getPrototypeOf(Uint8Array.prototype), "byteOffset").get;
 const typedBuffer = desc(Object.getPrototypeOf(Uint8Array.prototype), "buffer").get, typedTag = desc(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag).get, typedValues = Object.getPrototypeOf(Uint8Array.prototype).values;
+const mapSize = desc(Map.prototype, "size").get, setSize = desc(Set.prototype, "size").get, typedLength = desc(Object.getPrototypeOf(Uint8Array.prototype), "length").get;
 const primitive = (v) => v === null || (typeof v !== "object" && typeof v !== "function");
 const nameOf = (v) => primitive(v) ? (v === null ? "null" : typeof v) : typeof v === "function" ? "a function" : T.isProxy(v) ? "a Proxy" : (() => {
   const p = Object.getPrototypeOf(v), c = p && desc(p, "constructor"), n = c && typeof c.value === "function" && desc(c.value, "name");
@@ -190,7 +191,7 @@ function hides(v, base) {
     const c = desc(p, "constructor");
     if (T.isProxy(p) || !c || typeof c.value !== "function" || T.isProxy(c.value)) return true;
     const t = Function.prototype.toString.call(c.value);
-    if (t.includes("#") || t.includes("[native code]")) return true;
+    if (/#|\[native code\]|rivate|\.set\(this\b/.test(t)) return true;   // a compiler may write #x as a WeakMap beside the class
   }
   return false;
 }
@@ -200,7 +201,7 @@ class Walk {
   constructor() { this.unknown = []; this.seen = new Map(); }
   note(at, a, b, why) { this.unknown.push([at || "(the state)", why || [...new Set([nameOf(a), nameOf(b)])].join(" and ")]); return null; }
   // The first place where a and b hold different values, or null.
-  differ(a, b, at, depth) {
+  differ(a, b, at) {
     const here = at || "(the state)";
     if (--left < 0) throw ENOUGH;
     if (Object.is(a, b)) return null;
@@ -212,7 +213,6 @@ class Walk {
       return a == b ? this.note(at, a, b, typeof a === typeof b ? "0 and -0" : "") : here;
     }
     if (primitive(a) || primitive(b)) return this.note(at, a, b);
-    if (depth > 100) return this.note("", a, b, "more than 100 levels: the rest is not looked at");
     if (typeof a === "function" || typeof b === "function" || T.isProxy(a) || T.isProxy(b)) return this.note(at, a, b);
     const known = this.seen.get(a);
     if (known && known.has(b)) return null;   // objects that name each other
@@ -223,6 +223,7 @@ class Walk {
       base = Array.prototype; skip = (k) => k === "length";
       if (a.length !== b.length) return `${here} (its length)`;
     } else if (both(T.isMap) || both(T.isSet)) {
+      if ((left -= Reflect.apply(T.isMap(a) ? mapSize : setSize, a, [])) < 0) throw ENOUGH;
       const P = T.isMap(a) ? Map.prototype : Set.prototype, of = (v) => [...Reflect.apply(P.entries, v, [])];
       base = P;
       const x = of(a), y = new Map(of(b));
@@ -230,34 +231,36 @@ class Walk {
       if (![...x.map((e) => e[0]), ...y.keys()].every((k) => primitive(k) && typeof k !== "symbol")) return this.note(at, a, b, "keys that are objects");
       for (const [k, v] of x) {
         if (!y.has(k)) return `${here} (its keys)`;
-        if (P === Map.prototype && (d = this.differ(v, y.get(k), `${at}[${String(k).slice(0, 40)}]`, depth + 1)) !== null) return d;
+        if (P === Map.prototype && (d = this.differ(v, y.get(k), `${at}[${String(k).slice(0, 40)}]`)) !== null) return d;
       }
     } else if (both(T.isTypedArray)) {
       const tag = Reflect.apply(typedTag, a, []);
       if (tag !== Reflect.apply(typedTag, b, [])) return this.note(at, a, b);
       base = Object.getPrototypeOf(Uint8Array.prototype); skip = (k) => typeof k === "string" && /^\d+$/.test(k);
+      if ((left -= Reflect.apply(typedLength, a, []) >> 2) < 0) throw ENOUGH;   // its indices are listed below
       const bytes = (v) => Buffer.from(Reflect.apply(typedBuffer, v, []), Reflect.apply(typedAt, v, []), Reflect.apply(typedBytes, v, []));
       if (Buffer.compare(bytes(a), bytes(b)) !== 0) {
         if (!tag.startsWith("Float")) return here;
         const x = [...Reflect.apply(typedValues, a, [])], y = [...Reflect.apply(typedValues, b, [])];
         if (x.length !== y.length) return `${here} (its length)`;
-        for (let i = 0; i < x.length; i++) if ((d = this.differ(x[i], y[i], `${at}[${i}]`, depth + 1)) !== null) return d;
+        for (let i = 0; i < x.length; i++) if ((d = this.differ(x[i], y[i], `${at}[${i}]`)) !== null) return d;
       }
       if (hides(a, globalThis[tag].prototype)) this.note(at, a, b);
       base = undefined;
     } else if (both(T.isDate)) {
       base = Date.prototype;
       if (!Object.is(Reflect.apply(Date.prototype.getTime, a, []), Reflect.apply(Date.prototype.getTime, b, []))) return here;
-    } else if ([Array.isArray, T.isMap, T.isSet, T.isTypedArray, T.isDate].some((f) => f(a) || f(b))) return this.note(at, a, b);
+    }
     if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b) || (base !== undefined && hides(a, base))) this.note(at, a, b);
     const x = Reflect.ownKeys(a).filter((k) => !skip(k)), y = new Set(Reflect.ownKeys(b).filter((k) => !skip(k)));
+    if (base === null && x.length === 0 && ![null, Object.prototype].includes(Object.getPrototypeOf(a))) this.note(at, a, b, `${nameOf(a)} without a field`);   // its value may lie outside it
     const mine = new Set(x), one = [...x.filter((k) => !y.has(k)), ...[...y].filter((k) => !mine.has(k))];
     if (one.length) this.note(at, a, b, `only one side has ${one.slice(0, 3).map(String).join(", ")}`);
     for (const k of x) {
       if (!y.has(k)) continue;
       const p = desc(a, k), q = desc(b, k), n = Array.isArray(a) && typeof k === "string" && /^\d+$/.test(k) ? `${at}[${k}]` : `${at}${at ? "." : ""}${String(k)}`;
       if (!("value" in p) || !("value" in q)) this.note(n, a, b, "a getter");
-      else if ((d = this.differ(p.value, q.value, n, depth + 1)) !== null) return d;
+      else if ((d = this.differ(p.value, q.value, n)) !== null) return d;
     }
     return null;
   }
@@ -266,10 +269,14 @@ const SAID = new Set();   // places already named as resting on `same` alone
 function checkEqual(step, want, got) {
   if (step === 0) left = 200000;
   if (left < 0) return;
-  const x = B.u64Values(want), y = B.u64Values(got), w = new Walk();
-  let d = x.length !== y.length ? "the length of u64Values" : null;
-  for (let i = 0; d === null && i < x.length; i++) if (x[i][0] !== y[i][0] || x[i][1] !== y[i][1]) d = String(x[i][0]);
-  try { if (d === null) d = w.differ(want, got, "", 0); } catch (e) {
+  const w = new Walk();
+  let d = null;
+  try {
+    const x = B.u64Values(want), y = B.u64Values(got);
+    if (x.length !== y.length) d = "the length of u64Values";
+    for (let i = 0; d === null && i < x.length; i++) if (x[i][0] !== y[i][0] || x[i][1] !== y[i][1]) d = String(x[i][0]);
+    if (d === null) d = w.differ(want, got, "");
+  } catch (e) {
     w.note("", want, got, e === ENOUGH ? "more than 200,000 values in one input: the rest is not looked at"
       : `the look at the values ended with ${e instanceof Error ? e.name : "an error"}`);   // the look itself must never make a finding
   }

@@ -158,6 +158,8 @@
 #   c188_exact_values  a type of the implementation with a loose `==`, under a binding whose `same` uses it: ERROR in C++, Python and
 #                 Rust; equal values in other bytes pass; what cannot be judged is named (tests/harness_fv_controls/c188_exact_values.sh).
 #   c189_exact_values_vm  the same for the JVM and JavaScript (tests/harness_fv_controls/c189_exact_values_vm.sh).
+#   c190_stopped_look  a process that dies while the driver asks the binding for a text: ERROR that says which state was printed;
+#                 anywhere else the finding it was (tests/harness_fv_controls/c190_stopped_look.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -987,6 +989,9 @@ grep -E '^c188_exact_values ' "$OUT/c188.out" || { echo "c188_exact_values WRONG
 # Control 189: the same for the JVM and JavaScript (c189_exact_values_vm.sh).
 "$ROOT/tests/harness_fv_controls/c189_exact_values_vm.sh" "${OUT:?}/c189" > "$OUT/c189.out" 2>&1 || fails=1
 grep -E '^c189_exact_values_vm ' "$OUT/c189.out" || { echo "c189_exact_values_vm WRONG no verdict line (see $OUT/c189.out)"; fails=1; }
+# Control 190: a process that dies in the driver's own look (c190_stopped_look.sh).
+"$ROOT/tests/harness_fv_controls/c190_stopped_look.sh" "${OUT:?}/c190" > "$OUT/c190.out" 2>&1 || fails=1
+grep -E '^c190_stopped_look ' "$OUT/c190.out" || { echo "c190_stopped_look WRONG no verdict line (see $OUT/c190.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that

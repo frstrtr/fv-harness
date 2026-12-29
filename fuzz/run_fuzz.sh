@@ -2159,7 +2159,11 @@ replay_runs() {
   found=$(grep -oE '^INFO: +[0-9]+ files found in ' "$1" | grep -oE '[0-9]+' | awk '{s += $1} END {print s + 0}')
   [ -n "$n" ] && [ "$n" -ge "$found" ] && echo "$n"
 }
+# C++, C, Go, Rust: while the driver looks behind an equal of the binding (print_state, show_state), its process keeps a byte in
+# a file: LOG.look, one for each process, so that no worker's death says anything about another's. executor_verdict reads it.
+mark_look() { printf '\0' > "$1.look" || verdict 3 ERROR "cannot write $1.look"; export FV_LOOK_MARK="$1.look"; }
 # 3. Regression replay of the persisted corpus.
+mark_look "$RUN/replay.log"
 $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/" "$corpus" > "$RUN/replay.log" 2>&1
 replay_rc=$?
 if [ $replay_rc -eq 0 ] && [ -z "$(replay_runs "$RUN/replay.log")" ]; then
@@ -2188,6 +2192,16 @@ executor_verdict() { # executor_verdict LOG [EXIT]: an executor failure is ERROR
     # The contract's own execution is bounded by energy; an input over the per-input timeout means the
     # reference executor was slow (JVM, trace, host), not a contract finding: ERROR, nothing kept.
     verdict 3 ERROR "TRON-TVM reference executor: an input exceeded the per-input timeout (${T_OUT} s): the executor's time, not a finding"
+  fi
+  # The process died in the driver's own look (mark_look): not a finding, but it may be damage that impl_step left. Memory used up
+  # or leaked belongs to the whole run, and a mismatch stays one. No byte (a remote worker): a FAIL with the report.
+  local at; at=$(od -An -tu1 -N1 "$1.look" 2>/dev/null | tr -d ' ')
+  if [ "${at:-0}" != 0 ] && ! grep -qE 'diff-oracle: MISMATCH|ERROR: [A-Za-z]+: out-of-memory|ERROR: LeakSanitizer' "$1"; then
+    case "$at" in
+      1) at="while the binding's print_state (show_state) printed the oracle's state" ;;
+      2) at="while the binding's print_state (show_state) printed the state that impl_step returned, after it printed the oracle's: the fault is print_state's, or impl_step left it in that state (a pointer into freed memory, a value out of range)" ;;
+      *) at="while it compared the texts of two states" ;; esac
+    verdict 3 ERROR "setup: the driver was stopped $at. $(fail_kind "$1"); read the report in $1"
   fi
 }
 if [ $replay_rc -ne 0 ]; then
@@ -2356,6 +2370,7 @@ if [ "$jobs" -eq 1 ] && [ -z "$remote" ]; then
   limit=(); [ -n "$secs" ] && limit+=(-max_total_time="$secs"); [ -n "$runs" ] && limit+=(-runs="$(( runs + extra ))")
   # The seed is drawn here (rseed) and passed, never left to libFuzzer's clock: fuzz.json "seed" and the batch line
   # record it (control c142); a replay from it is not guaranteed bit-exact (libFuzzer's feedback can depend on addresses).
+  mark_look "$RUN/campaign.log"
   $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed="$seed0" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
     "$RUN/new_corpus" "$corpus" > "$RUN/campaign.log" 2>&1
   e=$?; printf '0\t0\t0\t%s\tdone\t%s\t%s\n' "$seed0" "$e" "$RUN/campaign.log" >> "$RUN/batches.tsv"
@@ -2364,6 +2379,7 @@ else
   single=0; wlimit=(); [ -n "$secs" ] && wlimit+=(-max_total_time="$secs"); [ -n "$per" ] && wlimit+=(-runs="$(( per + extra ))")
   pids=()
   for ((w = 0; w < jobs; w++)); do
+    mark_look "$RUN/workers/w$w.log"
     $CAP_BIN env FV_FUZZ_WORKER="$w" "$BIN" "${wlimit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed=$((seed0 + w)) -print_final_stats=1 \
       -artifact_prefix="$RUN/artifacts/w$w-" "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.log" 2>&1 &
     pids+=($!)
@@ -2417,6 +2433,7 @@ if [ -n "$runs" ]; then
     extra=$(replay_units "$RUN/new_corpus" "$corpus"); pids=(); topups=$((topups + ${#todo[@]}))
     for w in "${todo[@]}"; do
       wenv=(); [ "$single" -eq 1 ] || wenv=(FV_FUZZ_WORKER="$w")
+      mark_look "$RUN/workers/w$w.b$b.log"
       $CAP_BIN env "${wenv[@]}" "$BIN" -runs="$(( rem[w] + extra + over[w] ))" "${tl[@]}" "${LIMITS[@]}" "${LENS[@]}" \
         -seed=$(( seed0 + w + 1000003 * b )) -print_final_stats=1 -artifact_prefix="$RUN/artifacts/w$w-b$b-" \
         "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.b$b.log" 2>&1 &
@@ -2653,6 +2670,7 @@ retention() {
   [ "$n" -gt 0 ] || return 0
   # The verdict binary compares every retained input, and every input the generation stopped on.
   local pre_art; pre_art=$(find "$RUN/artifacts" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | LC_ALL=C sort)
+  mark_look "$RUN/retain-replay.log"
   $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/retain-" "$A" > "$RUN/retain-replay.log" 2>&1
   rr=$?
   classify_line_in "$RUN/retain-replay.log" && verdict 3 ERROR "the retention replay ran a classify build, which never compares"
@@ -2696,6 +2714,7 @@ ton_tvm_observed
 if [ "$merge" -eq 1 ]; then
   a0=$(find "$RUN/artifacts" -maxdepth 1 -type f ! -name '*slow-unit-*' | wc -l)
   nin=$(find "$corpus" "$RUN/new_corpus" -maxdepth 1 -type f | wc -l)
+  mark_look "$RUN/merge.log"
   $CAP_BIN "$BIN" "${LIMITS[@]}" -artifact_prefix="$RUN/artifacts/merge-" -merge=1 "$corpus" "$RUN/new_corpus" > "$RUN/merge.log" 2>&1
   mrc=$?
   classify_line_in "$RUN/merge.log" && verdict 3 ERROR "the merge ran a classify build"
