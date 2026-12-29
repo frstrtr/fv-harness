@@ -10,7 +10,8 @@
 #       is only a text, and 41 pairs of texts: different words, a flag or a hash in hex, a swap inside a map: ERROR; the sign of a
 #       zero, a NaN, an address, another order (both texts printed): a NOTE; print_state throws: its own ERROR, and the
 #       input is kept; a sanitizer stops it: the driver's byte says so (the verdict: c190); it leaks: nothing; it writes elsewhere: a
-#       NOTE, and after 100 looks it is left alone; it counts its calls or prints an address: a NOTE; it is slow: 2 s in an input;
+#       NOTE, and after 100 looks it is left alone; it counts its calls or prints an address: a NOTE; it is slow: 2 s in an input. The limits count from the
+#       start of each input, also if its first step has the same bytes on both sides (red: the count set back later);
 #   (b) Python: 95 pairs of values with the driver's own functions, in 20 s each (built-in types, subclasses with a loose == and with
 #       attributes, types written in C, two classes, objects that name each other, a state of 140,000 values); Rust: the pairs of texts of
 #       (a), a panic in show_state at either state, a counter, a large and a slow one, the same bytes;
@@ -50,6 +51,7 @@ template <class T> class Ring {                                // a container th
   const_iterator end() const { return {buf + n}; }
 };
 static uint64_t cell1 = 7, cell2 = 7;
+[[maybe_unused]] static bool first = false;   // the first step of an input
 template <class S> S stale(int fill) { S s; std::memset(static_cast<void*>(&s), fill, sizeof s); asm volatile("" : : "r"(&s) : "memory"); return s; }   // what lies in unused bytes
 #define TWO(T, X, Y) using State = T; static State one() { return X; } static State two() { return Y; }
 #define A(...) __VA_ARGS__
@@ -128,9 +130,13 @@ struct S { std::unique_ptr<int> p; uint64_t q; virtual ~S() = default; explicit 
 struct S { uint64_t a, hidden; }; TWO(S, A(S{1, 2}), A(S{1, 3})) SHOW("%" PRIu64, s.a)
 #elif CASE == 51
 struct S { const uint64_t* p; }; TWO(S, A(S{&cell1}), A(S{&cell2})) SHOW("%" PRIu64, *s.p)
+#elif CASE == 60   // 30,000 letters of text, and the first step of each input has the same bytes on both sides
+struct S { uint64_t a; bool b; }; static S mk(int f) { S s = stale<S>(f); s.a = 5; s.b = true; asm volatile("" : : "r"(&s) : "memory"); return s; }
+using State = S; static State one() { return mk(0); } static State two() { const int f = first ? 0 : 255; first = false; return mk(f); }
+inline void print_state(FILE* f, const char*, const State&) { static const std::string t(30000, 'x'); std::fputs(t.c_str(), f); }
 #endif
 struct Op {};
-inline State initial_state(FuzzedDataProvider&) { return one(); }
+inline State initial_state(FuzzedDataProvider&) { first = true; return one(); }
 inline Op make_op(FuzzedDataProvider&, const State&) { return {}; }
 inline State oracle_step(const State&, const Op&) { return one(); }
 inline State impl_step(const State&, const Op&) { return two(); }
@@ -147,9 +153,9 @@ seen() { # seen FILE STATUS: what the driver said: different | broken (print_sta
   elif [ "$2" != 0 ]; then echo "mark $(od -An -tu1 -N1 "$1.look" 2> /dev/null | tr -d ' ')"   # what the driver did when the process died
   elif grep -q '^diff-oracle: NOTE compared by `same` alone' "$1"; then echo alone
   elif grep -q '^diff-oracle: NOTE compared by `same` and the text of [a-z]*_\?[sS]tate' "$1"; then echo text; else echo ok; fi; }
-built() { # built CASE STD [FLAGS]
+built() { # built CASE STD [FLAGS [DRIVER]]
   clang++ -std=c++$2 -O1 -g -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all ${3:-} "-DCASE=$1" -DDIFF_ORACLE_BINDING='"types.hpp"' -I"$W" -I"$ROOT/fuzz" \
-    "$ROOT/fuzz/diff_oracle_template.cpp" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return 1; }; }
+    "${4:-$ROOT/fuzz/diff_oracle_template.cpp}" -o "$W/a/t$1" > "$W/a/b$1" 2>&1 || { echo "(a) $1: not built [$(grep -m1 error: "$W/a/b$1" | cut -c1-200)]; "; return 1; }; }
 one() { # one CASE STD WANT
   built $1 $2 || return; local got; "$W/a/t$1" -runs=3 > "$W/a/o$1" 2>&1; got=$(seen "$W/a/o$1" $?); [ "$got" = "$3" ] || echo "(a) $1: $got, want $3; "; rm -f "$W/a/t$1"; }
 n=0; states=$(seq 1 8; seq 20 23; seq 30 39; echo 50 51)
@@ -214,7 +220,18 @@ if why+=$(built 0 17); then n=0; while IFS='|' read -r want x y how; do n=$((n +
   mkdir "$W/a/kept"; FV_FUZZ_ARTIFACT_DIR="$W/a/kept" ONE=x TWO=x HOW=throw "$W/a/t0" -runs=3 > /dev/null 2>&1; [ "$(ls "$W/a/kept" | grep -c '^binding-error-')" = 1 ] || why+="(a) print_state throws: no input kept; "
   head -c 16 /dev/zero | tr '\0' '\377' > "$W/a/in"; ONE=x TWO=x HOW=slow "$W/a/t0" "$W/a/in" > "$W/a/slow" 2>&1; ms=$(sed -nE 's/^Executed .* in ([0-9]+) ms$/\1/p' "$W/a/slow")   # 64 steps of 0.2 s
   [ "${ms:-99999}" -lt 6000 ] && grep -q '(a large state: after 4 MiB of text or 2 s in one input' "$W/a/slow" || why+="(a) a slow print_state: ${ms:-no} ms, $(grep -c NOTE "$W/a/slow") notes; "
-fi; built 0 20 "-fno-exceptions -fno-rtti" > "$W/a/r0" || why+=$(cat "$W/a/r0"); rm -f "$W/a/t0"
+fi
+# The limits count from the start of each input: two of 64 steps stay below 4 MiB of text each, not together. Red: the count is set
+# back behind the test for the same bytes, so that an input whose first step has them goes on with the last one's count.
+python3 -I - "$ROOT/fuzz/diff_oracle_template.cpp" "$W/late.cpp" <<'P' || why+="(a) the red for the count could not be made; "
+import sys
+s = open(sys.argv[1]).read(); r = "  if (step == 0) { bytes = 0; seconds = 0; }\n"; b = "  std::string why;\n  if constexpr (fvexact::IsBlock"
+assert s.count(r) == 1 and s.count(b) == 1; open(sys.argv[2], "w").write(s.replace(r, "").replace(b, r + b))
+P
+head -c 16 /dev/zero | tr '\0' '\377' > "$W/a/in"
+if why+=$(built 60 17); then "$W/a/t60" "$W/a/in" "$W/a/in" > "$W/a/o60" 2>&1; got=$(seen "$W/a/o60" $?); [ "$got" = text ] || why+="(a) two inputs of 3.8 MB of text: $got, want text; "; fi
+if why+=$(built 60 17 "" "$W/late.cpp"); then "$W/a/t60" "$W/a/in" "$W/a/in" > "$W/a/o61" 2>&1; got=$(seen "$W/a/o61" $?); [ "$got" = alone ] && grep -q '(a large state: ' "$W/a/o61" || why+="(a) red, the count set back too late: $got, want alone; "; fi
+rm -f "$W/a/t60"; built 0 20 "-fno-exceptions -fno-rtti" > "$W/a/r0" || why+=$(cat "$W/a/r0"); rm -f "$W/a/t0"
 unset FV_FUZZ_ARTIFACT_DIR
 
 cat > "$W/values.py" <<'P'
@@ -469,4 +486,4 @@ m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.s
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
 find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; (b) Python's own functions: 95 pairs$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; the limits count from the start of each input, with its red; (b) Python's own functions: 95 pairs$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
