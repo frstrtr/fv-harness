@@ -46,6 +46,7 @@
 #   (as) "merge" of a record with an older whole run of c901 and one whose run of c901 was not OK: c901 has to run again, although
 #       nothing changed after it, and after "merge" with a whole run it has not; (at) after a run of c906 that ended early went into the
 #       record, the next one that ends early is no whole run either; (au) a script not OK in the record and gone since is not asked for;
+#       (av) if the second record holds a whole run on a later commit before the one that was not OK, the merged record keeps that run;
 #   (q) a changed file that no run opened has a note although c905 listed its directory, and so do the scripts that no record
 #       has; pretag_check.sh prints the notes when nothing has to run again.
 # Red, one line of freeze_table.py broken at a time: the digest counted (b) (e) (f); a runner's result ignored (e); a second
@@ -143,7 +144,9 @@ cp "$W/ar.txt" "$G/$R"; B=$(save); echo 2 > "$G/toy/late"; t ar 1 "c901_b.sh"
 ft record "$C" "$W/since.json" > "$W/s1.txt"; ft record "$C" "$W/fails.json" > "$W/s2.txt" 2> /dev/null; ft record "$C" "$W/mended.json" > "$W/s3.txt"
 ft merge "$W/s1.txt" "$W/s2.txt" > "$W/s4.txt"; cp "$W/s4.txt" "$G/$R"; B=$(save); t as 1 "c901_b.sh"; git -C "$G" rm -q "$T/c901_b.sh"; t au 0 ""
 grep -q "its last run was no whole one, on ${C:0:7}: c901_b WRONG" "$W/as.out" || why+="(as) the reason is not named [$(grep 'last run was' "$W/as.out" | head -1)]; "
-ft merge "$W/s4.txt" "$W/s3.txt" > "$W/s5.txt"; cp "$W/s5.txt" "$G/$R"; B=$(save); t as2 0 ""; C=$C1
+ft merge "$W/s4.txt" "$W/s3.txt" > "$W/s5.txt"; cp "$W/s5.txt" "$G/$R"; B=$(save); t as2 0 ""
+ft merge "$W/r3.txt" "$W/aq.txt" > "$W/av.txt"; grep -q "^S [0-9]* c901_b.sh $C1 " "$W/r3.txt" && grep -q "^S [0-9]* c901_b.sh $C " "$W/aq.txt" && grep -q "^S [0-9]* c901_b.sh $C " "$W/av.txt" && grep -q "^N c901_b.sh $C " "$W/av.txt" \
+  || why+="(av) the later whole run is lost [$(grep -h "c901_b.sh" "$W/av.txt" | cut -c1-90 | tr '\n' ' ')]; "; C=$C1
 [ "$x" = "1 c901_b.sh own c901_b.sh |0 |1 c901_b.sh own c901_b.sh |0 " ] || why+="(al), (am) the table with the notes of later runs: [$x]; "
 (cd "$G" && git reset -q --hard "$B0"); B=$B0
 # the second suite: scripts that copy the harness, one that lists it, one with two controls

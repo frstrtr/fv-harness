@@ -590,7 +590,8 @@ def main(a):
     if a[:1] == ["merge"] and len(a) == 3:
         with open(a[1]) as f, open(a[2]) as g:
             (old, was), (new, bad) = parse(f.read(), a[1]), parse(g.read(), a[2])   # OLD's run is the run before, if it is in no commit yet
-            runs = {**old, **{s: (*r[:3], r[3] | old[s][2] - r[2]) if s in old else r for s, r in new.items() if s not in bad or s not in old}}
+            runs = {**old, **{s: (*r[:3], r[3] | old[s][2] - r[2]) if s in old else r for s, r in new.items()
+                           if s not in bad or s not in old or r[0] != old[s][0]}}   # not OK in NEW after a whole run on a later commit: that run is the last whole one
             return show(runs, {**{s: w for s, w in was.items() if s not in new}, **bad})
     if a[:1] == ["table"]:
         return table(a[1] if len(a) > 1 else "HEAD", a[2:])
