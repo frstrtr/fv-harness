@@ -304,7 +304,8 @@ def _check_equal(data, step, before, op, want, got) -> None:
         return
     if type(want) is type(got) and type(want) in (tuple, list) and FLAT.issuperset(map(type, want)) and FLAT.issuperset(map(type, got)) and want == got:
         LEFT[0] -= len(want) // 16
-        return   # the common state, a list of numbers: nothing is left to ask
+        if LEFT[0] >= 0:
+            return   # the common state, a list of numbers: nothing is left to ask. Below 0 the walk stops at once and says so
     w, d = _Walk(), None
     try:
         try:

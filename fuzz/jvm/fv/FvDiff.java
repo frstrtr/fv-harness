@@ -112,7 +112,7 @@ public final class FvDiff {
     return null;
   }
 
-  private static final java.util.regex.Pattern IDENTITY = java.util.regex.Pattern.compile("(?<![\\w$./\\[-])(\\[*[A-Za-z_$][\\w$./-]*;?)@[0-9a-f]{1,8}(?![\\w@])");
+  private static final java.util.regex.Pattern IDENTITY = java.util.regex.Pattern.compile("(?<![\\w$./-])(\\[{0,9}[A-Za-z_$][\\w$./-]*;?)@[0-9a-f]{1,8}(?![\\w@])");
 
   private static final java.util.Map<String, Boolean> CLASSES = new java.util.HashMap<>();
 
@@ -123,7 +123,9 @@ public final class FvDiff {
     while (m.find()) {
       boolean known = CLASSES.computeIfAbsent(m.group(1), n -> {
         if (n.contains("$$Lambda")) return true;
-        try { Class.forName(n, false, B.getClass().getClassLoader()); return true; } catch (Throwable e) { return false; }
+        for (String c : new String[] {n, n.replaceFirst("^\\[+", "")})   // "[J" is an array; in "[risk.Order@1b, ...]" the bracket is the list's
+          try { Class.forName(c, false, B.getClass().getClassLoader()); return true; } catch (Throwable e) { /* no class */ }
+        return false;
       });
       m.appendReplacement(r, java.util.regex.Matcher.quoteReplacement(known ? m.group(1) + "@" : m.group()));
     }

@@ -7,8 +7,11 @@
 #       position behind an @, as an identity hash stands; JavaScript: with u64Values that leaves the position out;
 #   (b) the same binding and `equals` without the drift: PASS, with what was not compared exactly in fuzz.json "same_alone" (JVM: the
 #       state, by its text; JavaScript: the function `equals` in the state);
-#   (c) the drivers' own functions: JavaScript on 54 pairs of values (Map, Set, typed arrays, classes with and without private fields,
-#       proxies, getters, objects that name each other); JVM on 20 pairs of plain values and 16 of texts (identity hashes among them).
+#   (c) the drivers' own functions: JavaScript on 66 pairs of values (Map, Set, typed arrays, classes with and without private fields,
+#       proxies, getters, objects that name each other)
+#       and 4 inputs of 64 steps, in 2 of which the count runs out at a later step: a note, before the look stops; JVM on 20 pairs of plain
+#       values and 25 of texts (identity hashes among them, also in a list, an Optional and a record), and a showState that throws, counts,
+#       is large or slow, or reaches the limit at a later step.
 # Reds: (a) with a copy of the harness whose driver does not look again: PASS.
 # Prints one line "c189_exact_values_vm OK|WRONG|SKIP|ERROR ..."; a language whose toolchain is absent is left out and named.
 set -uo pipefail
@@ -100,7 +103,7 @@ P
 done
 # (c)
 if [[ "$langs" == *js* ]]; then
-  ran+="; JavaScript: the position not in u64Values, and the driver's own functions on 66 pairs of values"
+  ran+="; JavaScript: the position not in u64Values, and the driver's own functions on 66 pairs of values and 4 inputs of 64 steps (a limit that runs out at a later step is said)"
   cat > "$W/values.js" <<'P'
 "use strict";
 const util = require("util"), fs = require("fs"), src = fs.readFileSync(process.argv[2], "utf8");
@@ -108,7 +111,7 @@ const a = src.indexOf("// `same` said \"equal\": are the values?"), b = src.inde
 const B = { u64Values: (s) => (s && s.list) || [], showState: () => { throw new Error("no text"); } };
 class Exit extends Error {}
 let out = "";
-const checkEqual = new Function("util", "fs", "Buffer", "B", "setupError", src.slice(a, b).replace("const SAID = new Set()", "SAID = new Set()").replace(/^/, "let SAID;") + "\nreturn (...x) => { SAID = new Set(); return checkEqual(...x); };")(
+const [checkEqual, step, reset] = new Function("util", "fs", "Buffer", "B", "setupError", src.slice(a, b).replace("const SAID = new Set()", "SAID = new Set()").replace(/^/, "let SAID;") + "\nreturn [(...x) => { SAID = new Set(); return checkEqual(...x); }, checkEqual, () => { SAID = new Set(); }];")(
   util, { writeSync: (_, s) => { out += s; } }, Buffer, B, (s) => { out += "SETUP " + s; throw new Exit(); });
 class Loose { constructor(v) { this.pos = v; } equals() { return true; } }
 class Hidden { #v; constructor(v) { this.#v = v; } }
@@ -148,12 +151,18 @@ cases.forEach(([want, x, y], i) => {
   if (out.split("NOTE compared").length === 22 && out.includes("more than these 20 places")) got = "many";
   if (got !== want) { bad++; console.log(i, want, got, out.slice(0, 300)); }
 });
-console.log(`cases ${cases.length} wrong ${bad}`);
+// the count for one input runs out at a later step, and the note is there before the look stops: [want, elements, the step from which the last differs]
+for (const [want, n, at] of [["ok", 1000, 99], ["bad", 1000, 63], ["note", 10000, 99], ["note", 10000, 50]]) {
+  out = ""; let got = "ok"; const make = (v) => [...Array(n).fill(1), v]; reset();
+  try { for (let i = 0; i < 64; i++) step(i, make(0), make(+(i >= at))); if (out.includes("more than 200,000 values in one input")) got = "note"; } catch (e) { got = e instanceof Exit ? "bad" : "crash"; }
+  if (got !== want) { bad++; console.log("steps", n, at, want, got, out.slice(0, 200)); }
+}
+console.log(`cases ${cases.length + 4} wrong ${bad}`);
 P
-  o=$("${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}/bin/node" "$W/values.js" "$ROOT/fuzz/js/fv_diff.js" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 66 wrong 0" ] || why+="(c) js [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+  o=$("${FV_NODE_HOME:-$FV_ROOT/node-${FV_NODE_VERSION:-}}/bin/node" "$W/values.js" "$ROOT/fuzz/js/fv_diff.js" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 70 wrong 0" ] || why+="(c) js [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 fi
 if [[ "$langs" == *jvm* ]]; then
-  ran+="; JVM: the position behind an @, the driver's own functions on 36 pairs of values and texts, a showState that throws at either state (the input kept), counts, is large or slow"
+  ran+="; JVM: the position behind an @, the driver's own functions on 45 pairs of values and texts (lists and records of objects without toString among them), a showState that throws at either state (the input kept), counts, is large or slow, or reaches the limit at a later step"
   J="${FV_JDK21_HOME:-$FV_ROOT/jdk-${FV_JDK21_VERSION:-21.0.13.1+2}}/bin"; mkdir -p "$W/v/src/fv" "$W/v/out"
   cat > "$W/v/src/fv/Values.java" <<'P'
 package fv;
@@ -161,7 +170,8 @@ import java.math.*;
 import java.util.*;
 public class Values {
   static int shown = 0;
-  record T(String how) { String show() { shown++; if (how.equals("throw")) throw new IllegalStateException("no text"); if (how.equals("count")) return "n=" + shown; if (how.equals("large")) return "1 ".repeat(1 << 21);
+  record Book(List<Object> orders, long pos) { }   // the implementation's own types without a toString of the elements
+  record T(String how) { String show() { shown++; if (how.equals("throw")) throw new IllegalStateException("no text"); if (how.equals("count")) return "n=" + shown; if (how.equals("large")) return "1 ".repeat(1 << 21); if (how.equals("part")) return "1 ".repeat(50000);
     if (how.equals("slow")) { long t = System.nanoTime(); while (System.nanoTime() - t < 100_000_000L) { } } return how; } }
   static int bad = 0, n = 0;
   static void plain(Boolean want, Object a, Object b) { n++; Boolean g = FvDiff.plainEqual(a, b); if (!Objects.equals(want, g)) { bad++; System.out.println("plain " + n + " want " + want + " got " + g); } }
@@ -179,6 +189,9 @@ public class Values {
     text("bad", "BUY 5@100", "BUY 5@101"); text("bad", "pos=5@1b", "pos=5@1c"); text("bad", "BUY@100", "BUY@101"); text("bad", "a=1 b=2", "a=2 b=1"); text("bad", "{a=1, b=2}", "{a=2, b=1}"); text("bad", "x=1.10", "x=1.01"); text("bad", "x=-1", "x=1"); text("bad", "x=100", "x=1");
     text("note", "s=java.lang.Object@1b2c3d", "s=java.lang.Object@4e5f"); text("note", new Values().toString(), new Values().toString()); text("note", new long[1].toString(), new long[1].toString()); text("note", new String[1].toString(), new String[1].toString());
     text("note", "x=0.0", "x=-0.0"); text("note", "x=1.50", "x=1.5"); text("order", "{a=1, b=2}", "{b=2, a=1}"); text("bad", "java.lang.Object@1b n=5", "java.lang.Object@1c n=6");
+    text("note", "o=[java.lang.Object@1b2c3d, java.lang.Object@11]", "o=[java.lang.Object@4e5f, java.lang.Object@22]"); text("note", "Optional[java.lang.Object@1b]", "Optional[java.lang.Object@1c]"); text("bad", "[BUY@100]", "[BUY@101]"); text("bad", "[5@100]", "[5@101]");
+    text("note", List.of(new Object(), new Object()).toString(), List.of(new Object(), new Object()).toString()); text("note", new Book(List.of(new Object()), 5).toString(), new Book(List.of(new Object()), 5).toString()); text("bad", new Book(List.of(new Object()), 5).toString(), new Book(List.of(new Object()), 6).toString());
+    text("note", List.of(new long[1], new Object[1]).toString(), List.of(new long[1], new Object[1]).toString()); text("note", List.of(List.of(new Object())).toString(), List.of(List.of(new Object())).toString());
     System.out.println("cases " + n + " wrong " + bad);
   }
 }
@@ -186,11 +199,11 @@ P
   jz="${FV_JAZZER_HOME:-$FV_ROOT/jazzer-${FV_JAZZER_VERSION:-0.30.0}}"
   "$J/javac" -nowarn -cp "$(ls "$jz"/*.jar | paste -sd:)" -d "$W/v/out" "$ROOT"/fuzz/jvm/fv/*.java "$W/v/src/fv/Values.java" > "$W/v/build" 2>&1 && o=$("$J/java" -cp "$W/v/out" fv.Values 2>&1) || o="not built or not run: $(grep -m2 error "$W/v/build" | tr '\n' ' ')${o:-}"
   mkdir "$W/v/kept"; for a in "throw x|88|showState, while it printed the oracle's state; " "x throw|88|showState, while it printed the state that implStep returned, after it printed the oracle's" "count count|0|says different things about one state" \
-    "large large|0|a large state" "slow slow|0|a large state" "x y|88|must be bit-exact"; do IFS='|' read -r t e m <<< "$a"; s0=$(date +%s%N)
+    "large large|0|a large state" "part part|0|a large state" "slow slow|0|a large state" "x y|88|must be bit-exact"; do IFS='|' read -r t e m <<< "$a"; s0=$(date +%s%N)
     FV_FUZZ_ARTIFACT_DIR="$W/v/kept" timeout 60 "$J/java" -cp "$W/v/out:$(ls "$jz"/*.jar | paste -sd:)" fv.Values $t > "$W/v/said" 2>&1; r=$?; ms=$(( ($(date +%s%N) - s0) / 1000000 ))
     [ $r = $e ] && [ $ms -lt 8000 ] && grep -q "$m" "$W/v/said" || why+="(c) jvm [$t]: exit $r, $ms ms [$(grep -m1 -E 'ERROR|NOTE|Exception' "$W/v/said" | cut -c1-200)]; "; done
   [ "$(ls "$W/v/kept" | grep -c '^binding-error-')" = 1 ] || why+="(c) jvm: no input kept; "
-  [ "$(tail -1 <<< "$o")" = "cases 36 wrong 0" ] || why+="(c) jvm [$(tail -5 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+  [ "$(tail -1 <<< "$o")" = "cases 45 wrong 0" ] || why+="(c) jvm [$(tail -5 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 fi
 chmod -R u+w "$W" 2> /dev/null; find "$W/red" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c189_exact_values_vm WRONG $why"; exit 1; }

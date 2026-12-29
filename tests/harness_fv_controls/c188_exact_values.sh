@@ -13,8 +13,10 @@
 #       NOTE, and after 100 looks it is left alone; it counts its calls or prints an address: a NOTE; it is slow: 2 s in an input. The limits count from the
 #       start of each input, also if its first step has the same bytes on both sides (red: the count set back later);
 #   (b) Python: 95 pairs of values with the driver's own functions, in 20 s each (built-in types, subclasses with a loose == and with
-#       attributes, types written in C, two classes, objects that name each other, a state of 140,000 values); Rust: the pairs of texts of
-#       (a), a panic in show_state at either state, a counter, a large and a slow one, the same bytes;
+#       attributes, types written in C, two classes, objects that name each other, a state of 140,000 values), and 7 inputs of 64 steps,
+#       in 5 of which the count runs out at a later step: a note, before the look stops; Rust: the pairs of texts of
+#       (a), a panic in show_state at either state, a counter, a large and a slow one,
+#       one whose limit runs out at a later step, the same bytes;
 #   (c) campaigns on examples/risk-limit with a drift of one unit and a type that takes two amounts one apart as equal, in
 #       C++, Python and Rust: ERROR, and the reason quotes `same`. The same drift with plain numbers: FAIL (C++);
 #   (d) C++: a state with a pointer that differs: PASS, fuzz.json "same_alone" and the line behind the PASS (in the closure: c174 (i));
@@ -333,9 +335,23 @@ for i,(w,x,y) in enumerate(cases):
     os.close(wr); out=os.fdopen(r).read(); st=os.waitstatus_to_exitcode(os.waitpid(pid,0)[1])
     g="bad" if st==88 else "crash" if st else "many" if out.count("NOTE compared")==21 and "more than these 20 places" in out else "note" if "NOTE" in out else "ok"
     if g!=w: bad+=1; print(i,w,g,x if not isinstance(x,LT) else "LT",out[:300])
-print("cases",len(cases),"wrong",bad)
+# The count for one input runs out at a later step, and the note is there before the look stops: WANT, elements, the step from which the
+# last element differs (which `same` leaves out)
+def steps(want,make,at):
+    r,wr=os.pipe(); pid=os.fork()
+    if pid==0:
+        signal.alarm(60); os.dup2(wr,2); os.environ["FV_FUZZ_ARTIFACT_DIR"]=sys.argv[2]
+        for i in range(64): ns["_check_equal"](b"",i,None,None,make(0),make(int(i>=at)))
+        os._exit(0)
+    os.close(wr); out=os.fdopen(r).read(); st=os.waitstatus_to_exitcode(os.waitpid(pid,0)[1])
+    g="bad" if st==88 else "crash" if st else "note" if "more than 200,000 values in one input" in out else "ok"
+    if g!=want: print("steps",want,g,len(make(0)),at,out[:200])
+    return g!=want
+bad+=sum([steps("ok",lambda v:[1]*32000+[v],99),steps("bad",lambda v:[1]*32000+[v],63),steps("note",lambda v:[1]*100000+[v],99),steps("note",lambda v:[1]*65535+[v],50),steps("note",lambda v:[1]*3300000+[v],1),
+  steps("note",lambda v:tuple([i] for i in range(5000))+([v],),50),steps("note",lambda v:{i:i*v for i in range(5000)},50)])
+print("cases",len(cases)+7,"wrong",bad)
 P
-mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 95 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
+mkdir "$W/b"; o=$(python3 -I -B "$W/values.py" "$ROOT/fuzz/python/fv_diff.py" "$W/b" 2>&1); [ "$(tail -1 <<< "$o")" = "cases 102 wrong 0" ] || why+="(b) [$(tail -4 <<< "$o" | cut -c1-300 | tr '\n' ' ')]; "
 [ "$(ls "$W/b" | grep -c '^binding-error-')" = 1 ] || why+="(b) Python: no input kept; "
 
 # (c), (d): the implementations
@@ -424,6 +440,7 @@ impl fv_diff::Binding for T {
             "panic" => panic!("no text"),
             "count" => format!("{}", N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)),
             "large" => "1 ".repeat(1 << 21),
+            "part" => "1 ".repeat(50_000),   // the limit runs out at a later step
             "slow" => { let t = std::time::Instant::now(); while t.elapsed().as_millis() < 100 {} s.0.clone() }
             _ => s.0.clone() }
     }
@@ -457,10 +474,10 @@ R
     mkdir "$W/r/kept"; for a in "panic x|the oracle's state; " "x panic|the state that impl_step returned, after it printed the oracle's"; do
       FV_FUZZ_ARTIFACT_DIR="$W/r/kept" "$W/r/toy" ${a%%|*} > "$W/r/panic" 2>&1; [ $? = 88 ] && grep -q "^diff-oracle: SETUP ERROR: show_state panics while it prints ${a#*|}" "$W/r/panic" || why+="(b) Rust: a panic in show_state is not named; "; done
     [ "$(ls "$W/r/kept" | grep -c '^binding-error-')" = 1 ] || why+="(b) Rust: show_state panics: no input kept; "
-    for a in "count count|says different things about one state" "large large|a large state" "slow slow|a large state"; do s0=$(date +%s%N)
+    for a in "count count|says different things about one state" "large large|a large state" "part part|a large state" "slow slow|a large state"; do s0=$(date +%s%N)
       timeout 60 "$W/r/toy" ${a%%|*} > "$W/r/note" 2>&1; r=$?; ms=$(( ($(date +%s%N) - s0) / 1000000 )); [ $r = 0 ] && [ $ms -lt 8000 ] && grep -q "NOTE compared by .same. alone: .*${a#*|}" "$W/r/note" || why+="(b) Rust [${a%%|*}]: exit $r, $ms ms, no note; "; done
     "$W/r/toy" bytes > "$W/r/bytes" 2>&1 && [ ! -s "$W/r/bytes" ] || why+="(b) Rust: the same bytes, and a word about them; "; fi
-  rs="; Rust: 32 pairs of texts, a panic at either state (the input kept), a counter, a large and a slow show_state, the same bytes"
+  rs="; Rust: 32 pairs of texts, a panic at either state (the input kept), a counter, a large and a slow show_state, and one whose limit runs out at a later step, the same bytes"
 fi
 campaign plain "$ROOT" cpp cpp-plain 1 mismatch
 for l in $langs; do i=$l; [ $l != python ] || i=py
@@ -486,4 +503,4 @@ m=$(cd "$ROOT/scripts" && python3 -B -c 'import formal_task as f, sys; print(f.s
   || [ "$m" = "[\"- comparison: the harness could not check these values itself; they rest on the binding's \`same\` alone: by (x)\"] [] []" ] || why+="(d) closure: $m; "
 find "$W/red" "$W/new" -mindepth 1 -delete
 [ -z "$why" ] || { echo "c188_exact_values WRONG $why"; exit 1; }
-echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; the limits count from the start of each input, with its red; (b) Python's own functions: 95 pairs$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
+echo "c188_exact_values OK (a) C++: 8 states that differ behind an equal: ERROR; 4 equal ones: nothing said; 10 compared by their text: a note; 2 whose text hides the difference: they rest on \`same\` alone; 41 pairs of texts, one that writes elsewhere, throws (the input kept), dies (the driver's byte is set), counts, or is slow; the limits count from the start of each input, with its red; (b) Python's own functions: 95 pairs, and 7 inputs of 64 steps (a limit that runs out at a later step is said)$rs; (c) a loose == over a drift: ERROR in $langs, and PASS where the driver does not look again; (d) a pointer: PASS that names it; (e) an older vendored driver: PASS that says so${left:+; toolchain absent, not run:$left}"
