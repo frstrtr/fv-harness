@@ -1,5 +1,349 @@
 # Evidence: the control runs on the release code
 
+The v0.4.8 evidence is one full control suite run on a380556, made in three parts at the same time, and the rehearsals
+of the same commit, which ran beside them. One suite came before it, on fb36114, with 3 WRONG ("The first suite of this
+release", below); none of its lines counts here. Each file is kept as it was printed, except for the substitutions named
+below. Every run was on one gate host (Ubuntu), each part on a clean deployment of its own (`git archive` and its
+`DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each part's
+harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Each part had 2 cores of
+its own, named below. No rehearsal hook was set, and no lock was signed by a rehearsal key: every run used the nine
+locks as signed for v0.4.3, which this release does not change; a control that changes a binding locks a copy of the
+spec with a key of its own.
+
+| file | what | commit | run |
+|---|---|---|---|
+| `summary.txt` | the full suite, merged from three parts: | | |
+| | (1) `tests/harness_fv_controls/run_controls.sh` without its calls of the fuzz, language and TON-TVM controls: 105 controls | a380556 | 2026-12-30 15:29:48 to 22:09:55, cores 0-1 |
+| | (2) `run_fuzz_controls.sh`, then `run_lang_controls.sh`: 58 and 28 controls | a380556 | 2026-12-30 15:29:48 to 22:19:20, cores 4-5 |
+| | (3) `run_ton_controls.sh`: the 15 TON-TVM controls | a380556 | 2026-12-30 15:29:48 to 22:13:16, cores 2-3 |
+| `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | a380556's script | 2026-12-30, read only |
+| `rehearsal.log` | `tests/state_machine_rehearsal.sh` | a380556 | 2026-12-30 15:29:48 to 15:32:23, cores 6-7 |
+| `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | a380556 | 15:32:23 to 17:01:02, cores 6-7 |
+| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that its last two whole runs opened | a380556 | the same runs; eight scripts again on d195601 |
+| `red-v048.txt` | the red steps of the controls that are new or changed in v0.4.8 | named in the file | 2026-12-29 and 30 |
+
+**Result: 206 controls, 205 OK and 1 WRONG on a380556; the one that was WRONG, c185_oracle_mutants, is OK on d195601**
+("The commits", below). 105 lines from (1), 86 from (2) and 15 from (3), each id once. The ids are v0.4.7's 201 and five
+new ones: c187_passed_over, c188_exact_values, c189_exact_values_vm, c190_stopped_look and c191_unseen_look; none of
+v0.4.7's is gone. c114 found nothing new in the harness root or the caller's directory. The controls ran with
+`FV_REQUIRE_LANGS="rust python evm tron-tvm ton-tvm go jvm js"`, `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` set,
+so no language control could SKIP. The state-machine rehearsal passed every step (20 OK). In `lang_rehearsal.log` every
+language reached CLOSED, with the closure naming its language and implementation, and every language but the TON-TVM
+wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (18 OK).
+
+**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
+`ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
+their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
+detail, in columns), at the places where those blocks stand in the script. The Go, Java/Kotlin and JavaScript controls
+are in (1), but for c189 and c191, which are in (2). Each part and both rehearsals ran under `scripts/freeze_table.py
+watch`, which listens to which files are opened and gives the controls that copy the harness their copy (`lib_copy.sh`);
+`last-runs.txt` is made from its notes, and none of them reports a gap. Before the parts started, a short job on the
+same commit checked each of the nine locks with `scripts/spec_lock.sh check`: each a good signature by the pinned
+fixture-only key, and every trusted file matching its signed lock.
+
+**The verdict lines.** In (1), 80 of the 105 lines come from the `.out` files of the blocks and the controls that
+`run_controls.sh` starts as runners of their own (37 files); the other 25 are the controls that `run_controls.sh` runs
+itself and reports directly, the same as in v0.4.7. In (2) and (3) the lines are the scripts' own output. `summary.txt`
+keeps c185's WRONG line of a380556. Its line on d195601:
+
+    c185_oracle_mutants OK (a) six changes of the model SEEN, two not in the oracle, [...] (n) a killed campaign is an ERROR; [...]
+
+`classes-check.txt` (269 OK, 476 NO): 745 records. Each of v0.4.7's 652 is here again, with the same answer and the same
+verdict. The 93 new records are those of c188 (19), c189 (12), c190 (16), c191 (41), of c185's new case (3) and of
+c107's two (2). The new NO lines: campaigns that end with an ERROR on purpose; 46 that leave the classification out; and
+two of c189 (Java), in which the separate build that only makes the labels does not find the class of the state, because
+it is one of the implementation's. The campaign passes and its record says that the labels are not complete. v0.4.7 does
+the same with that binding. What v0.4.3's description below says of the other NO lines holds here.
+
+**The commits.** The suite and the rehearsals ran on a380556. The next commit, d195601, changes one line of
+`tests/harness_fv_controls/c185_oracle_mutants.sh` and no other file: no file of the product differs between the two.
+The control looks for a line of `run_fuzz.sh` by its source text, and a380556 had changed a variable in that line and
+not the control. The case that failed is only this search, (n); `scripts/oracle_mutants.py` goes by the end of the
+message, which had not changed. On d195601 the scripts that `scripts/freeze_table.py table` named ran again whole, each
+in a clean deployment, on cores 12-13: c185, c166, c182, c153, c147, the state machine rehearsal and c129 on one
+deployment, 22:22:06 to 00:58:55, and c132 with the run of c1 that it reads on another, 01:01:36 to 01:03:53: each
+control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c132 had no such run to read and ended
+after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. The release head differs from
+d195601 in this directory and in the text of `CHANGELOG.md`. The evidence directory is read by `pretag_check.sh` (c153)
+and `scripts/freeze_table.py`: c153, c161 and c166 were run on the evidence commit, and the freeze table asks for no
+script to run again.
+
+**What was not run.** No program of this release was built with clang 18, which Ubuntu 24.04 has; everything here was
+built with the gate host's clang 21. The new cases of the suite plant a loose comparison in C++, Python, Rust, Java and
+JavaScript. Apart from the suite the same was done in Kotlin and Go (`red-v048.txt`). C shares the driver of C++, EVM
+that of Rust, TRON-TVM and TON-TVM that of Python; there only right and wrong implementations under a strict `same` ran.
+An older vendored driver was tried in C++ and Rust in the suite, and apart from it in Go and EVM. A process that dies in
+the look was tried in C++ and Rust with local workers, not with remote ones. That the limits count from the start of
+each input has no case in Python, Rust and the JVM.
+
+**How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
+deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
+the runner's own shell (`SigIgn 0000000000000004`), as bash does, which passes the default on to the commands it starts.
+
+**What is changed in the files.** In `summary.txt` the gate host's FV_ROOT is written as `FV_ROOT`, the number of
+sockets that c171 counts on the host under `/run` and `/var` as `<n>`, the id of the host's docker group (c171, c172) as
+`<gid>`, and the user id in the runtime directory of c141 as `<uid>`. In `classes-check.txt` and `red-v048.txt` too
+FV_ROOT is written so. `red-v048.txt` is a table made from the logs of the red steps, with notes. Nothing is changed in
+the two rehearsal logs and in `last-runs.txt`.
+
+## Controls added and changed in v0.4.8
+
+New:
+- c187: the gate says which places of a model its mutants never change.
+- c188 (C++, Python, Rust) and c189 (Java, JavaScript): where the binding's `same` says "equal", the driver looks
+  itself. A type of the implementation with a loose `==` over a drift of one unit is an ERROR; in a copy whose driver
+  does not look, as up to v0.4.7, it is a PASS. On v0.4.7 itself the same was tried apart from the suite: C++, Python
+  and Rust on 2026-12-29, 100,000 inputs each: PASS in each; Java and JavaScript on 2026-12-30, 20,000 inputs each: PASS
+  in both. The honest states and texts in these two controls must pass, some with a note. c188 (e) (C++) and (f) (Rust):
+  an older vendored driver, which does not look, is named.
+- c190 (C++, Rust): a process that a sanitizer, `abort()` or the time limit ends while the driver asks the binding for
+  the text of a state is an ERROR that says which state was printed. Memory or time that is used up in that replay is an
+  ERROR too, since the same inputs passed without the texts. A death anywhere else is the finding that it was.
+- c191 (C++, Go, Rust, JavaScript, Python, Java): the driver's own look at the values does not guide the fuzzer. See
+  "The search".
+
+Changed: c181 (g), (p), (aq) and (as) to (av), a run that was not OK stays in the record; c174, the new lines of
+`closure.md`; c185, the number of places that the generator passes over, (c) and (t), since the driver now looks behind
+a `same` that leaves a field out, and (n), the words that `run_fuzz.sh` has now; c180 (u), whose binding did that; c129,
+which compares its two copies of the harness by size and time and opens only what differs; c177, whose line names the
+Rust cases only where they ran. `red-v048.txt` gives the reds, and names the cases that have none.
+
+## The first suite of this release
+
+A first full suite ran on fb36114 of this history, 2026-12-29 22:59:16 to 2026-12-30 05:55:54: **202 OK, 3 WRONG**, no
+SKIP, 205 ids. It does not count. Its files are not kept here. The three:
+
+- **c107 (JavaScript), a fault of the release.** The driver's new look at the values was compiled with the fuzzer's
+  counters. The fuzzer searched in the look and no longer in the implementation: a planted fault that v0.4.7 finds was
+  not found in 9,476,621 inputs. The look stands in a file of its own now, which the fuzzer leaves out. The same fault
+  of design was in C++ and Rust, where no control saw it: with a planted 32-bit value and a state whose bytes differ,
+  v0.4.7 found it with 10 of 10 seeds in 300 s and fb36114 with 3 of 10 (C++). There the texts are compared in a replay
+  since then, and not in the search. c191 is the control for it.
+- **c172, a fault of the control:** it reads `run_fuzz.sh` and did not know a `grep` that only reads.
+- **c182, a fault of the control c188,** which had a pipe into `grep -q`.
+
+The harness record of the part with the fuzz controls was not clean at its end: c188 had left an empty crash file of its
+own in the deployment. c188 now gives its toys a directory for these files.
+
+## The search
+
+c191 compares each driver with a copy of it that does not look. JavaScript, Java and the shipped Python state: the same
+seed gives the same corpus, file by file, and the same cov and ft. The measure was changed three times on 2026-12-30,
+each time after a result: twice for C++, Go and Rust, once for a Python state made of objects.
+
+1. *Wanted before:* that same search, input for input. *Came out:* C++ with other inputs than without the look, at equal cov and ft.
+   *Why it could not decide:* one binary does not repeat its own search. Four runs of the driver with the look from seed
+   1 kept 133, 132, 131 and 132 inputs, without the look 133, 134, 134 and 129, and all eight sets were different. Since
+   then the same inputs go through both binaries, and what the fuzzer sees of them must be equal; and the binary is read
+   for calls to the fuzzer.
+2. *Wanted before:* equal cov and ft of those inputs. *Came out:* Rust, one less in ft. *Why it could not decide:* 12 replays of one binary
+   gave 279 six times and 280 six times, and under `setarch -R` 280 in 12 of 12. That is the fuzzer's feature for the
+   depth of the stack, which depends on where the stack starts. It is not compared any more. What is compared: the
+   places that are hit, the places that the inputs after the first add, with how often they are hit, and the names of
+   the inputs that a merge keeps. Each figure is taken three times, and where the three differ the control says so and
+   does not blame the driver.
+3. *Wanted before, for a Python state made of objects:* the same search. *Came out:* the same cov and ft with another corpus, in two seeds of
+   two. *Why it could not decide:* v0.4.7's own driver does not repeat that search. Seed 1 gave one corpus in 10 of 14
+   runs and another in 4; the runs differed in an unused environment variable, a path, or a flag given with its default
+   value. What decides between the two is not known. Since then the replay of point 1 always decides there, whether the
+   two searches are equal or not, and it must also see the red.
+
+On 2026-12-30 c191 also found a fault of the driver, in a case that was new that morning: a C++ state that is a
+`std::vector`. The fuzzer saw one place more than without the look, 79 against 78. That state has a destructor, so a
+look that may throw gives the step loop one more counted place. The look is `noexcept` since then, and the driver
+without that word is a red of the control. The control now also reads the look's machine code for the fuzzer's own
+counters; before, it read it for calls only.
+
+**c191's figures,** from the run in the long path on the commit's tree (2026-12-30, 13:59 to 14:43; those of the suite
+are in `summary.txt` and differ where a search does not repeat itself). "Without" is the driver that does not look; the
+inputs are those that the search with the look kept. "new" is the places that the inputs after the first add, and with
+how often they are hit.
+
+| case | cov, with and without | new, with and without | a red of the case |
+|---|---|---|---|
+| (a) C++, bytes that differ | 56, 56 | 35/276, 35/276 | texts in the search: 105, 41/550; a visible look: 59, 37/296 |
+| (g) C++, equal bytes | 56, 56 | 38/280, 38/280 | a visible look: 61, 39/310 |
+| (l) C++, a `std::vector` | 78, 78 | 35/351, 35/351 | a visible look: 80, 35/363; one that may throw: 79, 35/357 |
+| (f) Go | 56, 56 | 35/277, 35/277 | a visible look: 61, 36/307 |
+| (b) Rust, bytes that differ | 83, 85 | 46/252, 45/251 | texts in the search: 170, 64/482; a branch in the loop: 84, 47/259 |
+| (h) Rust, equal bytes | 83, 85 | 45/240, 45/240 | a branch in the loop: 84, 45/246 |
+| (m) Rust, a `Vec` | 96, 92 | 46/295, 45/270 | a branch in the loop: 97, 47/302 |
+| (j) Python, objects | 16, 16 | 7/101, 7/101 | the list asked for in the search: 16, 7/94 |
+
+The names of the inputs that a merge keeps were the same with and without the look in all of them. (c) and (i)
+JavaScript, (d) the shipped Python state, (e) and (k) Java compare the search itself: the same corpus, cov and ft; their
+reds give another.
+
+**Rust.** No function can be hidden from the fuzzer there. The look of the search is one line without a branch, and a
+test before and after the step loop. The places (counters) of the function with the step loop, hit by the same inputs,
+the same account for a state with equal bytes and for one whose bytes differ:
+
+| place | with the look | without it |
+|---|---|---|
+| in the step loop | the same on both sides | the same |
+| the test before the loop | 1, not hit | - |
+| the test after the loop | 2, 1 hit | - |
+| `lib.rs:0`, outside the loop | - | 4, 2 hit |
+| `lib.rs:295`, outside the loop | - | 2, 1 hit |
+| the whole function | 43, 25 hit | 46, 27 hit |
+
+The two sides differ in places that every input hits once, which tell the fuzzer nothing. `lib.rs:0` is code to which
+the compiler gives no line; that it lies outside the loop comes from the chain of inlined functions.
+
+**Rust, a state that is a `Vec`** (case (m), since 2026-12-30). Here the fuzzer sees more than without the look:
+
+| | cov | new places / with how often | names that a merge keeps |
+|---|---|---|---|
+| without the look | 92 | 45/270 | - |
+| the driver of this release | 96 | 46/295 | the same |
+| tried and dropped: one step loop for search and replay, with a call through a pointer | 92 | 46/283 | the same |
+
+One of the 46 is the test after the loop, for the input that is kept. The cause of the rest was read in the machine
+code: the driver has two step loops, one for the search and one for the replay, so the functions of the binding have two
+callers, and the compiler no longer puts them into the first loop. For the small structs of the other cases it does. No
+input is kept for it. The rule for the attempt with one loop was fixed before its figures: equal in all states, or no
+change of the driver. The pairs with a `Vec` in the table below decided.
+
+**A planted fault, against v0.4.7.** Pairs of one seed, v0.4.7 and this release side by side on neighbouring cores. The
+rule was fixed before the figures: found at least as often, one seed fewer allowed, and the median of the inputs, over
+the seeds that both found, at most 1.5 times as large. The number of inputs is the run time times the speed that the
+fuzzer's last message gives, because the driver ends the process at the find. "By chance": how often two equal versions
+would give a ratio this large or larger (10,000 shuffles of the two sets).
+
+| | state | budget | found, v0.4.7 | found, a380556 | median, v0.4.7 | median, a380556 | ratio | by chance |
+|---|---|---|---|---|---|---|---|---|
+| C++, a 32-bit value | equal bytes | 12,000,000 | 40 of 40 | 40 of 40 | 1,006,435 | 1,208,566 | 1.20 | 32 % |
+| | bytes that differ | 12,000,000 | 40 of 40 | 40 of 40 | 1,274,950 | 1,573,905 | 1.23 | 26 % |
+| Rust, a byte and half a byte | equal bytes | 8,000,000 | 80 of 80 | 80 of 80 | 107,790 | 131,071 | 1.22 | 3 % |
+| | bytes that differ | 8,000,000 | 40 of 40 | 40 of 40 | 133,106 | 138,649 | 1.04 | 46 % |
+| | a `Vec` | 8,000,000 | 40 of 40 | 40 of 40 | 155,342 | 119,959 | 0.77 | 87 % |
+
+When, on 2026-12-30, and on which state of the drivers: C++ 07:33 to 08:08, Rust with bytes 09:08 to 09:46, the `Vec`
+11:25 to 11:45. All ran before the commit, on uncommitted trees; what changed in the two drivers afterwards, and that
+their step loops did not, stands below.
+
+Both C++ ratios are above 1, though the replay shows nothing that the fuzzer sees. Chance explains them well; a small
+slowdown is not excluded. C++ ran before `keep`, the function that writes an input, was hidden from the fuzzer. The step
+loop and the comparison have the same machine code since then, instruction by instruction, apart from addresses (read in
+both binaries; against v0.4.7's the same script says that they differ).
+
+Rust with equal bytes needed the second round that the rule has for a ratio between 1.5 and 2: seeds 1 to 40 gave 99,924
+against 167,356 inputs, 1.67 times, seeds 41 to 80 111,094 against 128,205, 1.15 times; all 80 decided, at 1.22. A real
+cost of about a fifth more inputs is not excluded. The column "by chance" knows only the chance between seeds, not that
+between two builds: v0.4.7 itself needs 1.33 times as many inputs for the state whose bytes differ as for the other, two
+programs that differ in one field. The same driver without the look, with the same 80 seeds: 80 of 80, median 125,741,
+1.17 times v0.4.7's. The look adds 4 % to that; the rest it does not explain. This was a diagnosis beside the rule, and
+changed nothing.
+
+After these runs the declaration of `memcmp` in `fv_diff.rs` changed (rustc warned about it), and `check_equal` in C++
+became `noexcept`. The step loop has the same machine code before and after both, apart from addresses and the names of
+constants: Rust 586 instructions (663 with a `Vec`), C++ 628. The pairs with a `Vec` ran after the change.
+
+**Warnings of the compilers** on the harness's files, v0.4.7 and this release: C++ and Go with -Wall -Wextra in four
+standards, both builds, 16 and 16; Java with -Xlint:all 0 and 0; Rust in three editions the same; Python none.
+
+**After the second look by an independent reader** the control reads more: calls that the step loop of (m) has more or
+fewer, each kind by its number; `keep`, which writes an input, and `same_block`, which compares a `std::vector`, as
+functions that must have no counter. Each was shown with a red: three added comparisons, a visible `keep` (35 places), a
+visible `same_block` (7 counters).
+
+**Memory in the JVM's look:** a list of 5,000,000 elements and a heap of 64 MB, so that the driver's copy is what fails.
+Before the repair the search ended as ERROR (88), now with the OutOfMemoryError, a finding as on v0.4.7; the replay ends
+as ERROR in both. Three runs each.
+
+Earlier attempts, which do not count:
+- C++, budget 4,000,000: v0.4.7 found the value with 7 of 10 seeds in each case, this release with 10 (equal bytes) and
+  9 (differing). Too small a budget for v0.4.7, so all 40 seeds ran again with 12,000,000.
+- Rust, a value of four bytes, budget 4,000,000: nobody found it, 0 of 6 against 0 of 6 with equal bytes, 0 of 4 against
+  0 of 4 with differing bytes. Stopped; a value of a byte and half a byte since then.
+- Rust, an earlier form of the look, which had branches in the step loop: 10 of 10 against 10 of 10, median 1.81 times
+  as large with equal bytes and 1.13 times with differing bytes. By the rule that was a failure, and the form was
+  changed.
+
+JavaScript: with c107's fault and 30 seeds, the logs of v0.4.7 and of this release agree in all 6,521 messages about an
+input, and so do the corpus and the input that found the fault. It runs 13 % fewer inputs a second. v0.4.7 ran on
+2026-12-30 from 00:31 to 01:13, this release's form from 03:07 to 03:47, before the commit.
+
+**What the look costs.** v0.4.7 | this release, the same seed and number of inputs, side by side, the cores swapped from
+seed to seed. Seconds:
+
+| | inputs | v0.4.7 and this release | longer | same corpus |
+|---|---|---|---|---|
+| Python, numbers | 500,000 | 59.7 and 70.6, 40.8 and 48.8, 52.2 and 62.5, 71.2 and 85.0 | 18 to 20 % | 4 of 4 |
+| Python, objects | 100,000 | 18.4 and 66.1, 16.6 and 59.1 | 3.6 times | 0 of 2, see point 3 |
+| JavaScript, objects | 100,000 | 7.8 and 30.4, 8.0 and 30.1 | 3.8 to 3.9 times | 2 of 2 |
+| Java, objects | 1,000,000 | 18.2 and 19.2, 22.3 and 21.3 | none seen | 2 of 2 |
+| TRON-TVM | 4,000 | 28.8 and 30.6, 30.3 and 30.7, 30.0 and 30.9, 21.0 and 21.7 | 1 to 6 % | 4 of 4 |
+| TON-TVM | 1,500 | 36.4 and 36.3, 34.8 and 35.5, 56.2 and 57.0, 63.6 and 65.2 | 0 to 3 % | 4 of 4 |
+
+The state of objects is an example whose step costs almost nothing. These runs are of the drivers as they stand in this
+release, on a tree before the last changes of texts and controls.
+
+**The campaigns of the two suites,** v0.4.7's and this one's, cov, ft and inputs a second: 
+
+| control | language | cov/ft, v0.4.7 | cov/ft, a380556 | inputs a second, v0.4.7 | a380556 | inputs |
+|---|---|---|---|---|---|---|
+| c1 | cpp | 39/234 | 39/234 | 8,402 | 7,815 | 1,000,000 |
+| c15 | rust | 85/294 | 83/292 | 15,481 | 22,251 | 1,000,000 |
+| c21 | python | 9/63 | 9/63 | 9,850 | 7,856 | 1,000,000 |
+| c25 | evm | 1046/7042 | 1052/7097 | 514 | 515 | 1,000,000 |
+| c34 | tron-tvm | 37/229 | 37/226 | 39 | 34 | 12,000 |
+| c91 | go | 56/301 | 56/301 | 28,120 | 30,372 | 1,000,000 |
+| c96, Java | jvm | 22/130 | 22/130 | 29,186 | 28,348 | 200,000 |
+| c97, Kotlin | jvm | 28/172 | 28/172 | 19,533 | 13,663 | 200,010 |
+| c102 | js | 57/344 | 57/344 | 14,865 | 12,175 | 200,000 |
+| c76 | ton-tvm | 165/864 | 165/872 | 12 | 10 | 20,001 |
+| c83 | ton-tvm | 172/917 | 172/895 | 13 | 10 | 20,001 |
+| c84 | ton-tvm | 171/855 | 171/869 | 14 | 12 | 20,000 |
+| c85 | ton-tvm | 99/581 | 99/583 | 8 | 7 | 20,000 |
+| c86 | ton-tvm | 230/1184 | 230/1166 | 5 | 4 | 20,001 |
+| c87 | ton-tvm | 185/1079 | 185/1084 | 6 | 5 | 20,000 |
+
+Each figure is one run with a seed of its own, and what ran on the other cores was not the same in the two suites.
+
+- **Rust and EVM: other places, not another search.** Both suites' binaries were given the same inputs, those that both
+  campaigns kept. In Rust all of the difference lies in the function with the step loop: 27 of 46 places hit with
+  v0.4.7, 25 of 43 now. In EVM the compiler now leaves the binding's `impl_step` and `same` as functions of their own
+  (29 and 4 places hit) and the step loop has 21 of 37 where it had 48 of 217: six more in all.
+- **TRON-TVM and TON-TVM: the suites' figures are lower by 13 to 19 %, and that is probably the load beside them.** On
+  2026-12-30, 22:22 to 23:49, v0.4.7 and d195601 ran one after the other with the same seed, two seeds each:
+
+  | | seed | cov/ft, v0.4.7 | cov/ft, d195601 | inputs a second, v0.4.7 | d195601 | |
+  |---|---|---|---|---|---|---|
+  | TRON-TVM, 12,000 inputs | 1001 | 37/222 | 37/222 | 50.2 | 51.3 | +2.3 % |
+  | | 1002 | 37/224 | 37/227 | 40.6 | 40.2 | -1.0 % |
+  | TON-TVM, wallet v3 r2, 6,000 inputs | 1001 | 165/811 | 165/803 | 11.3 | 11.2 | -0.8 % |
+  | | 1002 | 165/830 | 165/830 | 10.2 | 10.0 | -2.5 % |
+
+  TRON-TVM with 1001 and TON-TVM with 1002 kept the very same inputs in both versions. The other two did not; libFuzzer
+  does not promise that the same seed gives the same search.
+
+**Before this suite,** on 2026-12-30, most of the controls that read a changed file and the short ones ran once, on two
+trees before the commit. The long ones named in the table were left for the suite. That was a mistake for c185, which
+quotes a line of `run_fuzz.sh`: the suite found it. A is the older one. B differs from A in `run_fuzz.sh`, the JVM
+driver, c188 to c191 and the texts; the commit differs from B in two patterns of c191 and in nothing else. No WRONG and
+no SKIP in this group, and each part's harness record was clean at its end:
+
+| part | tree | run | result |
+|---|---|---|---|
+| `run_controls.sh` without its fuzz, language, TON-TVM, JavaScript and classification controls, c129, c167 to c169, c179, c185 and c186 | A | 12:05 to 13:59 | 68 OK |
+| the state machine rehearsal, c129 | A | 12:05 to 14:36 | 20 and 5 OK |
+| `run_fuzz_controls.sh` without c175, c177, c180, c184 and c191 | B | 12:21 to 15:28 | 53 OK |
+| the JavaScript controls, the language controls for Rust, Python and TRON-TVM | B | 12:21 to 14:00 | 40 OK |
+| `run_ton_controls.sh` up to c77 | B | 12:53 to 13:35 | 2 OK |
+| c191 whole, in a long path, with two loops on its cores that rest half of the time | the commit's | 13:59 to 14:43 | OK |
+
+c191 on B had said WRONG at 12:53: its check of one red wanted two names in the other order. The red was seen. Before,
+c188 had said WRONG at 12:00 on an earlier tree: its case of a remote worker planted a difference in one state of 8,192,
+and neither worker met one. Measured: 2 of 20 seeds meet it. It is one state of 128 now, which 20 of 20 meet, and the
+case says so if a worker keeps nothing.
+
+## The v0.4.7 run
+
+v0.4.7's `summary.txt`, `classes-check.txt`, `rehearsal.log`, `lang_rehearsal.log` and `last-runs.txt` are those of commit
+988eebe of this history. `red-v047.txt` is kept here as v0.4.7 left it. v0.4.7's description follows.
+
 The v0.4.7 evidence is one full control suite run on f1a0da6, made in three parts at the same time, and the rehearsals
 of the same commit, which ran beside them. One suite came before it, on 950b9bc, with one WRONG whose cause was in the
 control ("An earlier suite", below); none of its lines counts here. Each file is kept as it was printed, except for the

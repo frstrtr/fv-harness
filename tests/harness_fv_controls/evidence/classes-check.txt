@@ -20,143 +20,146 @@ NO	PASS	c122/i/couple/fuzz.json	classes: 0 classes
 NO	PASS	c125/a.couple/fuzz.json	classes: 0 classes
 NO	PASS	c125/b.couple/fuzz.json	classes: 0 classes
 NO	ERROR	c127/c/run/fuzz.json	classes: no record
-NO	PASS	c132/c132.whF6/a/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/b/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/f1/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/f2/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/f3/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/f4/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/g1/couple/fuzz.json	classes: 0 classes
-NO	PASS	c132/c132.whF6/g2/couple/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/a/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/b/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/c/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/d/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/e/fuzz.json	classes: 0 classes
-NO	PASS	c146/c146.CiPk/f/fuzz.json	classes: 0 classes
-NO	ERROR	c154/c154.2FAA/fz/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-go-full/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-go-part/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-js-full/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-js-part/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-jvm-full/fuzz.json	classes: no record
-NO	PASS	c165/c165.eJNK/couple-jvm-part/fuzz.json	classes: no record
-OK	PASS	c172/c172.CMG4/g-local/run/fuzz.json	classes: 36 classes
-OK	PASS	c172/c172.CMG4/g-remote/run/fuzz.json	classes: 36 classes
-NO	ERROR	c172/c172.CMG4/i-remote/run/fuzz.json	classes: no record
-NO	ERROR	c172/c172.CMG4/j-colon/run/fuzz.json	classes: no record
-OK	PASS	c172/c172.CMG4/j-cpp/run/fuzz.json	classes: 36 classes
-OK	PASS	c172/c172.CMG4/j-evm/run/fuzz.json	classes: 5 classes
-NO	ERROR	c172/c172.CMG4/j-holds/run/fuzz.json	classes: no record
-NO	ERROR	c172/c172.CMG4/j-home/run/fuzz.json	classes: no record
-NO	ERROR	c172/c172.CMG4/j-none/run/fuzz.json	classes: no record
-NO	ERROR	c172/c172.CMG4/j-slash/run/fuzz.json	classes: no record
-NO	PASS	c173/c173.JOdj/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-a/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-b/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-c/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-d/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-e/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-f/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-g/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-h/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-i/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-j/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-k/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-l/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-m/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-n/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-o/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-p/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-q/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-r/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-t/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-u/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-v/couple-1/fuzz.json	classes: 0 classes
-NO	PASS	c173/c173.JOdj/root/tasks/c173-w/couple-1/fuzz.json	classes: 0 classes
-OK	PASS	c174/c174.vh47/couple-i/fuzz.json	classes: 36 classes
-OK	PASS	c174/c174.vh47/couple-k/fuzz.json	classes: 36 classes
-OK	PASS	c174/c174.vh47/couple-r/fuzz.json	classes: 36 classes
-NO	BLOCKED	c174/c174.vh47/run-j/run/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/run-j2/run/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/run-j3/run/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/run-l/run/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/run-l2/run/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/run-l3/run/fuzz.json	classes: no record
-OK	PASS	c174/c174.vh47/run-n/run/fuzz.json	classes: 34 classes
-OK	PASS	c174/c174.vh47/task-a/couple-1/fuzz.json	classes: 36 classes
-NO	BLOCKED	c174/c174.vh47/task-b/couple-1/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/task-c/couple-1/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/task-d/couple-1/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/task-e/couple-1/fuzz.json	classes: no record
-NO	BLOCKED	c174/c174.vh47/task-f/couple-1/fuzz.json	classes: no record
-OK	PASS	c174/c174.vh47/task-g/couple-1/fuzz.json	classes: 36 classes
-OK	PASS	c174/c174.vh47/task-h/couple-1/fuzz.json	classes: 36 classes
-OK	PASS	c174/c174.vh47/task-o/couple-1/fuzz.json	classes: 36 classes
-OK	PASS	c174/c174.vh47/task-p/couple-1/fuzz.json	classes: 36 classes
-NO	PASS	c176/c176.abun/a/fuzz.json	classes: 0 classes
-NO	PASS	c176/c176.abun/b/fuzz.json	classes: 0 classes
-NO	PASS	c176/c176.abun/c/fuzz.json	classes: 0 classes
-NO	PASS	c176/c176.abun/d/fuzz.json	classes: 0 classes
-NO	PASS	c176/c176.abun/e/fuzz.json	classes: 0 classes
-NO	PASS	c176/c176.abun/f/fuzz.json	classes: 0 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/feeOf_mut1-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/transfer_mut1-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/transfer_mut2-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/transfer_mut3-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/transfer_mut4-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/transfer_mut5-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/a/oracle-mutants.hr4nugzl/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/b/oracle-mutants.bqgjg31h/transfer_mut2-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/b/oracle-mutants.bqgjg31h/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT FAIL	c185/c185.sFG1/c/oracle-mutants.te7_ro6a/transfer_mut2-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/c/oracle-mutants.te7_ro6a/transfer_mut5-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/c/oracle-mutants.te7_ro6a/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/d/oracle-mutants.v0y2y6lm/feeOf_mut1-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/d/oracle-mutants.v0y2y6lm/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT FAIL	c185/c185.sFG1/e/oracle-mutants.46yybg2a/transfer_mut5-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/e/oracle-mutants.46yybg2a/unchanged-1/run/fuzz.json	classes: 36 classes
-NO	DRAFT ERROR	c185/c185.sFG1/f/oracle-mutants.cwnn_yo1/feeOf_mut1-1/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c185/c185.sFG1/f/oracle-mutants.cwnn_yo1/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT FAIL	c185/c185.sFG1/g/oracle-mutants.urx3nali/unchanged-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/h/oracle-mutants.64jgsxkc/Ledger.total_mut1-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/h/oracle-mutants.64jgsxkc/Ledger.total_mut1-2/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/h/oracle-mutants.64jgsxkc/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/h/oracle-mutants.64jgsxkc/unchanged-2/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/i2/oracle-mutants.owgbf3vk/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT FAIL	c185/c185.sFG1/k/oracle-mutants.dn1g25w_/transfer_mut2-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/k/oracle-mutants.dn1g25w_/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/l/oracle-mutants.qy8zwfh0/found-again/run/fuzz.json	classes: 34 classes
-OK	DRAFT FAIL	c185/c185.sFG1/l/oracle-mutants.qy8zwfh0/transfer_mut1-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/l/oracle-mutants.qy8zwfh0/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/m/oracle-mutants.f0d7qrtx/unchanged-1/run/fuzz.json	classes: 36 classes
-NO	DRAFT ERROR	c185/c185.sFG1/n/oracle-mutants.s35kigj_/transfer_mut5-1/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c185/c185.sFG1/n/oracle-mutants.s35kigj_/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT FAIL	c185/c185.sFG1/p/oracle-mutants.vf7a8xfv/found-again/run/fuzz.json	classes: 5 classes
-OK	DRAFT FAIL	c185/c185.sFG1/p/oracle-mutants.vf7a8xfv/transfer_mut1-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/p/oracle-mutants.vf7a8xfv/unchanged-1/run/fuzz.json	classes: 36 classes
-OK	DRAFT PASS	c185/c185.sFG1/r/oracle-mutants.2fm5rpu0/found-again/run/fuzz.json	classes: 34 classes
-OK	DRAFT FAIL	c185/c185.sFG1/r/oracle-mutants.2fm5rpu0/transfer_mut1-1/run/fuzz.json	classes: 5 classes
-OK	DRAFT PASS	c185/c185.sFG1/r/oracle-mutants.2fm5rpu0/unchanged-1/run/fuzz.json	classes: 34 classes
-NO	DRAFT FAIL	c186/c186.RTnt/a-zero/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/a/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/b/fuzz.json	classes: skipped
-NO	DRAFT ERROR	c186/c186.RTnt/c/fuzz.json	classes: no record
-NO	DRAFT ERROR	c186/c186.RTnt/d/fuzz.json	classes: no record
-NO	DRAFT ERROR	c186/c186.RTnt/f/fuzz.json	classes: no record
-NO	DRAFT PASS	c186/c186.RTnt/g/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/h/fuzz.json	classes: skipped
-NO	DRAFT ERROR	c186/c186.RTnt/i/fuzz.json	classes: no record
-NO	DRAFT ERROR	c186/c186.RTnt/k/fuzz.json	classes: no record
-NO	DRAFT PASS	c186/c186.RTnt/l/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/m/fuzz.json	classes: skipped
-NO	DRAFT ERROR	c186/c186.RTnt/n/fuzz.json	classes: no record
-NO	DRAFT PASS	c186/c186.RTnt/o/fuzz.json	classes: skipped
-NO	DRAFT ERROR	c186/c186.RTnt/p/fuzz.json	classes: no record
-NO	DRAFT PASS	c186/c186.RTnt/q/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/r/fuzz.json	classes: skipped
-NO	DRAFT PASS	c186/c186.RTnt/s/fuzz.json	classes: skipped
-NO	DRAFT ERROR	c186/c186.RTnt/t/fuzz.json	classes: no record
+NO	PASS	c132/c132.zQYT/a/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/b/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/f1/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/f2/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/f3/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/f4/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/g1/couple/fuzz.json	classes: 0 classes
+NO	PASS	c132/c132.zQYT/g2/couple/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/a/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/b/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/c/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/d/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/e/fuzz.json	classes: 0 classes
+NO	PASS	c146/c146.1zDW/f/fuzz.json	classes: 0 classes
+NO	ERROR	c154/c154.Fm0u/fz/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-go-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-go-part/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-js-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-js-part/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-jvm-full/fuzz.json	classes: no record
+NO	PASS	c165/c165.qEqE/couple-jvm-part/fuzz.json	classes: no record
+OK	PASS	c172/c172.1GsB/g-local/run/fuzz.json	classes: 36 classes
+OK	PASS	c172/c172.1GsB/g-remote/run/fuzz.json	classes: 36 classes
+NO	ERROR	c172/c172.1GsB/i-remote/run/fuzz.json	classes: no record
+NO	ERROR	c172/c172.1GsB/j-colon/run/fuzz.json	classes: no record
+OK	PASS	c172/c172.1GsB/j-cpp/run/fuzz.json	classes: 36 classes
+OK	PASS	c172/c172.1GsB/j-evm/run/fuzz.json	classes: 5 classes
+NO	ERROR	c172/c172.1GsB/j-holds/run/fuzz.json	classes: no record
+NO	ERROR	c172/c172.1GsB/j-home/run/fuzz.json	classes: no record
+NO	ERROR	c172/c172.1GsB/j-none/run/fuzz.json	classes: no record
+NO	ERROR	c172/c172.1GsB/j-slash/run/fuzz.json	classes: no record
+NO	PASS	c173/c173.U6Nm/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-a/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-b/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-c/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-d/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-e/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-f/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-g/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-h/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-i/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-j/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-k/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-l/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-m/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-n/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-o/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-p/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-q/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-r/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-t/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-u/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-v/couple-1/fuzz.json	classes: 0 classes
+NO	PASS	c173/c173.U6Nm/root/tasks/c173-w/couple-1/fuzz.json	classes: 0 classes
+OK	PASS	c174/c174.TDWx/couple-i/fuzz.json	classes: 36 classes
+OK	PASS	c174/c174.TDWx/couple-k/fuzz.json	classes: 36 classes
+OK	PASS	c174/c174.TDWx/couple-r/fuzz.json	classes: 36 classes
+NO	BLOCKED	c174/c174.TDWx/run-j/run/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/run-j2/run/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/run-j3/run/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/run-l/run/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/run-l2/run/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/run-l3/run/fuzz.json	classes: no record
+OK	PASS	c174/c174.TDWx/run-n/run/fuzz.json	classes: 34 classes
+OK	PASS	c174/c174.TDWx/task-a/couple-1/fuzz.json	classes: 36 classes
+NO	BLOCKED	c174/c174.TDWx/task-b/couple-1/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/task-c/couple-1/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/task-d/couple-1/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/task-e/couple-1/fuzz.json	classes: no record
+NO	BLOCKED	c174/c174.TDWx/task-f/couple-1/fuzz.json	classes: no record
+OK	PASS	c174/c174.TDWx/task-g/couple-1/fuzz.json	classes: 36 classes
+OK	PASS	c174/c174.TDWx/task-h/couple-1/fuzz.json	classes: 36 classes
+OK	PASS	c174/c174.TDWx/task-o/couple-1/fuzz.json	classes: 36 classes
+OK	PASS	c174/c174.TDWx/task-p/couple-1/fuzz.json	classes: 36 classes
+NO	PASS	c176/c176.VqK7/a/fuzz.json	classes: 0 classes
+NO	PASS	c176/c176.VqK7/b/fuzz.json	classes: 0 classes
+NO	PASS	c176/c176.VqK7/c/fuzz.json	classes: 0 classes
+NO	PASS	c176/c176.VqK7/d/fuzz.json	classes: 0 classes
+NO	PASS	c176/c176.VqK7/e/fuzz.json	classes: 0 classes
+NO	PASS	c176/c176.VqK7/f/fuzz.json	classes: 0 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/feeOf_mut1-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/transfer_mut1-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/transfer_mut2-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/transfer_mut3-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/transfer_mut4-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/transfer_mut5-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/a/oracle-mutants.u5aoaxme/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/b/oracle-mutants.pmnkqarj/transfer_mut2-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/b/oracle-mutants.pmnkqarj/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT FAIL	c185/c185.bnWc/c/oracle-mutants.n1e04ed9/transfer_mut2-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/c/oracle-mutants.n1e04ed9/transfer_mut5-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/c/oracle-mutants.n1e04ed9/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/d/oracle-mutants.ikh5o02t/feeOf_mut1-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/d/oracle-mutants.ikh5o02t/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT FAIL	c185/c185.bnWc/e/oracle-mutants.zinxwyfh/transfer_mut5-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/e/oracle-mutants.zinxwyfh/unchanged-1/run/fuzz.json	classes: 36 classes
+NO	DRAFT ERROR	c185/c185.bnWc/f/oracle-mutants.geuxo390/feeOf_mut1-1/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c185/c185.bnWc/f/oracle-mutants.geuxo390/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT FAIL	c185/c185.bnWc/g/oracle-mutants.b2ytpqyi/unchanged-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/h/oracle-mutants.0gdyk93e/Ledger.total_mut1-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/h/oracle-mutants.0gdyk93e/Ledger.total_mut1-2/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/h/oracle-mutants.0gdyk93e/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/h/oracle-mutants.0gdyk93e/unchanged-2/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/i2/oracle-mutants.rp3_bef2/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT FAIL	c185/c185.bnWc/k/oracle-mutants.bs_fqhpj/transfer_mut2-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/k/oracle-mutants.bs_fqhpj/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/l/oracle-mutants.dp3kdnkv/found-again/run/fuzz.json	classes: 34 classes
+OK	DRAFT FAIL	c185/c185.bnWc/l/oracle-mutants.dp3kdnkv/transfer_mut1-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/l/oracle-mutants.dp3kdnkv/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/m/oracle-mutants._hd5bq_r/unchanged-1/run/fuzz.json	classes: 36 classes
+NO	DRAFT ERROR	c185/c185.bnWc/n/oracle-mutants.zp8i5chh/transfer_mut5-1/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c185/c185.bnWc/n/oracle-mutants.zp8i5chh/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT FAIL	c185/c185.bnWc/p/oracle-mutants.379on7tr/found-again/run/fuzz.json	classes: 5 classes
+OK	DRAFT FAIL	c185/c185.bnWc/p/oracle-mutants.379on7tr/transfer_mut1-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/p/oracle-mutants.379on7tr/unchanged-1/run/fuzz.json	classes: 36 classes
+OK	DRAFT PASS	c185/c185.bnWc/r/oracle-mutants.q74q00_f/found-again/run/fuzz.json	classes: 34 classes
+OK	DRAFT FAIL	c185/c185.bnWc/r/oracle-mutants.q74q00_f/transfer_mut1-1/run/fuzz.json	classes: 5 classes
+OK	DRAFT PASS	c185/c185.bnWc/r/oracle-mutants.q74q00_f/unchanged-1/run/fuzz.json	classes: 34 classes
+OK	DRAFT PASS	c185/c185.bnWc/t/oracle-mutants.u4t668o9/found-again/run/fuzz.json	classes: 36 classes
+NO	DRAFT ERROR	c185/c185.bnWc/t/oracle-mutants.u4t668o9/transfer_mut5-1/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c185/c185.bnWc/t/oracle-mutants.u4t668o9/unchanged-1/run/fuzz.json	classes: 36 classes
+NO	DRAFT FAIL	c186/c186.0tvW/a-zero/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/a/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/b/fuzz.json	classes: skipped
+NO	DRAFT ERROR	c186/c186.0tvW/c/fuzz.json	classes: no record
+NO	DRAFT ERROR	c186/c186.0tvW/d/fuzz.json	classes: no record
+NO	DRAFT ERROR	c186/c186.0tvW/f/fuzz.json	classes: no record
+NO	DRAFT PASS	c186/c186.0tvW/g/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/h/fuzz.json	classes: skipped
+NO	DRAFT ERROR	c186/c186.0tvW/i/fuzz.json	classes: no record
+NO	DRAFT ERROR	c186/c186.0tvW/k/fuzz.json	classes: no record
+NO	DRAFT PASS	c186/c186.0tvW/l/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/m/fuzz.json	classes: skipped
+NO	DRAFT ERROR	c186/c186.0tvW/n/fuzz.json	classes: no record
+NO	DRAFT PASS	c186/c186.0tvW/o/fuzz.json	classes: skipped
+NO	DRAFT ERROR	c186/c186.0tvW/p/fuzz.json	classes: no record
+NO	DRAFT PASS	c186/c186.0tvW/q/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/r/fuzz.json	classes: skipped
+NO	DRAFT PASS	c186/c186.0tvW/s/fuzz.json	classes: skipped
+NO	DRAFT ERROR	c186/c186.0tvW/t/fuzz.json	classes: no record
 NO	ERROR	c20b/stray2/c94e_cfile/run/fuzz.json	classes: no record
 OK	PASS	classify/c68_gap_rust/run/fuzz.json	classes: 18 classes
 OK	PASS	classify/c69_gap_py/run/fuzz.json	classes: 22 classes
@@ -270,6 +273,8 @@ NO	ERROR	js/c107b_p_vm_helper/run/fuzz.json	classes: no record
 OK	PASS	js/c107b_q_class/run/fuzz.json	classes: 22 classes
 OK	PASS	js/c107b_r_emitter/run/fuzz.json	classes: 22 classes
 OK	PASS	js/c107b_s_promisify/run/fuzz.json	classes: 22 classes
+OK	PASS	js/c107b_t_name/run/fuzz.json	classes: 22 classes
+NO	ERROR	js/c107b_u_path/run/fuzz.json	classes: no record
 OK	PASS	js/c152a_env/run/fuzz.json	classes: 22 classes
 NO	ERROR	js/c152b_ancestor/run/fuzz.json	classes: no record
 NO	ERROR	js/c152c_ancestor/run/fuzz.json	classes: no record
@@ -302,97 +307,13 @@ OK	PASS	jvm/c96_jvm_clean/run/fuzz.json	classes: 18 classes
 OK	PASS	jvm/c97_jvm_kotlin/run/fuzz.json	classes: 18 classes
 NO	FAIL	jvm/c98_jvm_drift/run/fuzz.json	classes: 0 classes
 NO	FAIL	jvm/c99_jvm_wrap/run/fuzz.json	classes: 0 classes
-OK	DRAFT FAIL	c110b_no_discard/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c110c_no_ignore/run/fuzz.json	classes: 20 classes
-NO	DRAFT PASS	c111-highload-v3-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-NO	DRAFT PASS	c111-wallet-v1r3-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-NO	DRAFT PASS	c111-wallet-v2r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-NO	DRAFT PASS	c111-wallet-v3r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-NO	DRAFT PASS	c111-wallet-v4r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-NO	DRAFT PASS	c111-wallet-v5r1-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
-OK	DRAFT PASS	c76_ton_tvm_clean/run/fuzz.json	classes: 44 classes
-OK	DRAFT FAIL	c77a_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77b_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77c_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77d_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77e_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77f_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77g_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77h_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77i_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77j_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77k_drift/run/fuzz.json	classes: 20 classes
-OK	DRAFT FAIL	c77l_drift/run/fuzz.json	classes: 20 classes
-NO	DRAFT BLOCKED	c77m_example_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78a_code_pin/run/fuzz.json	classes: no record
-NO	DRAFT ERROR	c78b_profile/run/fuzz.json	classes: no record
-NO	DRAFT ERROR	c78c_emulator_pin/run/fuzz.json	classes: no record
-NO	DRAFT ERROR	c78d_tree_pin/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c78e_ld_preload/run/fuzz.json	classes: 44 classes
-NO	DRAFT ERROR	c78e_red/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c78f_pins_good/run/fuzz.json	classes: 44 classes
-NO	DRAFT BLOCKED	c78g_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78h_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78i_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78j_pins/run/fuzz.json	classes: no record
-NO	BLOCKED	c78k.qHUp/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c78l_red/run/fuzz.json	classes: 44 classes
-NO	DRAFT BLOCKED	c78m_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78n_pins/run/fuzz.json	classes: no record
-NO	DRAFT BLOCKED	c78o_pins/run/fuzz.json	classes: no record
-NO	DRAFT ERROR	c79a_no_send/run/fuzz.json	classes: no record
-NO	DRAFT ERROR	c79b_raise/run/fuzz.json	classes: no record
-NO	DRAFT FAIL	c81_vendored/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c83_ton_tvm_wallet_v2r2_clean/run/fuzz.json	classes: 37 classes
-NO	DRAFT BLOCKED	c83_ton_tvm_wallet_v2r2_example_pins/run/fuzz.json	classes: no record
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2a_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2b_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2c_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2d_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2e_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2f_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2g_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2h_drift/run/fuzz.json	classes: 21 classes
-OK	DRAFT PASS	c84_ton_tvm_wallet_v1r3_clean/run/fuzz.json	classes: 34 classes
-NO	DRAFT BLOCKED	c84_ton_tvm_wallet_v1r3_example_pins/run/fuzz.json	classes: no record
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3a_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3b_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3c_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3d_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3e_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3f_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT PASS	c85_ton_tvm_highload_v3_clean/run/fuzz.json	classes: 30 classes
-NO	DRAFT BLOCKED	c85_ton_tvm_highload_v3_example_pins/run/fuzz.json	classes: no record
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3a_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3b_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3c_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3d_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3e_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT FAIL	c85_ton_tvm_highload_v3f_drift/run/fuzz.json	classes: 8 classes
-OK	DRAFT PASS	c86_ton_tvm_wallet_v4r2_clean/run/fuzz.json	classes: 44 classes
-NO	DRAFT BLOCKED	c86_ton_tvm_wallet_v4r2_example_pins/run/fuzz.json	classes: no record
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2a_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2b_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2c_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2d_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2e_drift/run/fuzz.json	classes: 19 classes
-OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2f_drift/run/fuzz.json	classes: 19 classes
-NO	DRAFT ERROR	c86d/run/fuzz.json	classes: no record
-OK	DRAFT PASS	c87_ton_tvm_wallet_v5r1_clean/run/fuzz.json	classes: 66 classes
-NO	DRAFT BLOCKED	c87_ton_tvm_wallet_v5r1_example_pins/run/fuzz.json	classes: no record
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1a_drift/run/fuzz.json	classes: 12 classes
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1b_drift/run/fuzz.json	classes: 12 classes
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1c_drift/run/fuzz.json	classes: 12 classes
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1d_drift/run/fuzz.json	classes: 12 classes
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1e_drift/run/fuzz.json	classes: 12 classes
-OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1f_drift/run/fuzz.json	classes: 12 classes
-NO	PASS	fuzz/c108/crafted-c/fuzz.json	classes: error retention: the generation stopped after 1193 of 200000 executions (time guard): not reproducible
+NO	PASS	fuzz/c108/crafted-c/fuzz.json	classes: error retention: the generation stopped after 1134 of 200000 executions (time guard): not reproducible
 OK	PASS	fuzz/c108/crafted-d/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108/crafted-f/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108/crafted-h/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108/crafted-i/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/c108/hooked/fuzz.json	classes: 36 classes
-NO	PASS	fuzz/c108_nolab/run/fuzz.json	classes: error no classify build: it failed: FV_ROOT/runs/v047-watch-c-f1a0da6/controls/fuzz/c108_no
+NO	PASS	fuzz/c108_nolab/run/fuzz.json	classes: error no classify build: it failed: FV_ROOT/runs/v048-watch-c-a380556/controls/fuzz/c108_no
 OK	PASS	fuzz/c108_small/run/fuzz.json	classes: 36 classes
 OK	FAIL	fuzz/c10_leak_class/run/fuzz.json	classes: 5 classes
 NO	FAIL	fuzz/c112 out/a run/fuzz.json	classes: error retention: the generation exited 77: ==2== ERROR: libFuzzer: deadly signal
@@ -433,110 +354,198 @@ OK	PASS	fuzz/c142_seed_replay/run/fuzz.json	classes: 36 classes
 NO	ERROR	fuzz/c14_zero_limits/malloc_limit_mb/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c14_zero_limits/rss_limit_mb/run/fuzz.json	classes: no record
 NO	ERROR	fuzz/c14_zero_limits/timeout/run/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/a/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/aa/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/ab/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/ac/fuzz.json	classes: no record
-NO	PASS	fuzz/c175/c175.j4Ke/ad-go/fuzz.json	classes: error no classify build: it failed: gmake[3]: *** [CMakeFiles/c175ad.dir/build.make:70: CMakeFiles/c175ad]
-NO	PASS	fuzz/c175/c175.j4Ke/ad/fuzz.json	classes: error no classify build: it failed: gmake[3]: *** [CMakeFiles/c175ad.dir/build.make:70: CMakeFiles/c175ad]
-NO	ERROR	fuzz/c175/c175.j4Ke/ae/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/af/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/ag/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/ah/fuzz.json	classes: 34 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/ai/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/b/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/c/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/d/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/e/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/f/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/g/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/c175/c175.j4Ke/h/fuzz.json	classes: 18 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/k/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/l/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/m/fuzz.json	classes: 35 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/n/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/o/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/p/fuzz.json	classes: 36 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/q/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/r/fuzz.json	classes: 34 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/s/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/u/fuzz.json	classes: no record
-OK	PASS	fuzz/c175/c175.j4Ke/v/fuzz.json	classes: 18 classes
-NO	ERROR	fuzz/c175/c175.j4Ke/w/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/x/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/y/fuzz.json	classes: no record
-NO	ERROR	fuzz/c175/c175.j4Ke/z/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/a/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/b/fuzz.json	classes: no record
-OK	PASS	fuzz/c177/c177.JCHh/c/fuzz.json	classes: 36 classes
-NO	ERROR	fuzz/c177/c177.JCHh/d/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/f/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/g/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/h/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/i/fuzz.json	classes: no record
-OK	PASS	fuzz/c177/c177.JCHh/j/fuzz.json	classes: 18 classes
-NO	ERROR	fuzz/c177/c177.JCHh/k/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/l/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/m/fuzz.json	classes: no record
-OK	PASS	fuzz/c177/c177.JCHh/n/fuzz.json	classes: 34 classes
-OK	PASS	fuzz/c177/c177.JCHh/o/fuzz.json	classes: 34 classes
-NO	ERROR	fuzz/c177/c177.JCHh/p/fuzz.json	classes: no record
-OK	PASS	fuzz/c177/c177.JCHh/q/fuzz.json	classes: 34 classes
-OK	FAIL	fuzz/c177/c177.JCHh/r/fuzz.json	classes: 3 classes
-OK	FAIL	fuzz/c177/c177.JCHh/s/fuzz.json	classes: 3 classes
-OK	FAIL	fuzz/c177/c177.JCHh/t/fuzz.json	classes: 3 classes
-OK	PASS	fuzz/c177/c177.JCHh/u/fuzz.json	classes: 18 classes
-OK	PASS	fuzz/c177/c177.JCHh/uc/fuzz.json	classes: 18 classes
-NO	ERROR	fuzz/c177/c177.JCHh/v/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/w/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/x/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/y/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/z/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/za/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/ze/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/zf-cargo/fuzz.json	classes: no record
-NO	ERROR	fuzz/c177/c177.JCHh/zf-rustc/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/a/fuzz.json	classes: no record
-OK	PASS	fuzz/c180/c180.by6s/aa (1) é/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/c180/c180.by6s/ab (1) é/fuzz.json	classes: 18 classes
-OK	PASS	fuzz/c180/c180.by6s/ag/fuzz.json	classes: 36 classes
-NO	ERROR	fuzz/c180/c180.by6s/ah/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/b/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/c/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/d/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/e/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/f/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/g/fuzz.json	classes: no record
-OK	PASS	fuzz/c180/c180.by6s/h/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/c180/c180.by6s/i/fuzz.json	classes: 34 classes
-OK	PASS	fuzz/c180/c180.by6s/l/fuzz.json	classes: 18 classes
-OK	PASS	fuzz/c180/c180.by6s/m/fuzz.json	classes: 18 classes
-NO	ERROR	fuzz/c180/c180.by6s/o/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/q/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/r/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/s/fuzz.json	classes: no record
-OK	PASS	fuzz/c180/c180.by6s/u/fuzz.json	classes: 36 classes
-OK	PASS	fuzz/c180/c180.by6s/v/fuzz.json	classes: 22 classes
-NO	ERROR	fuzz/c180/c180.by6s/w/fuzz.json	classes: no record
-NO	ERROR	fuzz/c180/c180.by6s/y/fuzz.json	classes: no record
-OK	PASS	fuzz/c180/c180.by6s/z/fuzz.json	classes: 34 classes
-OK	FAIL	fuzz/c183/c183.sHLt/a/fuzz.json	classes: 3 classes
-OK	FAIL	fuzz/c183/c183.sHLt/b/fuzz.json	classes: 3 classes
-NO	ERROR	fuzz/c184/c184.TML4/a/fuzz.json	classes: no record
-NO	ERROR	fuzz/c184/c184.TML4/b/fuzz.json	classes: no record
-NO	PASS	fuzz/c184/c184.TML4/c/fuzz.json	classes: skipped
-NO	ERROR	fuzz/c184/c184.TML4/d/fuzz.json	classes: no record
-NO	PASS	fuzz/c184/c184.TML4/e/fuzz.json	classes: skipped
-NO	PASS	fuzz/c184/c184.TML4/f/fuzz.json	classes: skipped
-NO	PASS	fuzz/c184/c184.TML4/g/fuzz.json	classes: skipped
-NO	PASS	fuzz/c184/c184.TML4/h/fuzz.json	classes: skipped
-NO	PASS	fuzz/c184/c184.TML4/i/fuzz.json	classes: skipped
-NO	FAIL	fuzz/c184/c184.TML4/j/fuzz.json	classes: skipped
-NO	PASS	fuzz/c184/c184.TML4/k/fuzz.json	classes: skipped
-NO	ERROR	fuzz/c184/c184.TML4/l/fuzz.json	classes: no record
-NO	ERROR	fuzz/c184/c184.TML4/m/fuzz.json	classes: no record
-NO	PASS	fuzz/c184/c184.TML4/n/fuzz.json	classes: skipped
-NO	FAIL	fuzz/c184/c184.TML4/n2/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c175/c175.0ROh/a/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/aa/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/ab/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/ac/fuzz.json	classes: no record
+NO	PASS	fuzz/c175/c175.0ROh/ad-go/fuzz.json	classes: error no classify build: it failed: gmake[3]: *** [CMakeFiles/c175ad.dir/build.make:70: CMakeFiles/c175ad]
+NO	PASS	fuzz/c175/c175.0ROh/ad/fuzz.json	classes: error no classify build: it failed: gmake[3]: *** [CMakeFiles/c175ad.dir/build.make:70: CMakeFiles/c175ad]
+NO	ERROR	fuzz/c175/c175.0ROh/ae/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/af/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/ag/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/ah/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c175/c175.0ROh/ai/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/b/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/c/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/d/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/e/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/f/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/g/fuzz.json	classes: 34 classes
+OK	PASS	fuzz/c175/c175.0ROh/h/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c175/c175.0ROh/k/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/l/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/m/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c175/c175.0ROh/n/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/o/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/p/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c175/c175.0ROh/q/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/r/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c175/c175.0ROh/s/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/u/fuzz.json	classes: no record
+OK	PASS	fuzz/c175/c175.0ROh/v/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c175/c175.0ROh/w/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/x/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/y/fuzz.json	classes: no record
+NO	ERROR	fuzz/c175/c175.0ROh/z/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/a/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/b/fuzz.json	classes: no record
+OK	PASS	fuzz/c177/c177.D0N7/c/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c177/c177.D0N7/d/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/f/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/g/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/h/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/i/fuzz.json	classes: no record
+OK	PASS	fuzz/c177/c177.D0N7/j/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c177/c177.D0N7/k/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/l/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/m/fuzz.json	classes: no record
+OK	PASS	fuzz/c177/c177.D0N7/n/fuzz.json	classes: 36 classes
+OK	PASS	fuzz/c177/c177.D0N7/o/fuzz.json	classes: 34 classes
+NO	ERROR	fuzz/c177/c177.D0N7/p/fuzz.json	classes: no record
+OK	PASS	fuzz/c177/c177.D0N7/q/fuzz.json	classes: 34 classes
+OK	FAIL	fuzz/c177/c177.D0N7/r/fuzz.json	classes: 3 classes
+OK	FAIL	fuzz/c177/c177.D0N7/s/fuzz.json	classes: 3 classes
+OK	FAIL	fuzz/c177/c177.D0N7/t/fuzz.json	classes: 3 classes
+OK	PASS	fuzz/c177/c177.D0N7/u/fuzz.json	classes: 18 classes
+OK	PASS	fuzz/c177/c177.D0N7/uc/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c177/c177.D0N7/v/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/w/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/x/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/y/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/z/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/za/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/ze/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/zf-cargo/fuzz.json	classes: no record
+NO	ERROR	fuzz/c177/c177.D0N7/zf-rustc/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/a/fuzz.json	classes: no record
+OK	PASS	fuzz/c180/c180.EGOB/aa (1) é/fuzz.json	classes: 34 classes
+OK	PASS	fuzz/c180/c180.EGOB/ab (1) é/fuzz.json	classes: 18 classes
+OK	PASS	fuzz/c180/c180.EGOB/ag/fuzz.json	classes: 36 classes
+NO	ERROR	fuzz/c180/c180.EGOB/ah/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/b/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/c/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/d/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/e/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/f/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/g/fuzz.json	classes: no record
+OK	PASS	fuzz/c180/c180.EGOB/h/fuzz.json	classes: 36 classes
+OK	PASS	fuzz/c180/c180.EGOB/i/fuzz.json	classes: 34 classes
+OK	PASS	fuzz/c180/c180.EGOB/l/fuzz.json	classes: 18 classes
+OK	PASS	fuzz/c180/c180.EGOB/m/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c180/c180.EGOB/o/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/q/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/r/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/s/fuzz.json	classes: no record
+OK	PASS	fuzz/c180/c180.EGOB/u/fuzz.json	classes: 36 classes
+OK	PASS	fuzz/c180/c180.EGOB/v/fuzz.json	classes: 22 classes
+NO	ERROR	fuzz/c180/c180.EGOB/w/fuzz.json	classes: no record
+NO	ERROR	fuzz/c180/c180.EGOB/y/fuzz.json	classes: no record
+OK	PASS	fuzz/c180/c180.EGOB/z/fuzz.json	classes: 34 classes
+OK	FAIL	fuzz/c183/c183.00we/a/fuzz.json	classes: 3 classes
+OK	FAIL	fuzz/c183/c183.00we/b/fuzz.json	classes: 3 classes
+NO	ERROR	fuzz/c184/c184.L2m8/a/fuzz.json	classes: no record
+NO	ERROR	fuzz/c184/c184.L2m8/b/fuzz.json	classes: no record
+NO	PASS	fuzz/c184/c184.L2m8/c/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c184/c184.L2m8/d/fuzz.json	classes: no record
+NO	PASS	fuzz/c184/c184.L2m8/e/fuzz.json	classes: skipped
+NO	PASS	fuzz/c184/c184.L2m8/f/fuzz.json	classes: skipped
+NO	PASS	fuzz/c184/c184.L2m8/g/fuzz.json	classes: skipped
+NO	PASS	fuzz/c184/c184.L2m8/h/fuzz.json	classes: skipped
+NO	PASS	fuzz/c184/c184.L2m8/i/fuzz.json	classes: skipped
+NO	FAIL	fuzz/c184/c184.L2m8/j/fuzz.json	classes: skipped
+NO	PASS	fuzz/c184/c184.L2m8/k/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c184/c184.L2m8/l/fuzz.json	classes: no record
+NO	ERROR	fuzz/c184/c184.L2m8/m/fuzz.json	classes: no record
+NO	PASS	fuzz/c184/c184.L2m8/n/fuzz.json	classes: skipped
+NO	FAIL	fuzz/c184/c184.L2m8/n2/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c188/c188.nfzY/run-cpp-loose/fuzz.json	classes: no record
+OK	PASS	fuzz/c188/c188.nfzY/run-ends/fuzz.json	classes: 33 classes
+NO	PASS	fuzz/c188/c188.nfzY/run-evm-shipped/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c188/c188.nfzY/run-far/fuzz.json	classes: no record
+NO	ERROR	fuzz/c188/c188.nfzY/run-late/fuzz.json	classes: no record
+OK	PASS	fuzz/c188/c188.nfzY/run-lost/fuzz.json	classes: 33 classes
+OK	PASS	fuzz/c188/c188.nfzY/run-old/fuzz.json	classes: 33 classes
+OK	FAIL	fuzz/c188/c188.nfzY/run-plain/fuzz.json	classes: 7 classes
+OK	PASS	fuzz/c188/c188.nfzY/run-pointer/fuzz.json	classes: 33 classes
+NO	ERROR	fuzz/c188/c188.nfzY/run-py-loose/fuzz.json	classes: no record
+OK	PASS	fuzz/c188/c188.nfzY/run-red-cpp/fuzz.json	classes: 33 classes
+NO	PASS	fuzz/c188/c188.nfzY/run-red-path/fuzz.json	classes: skipped
+OK	PASS	fuzz/c188/c188.nfzY/run-red-py/fuzz.json	classes: 22 classes
+OK	PASS	fuzz/c188/c188.nfzY/run-red-rust/fuzz.json	classes: 18 classes
+NO	ERROR	fuzz/c188/c188.nfzY/run-rust-loose/fuzz.json	classes: no record
+NO	ERROR	fuzz/c188/c188.nfzY/run-rust-other/fuzz.json	classes: no record
+NO	PASS	fuzz/c188/c188.nfzY/run-rust-path/fuzz.json	classes: skipped
+NO	PASS	fuzz/c188/c188.nfzY/run-rust-shipped/fuzz.json	classes: skipped
+NO	PASS	fuzz/c188/c188.nfzY/run-stale/fuzz.json	classes: skipped
+NO	ERROR	fuzz/c189/c189.MZkC/run-js-beside/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c189/c189.MZkC/run-js-loose/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c189/c189.MZkC/run-js-loose2/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c189/c189.MZkC/run-js-nested/run/fuzz.json	classes: no record
+OK	PASS	fuzz/c189/c189.MZkC/run-js-red/run/fuzz.json	classes: 22 classes
+OK	PASS	fuzz/c189/c189.MZkC/run-js-right/run/fuzz.json	classes: 22 classes
+NO	ERROR	fuzz/c189/c189.MZkC/run-jvm-loose/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c189/c189.MZkC/run-jvm-loose2/run/fuzz.json	classes: no record
+NO	PASS	fuzz/c189/c189.MZkC/run-jvm-red/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: == Java Exception: ja
+NO	PASS	fuzz/c189/c189.MZkC/run-jvm-right/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: == Java Exception: ja
+NO	ERROR	fuzz/c189/c189.MZkC/run-python-beside/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c189/c189.MZkC/run-python-nested/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-a/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-b/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-c/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-d/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-e/run/fuzz.json	classes: no record
+OK	FAIL	fuzz/c190/c190.R22V/run-f/run/fuzz.json	classes: 7 classes
+OK	FAIL	fuzz/c190/c190.R22V/run-g/run/fuzz.json	classes: 7 classes
+NO	ERROR	fuzz/c190/c190.R22V/run-h/run/fuzz.json	classes: no record
+NO	ERROR	fuzz/c190/c190.R22V/run-j/run/fuzz.json	classes: no record
+OK	FAIL	fuzz/c190/c190.R22V/run-k/run/fuzz.json	classes: 3 classes
+OK	PASS	fuzz/c190/c190.R22V/run-l/run/fuzz.json	classes: 18 classes
+OK	PASS	fuzz/c190/c190.R22V/run-n/run/fuzz.json	classes: 33 classes
+OK	FAIL	fuzz/c190/c190.R22V/run-red-a/run/fuzz.json	classes: 7 classes
+NO	ERROR	fuzz/c190/c190.R22V/run-red-f/run/fuzz.json	classes: no record
+OK	FAIL	fuzz/c190/c190.R22V/run-red-l/run/fuzz.json	classes: 3 classes
+NO	ERROR	fuzz/c190/c190.R22V/run-red-n/run/fuzz.json	classes: no record
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/block-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/block-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/block-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/block-throws/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/cpp-cmp/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/cpp-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/cpp-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/cpp-red/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/cpp-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/evenrs-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/evenrs-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/evenrs-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/go-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/go-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/go-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/js-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/js-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/js-red/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/jvm-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/jvm-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njs-asks/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njs-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njs-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njvm-asks/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njvm-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/njvm-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/npy-asks/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/npy-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/npy-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/plain-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/plain-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/plain-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/python-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/python-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/rust-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/rust-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/rust-red/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/rust-seen/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/vecrs-cut/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/vecrs-look/run/fuzz.json	classes: skipped
+NO	DRAFT PASS	fuzz/c191/c191.Xn4s/vecrs-seen/run/fuzz.json	classes: skipped
 OK	PASS	fuzz/c1_fuzz/run/fuzz.json	classes: 36 classes
 OK	DRAFT PASS	fuzz/c30/draft/fuzz.json	classes: 36 classes
 NO	BLOCKED	fuzz/c30/signed-path/fuzz.json	classes: no record
@@ -573,7 +582,7 @@ OK	FAIL	fuzz/c6_cpp_drift/run/fuzz.json	classes: 5 classes
 OK	FAIL	fuzz/c7_lsan_leak/run/fuzz.json	classes: 5 classes
 NO	FAIL	fuzz/c89_retain_artifact/run/fuzz.json	classes: error retention: the generation exited 77: ==2== ERROR: libFuzzer: deadly signal
 NO	FAIL	fuzz/c8_vendored_tamper/run/fuzz.json	classes: no record
-NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1193 of 200000 executions (time guard): not reproducible
+NO	PASS	fuzz/c90a_retain_guard/run/fuzz.json	classes: error retention: the generation stopped after 1134 of 200000 executions (time guard): not reproducible
 NO	PASS	fuzz/c90b_no_classify/run/fuzz.json	classes: skipped
 OK	PASS	fuzz/c9_edge_not_exercised/run/fuzz.json	classes: 36 classes
 OK	PASS	fuzz/multihost/c141/b/fuzz.json	classes: 36 classes
@@ -650,3 +659,87 @@ NO	ERROR	lang/c64/a/run/fuzz.json	classes: no record
 NO	ERROR	lang/c64/b/run/fuzz.json	classes: no record
 OK	PASS	lang/c64/couple-c/fuzz.json	classes: 22 classes
 OK	PASS	lang/c64/couple-d/fuzz.json	classes: 22 classes
+OK	DRAFT FAIL	c110b_no_discard/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c110c_no_ignore/run/fuzz.json	classes: 20 classes
+NO	DRAFT PASS	c111-highload-v3-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+NO	DRAFT PASS	c111-wallet-v1r3-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+NO	DRAFT PASS	c111-wallet-v2r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+NO	DRAFT PASS	c111-wallet-v3r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+NO	DRAFT PASS	c111-wallet-v4r2-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+NO	DRAFT PASS	c111-wallet-v5r1-ton-tvm/run/fuzz.json	classes: error the classification replay exited 77, so only part of the corpus is classified: ValueError: c111; ret
+OK	DRAFT PASS	c76_ton_tvm_clean/run/fuzz.json	classes: 44 classes
+OK	DRAFT FAIL	c77a_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77b_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77c_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77d_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77e_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77f_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77g_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77h_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77i_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77j_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77k_drift/run/fuzz.json	classes: 20 classes
+OK	DRAFT FAIL	c77l_drift/run/fuzz.json	classes: 20 classes
+NO	DRAFT BLOCKED	c77m_example_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78a_code_pin/run/fuzz.json	classes: no record
+NO	DRAFT ERROR	c78b_profile/run/fuzz.json	classes: no record
+NO	DRAFT ERROR	c78c_emulator_pin/run/fuzz.json	classes: no record
+NO	DRAFT ERROR	c78d_tree_pin/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c78e_ld_preload/run/fuzz.json	classes: 44 classes
+NO	DRAFT ERROR	c78e_red/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c78f_pins_good/run/fuzz.json	classes: 44 classes
+NO	DRAFT BLOCKED	c78g_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78h_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78i_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78j_pins/run/fuzz.json	classes: no record
+NO	BLOCKED	c78k.nPX2/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c78l_red/run/fuzz.json	classes: 44 classes
+NO	DRAFT BLOCKED	c78m_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78n_pins/run/fuzz.json	classes: no record
+NO	DRAFT BLOCKED	c78o_pins/run/fuzz.json	classes: no record
+NO	DRAFT ERROR	c79a_no_send/run/fuzz.json	classes: no record
+NO	DRAFT ERROR	c79b_raise/run/fuzz.json	classes: no record
+NO	DRAFT FAIL	c81_vendored/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c83_ton_tvm_wallet_v2r2_clean/run/fuzz.json	classes: 37 classes
+NO	DRAFT BLOCKED	c83_ton_tvm_wallet_v2r2_example_pins/run/fuzz.json	classes: no record
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2a_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2b_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2c_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2d_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2e_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2f_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2g_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT FAIL	c83_ton_tvm_wallet_v2r2h_drift/run/fuzz.json	classes: 21 classes
+OK	DRAFT PASS	c84_ton_tvm_wallet_v1r3_clean/run/fuzz.json	classes: 34 classes
+NO	DRAFT BLOCKED	c84_ton_tvm_wallet_v1r3_example_pins/run/fuzz.json	classes: no record
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3a_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3b_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3c_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3d_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3e_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c84_ton_tvm_wallet_v1r3f_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT PASS	c85_ton_tvm_highload_v3_clean/run/fuzz.json	classes: 30 classes
+NO	DRAFT BLOCKED	c85_ton_tvm_highload_v3_example_pins/run/fuzz.json	classes: no record
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3a_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3b_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3c_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3d_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3e_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT FAIL	c85_ton_tvm_highload_v3f_drift/run/fuzz.json	classes: 8 classes
+OK	DRAFT PASS	c86_ton_tvm_wallet_v4r2_clean/run/fuzz.json	classes: 44 classes
+NO	DRAFT BLOCKED	c86_ton_tvm_wallet_v4r2_example_pins/run/fuzz.json	classes: no record
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2a_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2b_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2c_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2d_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2e_drift/run/fuzz.json	classes: 19 classes
+OK	DRAFT FAIL	c86_ton_tvm_wallet_v4r2f_drift/run/fuzz.json	classes: 19 classes
+NO	DRAFT ERROR	c86d/run/fuzz.json	classes: no record
+OK	DRAFT PASS	c87_ton_tvm_wallet_v5r1_clean/run/fuzz.json	classes: 66 classes
+NO	DRAFT BLOCKED	c87_ton_tvm_wallet_v5r1_example_pins/run/fuzz.json	classes: no record
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1a_drift/run/fuzz.json	classes: 12 classes
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1b_drift/run/fuzz.json	classes: 12 classes
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1c_drift/run/fuzz.json	classes: 12 classes
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1d_drift/run/fuzz.json	classes: 12 classes
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1e_drift/run/fuzz.json	classes: 12 classes
+OK	DRAFT FAIL	c87_ton_tvm_wallet_v5r1f_drift/run/fuzz.json	classes: 12 classes

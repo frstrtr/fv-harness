@@ -1,0 +1,103 @@
+# v0.4.8: the red steps of the controls that are new or changed. On the gate host, 2026-12-29 and 30.
+# Most of them are a part of the control itself: it makes a copy of the harness, breaks one mechanism in it, and wants the wrong
+# answer from that copy. They ran in the suite, and a red step that does not bite makes the control WRONG. The others ran apart from
+# the suite and say so. "right" is what the control wants, "copy" what the copy did.
+
+## c188_exact_values (new), in the suite
+  C++, Python, Rust: the driver does not look behind an equal of `same`, as up to v0.4.7 (c), three steps:
+      right: ERROR, "`same` must be bit-exact"      copy: PASS [no mismatch] after 20,000 inputs, over a drift of one unit
+  C++: the limits of an input are set back only when the first states differ in their bytes (a):
+      right: the note that the texts were compared, for both inputs
+      copy: the note of a large state; the second input is no longer looked at
+  Rust: the runner does not ask the fuzz binary whether its driver looks (f):
+      right: PASS that says that every value rests on `same` alone, with the commit of the vendored driver      copy: PASS without a word
+
+## c188_exact_values, apart from the suite
+# The control of d195601 with one condition of fuzz/python/fv_diff.py taken out, as it was before 06ea367:
+  a long flat list ends the look without a note (b):
+      right: a note                                 copy: no note, for 3 of the 107 cases ("note ok", at 65,536, 100,001 and 3,300,001 values)
+
+## c189_exact_values_vm (new), in the suite
+  JVM, JavaScript: the driver does not look behind an equal (a), two steps:
+      right: ERROR                                  copy: PASS [no mismatch] after 20,000 inputs, over a drift of one unit
+
+## c189_exact_values_vm, apart from the suite
+# The control of d195601 with two places of fuzz/jvm/fv/FvDiff.java as they were before 06ea367:
+  the identity hashes of objects in a list count as values (c):
+      right: a note                                 copy: both hashes named as values that differ, in 5 of 45 cases
+
+## c190_stopped_look (new), in the suite
+  C++: the driver does not say that it is asking for a text (a):
+      right: ERROR that names the oracle's state    copy: FAIL, a finding of AddressSanitizer
+  C++: the driver does not take that back when the look is over (f):
+      right: FAIL, the implementation reads freed memory      copy: ERROR
+  the replay gives an input no more time than the search does (n):
+      right: PASS, an input that takes 2 s of its 3 s and 3.8 s more in the look      copy: ERROR
+  Rust: the replay looks for leaks, and show_state never frees a text (l):
+      right: PASS                                   copy: FAIL
+
+## c188_exact_values, the replay, in the suite
+  Rust: an input goes through the steps twice in the replay, with an implementation that counts its calls (b):
+      right: passes                                 copy: MISMATCH at step 0
+
+## c191_unseen_look (new), in the suite
+  "right" is what the fuzzer sees of the same inputs without the look; in JavaScript and Java the same search. cov, and the places that the inputs
+  after the first add with how often they are hit. The figures are those of the run on the commit's tree on 2026-12-30 at 13:59.
+  C++, the texts are asked for in the search too (a):            right: 56, 35/276      copy: 105, 41/550
+  C++, bytes that differ, equal bytes, a std::vector, and Go: check_equal without the attribute that hides it (a), (g), (l), (f):
+      right: 56, 35/276; 56, 38/280; 78, 35/351; 56, 35/277      copy: 59, 37/296; 61, 39/310; 80, 35/363; 61, 36/307
+      and the reading of the binary finds the fuzzer's counters in it
+  C++, a std::vector, a look that may throw (l):                 right: 78, 35/351      copy: 79, 35/357
+  C++, the bytes compared with memcmp, and `keep` visible (a):   not to be seen in the replay; the reading of the binary finds the call and the counters
+  Rust, the texts are asked for in the search too (b):           right: 83, 46/252      copy: 170, 64/482
+  Rust, one branch for the look in the step loop (b), (h), (m):  right: 83, 46/252; 83, 45/240; 96, 46/295      copy: 84, 47/259; 84, 45/246; 97, 47/302
+      ("right" here is the driver as it is: without the look the figures are 85, 45/251; 85, 45/240; 92, 45/270, which the control accounts for)
+  Python, a state of objects, the list asked for in the search too (j):      right: 16, 7/101      copy: 16, 7/94
+  JavaScript, the file with the look is not left out (c):        right: 57 and 337 at the search's end      copy: 104 and 651
+  JavaScript and Java, a state of objects, the list or the text asked for in the search too (i), (k):
+      right: 64 and 379; 26 and 151                              copy: 64 and 376; 34 and 201
+
+## c191_unseen_look, apart from the suite
+# Read with the control's own function, in object files built by hand, 2026-12-30:
+  `keep`, which writes an input, without the attribute that hides it:        right: no counter        copy: 35 places
+  `same_block`, which compares a std::vector, the same:                      right: no counter        copy: 7 counters
+
+## c172_fuzz_jail (e13), in the suite
+  a `grep` that takes its input from the fuzz binary, outside the jail:
+      right: a finding                              copy: found
+
+## c187_passed_over (new), in the suite
+  the stage does not print its line (c):
+      right: the line, and the places in spec_mutation.json   copy: no line, an empty list
+  no hint for a model in which the generator changes nothing (d):
+      right: the line SPEC-MUT-HINT                 copy: none
+  the count reads comments and strings (b):
+      right: each place once                        copy: other numbers
+
+## c181_freeze_table (as) and (at), apart from the suite
+# One line of scripts/freeze_table.py of d195601 broken at a time. Both ran on 2026-12-29 at 01:14 too, just before that change was committed, with the same result.
+  "merge" says nothing about a run that was not OK (as):
+      right: c901 has to run again, with the reason           copy: exit 0, nothing to run again; the later whole run is lost too (av)
+  the whole run before it is dropped (at):
+      right: the last whole run stays in the record, beside the line N           copy: "the second run that ended early counts as a whole one"; the later whole run is lost (av)
+
+## c185_oracle_mutants (t), apart from the suite
+  scripts/oracle_mutants.py takes the driver's word about `same` for a setup error like any other:
+      right: STOPPED with the reason, exit 31       copy: ERROR, "no result for transfer_mut5", exit 33
+
+## Apart from the suite: the loose comparison where no control has it, 2026-12-30
+# Campaigns of 20,000 inputs on examples/risk-limit with a drift of one unit and a comparison that takes two positions one apart as equal.
+# "v0.4.7" is that release itself, 988eebe.
+  Java, JavaScript (the files of c189):             d195601: ERROR in both            v0.4.7: PASS [no mismatch] in both
+  Kotlin, a class with a loose `equals`:            d195601: ERROR, "`same` must be bit-exact"            v0.4.7: PASS [no mismatch]
+  Go, the binding's own `same` is loose:            d195601: ERROR, the same words            v0.4.7: PASS [no mismatch]
+  Go, the same, with the drivers of v0.4.7 vendored in the project:      d195601: PASS that says that every value rests on `same` alone, with v0.4.7 as the driver's commit
+  Kotlin and Go, a right implementation:             d195601: PASS in both
+  EVM, the right contract, with fv_diff.rs of v0.4.7 taken by its path:  d195601: PASS with the same words
+
+# What has no red step here:
+#   c187: (a), (e), and (d) for a model that is not declared; c188: the pairs of (a) and (b) beyond the steps above, (d), (e), and in (f)
+#   the refusal under another name and the shipped examples; c189: (a2), and (b) and (c) beyond the step above; c190: (b) to (e) and
+#   (g) to (k), so that nothing here shows for Rust what (a)'s step shows for C++; c181: (au), and what (g), (p) and (aq) now
+#   want; c174's look at the new lines of closure.md; c177's line; c185's count of the places passed over and its new (c); c180 (u); c129, which now
+#   compares its copies by size and time.

@@ -105,10 +105,12 @@ memory or time that is used up there all the same is an ERROR. A mismatch stays 
 
 The search itself finds what it found, as far as we measured. Python, JavaScript, Java, TRON-TVM and TON-TVM kept the same inputs as
 v0.4.7, or the fuzzer saw the same of them; in JavaScript, with a planted fault and 30 seeds, every message of the fuzzer about an
-input was the same. In Rust, whose driver EVM shares, a planted fault took 1.2 times the inputs in the median of 80 seeds, and 0.77
-times in 40 with a state that is a `Vec`. In C++ it took 1.2 times in the median of 40. Each of these may be chance, but about a
-fifth more inputs in C++ and Rust is not excluded. After 4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values)
-the driver stops looking and says so.
+input was the same. In C++ a planted fault took 1.2 times the inputs in the median of 40 seeds, which chance alone gives in about 3
+of 10 cases; a small slowdown is not excluded. In Rust, whose driver EVM shares, it took 1.2 times the inputs in the median of 80
+seeds with a state of equal bytes. Chance alone gives that in 3 of 100 cases, so expect up to a fifth more inputs. Most of it is not
+the look: the same driver without it needs 1.17 times as many as v0.4.7. With a state whose bytes differ it took 1.04 times, and
+with a `Vec` 0.77 times, in 40 seeds each. After 4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values) the
+driver stops looking and says so.
 
 ### Changed
 
