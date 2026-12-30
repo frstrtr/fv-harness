@@ -295,6 +295,8 @@ pub fn init<B: Binding>() {
     // fuzz/run_fuzz.sh looks for this text in the program, as in C++: an older copy of this file has none.
     #[cfg(not(fv_classify))]
     std::hint::black_box("diff-oracle: this driver compares the values behind an equal of the binding");
+    #[cfg(not(fv_classify))]
+    set_mode();
     unsafe {
         __lsan_disable();
         let rc = fv_oracle_init();
@@ -341,7 +343,7 @@ fn write_input(kind: &str, data: &[u8]) {
 
 #[cfg(not(fv_classify))]
 extern "C" {
-    fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
+    fn memcmp(a: *const std::ffi::c_void, b: *const std::ffi::c_void, n: usize) -> i32;   // with other types the compiler warns, which some projects forbid
     fn clock_gettime(clock: i32, t: *mut [i64; 2]) -> i32;
 }
 
@@ -468,21 +470,80 @@ fn cpu_ns() -> i64 {   // of this thread: a busy host must not change what is lo
 #[cfg(not(fv_classify))]
 const MAX_TEXT: usize = 4 << 20;   // in one input, with 2 s of this thread's time: a large state must not end as a HANG
 
-/// `same` said "equal": are the values?
+/// How the driver looks behind an equal of `same`. In a replay of the inputs (FV_LOOK_MARK, set by fuzz/run_fuzz.sh) it asks for the
+/// texts where the bytes differ. In the search it never does: libFuzzer would keep inputs for what they do in `show_state`, and find
+/// less in the implementation (control c191). There it compares the bytes until they differ for the first time, and keeps that input
+/// for the replay (FV_LOOK_KEEP, a directory). In the replay of the kept inputs that directory is another one, and each input whose
+/// bytes differ again goes there: run_fuzz.sh names the others.
+#[cfg(not(fv_classify))]
+static COMPARED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);   // the bytes of a state that the search compares: all or none
+#[cfg(not(fv_classify))]
+static REPLAY: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+#[cfg(not(fv_classify))]
+pub fn set_mode() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let set = |name| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let replay = set("FV_LOOK_MARK");
+    REPLAY.store(replay as i32, Relaxed);
+    COMPARED.store(if !replay && set("FV_LOOK_KEEP") { usize::MAX } else { 0 }, Relaxed);
+}
+
+/// Not 0 where the bytes differ, and then no byte is compared any more: memcmp has nothing more to report to the fuzzer.
+/// The fuzzer sees every branch and every comparison of this crate, so this is one straight line without either (control c191).
+#[cfg(not(fv_classify))]
+#[inline(always)]
+fn differ<S>(want: &S, got: &S) -> i32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    let compared = COMPARED.load(Relaxed);
+    let d = unsafe { memcmp(want as *const S as *const std::ffi::c_void, got as *const S as *const std::ffi::c_void, std::mem::size_of::<S>() & compared) };
+    // All ones where d is not 0. black_box, twice: the compiler would make a comparison of either half.
+    let all = std::hint::black_box(std::hint::black_box(d | d.wrapping_neg()) >> 31);
+    COMPARED.store(compared & !(all as usize), Relaxed);
+    d
+}
+
+/// Whole or not at all: written beside, then renamed.
+#[cfg(not(fv_classify))]
+#[cold]
+#[inline(never)]
+fn keep(data: &[u8]) {
+    let path = std::path::Path::new(&std::env::var_os("FV_LOOK_KEEP").unwrap_or_default()).join(fnv1a(data).to_string());
+    let part = path.with_extension(format!("{}.tmp", std::env::var("FV_FUZZ_WORKER").unwrap_or_default()));
+    if std::fs::write(&part, data).and_then(|_| std::fs::rename(&part, &path)).is_err() {
+        let _ = writeln!(std::io::stderr(), "\ndiff-oracle: NOTE compared by `same` alone: an input whose two states have other bytes (it could not be kept in {})", path.display());
+    }
+}
+
+/// The replay: `same` said "equal", are the values?
 #[cfg(not(fv_classify))]
 fn check_equal<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B::Op, want: &B::State, got: &B::State) {
     use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering::Relaxed};
     static BYTES: AtomicUsize = AtomicUsize::new(0);
     static TIME: AtomicI64 = AtomicI64::new(0);
-    if step == 0 { BYTES.store(0, Relaxed); TIME.store(0, Relaxed); }
+    static INPUTS: AtomicUsize = AtomicUsize::new(0);   // of this replay so far, the nanoseconds of all its looks, and the last input kept
+    static SPENT: AtomicI64 = AtomicI64::new(0);
+    static KEPT: AtomicUsize = AtomicUsize::new(0);
+    if step == 0 { BYTES.store(0, Relaxed); TIME.store(0, Relaxed); INPUTS.fetch_add(1, Relaxed); }
     let n = std::mem::size_of::<B::State>();
-    if unsafe { memcmp(want as *const B::State as *const u8, got as *const B::State as *const u8, n) } == 0 {
+    if unsafe { memcmp(want as *const B::State as *const std::ffi::c_void, got as *const B::State as *const std::ffi::c_void, n) } == 0 {
+        return;
+    }
+    let inputs = INPUTS.load(Relaxed);
+    if KEPT.swap(inputs, Relaxed) != inputs && std::env::var_os("FV_LOOK_KEEP").is_some_and(|v| !v.is_empty()) { keep(data); }
+    static SECONDS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();   // for all looks of a replay
+    let limit = *SECONDS.get_or_init(|| std::env::var("FV_LOOK_SECONDS").ok().and_then(|v| v.parse().ok()).unwrap_or(600.0));
+    if SPENT.load(Relaxed) as f64 > limit * 1e9 {
+        static SAID: std::sync::Once = std::sync::Once::new();
+        SAID.call_once(|| { let _ = writeln!(std::io::stderr(), "\ndiff-oracle: LOOK ENDS after {} inputs", inputs - 1); });
         return;
     }
     if BYTES.load(Relaxed) > MAX_TEXT { return; }
     let start = cpu_ns();
     compare_texts::<B>(data, step, before, op, want, got, &BYTES, TIME.load(Relaxed) > 2_000_000_000);
-    TIME.fetch_add(cpu_ns() - start, Relaxed);
+    let spent = cpu_ns() - start;
+    TIME.fetch_add(spent, Relaxed);
+    SPENT.fetch_add(spent, Relaxed);
     look(0);
 }
 
@@ -533,6 +594,21 @@ fn compare_texts<B: Binding>(data: &[u8], step: usize, before: &B::State, op: &B
 /// One fuzz input: decode, then compare the oracle and the implementation after every step.
 #[cfg(not(fv_classify))]
 pub fn run<B: Binding>(data: &[u8]) {
+    if REPLAY.load(std::sync::atomic::Ordering::Relaxed) != 0 { return replay::<B>(data); }
+    if steps::<B, false>(data) != 0 { keep(data); }
+}
+
+/// An input goes through the one loop or through the other, never through both: an implementation may keep something between two calls.
+#[cfg(not(fv_classify))]
+#[cold]
+#[inline(never)]
+fn replay<B: Binding>(data: &[u8]) { steps::<B, true>(data); }
+
+/// The step loop, once for the search and once for the replay that looks at every step (LOOK).
+#[cfg(not(fv_classify))]
+#[inline(always)]
+fn steps<B: Binding, const LOOK: bool>(data: &[u8]) -> i32 {
+    let mut differed = 0;
     let mut inp = Input::new(data);
     let mut s = B::initial_state(&mut inp);
     let steps = 1 + (inp.byte() % 64) as usize;
@@ -545,9 +621,10 @@ pub fn run<B: Binding>(data: &[u8]) {
         if !B::same(&want, &got) {
             mismatch::<B>(data, i, &s, &op, &want, &got);
         }
-        check_equal::<B>(data, i, &s, &op, &want, &got);
+        if LOOK { check_equal::<B>(data, i, &s, &op, &want, &got); } else { differed |= differ(&want, &got); }
         s = want;
     }
+    differed
 }
 
 #[cfg(fv_classify)]

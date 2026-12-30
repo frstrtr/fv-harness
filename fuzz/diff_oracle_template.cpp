@@ -176,7 +176,34 @@ static binding::Op decode_op(FuzzedDataProvider& in, const Decoded& d, const bin
 // where `same` says "equal", the harness looks too: at the bytes of the two states if they can be copied as bytes, and
 // where these differ (padding, memory on the heap) at the text of `print_state`. Two texts that say different things are
 // an ERROR of the comparison. What the texts cannot decide rests on `same` alone, and the run says so.
+//
+// The texts are asked for in a replay of the inputs only (FV_LOOK_MARK, set by fuzz/run_fuzz.sh), never in the search: libFuzzer
+// would keep inputs for what they do in print_state, and find less in the implementation (control c191). The search compares the
+// bytes until they differ for the first time, and keeps that input for the replay (FV_LOOK_KEEP, a directory). In the replay of the
+// kept inputs that directory is another one, and each input whose bytes differ again goes there: run_fuzz.sh names the others.
+#if defined(__clang__) && __clang_major__ >= 13
+#define FV_UNSEEN __attribute__((no_sanitize("coverage")))   // the fuzzer sees nothing of this function
+#else
+#define FV_UNSEEN
+#endif
 namespace fvexact {
+
+// memcmp() == 0; the fuzzer takes the arguments of memcmp itself for its mutations.
+FV_UNSEEN inline bool same_bytes(const void* a, const void* b, size_t n) {
+  const char *x = static_cast<const char*>(a), *y = static_cast<const char*>(b);
+  for (; n >= 8; n -= 8, x += 8, y += 8) {
+    uint64_t u, v;
+    __builtin_memcpy(&u, x, 8);
+    __builtin_memcpy(&v, y, 8);
+    if (u != v) return false;
+  }
+  for (; n; --n) if (*x++ != *y++) return false;
+  return true;
+}
+FV_UNSEEN inline const char* setting(const char* name) { const char* v = std::getenv(name); return v && *v ? v : nullptr; }
+[[maybe_unused]] static const bool kReplay = setting("FV_LOOK_MARK") != nullptr;      // read before the implementation runs
+[[maybe_unused]] static const char* const kKeep = setting("FV_LOOK_KEEP");
+[[maybe_unused]] static const double kSeconds = setting("FV_LOOK_SECONDS") ? std::atof(setting("FV_LOOK_SECONDS")) : 600;   // for all looks of a replay
 
 // What a word of a text says, without what does not make a value another one: the sign of a zero or a NaN, zeros at the end
 // of a decimal fraction.
@@ -239,12 +266,14 @@ template <class V> constexpr bool kPlain = std::is_integral_v<V> || std::is_enum
 template <class V, class M> struct IsBlock<std::vector<V, M>> : std::bool_constant<kPlain<V> && !std::is_same_v<V, bool>> {};
 template <class V, size_t N> struct IsBlock<std::array<V, N>> : std::bool_constant<kPlain<V>> {};
 template <class V, class R, class M> struct IsBlock<std::basic_string<V, R, M>> : std::bool_constant<kPlain<V>> {};
-// The first place where two such states differ, or an empty text.
+template <class T> FV_UNSEEN bool same_block(const T& a, const T& b) {
+  return a.size() == b.size() && (a.empty() || same_bytes(a.data(), b.data(), a.size() * sizeof(typename T::value_type)));
+}
+// The first place where two such states differ.
 template <class T> std::string block_difference(const T& a, const T& b) {
   if (a.size() != b.size()) return std::to_string(a.size()) + " and " + std::to_string(b.size()) + " elements";
   constexpr size_t w = sizeof(typename T::value_type);
   size_t i = 0;
-  if (a.empty() || std::memcmp(a.data(), b.data(), a.size() * w) == 0) return {};
   while (std::memcmp(a.data() + i, b.data() + i, w) == 0) ++i;   // no operator of the project
   return "another element at [" + std::to_string(i) + "]";
 }
@@ -253,6 +282,20 @@ template <class T> std::string type_name() {
   const std::string s = __PRETTY_FUNCTION__;
   const size_t a = s.find("T = ");
   return a == std::string::npos ? s : s.substr(a + 4, s.size() - a - 5);
+}
+
+// An input whose two states have other bytes: the replay asks for its texts. Whole or not at all: written beside, then renamed.
+FV_UNSEEN __attribute__((noinline)) inline void keep(const uint8_t* data, size_t size) {
+  uint64_t h = 1469598103934665603ULL;
+  for (size_t i = 0; i < size; ++i) h = (h ^ data[i]) * 1099511628211ULL;
+  const char* const worker = setting("FV_FUZZ_WORKER");
+  char path[4200], part[4300];   // no std::string: its functions would be seen
+  const int n = std::snprintf(path, sizeof path, "%s/%llu", kKeep, static_cast<unsigned long long>(h));
+  std::snprintf(part, sizeof part, "%s.%s.tmp", path, worker ? worker : "0");
+  FILE* f = n > 0 && n < static_cast<int>(sizeof path) ? std::fopen(part, "wb") : nullptr;
+  const bool ok = f && std::fwrite(data, 1, size, f) == size;
+  if (!(f && std::fclose(f) == 0 && ok && std::rename(part, path) == 0))
+    std::fprintf(stderr, "\ndiff-oracle: NOTE compared by `same` alone: an input whose two states have other bytes (it could not be kept in %s)\n", kKeep);
 }
 
 static constexpr int kSetupExit = 88;  // as the Python, JVM and JavaScript drivers: an ERROR, no finding
@@ -305,24 +348,35 @@ inline std::string text_of(const binding::State& s, char at, const uint8_t* data
 
 static constexpr size_t kMaxText = 4u << 20;   // in one input, with 2 s of this thread's time: a large state must not end as a HANG
 
-// `same` said "equal": are the values?
-static void check_equal(const uint8_t* data, size_t size, int step, const binding::State& before, const binding::Op& op,
+// The states of one step in the replay, or two blocks that differ. No search goes on behind this call.
+__attribute__((noinline)) static void compare_texts(const uint8_t* data, size_t size, int step, const binding::State& before, const binding::Op& op,
                         const binding::State& want, const binding::State& got) {
   using S = std::remove_cv_t<binding::State>;
   [[maybe_unused]] static size_t bytes = 0;
   [[maybe_unused]] static double seconds = 0;
   if (step == 0) { bytes = 0; seconds = 0; }
-  if constexpr (std::is_trivially_copyable_v<S>)
-    if (std::memcmp(static_cast<const void*>(std::addressof(want)), static_cast<const void*>(std::addressof(got)), sizeof(S)) == 0) return;
   std::string why;
   if constexpr (fvexact::IsBlock<S>::value) {
     why = fvexact::block_difference(want, got);
-    if (why.empty()) return;
   } else {
+    static size_t inputs = 0;
+    static double spent = 0;
+    if (step == 0) ++inputs;
+    if constexpr (std::is_trivially_copyable_v<S>) {
+      static size_t kept = 0;
+      if (fvexact::same_bytes(std::addressof(want), std::addressof(got), sizeof(S))) return;
+      if (fvexact::kKeep && kept != inputs) { kept = inputs; fvexact::keep(data, size); }
+    }
+    if (spent > fvexact::kSeconds) {
+      static bool once = false;
+      if (!once) std::fprintf(stderr, "\ndiff-oracle: LOOK ENDS after %zu inputs\n", inputs - 1);
+      once = true;
+      return;
+    }
     static std::set<std::string> said;
     static int empty = 0;   // looks that got no text: after 100 of them, and never one, it is not asked again
     if (empty >= 100 || bytes > kMaxText) return;
-    struct Look { double t = fvexact::cpu_seconds(); ~Look() { seconds += fvexact::cpu_seconds() - t; fvexact::look(0); } } on;
+    struct Look { double t = fvexact::cpu_seconds(); ~Look() { t = fvexact::cpu_seconds() - t; seconds += t; spent += t; fvexact::look(0); } } on;
     std::string w, g;
     const auto note = [&](const std::string& how, bool texts) {
       if (!said.insert(how).second) return;
@@ -358,6 +412,24 @@ static void check_equal(const uint8_t* data, size_t size, int step, const bindin
   write_reproducer(data, size, "binding-error");
   std::fflush(stderr);
   std::_Exit(fvexact::kSetupExit);
+}
+
+// `same` said "equal": are the values? The step loop calls this without a condition. The fuzzer sees nothing of it, and it calls no
+// memcmp() or the like, whose arguments the fuzzer would take for its mutations (control c191 reads the binary). noexcept: with a state that
+// has a destructor (std::vector), a call that may throw gives the step loop one more place that the fuzzer counts.
+FV_UNSEEN __attribute__((noinline)) static void check_equal(const uint8_t* data, size_t size, int step, const binding::State& before, const binding::Op& op,
+                        const binding::State& want, const binding::State& got) noexcept {
+  using S = std::remove_cv_t<binding::State>;
+  if constexpr (fvexact::IsBlock<S>::value) {
+    if (!fvexact::same_block(want, got)) compare_texts(data, size, step, before, op, want, got);
+  } else if (fvexact::kReplay) {
+    compare_texts(data, size, step, before, op, want, got);
+  } else if constexpr (std::is_trivially_copyable_v<S>) {
+    static bool leave = !fvexact::kKeep;   // the search compares no more bytes after the first difference
+    if (leave || fvexact::same_bytes(std::addressof(want), std::addressof(got), sizeof(S))) return;
+    leave = true;
+    fvexact::keep(data, size);
+  }
 }
 #endif
 

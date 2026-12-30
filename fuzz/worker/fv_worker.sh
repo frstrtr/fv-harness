@@ -33,7 +33,7 @@ spc=$(find . ! -type f ! -type d -printf '%P ' | head -c 300); [ -z "$spc" ] || 
 extra=$(comm -23 <(find . -type f ! -path ./MANIFEST.sha256 -printf '%P\n' | LC_ALL=C sort) <(awk '{ sub(/^[0-9a-f]+  /, ""); print }' MANIFEST.sha256 | LC_ALL=C sort))
 [ -z "$extra" ] || { echo "BLOCKED: files not in MANIFEST.sha256: $(echo $extra | head -c 300)"; exit 2; }
 chk=$(sha256sum --quiet -c MANIFEST.sha256 2>&1) || { echo "BLOCKED: bundle files differ from MANIFEST.sha256: $(echo "$chk" | head -3 | tr '\n' ' ')"; exit 2; }
-O="$B/out"; mkdir -p "$O/artifacts" "$O/new_corpus"
+O="$B/out"; mkdir -p "$O/artifacts" "$O/new_corpus" "$O/look-kept"
 need_glibc=$(sed -n 's/^glibc_max //p' REQUIRES); need_cxx=$(sed -n 's/^glibcxx_max //p' REQUIRES)
 have_glibc=$(ldd --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+$')
 libstdcxx=$(ldconfig -p 2>/dev/null | grep -m1 'libstdc++.so.6 ' | sed 's/.*=> //')
@@ -110,7 +110,7 @@ while :; do
   for ((i = 0; i < k; i++)); do
     w=$((base + i)); if [ -n "$runs" ] && [ "${remaining[$i]}" -le 0 ]; then continue; fi
     lim=(); [ -n "$runs" ] && lim+=(-runs=$(( remaining[i] + extra_runs ))); [ -n "$secs" ] && lim+=(-max_total_time="$left_secs")
-    env FV_FUZZ_WORKER="$w" FV_FUZZ_ARTIFACT_DIR="$O/artifacts" LD_LIBRARY_PATH="$B/lib" \
+    env -u FV_LOOK_MARK FV_FUZZ_WORKER="$w" FV_FUZZ_ARTIFACT_DIR="$O/artifacts" FV_LOOK_KEEP="$O/look-kept" LD_LIBRARY_PATH="$B/lib" \
       "$B/bin/fuzzer" "${lim[@]}" "$@" -seed=$((seed0 + w + 1000003 * batch)) -print_final_stats=1 -artifact_prefix="$O/artifacts/w$w-b$batch-" \
       "$O/new_corpus" "$B/corpus" > "$O/w$w.b$batch.log" 2>&1 &
     pid=$!; echo "$pid $w $(awk '{print $22}' /proc/$pid/stat 2>/dev/null)" >> "$O/pids.batch"

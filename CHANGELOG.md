@@ -42,7 +42,14 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   difference is ERROR, with the two words or the place. The ERROR does not say which side is wrong: once the binding has a state of
   plain values, the campaign says FAIL if the implementation really differs. What the driver cannot decide is named behind the PASS,
   in `fuzz.json` and in `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may
-  not decide alone", which also says what is passed over without a word; controls c188 to c190).
+  not decide alone", which also says what is passed over without a word; controls c188 to c191).
+
+  The search looks only with what the fuzzer cannot see; the replay looks with everything. (In Rust and EVM the fuzzer sees two
+  tests of the driver for each input.) The texts, and in Python and JavaScript the lists of `u64_values` / `u64Values`, are compared
+  in a replay of the inputs before and after the campaign, not in the search, which would follow what happens in `print_state`
+  (control c191). For a state with padding, memory on the heap or a class of its own (JVM) that means: for the inputs that the
+  campaign kept, not for all it ran. `fuzz.json` and `closure.md` say so, with the number of inputs, and so does a line behind the
+  PASS. That the lists of Python and JavaScript are compared in the replay only, a PASS does not say.
 
   A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
   compared. Print every field of the state.
@@ -77,15 +84,31 @@ bit-exact":
 
 `scripts/oracle_mutants.py`: a change of the model that only `same` missed is now STOPPED, with that reason, and no longer NOT SEEN.
 
-The remedy is a state of the binding's own with plain values. `print_state` and `show_state` now run in campaigns that pass, at every
-step whose states are not equal byte for byte (C++, C, Go, Rust, EVM), and so does `showState` where the state is no array and no plain
-value of the JDK (JVM). Python and JavaScript ask `u64_values` / `u64Values` for the oracle's state too. A `print_state`, `show_state`
-or `showState` that throws ends the run as ERROR; in C++, C, Go, Rust and EVM so does one in which a sanitizer, `abort()` or the time
-limit ends the process. The reason says whether the oracle's state was being printed or the one that `impl_step` returned; in the
-second case the fault may be the implementation's, which left the state so.
+The remedy is a state of the binding's own with plain values. In campaigns that pass, the replays now call `print_state` and
+`show_state` at every step whose states are not equal byte for byte (C++, C, Go, Rust, EVM), `showState` where the state is no array
+and no plain value of the JDK (JVM), and `u64_values` / `u64Values` for the oracle's state too (Python, JavaScript). A
+`print_state`, `show_state` or `showState` that throws ends the run as ERROR; in C++, C, Go, Rust and EVM so does one in which a
+sanitizer, `abort()` or the time limit ends the process. The reason says whether the oracle's state was being printed or the one
+that `impl_step` returned; in the second case the fault may be the implementation's, which left the state so. Those replays run
+inputs that the same binary has passed without the texts: they look for no leaks and give an input twice its time and 10 s more, and
+memory or time that is used up there all the same is an ERROR. A mismatch stays a FAIL.
 
-A campaign becomes slower by the time the text takes: a C++ struct with a vector of 1 KiB took 2 us a step and takes 167 us now. After
-4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values) the driver stops looking and says so.
+**What it costs,** measured against v0.4.7 on the examples, with the same seed and number of inputs:
+
+- **Python and JavaScript, a state made of objects: up to 3.9 times as long.** In that example a step costs almost nothing, so it is
+  the worst case. A state of plain numbers takes 18 to 20 % longer in Python and 13 % in JavaScript, TRON-TVM up to 6 %, TON-TVM up
+  to 3 %.
+- **A campaign with `--time` therefore makes fewer inputs there, down to a quarter.** Use `--runs`, or give it more time.
+- C++, C, Go, Rust, EVM and the JVM: the search takes the time it took.
+- The replays of all languages take seconds on the examples. Each runs its inputs once more and asks for the texts, so with a large corpus
+  they take at least as long as the regression replay; with TRON-TVM, whose steps are slow, that can be long.
+
+The search itself finds what it found, as far as we measured. Python, JavaScript, Java, TRON-TVM and TON-TVM kept the same inputs as
+v0.4.7, or the fuzzer saw the same of them; in JavaScript, with a planted fault and 30 seeds, every message of the fuzzer about an
+input was the same. In Rust, whose driver EVM shares, a planted fault took 1.2 times the inputs in the median of 80 seeds, and 0.77
+times in 40 with a state that is a `Vec`. In C++ it took 1.2 times in the median of 40. Each of these may be chance, but about a
+fifth more inputs in C++ and Rust is not excluded. After 4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values)
+the driver stops looking and says so.
 
 ### Changed
 

@@ -67,7 +67,10 @@
 #                     .js file, (o) of a data: URL: ERROR (fuzz/js/fv_esm_guard.js); (p) a vm-compiled export beside an
 #                     instrumented helper: ERROR; (q) a class-instance export with a .d.ts file beside it, (r) an
 #                     EventEmitter subclass instance with an empty Error subclass and a default-parameter arrow beside
-#                     it, (s) a util.promisify result and a util function re-exported beside step: PASS
+#                     it, (s) a util.promisify result and a util function re-exported beside step: PASS.
+#                     The harness's own look at the values (fuzz/js/fv_look.js) must NOT be instrumented, else the fuzzer searches
+#                     there (c107): the probe of (a) sees implementation and binding instrumented and that file not; (t) an
+#                     implementation in a file of that name: instrumented, PASS; (u) one with the file's whole path: ERROR before any build
 #   c152_js_node_env  the Node influence channel: (a) a caller's NODE_OPTIONS (--require of a canary), NODE_PATH (a
 #                     directory holding a canary module), NODE_EXTRA_CA_CERTS, npm_config_* (loglevel silly), JAZZER_* and a HOME
 #                     whose .node_modules holds the canary module never reach the run: PASS, no canary ran, every
@@ -512,8 +515,9 @@ if want c107 || want c107b; then
 # Code Jazzer.js would not instrument. Each implementation carries a probe: at load it records whether its own function
 # fvProbe was compiled with Jazzer.js's coverage counter calls (the CommonJS hook's Fuzzer.coverageTracker.incrementCounter,
 # the ES module loader's __jazzer_cov), in PROBE/<case>-<pid>.
+LOOKF="$(cd "$ROOT/fuzz/js" && pwd -P)/fv_look.js"   # the harness's look at the values, which must not be instrumented
 P="$OUT/c107b_a_js/run/tmp"; r=""; se=""   # the probe writes into (a)'s own run: the jail shows it nothing else writable
-pcjs() { printf '{ const fvFs = require("fs"); function fvProbe(x) { if (x > 1) { return 2; } return 1; }\n  fvFs.writeFileSync(%s + "/%s-" + process.pid, /Fuzzer\\.coverageTracker\\.incrementCounter|__jazzer_cov/.test(fvProbe.toString()) ? "instrumented" : "not-instrumented"); }\n' "'$P'" "$1"; }
+pcjs() { printf '{ const fvFs = require("fs"); function fvProbe(x) { if (x > 1) { return 2; } return 1; }\n  const fvSaid = (n, f) => fvFs.writeFileSync(%s + "/" + n + "-" + process.pid, typeof f !== "function" ? "not loaded" : /Fuzzer\\.coverageTracker\\.incrementCounter|__jazzer_cov/.test(f.toString()) ? "instrumented" : "not-instrumented");\n  const fvOf = (k) => (require.cache[k] || {}).exports || {};\n  fvSaid("%s", fvProbe); fvSaid("look", fvOf(%s)); fvSaid("binding", fvOf(process.env.FV_BINDING).same); }\n' "'$P'" "$1" "'$LOOKF'"; }
 body() { grep -v '^"use strict";' "$X/impl/risk.js"; }
 esm() { body | sed 's|^module.exports = { step };$|export { step };|'; }
 mkimpl() { # mkimpl DIR FILE cjs|esm CASE
@@ -526,7 +530,8 @@ probe() { local f v=""; for f in "$P/$1"-*; do [ -f "$f" ] && v+="$(cat "$f") ";
 # (a) the plain CommonJS .js implementation: PASS, and its probe saw its code instrumented
 mkimpl "$OUT/c107b-a-impl" risk.js cjs a
 jsrun c107b_a_js "$OUT/c107b-a-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c107b_a_js/run/fuzz.json"
-{ [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$(probe a)" = instrumented ]; } || r+="(a) exit=$rc probe=[$(probe a)] [$(jq -r .detail "$j" 2>/dev/null | cut -c1-80)]; "
+{ [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$(probe a), $(probe binding), $(probe look)" = "instrumented, instrumented, not-instrumented" ]; } \
+  || r+="(a) exit=$rc probe=[$(probe a)] binding=[$(probe binding)] look=[$(probe look)] [$(jq -r .detail "$j" 2>/dev/null | cut -c1-80)]; "
 # (b) .cjs, (c) .mjs: refused before any build
 mkimpl "$OUT/c107b-b-impl" risk.cjs cjs b; mkfuzz "$OUT/c107b-b-fuzz" risk.cjs || se+="(b) setup: the binding copy names no risk.cjs; "
 UNPIN=1 jsrun c107b_b_cjs "$OUT/c107b-b-impl" "" "$OUT/c107b-b-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_b_cjs/run/fuzz.json"
@@ -638,11 +643,22 @@ sed -i 's|^module.exports = { step };$|const util = require("util");\nmodule.exp
 grep -q 'util.promisify' "$OUT/c107b-s-impl/risk.js" || se+="(s) setup: the promisify export was not written; "
 jsrun c107b_s_promisify "$OUT/c107b-s-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c107b_s_promisify/run/fuzz.json"
 { [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null; } || r+="(s) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
-pr="probe: a .js=$(probe a)"
+# (t) an implementation that has the harness's own file name, in directories of the same names: instrumented all the same, and PASS;
+# (u) one with the whole path of the harness's file in its own: refused before any build
+P="$OUT/c107b_t_name/run/tmp"; mkimpl "$OUT/c107b-t-impl/fuzz/js" fv_look.js cjs a; mkfuzz "$OUT/c107b-t-fuzz" fuzz/js/fv_look.js || se+="(t) setup: the binding copy names no fuzz/js/fv_look.js; "
+UNPIN=1 jsrun c107b_t_name "$OUT/c107b-t-impl" "" "$OUT/c107b-t-fuzz" -- --runs 2000; rc=$?; j="$OUT/c107b_t_name/run/fuzz.json"
+{ [ $rc -eq 0 ] && jq -e '.verdict == "PASS"' "$j" > /dev/null && [ "$(probe a), $(probe look)" = "instrumented, not-instrumented" ]; } \
+  || r+="(t) exit=$rc probe=[$(probe a)] look=[$(probe look)] [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
+P="$OUT/c107b_a_js/run/tmp"
+mkimpl "$OUT/c107b-u-impl" risk.js cjs u; { mkdir -p "$OUT/c107b-u-impl$(dirname "$LOOKF")" && printf 'module.exports = 1;\n' > "$OUT/c107b-u-impl$LOOKF"; } || se+="(u) setup: the file was not written; "
+jsrun c107b_u_path "$OUT/c107b-u-impl" "" "" -- --runs 2000; rc=$?; j="$OUT/c107b_u_path/run/fuzz.json"
+{ [ $rc -eq 3 ] && jq -e '.detail | contains("fv_look.js in their path (Jazzer.js would not instrument them)")' "$j" > /dev/null && [ ! -e "$OUT/c107b_u_path/run/build" ]; } \
+  || r+="(u) exit=$rc [$(jq -r .detail "$j" 2>/dev/null | cut -c1-100)]; "
+pr="probe: a .js=$(probe a), the binding=$(probe binding), the harness's look at the values=$(probe look)"
 if [ -n "$se" ]; then
   echo "c107b_js_uninstrumented ERROR $se$pr"; fails=1
 elif [ -z "$r" ]; then
-  echo "c107b_js_uninstrumented OK refused before any build: (b) .cjs, (c) .mjs, (d) \"type\": \"module\", (f) implementation and (g) binding path with \"node_modules\", (h) a name containing it, (i) .node, (j) .ts; at load: (k) an ES module exporting \"module.exports\", (l) a function compiled by vm, (m) an ES helper required during an input, (n) import() of an ES file, (o) import() of a data: URL, (p) a vm function beside an instrumented helper; (q) a class-instance export with a .d.ts file, (r) an EventEmitter subclass instance with an empty Error subclass, (s) a util.promisify result: PASS; (e) a detected ES module: ERROR at load; (a) .js: PASS; $pr"
+  echo "c107b_js_uninstrumented OK refused before any build: (b) .cjs, (c) .mjs, (d) \"type\": \"module\", (f) implementation and (g) binding path with \"node_modules\", (h) a name containing it, (i) .node, (j) .ts; at load: (k) an ES module exporting \"module.exports\", (l) a function compiled by vm, (m) an ES helper required during an input, (n) import() of an ES file, (o) import() of a data: URL, (p) a vm function beside an instrumented helper; (q) a class-instance export with a .d.ts file, (r) an EventEmitter subclass instance with an empty Error subclass, (s) a util.promisify result, (t) an implementation with the harness's own file name, instrumented: PASS; (u) the whole path of the harness's file: refused before any build; (e) a detected ES module: ERROR at load; (a) .js: PASS; $pr"
 else
   echo "c107b_js_uninstrumented WRONG $r$pr"; fails=1
 fi

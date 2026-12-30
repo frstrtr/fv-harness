@@ -138,6 +138,9 @@ unset -v TMOUT FUNCNEST POSIXLY_CORRECT; set +o posix
 #    outside the Jazzer.js tree), and fv_diff.js checks that the implementation's exported functions carry Jazzer.js's
 #    coverage counters.
 # 3. Regression replay: every file in the persisted corpus must pass.
+# 3b. One more replay, in which the driver compares what the fuzzer would follow in the search: the texts of states whose bytes differ
+#    (C++, C, Go, Rust, EVM) or that are no plain values (JVM), the lists of u64_values (Python, JavaScript); again after the campaign
+#    for the new inputs (look_behind).
 # 4. Campaign: -runs=N (default 1000000) or -max_total_time=SECONDS (CI: 60). The seed is drawn once per
 #    campaign from /dev/urandom (fuzz.json "seed"); a single process runs with -seed=SEED, never libFuzzer's
 #    clock seed (control c142). A replay with the same seed, -runs and corpus is not guaranteed bit-exact: libFuzzer's
@@ -432,7 +435,7 @@ mkdir -p "$RUN"; RUN="$(cd "$RUN" && pwd)"
 exec 9> "$RUN/.lock"
 flock -n 9 || die "another run holds $RUN (its .lock): use another --out"
 # A reused --out never shows an earlier run's record or logs.
-rm -f "$RUN/fuzz.json" "$RUN/fuzz.json.tmp" "$RUN/campaign.log" "$RUN/merge.log" "$RUN/replay.log" "$RUN/merge.json"
+rm -f "$RUN/fuzz.json" "$RUN/fuzz.json.tmp" "$RUN/campaign.log" "$RUN/merge.log" "$RUN/replay.log" "$RUN/merge.json" "$RUN"/look-*.log "$RUN"/look-*.log.look "$RUN/look-inputs.txt"
 # Interrupted, the gate takes its local fuzz processes and workers with it, each with its whole process
 # tree (the remote side: remote_cleanup).
 kill_tree() { local c; for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done; kill "$1" 2>/dev/null; }
@@ -668,6 +671,8 @@ verdict() { # verdict EXIT VERDICT DETAIL
   if [ "$1" -eq 0 ] && less=$(ready_made_said) && [ -n "$less" ]; then note "THIS PASS TAKES COMPILED FILES AS THEY ARE, not built from their sources here: $less"; fi
   if [ "$1" -eq 0 ] && less=$(jq -r '[.same_alone[] | select(startswith("`same` alone: ")) | ltrimstr("`same` alone: ")] | join("; ")' "$RUN/fuzz.json") && [ -n "$less" ]; then
     note "THIS PASS RESTS ON THE BINDING'S \`same\` ALONE for $less: the harness could not compare these values itself"; fi
+  if [ "$1" -eq 0 ] && [ "$TO_LOOK" -gt 0 ] && jq -e 'any(.same_alone[]; startswith("`same` and the text of "))' "$RUN/fuzz.json" > /dev/null; then
+    note "THIS PASS COMPARED STATES BY THEIR TEXT: the texts of $LOOKED replayed inputs were compared, not those of every input"; fi
   exit "$1"
 }
 
@@ -1028,16 +1033,22 @@ names_apart() {
 # Python the implementation's compiled modules. fuzz.json "ready_made" and a line behind the PASS name them. CLOSE asks for a reason if
 # a library or an object lies in the project's directories. "null": not known, or a lane without such a list.
 READY_JSON=null
+LOOKED=0 TO_LOOK=0 LOOK_LOST=0   # inputs whose texts the driver has compared, all that it had to, and those the time did not reach (look_behind)
+driver_looks() { # in a replay of its own; an older driver that the project vendors does not, and says so (same_alone)
+  case "$lang" in python|tron-tvm|ton-tvm|jvm|js) return 0 ;; cpp|go|rust|evm) [ -f "${BIN:-}" ] && LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" ;; *) return 1 ;; esac
+}
 # Where the driver could not compare the values itself after the binding's `same` said "equal" (control c188): the places,
 # from the NOTE lines of every process of the verdict binary. fuzz.json "same_alone"; also behind a PASS and in the closure.
+# The states compared by their text come first: the list is cut at 40, and a line behind the PASS is asked from it.
 # In C++, C, Go, Rust and EVM the driver may be an older one that the project vendors, which does not look: then every value is meant.
 same_alone() { # a JSON array of "`same` alone: <place> (<type>)" and "`same` and the text of show_state: <type>"
-  { case "$lang" in cpp|go|rust|evm) [ ! -f "${BIN:-}" ] || LC_ALL=C grep -aqF 'diff-oracle: this driver compares the values behind an equal of the binding' "$BIN" \
+  { case "$lang" in cpp|go|rust|evm) [ ! -f "${BIN:-}" ] || driver_looks \
       || echo "diff-oracle: NOTE compared by \`same\` alone: every value ($(jq -r --arg l "$lang" 'if $l == "cpp" or $l == "go" then "the vendored driver of commit \(.["diff_oracle_template.cpp"].cited_commit // "unknown")"
            elif .["fv_diff.rs"].cited_commit then "the vendored fv_diff.rs of commit \(.["fv_diff.rs"].cited_commit)" else "a driver that is not this release\u0027s" end' <<< "${VENDORED_JSON:-null}") does not look at the values itself)" ;; esac
-  cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" 2> /dev/null; } \
+  cat "$RUN/replay.log" "$RUN/campaign.log" "$RUN/retain-replay.log" "$RUN/merge.log" "$RUN"/look-*.log 2> /dev/null; } \
     | grep -aoE 'diff-oracle: NOTE compared by .*' | sed 's/^diff-oracle: NOTE compared by //' | LC_ALL=C sort -u \
-    | jq -Rcs 'split("\n") | map(select(. != "")) | .[:40] + (if length > 40 then ["`same` alone: \(length - 40) more places"] else [] end)'; }
+    | case "$lang" in cpp|go|rust|evm|jvm) sed -E "/^\`same\` and the text of /s/\$/ (the texts were compared for $([ "$LOOKED" = "$TO_LOOK" ] && echo "the $LOOKED" || echo "$LOOKED of the $TO_LOOK") inputs of the replay, not for every input of the campaign)/" ;; *) cat ;; esac \
+    | jq -Rcs 'split("\n") | map(select(. != "")) | (map(select(startswith("`same` and the text of "))) + map(select(startswith("`same` and the text of ") | not))) | .[:40] + (if length > 40 then ["`same` alone: \(length - 40) more places"] else [] end)'; }
 ready_made_said() { # the line behind a PASS, or nothing
   jq -r --arg l "$lang" --arg w "$LINK_WHY" 'if . == null then (if $w != "" then "which libraries it took is not known: " + $w else empty end)
     elif length == 0 then empty
@@ -1824,7 +1835,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     # The fuzzer: Jazzer takes libFuzzer's flags (replay, campaign, retention, merge) after its own.
     jwrap() { # jwrap FILE TARGET_CLASS CLASS_PATH EXTRA_ENV
       # A reused --out holds the previous run's wrapper (read-only): removed first, and the write checked.
-      rm -f -- "$1" && printf '#!/bin/sh\ncd %q || exit 3\nexec env -i PATH=/usr/bin:/bin HOME=%q LC_ALL=C.UTF-8 TMPDIR=%q JAVA_HOME=%q FV_BINDING_CLASS=%q FV_ORACLE_SO=%q FV_ORACLE_JNI=%q FV_FUZZ_ARTIFACT_DIR=%q ${FV_FUZZ_WORKER:+FV_FUZZ_WORKER="$FV_FUZZ_WORKER"} %s %q --cp=%q --target_class=%q %s "$@"\n' \
+      rm -f -- "$1" && printf '#!/bin/sh\ncd %q || exit 3\nexec env -i PATH=/usr/bin:/bin HOME=%q LC_ALL=C.UTF-8 TMPDIR=%q JAVA_HOME=%q FV_BINDING_CLASS=%q FV_ORACLE_SO=%q FV_ORACLE_JNI=%q FV_FUZZ_ARTIFACT_DIR=%q ${FV_FUZZ_WORKER:+FV_FUZZ_WORKER="$FV_FUZZ_WORKER"} ${FV_LOOK_MARK:+FV_LOOK_MARK="$FV_LOOK_MARK"} ${FV_LOOK_SECONDS:+FV_LOOK_SECONDS="$FV_LOOK_SECONDS"} %s %q --cp=%q --target_class=%q %s "$@"\n' \
         "$jcwd" "$J/home" "$TMPDIR" "$jdk" "$bcls" "$so" "$J/libfv_oracle_jni.so" "$RUN/artifacts" "$4" "$jz/jazzer" "$3" "$2" "$(printf '%q ' "${jzargs[@]}")" > "$1" \
         && chmod +x "$1" || verdict 3 ERROR "cannot write the JVM wrapper $1"
     }
@@ -1910,6 +1921,11 @@ except OSError: print("")' "$cmake_dir/fv.toml")
         *node_modules*) verdict 3 ERROR "the JS implementation or binding directory $(cd "$d" && pwd -P) has \"node_modules\" in its path: Jazzer.js would not instrument it" ;;
       esac
     done
+    # The harness's own look at the values (fuzz/js/fv_look.js) is excluded too, by its physical path; that is a piece of a
+    # path to Jazzer.js as well, so no file of the project may have it in its own.
+    look="$(cd "$HERE/js" && pwd -P)/fv_look.js"; [ -f "$look" ] && [ ! -L "$look" ] || verdict 3 ERROR "no harness file $look"
+    unins=$(find "$(cd "$impl_dir" && pwd -P)" "$(cd "$cmake_dir" && pwd -P)" -print 2>/dev/null | grep -F -- "$look" | LC_ALL=C sort | head -3 | tr '\n' ' ')
+    [ -z "$unins" ] || verdict 3 ERROR "entries in the JS implementation or binding with $look in their path (Jazzer.js would not instrument them): ${unins% }"
     unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o -name '*node_modules*' -print 2>/dev/null | LC_ALL=C sort | head -3 | tr '\n' ' ')
     [ -z "$unins" ] || verdict 3 ERROR "entries in the JS implementation or binding whose names contain \"node_modules\" (Jazzer.js would not instrument them): ${unins% }"
     unins=$(find "$impl_dir" "$cmake_dir" -name node_modules -prune -o -name '*.mjs' -print 2>/dev/null | LC_ALL=C sort | head -3 | tr '\n' ' ')
@@ -1960,7 +1976,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       --arg mt "$(jq -r .trees.jazzer_js_node_modules.sha256 <<< "$ENV_JSON")" --arg ntp "$FV_NODE_TREE_SHA256" --arg mtp "$FV_JAZZERJS_NODE_MODULES_SHA256" \
       --arg jv "$(jq -r .version "$J/jz/node_modules/@jazzer.js/core/package.json")" --arg pl "$(sha256sum < "$HERE/js/npm/package-lock.json" | cut -d' ' -f1)" \
       --arg npm "$("${nenv[@]}" "$nd/bin/node" "$nd/lib/node_modules/npm/bin/npm-cli.js" --version 2>&1)" \
-      --arg dr "$(cat "$HERE/js/fv_diff.js" "$HERE/js/fv_input.js" | sha256sum | cut -d' ' -f1)" \
+      --arg dr "$(cat "$HERE/js/fv_diff.js" "$HERE/js/fv_input.js" "$HERE/js/fv_look.js" | sha256sum | cut -d' ' -f1)" \
       '{node: $n, node_tree_sha256: $nt, node_tree_pin: $ntp, jazzer_js: $jv, node_modules_sha256: $mt, node_modules_pin: $mtp,
         package_lock_sha256: $pl, npm: $npm,
         install: "npm ci --offline --ignore-scripts (per run, pinned cache copied)", driver_sha256: $dr,
@@ -1973,11 +1989,13 @@ except OSError: print("")' "$cmake_dir/fv.toml")
       rm -f -- "$o" && { echo '#!/bin/bash -p'
         echo 'p=(); f=(); t=()'
         echo 'for a in "$@"; do case "$a" in -timeout=*) f+=("$a"); t=(--timeout=$(( ${a#-timeout=} * 1000 ))) ;; -*) f+=("$a") ;; *) p+=("$a") ;; esac; done'
-        echo 'e=(); for v in FV_FUZZ_ARTIFACT_DIR FV_FUZZ_WORKER FV_CLASSIFY FV_CLASSIFY_RENDER FV_CLASSIFY_RETAIN; do [ -z "${!v+x}" ] || e+=("$v=${!v}"); done'
+        echo 'e=(); for v in FV_FUZZ_ARTIFACT_DIR FV_FUZZ_WORKER FV_LOOK_MARK FV_CLASSIFY FV_CLASSIFY_RENDER FV_CLASSIFY_RETAIN; do [ -z "${!v+x}" ] || e+=("$v=${!v}"); done'
         printf 'exec %s "${e[@]}"' "$(printf '%q ' "${nenv[@]}")"
         printf ' %q' FV_BINDING="$bnd" FV_ORACLE_SO="$so" FV_ORACLE_NAPI="$J/fv_oracle_napi.node" FV_JS_TREE="$J/jz" "$@" \
           "$nd/bin/node" --no-require-module --require "$HERE/js/fv_esm_guard.js" "$jcli" "$drv"
-        echo ' "${p[@]}" --sync "${t[@]}" -- "${f[@]}"'
+        # Jazzer.js's own default (everything but node_modules), and not the harness's look: naming one replaces the default.
+        printf ' "${p[@]}" --includes=%q --excludes=node_modules --excludes=%q' '*' "$look"
+        echo ' --sync "${t[@]}" -- "${f[@]}"'
       } > "$o" && chmod +x "$o" || verdict 3 ERROR "cannot write the JS wrapper $o"
     }
     # Wrappers a previous run left in a reused --out (the classify one too, when this run has none) never survive.
@@ -1999,7 +2017,7 @@ except OSError: print("")' "$cmake_dir/fv.toml")
     lrt="$LEAN_TC/lib/lean/libleanshared.so"; [ -f "$lrt" ] || verdict 3 ERROR "no Lean runtime $lrt"
     JS_DIG=("napi_bridge $J/fv_oracle_napi.node" "oracle $so" "lean_runtime $lrt" "wrapper_fuzz $BIN")
     [ -z "${BIN_CLS:-}" ] || JS_DIG+=("wrapper_classify $BIN_CLS")
-    for jt in fv_diff fv_input fv_classify fv_sink fv_esm_guard; do JS_DIG+=("driver_$jt $HERE/js/$jt.js"); done
+    for jt in fv_diff fv_input fv_look fv_classify fv_sink fv_esm_guard; do JS_DIG+=("driver_$jt $HERE/js/$jt.js"); done
     JS_RW+=("$J/fv_oracle_napi.node" "$so" "$BIN" ${BIN_CLS:+"$BIN_CLS"})
     chmod a-w -- "$J/fv_oracle_napi.node" "$so" "$BIN" ${BIN_CLS:+"$BIN_CLS"} || verdict 3 ERROR "cannot make the run's bridge, oracle or wrappers read-only"
     # By physical path: bwrap cannot make a mount point through a symbolic link (an FV_ROOT whose elan is a link).
@@ -2028,6 +2046,7 @@ mkdir -p "$RUN/artifacts" "$RUN/new_corpus"
 export LSAN_OPTIONS="detect_leaks=1"
 export UBSAN_OPTIONS="print_stacktrace=1:halt_on_error=1"
 export FV_FUZZ_ARTIFACT_DIR="$RUN/artifacts"
+unset FV_LOOK_MARK FV_LOOK_KEEP   # set below, for the processes that need them
 
 no_classify_why() { # why there is no binary for the labels, from its build's log
   local l="$RUN/build-classify.log"
@@ -2077,7 +2096,7 @@ fail_kind() { # fail_kind LOG -> a verdict detail naming what went wrong, or not
   if grep -q 'diff-oracle: DOMAIN' "$l"; then  # Python: a value outside the declared integer width
     echo "domain: $(grep -m1 -oE 'diff-oracle: DOMAIN at step [0-9]+ \(.*\)' "$l" | sed 's/^diff-oracle: DOMAIN //' | cut -c1-140)"
   elif grep -q 'diff-oracle: MISMATCH' "$l"; then echo "oracle/implementation mismatch"
-  elif grep -q 'ERROR: libFuzzer: timeout' "$l"; then echo "HANG: input exceeded ${T_OUT} s"
+  elif grep -q 'ERROR: libFuzzer: timeout' "$l"; then echo "HANG: input exceeded ${T_NOW:-$T_OUT} s"   # T_NOW: in the replay that compares the texts
   elif grep -q 'ERROR: libFuzzer: out-of-memory' "$l"; then
     echo "OOM: $(grep -m1 -oE 'out-of-memory \([^)]*\)' "$l")"
   elif grep -q 'ERROR: LeakSanitizer' "$l"; then
@@ -2160,11 +2179,7 @@ replay_runs() {
   found=$(grep -oE '^INFO: +[0-9]+ files found in ' "$1" | grep -oE '[0-9]+' | awk '{s += $1} END {print s + 0}')
   [ -n "$n" ] && [ "$n" -ge "$found" ] && echo "$n"
 }
-# C++, C, Go, Rust: while the driver looks behind an equal of the binding (print_state, show_state), its process keeps a byte in
-# a file: LOG.look, one for each process, so that no worker's death says anything about another's. executor_verdict reads it.
-mark_look() { printf '\0' > "$1.look" || verdict 3 ERROR "cannot write $1.look"; export FV_LOOK_MARK="$1.look"; }
 # 3. Regression replay of the persisted corpus.
-mark_look "$RUN/replay.log"
 $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/" "$corpus" > "$RUN/replay.log" 2>&1
 replay_rc=$?
 if [ $replay_rc -eq 0 ] && [ -z "$(replay_runs "$RUN/replay.log")" ]; then
@@ -2180,7 +2195,7 @@ executor_verdict() { # executor_verdict LOG [EXIT]: an executor failure is ERROR
   elif grep -q '^fv_ton_tvm: EXECUTOR ERROR' "$1"; then
     verdict 3 ERROR "TON-TVM reference executor: $(grep -m1 '^fv_ton_tvm: EXECUTOR ERROR' "$1" | sed 's/^fv_ton_tvm: EXECUTOR ERROR: //' | cut -c1-200)"
   elif [ "$lang" = ton-tvm ] && grep -q 'ERROR: libFuzzer: timeout' "$1"; then
-    verdict 3 ERROR "TON-TVM reference executor: an input exceeded the per-input timeout (${T_OUT} s): the executor's time, not a finding"
+    verdict 3 ERROR "TON-TVM reference executor: an input exceeded the per-input timeout (${T_NOW:-$T_OUT} s): the executor's time, not a finding"
   elif grep -q '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1"; then
     verdict 2 BLOCKED "$(grep -m1 '^fv_tron_tvm: DEPLOYED CODE MISMATCH' "$1" | sed 's/^fv_tron_tvm: //' | cut -c1-200)"
   elif grep -q '^fv_tron_tvm: EXECUTOR ERROR' "$1"; then
@@ -2192,12 +2207,12 @@ executor_verdict() { # executor_verdict LOG [EXIT]: an executor failure is ERROR
   elif [ "$lang" = tron-tvm ] && grep -q 'ERROR: libFuzzer: timeout' "$1"; then
     # The contract's own execution is bounded by energy; an input over the per-input timeout means the
     # reference executor was slow (JVM, trace, host), not a contract finding: ERROR, nothing kept.
-    verdict 3 ERROR "TRON-TVM reference executor: an input exceeded the per-input timeout (${T_OUT} s): the executor's time, not a finding"
+    verdict 3 ERROR "TRON-TVM reference executor: an input exceeded the per-input timeout (${T_NOW:-$T_OUT} s): the executor's time, not a finding"
   fi
-  # The process died in the driver's own look (mark_look): not a finding, but it may be damage that impl_step left. Memory used up
-  # or leaked belongs to the whole run, and a mismatch stays one. No byte (a remote worker): a FAIL with the report.
+  # The process died in the driver's own look (look_behind): not a finding, but it may be damage that impl_step left. A mismatch
+  # stays one. Memory used up: look_behind.
   local at; at=$(od -An -tu1 -N1 "$1.look" 2>/dev/null | tr -d ' ')
-  if [ "${at:-0}" != 0 ] && ! grep -qE 'diff-oracle: MISMATCH|ERROR: [A-Za-z]+: out-of-memory|ERROR: LeakSanitizer' "$1"; then
+  if [ "${at:-0}" != 0 ] && ! grep -qE 'diff-oracle: MISMATCH|ERROR: [A-Za-z]+: out.of.memory' "$1"; then
     case "$at" in
       1) at="while the binding's print_state (show_state) printed the oracle's state" ;;
       2) at="while the binding's print_state (show_state) printed the state that impl_step returned, after it printed the oracle's: the fault is print_state's, or impl_step left it in that state (a pointer into freed memory, a value out of range)" ;;
@@ -2214,6 +2229,45 @@ if [ $replay_rc -ne 0 ]; then
   verdict 1 FAIL "regression replay failed on the persisted corpus: $rkind"
 fi
 rm -f "$RUN"/artifacts/*
+# 3b. The look behind an equal of the binding. The search looks only with what the fuzzer cannot see, this replay with everything: the
+# driver asks print_state (show_state, showState) for the texts of two states that `same` calls equal and whose bytes differ (JVM: that
+# are no plain values), or u64_values (u64Values) for both lists. In the search the fuzzer would follow what happens there (control
+# c191). First here for the corpus, so that a binding at fault is known before the campaign, and after the campaign for the first input
+# of each process whose two states had other bytes, for the new inputs, and for those that the retention kept.
+# FV_LOOK_MARK switches it on: a file in which the driver keeps a byte while it looks; executor_verdict reads it.
+# The same binary has run every one of these inputs without the texts. So this replay looks for no leaks, an input has more time, and
+# memory or time that is used up all the same is an ERROR. A mismatch, or a report from outside the look, is a finding as anywhere.
+# What is lost between the search and the replay is no ERROR; it is said behind the PASS (same_alone reads look-notes.log).
+look_note() { printf 'diff-oracle: NOTE compared by `same` alone: %s\n' "$1" >> "$RUN/look-notes.log"; }
+look_behind() { # look_behind NAME DIR...: every input of these directories, once; the log is RUN/look-NAME.log
+  local l="$RUN/look-$1.log" n rc kind T_NOW=$((2 * T_OUT + 10)); driver_looks || return 0
+  n=$(find "${@:2}" -type f | wc -l); [ "$n" -gt 0 ] || [ "$1" = corpus ] || return 0   # an empty corpus: libFuzzer's own empty input
+  shift
+  printf '\0' > "$l.look" || verdict 3 ERROR "cannot write $l.look"
+  LSAN_OPTIONS=detect_leaks=0 FV_LOOK_MARK="$l.look" FV_LOOK_SECONDS=600 $CAP_BIN "$BIN" "${LIMITS[@]}" -timeout="$T_NOW" -report_slow_units="$T_NOW" -detect_leaks=0 -runs=0 -artifact_prefix="$RUN/artifacts/look-" "$@" > "$l" 2>&1
+  rc=$?
+  classify_line_in "$l" && verdict 3 ERROR "the look behind \`same\` ran a classify build, which never compares"
+  if [ $rc -ne 0 ]; then
+    executor_verdict "$l" "$rc"
+    kind=$(fail_kind "$l")
+    if ! grep -q 'diff-oracle: MISMATCH' "$l" && grep -qE 'ERROR: libFuzzer: timeout|ERROR: [A-Za-z]+: out.of.memory|^== Java Exception: .*(Out of memory|OutOfMemoryError)|^fatal error: .*(out of memory|cannot allocate memory)|^memory allocation of [0-9]+ bytes failed' "$l"; then
+      verdict 3 ERROR "setup: memory or time was used up in the replay that looks behind \`same\` (print_state, show_state, showState, u64_values); the same inputs passed without that look. $kind; read the report in $l"
+    fi
+    cat "$l" >> "$RUN/campaign.log"
+    keep_reproducers
+    classify findings
+    [ -n "$kind" ] || verdict 3 ERROR "the replay that compares the texts exited $rc without a finding (see $l)"
+    verdict 1 FAIL "the replay that compares the texts failed on an input that passed before: $kind"
+  fi
+  [ -n "$(replay_runs "$l")" ] || verdict 3 ERROR "the replay that compares the texts exited 0 before running every input (no INITED line, or fewer runs than inputs): the implementation ended the process (os.Exit or log.Fatal in Go?); see $l"
+  # An input counts once, by its content, however many replays ran it. libFuzzer reads sub-directories too, and no empty file.
+  find -L "$@" -type f -size +0c -exec sha256sum {} + | cut -c1-64 >> "$RUN/look-inputs.txt"; TO_LOOK=$(LC_ALL=C sort -u "$RUN/look-inputs.txt" | grep -c .)
+  rc=$(grep -m1 -oE '^diff-oracle: LOOK ENDS after [0-9]+' "$l" | grep -oE '[0-9]+$')   # the time for the looks was used up; one of them was libFuzzer's empty input
+  n=$(grep -oE '^INFO: +[0-9]+ files found in ' "$l" | grep -oE '[0-9]+' | awk '{s += $1} END {print s + 0}')
+  [ -z "$rc" ] || { rc=$((rc > 0 ? rc - 1 : 0)); [ "$rc" -ge "$n" ] || LOOK_LOST=$((LOOK_LOST + n - rc)); }
+  LOOKED=$((TO_LOOK > LOOK_LOST ? TO_LOOK - LOOK_LOST : 0))
+}
+look_behind corpus "$corpus"
 
 # 4. Campaign.
 # Every worker's -runs adds the corpus replay libFuzzer does first (one unit per input plus the empty
@@ -2366,12 +2420,13 @@ elif [ -n "$remote" ]; then
     "${LIMITS[@]}" "${LENS[@]}" > "$RUN/remote.log" 2>&1 &
   rpid=$!
 fi
+rm -rf -- "${RUN:?}/look-kept" "${RUN:?}/look-first" "${RUN:?}/look-again" && mkdir -- "$RUN/look-kept" || verdict 3 ERROR "cannot create $RUN/look-kept"
+export FV_LOOK_KEEP="$RUN/look-kept"   # the search only: the driver leaves the first input there whose two states have other bytes
 mkdir -p "$RUN/workers"; : > "$RUN/batches.tsv"; extra=$(replay_units "$RUN/new_corpus" "$corpus"); camp_t0=$(date +%s)
 if [ "$jobs" -eq 1 ] && [ -z "$remote" ]; then
   limit=(); [ -n "$secs" ] && limit+=(-max_total_time="$secs"); [ -n "$runs" ] && limit+=(-runs="$(( runs + extra ))")
   # The seed is drawn here (rseed) and passed, never left to libFuzzer's clock: fuzz.json "seed" and the batch line
   # record it (control c142); a replay from it is not guaranteed bit-exact (libFuzzer's feedback can depend on addresses).
-  mark_look "$RUN/campaign.log"
   $CAP_BIN "$BIN" "${limit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed="$seed0" -print_final_stats=1 -artifact_prefix="$RUN/artifacts/" \
     "$RUN/new_corpus" "$corpus" > "$RUN/campaign.log" 2>&1
   e=$?; printf '0\t0\t0\t%s\tdone\t%s\t%s\n' "$seed0" "$e" "$RUN/campaign.log" >> "$RUN/batches.tsv"
@@ -2380,7 +2435,6 @@ else
   single=0; wlimit=(); [ -n "$secs" ] && wlimit+=(-max_total_time="$secs"); [ -n "$per" ] && wlimit+=(-runs="$(( per + extra ))")
   pids=()
   for ((w = 0; w < jobs; w++)); do
-    mark_look "$RUN/workers/w$w.log"
     $CAP_BIN env FV_FUZZ_WORKER="$w" "$BIN" "${wlimit[@]}" "${LIMITS[@]}" "${LENS[@]}" -seed=$((seed0 + w)) -print_final_stats=1 \
       -artifact_prefix="$RUN/artifacts/w$w-" "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.log" 2>&1 &
     pids+=($!)
@@ -2434,7 +2488,6 @@ if [ -n "$runs" ]; then
     extra=$(replay_units "$RUN/new_corpus" "$corpus"); pids=(); topups=$((topups + ${#todo[@]}))
     for w in "${todo[@]}"; do
       wenv=(); [ "$single" -eq 1 ] || wenv=(FV_FUZZ_WORKER="$w")
-      mark_look "$RUN/workers/w$w.b$b.log"
       $CAP_BIN env "${wenv[@]}" "$BIN" -runs="$(( rem[w] + extra + over[w] ))" "${tl[@]}" "${LIMITS[@]}" "${LENS[@]}" \
         -seed=$(( seed0 + w + 1000003 * b )) -print_final_stats=1 -artifact_prefix="$RUN/artifacts/w$w-b$b-" \
         "$RUN/new_corpus" "$corpus" > "$RUN/workers/w$w.b$b.log" 2>&1 &
@@ -2521,7 +2574,9 @@ if [ -n "$remote" ]; then
   done < "$RO/batches.tsv"
   find "$RO/new_corpus" -maxdepth 1 -type f -exec cp -t "$RUN/new_corpus/" {} + 2>/dev/null
   find "$RO/artifacts" -maxdepth 1 -type f -exec cp -t "$RUN/artifacts/" {} + 2>/dev/null
+  if [ -d "$RO/look-kept" ]; then find "$RO/look-kept" -maxdepth 1 -type f -exec cp -t "$RUN/look-kept/" {} + || look_note "inputs of the remote worker whose two states had other bytes in the search (not all could be copied)"; fi
 fi
+unset FV_LOOK_KEEP
 elapsed=$(echo "$(date +%s.%N) - $t0" | bc)
 MERGE=$(python3 -I "$HERE/worker/merge.py" --list "$RUN/batches.tsv" ${runs:+--runs "$runs"}) || verdict 3 ERROR "merge.py failed"
 echo "$MERGE" > "$RUN/merge.json"
@@ -2604,6 +2659,7 @@ ton_tvm_observed
 # build without retention support (an older vendored fv_classify.hpp), or a generation that did not
 # complete its budget, is recorded and changes nothing (the inputs it kept are still replayed).
 retention() {
+  rm -rf -- "${RUN:?}/classify/retain-replay-set"   # a reused --out: look_behind would replay an earlier run's
   [ "${FV_NO_CLASSIFY:-0}" = 1 ] && { RETAIN_JSON='{"runs": 0, "skipped": "FV_NO_CLASSIFY=1"}'; return 0; }
   [ -n "$BIN_CLS" ] || { RETAIN_JSON='{"runs": 0, "skipped": "no classify build"}'; return 0; }
   local C="$RUN/classify" K="$RUN/classify/retained" W="$RUN/classify/retain-work" src=("$corpus") rc rr n done_ ok=true
@@ -2671,7 +2727,6 @@ retention() {
   [ "$n" -gt 0 ] || return 0
   # The verdict binary compares every retained input, and every input the generation stopped on.
   local pre_art; pre_art=$(find "$RUN/artifacts" -maxdepth 1 -type f -printf '%f\n' 2>/dev/null | LC_ALL=C sort)
-  mark_look "$RUN/retain-replay.log"
   $CAP_BIN "$BIN" "${LIMITS[@]}" -runs=0 -artifact_prefix="$RUN/artifacts/retain-" "$A" > "$RUN/retain-replay.log" 2>&1
   rr=$?
   classify_line_in "$RUN/retain-replay.log" && verdict 3 ERROR "the retention replay ran a classify build, which never compares"
@@ -2704,6 +2759,20 @@ retention() {
   fi
 }
 retention
+# The inputs that the search kept: the first 64 by name are replayed, and each whose bytes differ again goes to look-again.
+lk=$(find "$RUN/look-kept" -maxdepth 1 -type f ! -name '*.tmp' -printf '%f\n' | LC_ALL=C sort); ln_=$(grep -c . <<< "$lk")
+lt_=$(find "$RUN/look-kept" -maxdepth 1 -name '*.tmp' | wc -l)
+[ "$lt_" -eq 0 ] || look_note "$lt_ input(s) whose two states had other bytes in the search (not written to the end)"
+if [ "$ln_" -gt 64 ]; then look_note "$((ln_ - 64)) of $ln_ inputs whose two states had other bytes in the search (the other 64 were replayed)"; lk=$(head -64 <<< "$lk"); fi
+if [ "$ln_" -gt 0 ]; then
+  mkdir -- "$RUN/look-first" "$RUN/look-again" || verdict 3 ERROR "cannot create $RUN/look-first"
+  while IFS= read -r f; do cp -- "$RUN/look-kept/$f" "$RUN/look-first/$f"; done <<< "$lk"
+  FV_LOOK_KEEP="$RUN/look-again" look_behind kept "$RUN/look-first"
+  while IFS= read -r f; do [ -e "$RUN/look-again/$f" ] || look_note "the input look-kept/$f, whose two states had other bytes in the search and not in the replay"; done <<< "$lk"
+fi
+look_behind new "$RUN/new_corpus"
+[ ! -d "$RUN/classify/retain-replay-set" ] || look_behind retained "$RUN/classify/retain-replay-set"   # a process of its own: many are copies of new ones
+[ "$LOOKED" = "$TO_LOOK" ] || look_note "$((TO_LOOK - LOOKED)) of the $TO_LOOK inputs of the replay (the time for the looks ran out)"
 test_hook_replay_status retention
 tron_tvm_observed   # the retention replay's drivers too
 ton_tvm_observed
@@ -2715,7 +2784,6 @@ ton_tvm_observed
 if [ "$merge" -eq 1 ]; then
   a0=$(find "$RUN/artifacts" -maxdepth 1 -type f ! -name '*slow-unit-*' | wc -l)
   nin=$(find "$corpus" "$RUN/new_corpus" -maxdepth 1 -type f | wc -l)
-  mark_look "$RUN/merge.log"
   $CAP_BIN "$BIN" "${LIMITS[@]}" -artifact_prefix="$RUN/artifacts/merge-" -merge=1 "$corpus" "$RUN/new_corpus" > "$RUN/merge.log" 2>&1
   mrc=$?
   classify_line_in "$RUN/merge.log" && verdict 3 ERROR "the merge ran a classify build"

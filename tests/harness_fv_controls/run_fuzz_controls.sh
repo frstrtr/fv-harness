@@ -157,9 +157,11 @@
 #                 (tests/harness_fv_controls/c184_ready_made.sh).
 #   c188_exact_values  a type of the implementation with a loose `==`, under a binding whose `same` uses it: ERROR in C++, Python and
 #                 Rust; equal values in other bytes pass; what cannot be judged is named (tests/harness_fv_controls/c188_exact_values.sh).
-#   c189_exact_values_vm  the same for the JVM and JavaScript (tests/harness_fv_controls/c189_exact_values_vm.sh).
+#   c189_exact_values_vm  the same for the JVM and JavaScript, and a value in a table beside the state (tests/harness_fv_controls/c189_exact_values_vm.sh).
 #   c190_stopped_look  a process that dies while the driver asks the binding for a text: ERROR that says which state was printed;
 #                 anywhere else the finding it was (tests/harness_fv_controls/c190_stopped_look.sh).
+#   c191_unseen_look  the driver's look at the values does not guide the fuzzer: with it and without it the fuzzer sees the same of the
+#                 same inputs (C++, Go, Rust), or finds the same corpus from the same seed (tests/harness_fv_controls/c191_unseen_look.sh).
 #   c124_env_guard  the clean environment cannot be faked: one run with an exported shell function named env (it
 #                 prints nothing, so the environment looks clean), a BASH_ENV file, env and bash shims first on PATH,
 #                 LC_ALL=C.UTF-8, CC=/nonexistent/cc and ASAN_OPTIONS=detect_leaks=0: none of the three ran, the build
@@ -992,6 +994,10 @@ grep -E '^c189_exact_values_vm ' "$OUT/c189.out" || { echo "c189_exact_values_vm
 # Control 190: a process that dies in the driver's own look (c190_stopped_look.sh).
 "$ROOT/tests/harness_fv_controls/c190_stopped_look.sh" "${OUT:?}/c190" > "$OUT/c190.out" 2>&1 || fails=1
 grep -E '^c190_stopped_look ' "$OUT/c190.out" || { echo "c190_stopped_look WRONG no verdict line (see $OUT/c190.out)"; fails=1; }
+
+# Control 191: the fuzzer sees nothing of the driver's own look (c191_unseen_look.sh).
+"$ROOT/tests/harness_fv_controls/c191_unseen_look.sh" "${OUT:?}/c191" > "$OUT/c191.out" 2>&1 || fails=1
+grep -E '^c191_unseen_look ' "$OUT/c191.out" || { echo "c191_unseen_look WRONG no verdict line (see $OUT/c191.out)"; fails=1; }
 
 # Control 90: a retention pass that did not run in full is never silent. (a) The time guard stops the generation
 # (FV_RETAIN_GUARD_S=1, budget 200000): classes.error names it. (b) FV_NO_CLASSIFY=1: the record says that

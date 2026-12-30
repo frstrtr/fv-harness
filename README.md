@@ -168,7 +168,8 @@ your project".
 - **Fixed: a wrong PASS that every earlier release can give.** If your binding's `same` compares with an `==`, `__eq__`,
   `PartialEq` or `equals` that the implementation defines, and that comparison is loose (an amount with a tolerance, for
   example), a campaign could PASS although the results differed. C++ since v0.1.0, Python and Rust since v0.2.0,
-  Java/Kotlin and JavaScript since v0.4.2. Now the driver looks itself where `same` says "equal" (controls c188 to c190).
+  Java/Kotlin and JavaScript since v0.4.2. Now the driver looks itself where `same` says "equal",
+  for some states only at the inputs that the campaign kept (controls c188 to c191).
 - **Run such a campaign again, whichever release it ran on.** First replace a vendored `diff_oracle_template.cpp` (C++, C,
   Go), or an `fv_diff.rs` that your `build.rs` takes by its path (Rust, EVM): an older copy does not look, and the run says
   so.
@@ -635,7 +636,9 @@ builds the Lean library's static facet from that copy itself, before any step of
 What the template does:
 - Inputs are structure-aware: an initial state, then 1–64 operations or one operation repeated (saturation).
 - Values favour boundaries: 0, 1, 9999/10000/10001, 2^32, 2^63, 2^64−1 and their neighbours.
-- The binding's `same` compares the states after every step; where it says "equal", the driver looks itself.
+- The binding's `same` compares the states after every step; where it says "equal", the driver looks itself: at the
+  values in the campaign, and at the printed text or the listed values of the inputs that the campaign kept, not of all it ran
+  (`docs/LANGUAGES.md`).
 - A mismatch prints both states, writes `mismatch-<hash>` and exits 86.
 
 What `run_fuzz.sh` does:

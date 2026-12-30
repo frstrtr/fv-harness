@@ -612,7 +612,7 @@ the campaign (`js.jazzer_tree_read_only_at_verdict` records that it still was at
 neither the PASS check nor CLOSE requires it). The run's Node-API bridge, oracle library and wrappers are made
 read-only too (`chmod a-w`), and every fuzz process (replay, campaign, retention, merge, classification) sees them,
 the Lean runtime the oracle loads (`libleanshared.so` of the pinned Lean toolchain) and the harness's JS drivers
-(`fuzz/js/fv_diff.js`, `fv_input.js`, `fv_classify.js`, `fv_sink.js`, `fv_esm_guard.js`) through read-only mounts, in a PID namespace of
+(`fuzz/js/fv_diff.js`, `fv_input.js`, `fv_look.js`, `fv_classify.js`, `fv_sink.js`, `fv_esm_guard.js`) through read-only mounts, in a PID namespace of
 its own. So an implementation that tries to write them through their paths fails (c106i). Observed on the gate
 host: writes through `/proc/<ancestor>/root` were refused (EACCES), also with the PID namespace removed; the cause (the
 namespace itself or the host's policy for unprivileged user namespaces) is not established, so on another host the PID namespace, which hides every process outside the sandbox, may be the
@@ -693,7 +693,8 @@ would PASS without saying so (every input still runs through the comparison: thi
 gap). So these are refused (ERROR, c107b):
 - an implementation or binding directory whose physical path contains `node_modules` anywhere, also as part of a
   name, and any entry inside them whose name contains it, other than a directory named exactly `node_modules`
-  (Jazzer.js 4.0.0 excludes every file whose path contains that text: a substring test in its instrumentor);
+  (Jazzer.js 4.0.0 excludes every file whose path contains that text: a substring test in its instrumentor), or the whole path of
+  the harness's own `fuzz/js/fv_look.js`, which is left out in the same way;
 - native addons (`.node`) and TypeScript files (`.ts`, `.mts`, `.cts`);
 - ES modules (see "CommonJS only" above): `.mjs` files and a `package.json` whose `"type"` is `"module"` (or that does
   not read as a JSON object), before any build; at run time, Node runs with `--no-require-module`, so an ES module
@@ -794,15 +795,34 @@ The binding's `same` says whether the oracle's state and the implementation's ar
 the `==` of the types it is given. If such a type is the implementation's (`using State = risk::State`, an `int` subclass, a Rust
 struct with its own `PartialEq`) and its `==` is loose, for example an amount with a tolerance, `same` calls two different states
 equal. The implementation is not signed, so nobody would see it. Up to v0.4.7 such a campaign passed. Since v0.4.8 the driver
-looks itself where `same` says "equal" (controls c188 to c190):
+looks itself where `same` says "equal" (controls c188 to c191):
 
-| Language | What the driver compares |
-|---|---|
-| C++, C, Go | The bytes of the two states, if they can be copied as bytes. If these differ, or cannot be compared, the text of `print_state`. A `State` that is a `std::vector`, `std::array` or `std::basic_string` of integers is compared exactly, by its elements |
-| Rust, EVM | The bytes of the two values; if these differ, the text of `show_state` |
-| JVM | Arrays of `long`, `int`, `byte` and `boolean` and plain values of the JDK by value; any other state by the text of `showState` |
-| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field. Then the two lists of `u64_values`, unless the state is a plain list of numbers |
-| JavaScript | The two lists of `u64Values`, then the values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates |
+| Language | In the search, at every step | In the replay, besides |
+|---|---|---|
+| C++, C, Go | The bytes of the two states, if they can be copied as bytes, until they differ for the first time. A `State` that is a `std::vector`, `std::array` or `std::basic_string` of integers: its elements. Another state with memory on the heap: nothing | The text of `print_state`, if the bytes differ or cannot be compared |
+| Rust, EVM | The bytes of the two values, until they differ for the first time | The text of `show_state`, if the bytes differ |
+| JVM | Arrays of `long`, `int`, `byte` and `boolean` and plain values of the JDK, by value. Another state: nothing | The text of `showState` for another state |
+| Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field | The two lists of `u64_values` |
+| JavaScript | The values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates | The two lists of `u64Values` |
+
+In Python and JavaScript a state made of objects costs time at every step: up to 3.9 times as long a campaign in our example, whose
+step costs almost nothing. The way out is a state of plain numbers (18 to 20 % longer in Python, 13 % in JavaScript).
+
+**The search looks only with what the fuzzer cannot see; the replay looks with everything.** libFuzzer keeps inputs for what they do
+in your binding and in the implementation, so a call of `print_state` in the search would guide it, and it would find less (control
+c191). `fuzz/run_fuzz.sh` therefore replays the inputs once more: the corpus before the campaign, and after it the new inputs, those
+that the class-guided retention kept, and in C++, C, Go, Rust and EVM the first input of each process (at most 64) whose two states
+had other bytes. What only the replay compares is compared for these inputs, not for every input of the campaign. `fuzz.json` and
+`closure.md` say so where a state was compared by its text, with the number of inputs, each content counted once; a line behind the
+PASS says it in short. Also behind the PASS: in C++, C, Go, Rust, EVM and the JVM the inputs that were not reached in the 10 minutes
+that all looks of one replay may take (the other languages have no such limit), and what was lost between the search and the replay
+(an input whose bytes did not differ again, one that could not be written, those above 64).
+
+In Rust and EVM the fuzzer sees two tests of the driver for each input, one before the steps and one after them, and the search laid
+out otherwise than on v0.4.7: the driver has a second step loop for the replay, so the compiler may leave functions of the binding
+and of the implementation outside the first one. With a state that is a `Vec` that added 4 counted places to 92; the inputs that the
+fuzzer keeps were the same, and with 40 seeds it found a planted fault as often as v0.4.7, in 0.77 times the inputs in the median,
+which may be chance (control c191).
 
 A difference is an ERROR, no finding of the implementation: "`same` must be bit-exact, and calls two states equal that have pos=5
 and pos=6". Either a type has a loose equality, or `same` leaves a field out, or the state holds storage that is not in use
@@ -814,7 +834,7 @@ output directory (JavaScript keeps none).
 **A difference that neither `same` nor `print_state` / `show_state` / `showState` shows is not found; the run only says that the text
 was compared.** So print every field of the state. In Python and JavaScript the text is not compared: there, a value that an object
 keeps outside its fields (in a table beside the class) is not found unless `u64_values` / `u64Values` lists it, and if the object has
-another field the run does not say so.
+another field the run does not say so. The lists are compared in the replay only, which a PASS does not say.
 
 What the driver cannot decide rests on `same` alone. The run says so behind the PASS, with the place, and so do `fuzz.json`
 (`same_alone`) and `closure.md`:
@@ -829,15 +849,15 @@ What the driver cannot decide rests on `same` alone. The run says so behind the 
   and what lies too deep to follow;
 - a large state: after 4 MiB of text, 2 s of the look's own time or 200,000 values in one input the later steps are not looked at.
 
-That a state was compared by its text stands in `fuzz.json` and `closure.md`, not behind the PASS: every state with memory on the heap
-is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
+That a state was compared by its text is no weakness of the binding: every state with memory on the heap is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
 The driver asks for these texts in campaigns that pass, too, first for the oracle's state, then for the one that the implementation
 returned. If `print_state`, `show_state` or `showState` throws there, that is an ERROR, not a finding, and it says which of the two
 states was printed. So it is in C++, C, Go, Rust and EVM if a sanitizer, `abort()` or the time limit ends the process there (control
 c190). **If it was the implementation's state, the fault may be the implementation's:** `impl_step` may have left a pointer into freed
-memory or a value out of range, and the text is only the first to touch it. Read the report before you change the binding. Memory that
-runs out or leaks stays a FAIL. So does a process that a sanitizer, `abort()` or the time limit ends in the look on a remote worker,
-or in a run of the fuzz binary by hand.
+memory or a value out of range, and the text is only the first to touch it. Read the report before you change the binding. The
+replays that ask for texts run inputs which the same binary has passed without them. So they look for no leaks, and they give an input
+twice its time and 10 s more. Memory or time that is used up there all the same is an ERROR; a mismatch stays a FAIL. A fuzz binary that
+you start by hand does not ask for texts or lists, unless `FV_LOOK_MARK` names a file.
 
 A project may vendor an older driver, which does not look: `diff_oracle_template.cpp` in C++, C and Go, `fv_diff.rs` in Rust and EVM.
 Such a campaign runs as before, and the run says in the same three places that every value rests on `same` alone, with the commit of

@@ -18,7 +18,7 @@ import java.io.PrintStream;
  * OutOfMemoryError or a StackOverflowError during the steps: that can be the implementation's (a leak, or
  * implementation code the binding reached), so it is rethrown and stays Jazzer's finding, a FAIL.
  * Where the binding's same says "equal", the driver looks itself (checkEqual): same may call an equals of the
- * implementation that is loose. A difference is a SETUP ERROR (status 88).
+ * implementation that is loose. A difference is a SETUP ERROR (status 88). Texts are asked for in a replay only (REPLAY).
  * Only implStep should call implementation code; the binding's own code inside implStep counts as the
  * implementation's (a FAIL).
  * Environment: FV_BINDING_CLASS, FV_ORACLE_SO, FV_ORACLE_JNI.
@@ -162,6 +162,16 @@ public final class FvDiff {
     return new String[] {p.substring(0, Math.min(40, p.length())) + " and " + q.substring(0, Math.min(40, q.length()))};
   }
 
+  /**
+   * The texts are asked for in a replay of the inputs only (FV_LOOK_MARK, set by fuzz/run_fuzz.sh), never in the search: the binding and
+   * the implementation are instrumented, and libFuzzer would keep inputs for what they do in showState (control c191).
+   */
+  private static final boolean REPLAY = setting("FV_LOOK_MARK") != null;
+  private static final double SECONDS = setting("FV_LOOK_SECONDS") == null ? 600 : Double.parseDouble(setting("FV_LOOK_SECONDS"));   // for all looks of a replay
+  private static long inputs = 0, allTime = 0;
+  private static boolean ended = false;
+  private static String setting(String name) { String v = System.getenv(name); return v == null || v.isEmpty() ? null : v; }
+
   private static final java.util.Set<String> SAID = new java.util.HashSet<>();
   private static final long MAX_TEXT = 4L << 20;   // characters in one input, with 2 s of this thread's time: a large state must not end as a HANG
   private static final java.lang.management.ThreadMXBean CLOCK = java.lang.management.ManagementFactory.getThreadMXBean();
@@ -169,6 +179,7 @@ public final class FvDiff {
   /** What showState prints while the driver asks for a text; named if it throws. */
   private static String printed = "a state";
 
+  @SuppressWarnings("unchecked")
   private static String textOf(Object s, boolean impl) {
     printed = impl ? "the state that implStep returned, after it printed the oracle's: the fault is showState's, or implStep left it in that state" : "the oracle's state";
     String t = String.valueOf(B.showState(s));
@@ -176,14 +187,23 @@ public final class FvDiff {
     return t;
   }
 
-  /** same said "equal": are the values? Plain values are compared here, others by the text of showState. */
+  /** same said "equal": are the values? Plain values are compared at every step, others in the replay by the text of showState. */
   @SuppressWarnings("unchecked")
   static void checkEqual(byte[] data, int step, Object before, Object op, Object want, Object got) {
-    if (step == 0) spent = time = 0;
+    if (step == 0) { spent = time = 0; inputs++; }
     Boolean eq = plainEqual(want, got);
-    if (Boolean.TRUE.equals(eq) || eq == null && spent > MAX_TEXT) return;
+    if (Boolean.TRUE.equals(eq) || eq == null && (!REPLAY || spent > MAX_TEXT)) return;
+    if (eq == null && allTime > SECONDS * 1e9) {
+      if (!ended) System.err.println("\ndiff-oracle: LOOK ENDS after " + (inputs - 1) + " inputs");
+      ended = true;
+      return;
+    }
     long start = CLOCK.getCurrentThreadCpuTime();
-    try { compareTexts(data, step, before, op, want, got, eq); } finally { time += CLOCK.getCurrentThreadCpuTime() - start; }
+    try { compareTexts(data, step, before, op, want, got, eq); } finally {
+      long used = CLOCK.getCurrentThreadCpuTime() - start;
+      time += used;
+      allTime += used;
+    }
   }
 
   @SuppressWarnings("unchecked")
@@ -250,9 +270,10 @@ public final class FvDiff {
       boolean same = false;
       try { same = B.same(want, got); } catch (Throwable e) { stepError(data, "same (step " + i + ")", e); }
       if (!same) fail(data, i, s, op, want, got);
-      try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) {   // the driver asked for the text: the binding's fault, unless memory ran out
+      try { checkEqual(data, i, s, op, want, got); } catch (Throwable e) {   // in the replay the driver asked for the text: the binding's fault
+        if (!REPLAY) stepError(data, "the look at the values (step " + i + ")", e);   // no text was asked for: as at any other place of a step
         String f = "showState, while it printed " + printed + "; the driver asks it for the text of every state that same calls equal (step " + i + ")";
-        if (e instanceof OutOfMemoryError) stepError(data, f, e); else error(data, f, e);
+        error(data, f, e);   // memory too: the same input passed without the text
       }
       s = want;
     }

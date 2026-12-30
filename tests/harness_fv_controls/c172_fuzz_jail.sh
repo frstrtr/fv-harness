@@ -117,7 +117,7 @@ F="$ROOT/fuzz/run_fuzz.sh"
 #   e1 no `--dev-bind`; e2 every bwrap call takes the jail's arguments (OFFJ, offjail_args, capped_off, or a wrapper's
 #   `%s` from offjail_q); e3 each generated driver wrapper (`exec bwrap %s-- `): the printf argument that fills that
 #   `%s` is "$(offjail_q)"; e4 every place that names $BIN, $BIN_CLS or a bundle's fv_worker.sh on this host stands in a command
-#   that begins with $CAP_BIN, $CAP_CLS or capped_off, or in one that only tests, hashes, copies, writes or names the file
+#   that begins with $CAP_BIN, $CAP_CLS or capped_off, or in one that only tests, hashes, searches, copies, writes or names the file
 #   (READS below), an assignment or a redirection to it; the line is read as bash reads it, with the lines it goes on from;
 #   e5 $CAP_BIN/$CAP_CLS are only capped_off, jvm_run, js_run, or capped right after the TRON-TVM/TON-TVM wrapper
 #   check, and no other line calls plain `capped` but on bwrap with the jail.
@@ -157,7 +157,7 @@ RUNS = re.compile(r'\$\{?BIN(?:_CLS)?(?![A-Za-z0-9_])|fv_worker\.sh')
 WORD = r"""(?:[^\s"'\\]|\\.|'[^']*'|"(?:[^"\\]|\\.)*")"""
 LEAD = re.compile(rf'(?:(?:if|then|elif|else|while|until|do|time|!|\{{)\s+|[A-Za-z_]\w*\+?={WORD}*\s+)*')   # before a command's name
 CAP = re.compile(r'(?:\$CAP_BIN|\$CAP_CLS|capped_off)\s')
-READS = re.compile(r'(?:\[|for \w+ in|sha256sum|chmod|cp|printf|verdict|set|jwrap|js_wrapper)\s')   # they test, hash, copy, write or name the file
+READS = re.compile(r'(?:\[|for \w+ in|sha256sum|grep|chmod|cp|printf|verdict|set|jwrap|js_wrapper)\s')   # they test, hash, copy, write or name the file
 def command(t):
     """The simple command that the end of t stands in, from its first word: t is read as bash reads it (quotes, backslashes, $( )
     and backquotes, also inside double quotes). None in a comment; "=(" in an array's list."""
@@ -238,6 +238,7 @@ if [ -z "$e" ]; then
   red_l e8 '$BIN -runs=0'
   red_l e9 'x=$(${BIN_CLS} -runs=0)'
   red_l e10 '[ ! -x "$BIN" ] || "$BIN" -runs=0'
+  red_l e13 'grep -q x <("$BIN" -runs=0)'
   red_l e12 'X=y "$BIN" -runs=0'
   red_l e11 'echo "capped_off $("$BIN" -runs=0)"'
 fi

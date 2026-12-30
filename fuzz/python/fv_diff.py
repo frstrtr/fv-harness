@@ -46,6 +46,7 @@ import atheris
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # fv_input (python -I adds no script dir)
 from fv_input import U64, Input, fnv1a as _fnv1a, harness_paths, load, load_oracle, prefix  # noqa: E402
 
+REPLAY = bool(os.environ.get("FV_LOOK_MARK"))  # set by fuzz/run_fuzz.sh for the replays that look with everything
 MISMATCH_EXIT = 86
 SETUP_EXIT = 88  # as the C++, JVM and JavaScript drivers: an ERROR, no finding
 
@@ -296,15 +297,17 @@ class _Walk:
 SAID = set()  # places already named as resting on `same` alone
 
 
-def _check_equal(data, step, before, op, want, got) -> None:
-    """`same` said "equal": are the values?"""
+def _check_equal(data, step, before, op, want, got, values) -> None:
+    """`same` said "equal": are the values? In the search no code of the project runs here: it may be instrumented, and the
+    fuzzer would follow it (control c191). In a replay of the inputs (REPLAY) the two lists of u64_values are compared too; `values` is
+    that of got, which the loop has."""
     if step == 0:
         LEFT[0] = 200_000
     if LEFT[0] < 0:
         return
     if type(want) is type(got) and type(want) in (tuple, list) and FLAT.issuperset(map(type, want)) and FLAT.issuperset(map(type, got)) and want == got:
         LEFT[0] -= len(want) // 16
-        if LEFT[0] >= 0:
+        if LEFT[0] >= 0 and not REPLAY:
             return   # the common state, a list of numbers: nothing is left to ask. Below 0 the walk stops at once and says so
     w, d = _Walk(), None
     try:
@@ -312,8 +315,8 @@ def _check_equal(data, step, before, op, want, got) -> None:
             d = w.differ(want, got)
         except _Enough:
             w.note("", want, got, "more than 200,000 values in one input: the rest is not looked at")
-        if d is None:   # u64_values may reach values that the walk cannot, inside an object or outside it
-            x, y = (list(B.u64_values(z)) for z in (want, got))
+        if d is None and REPLAY:   # u64_values may reach values that the walk cannot, inside an object or outside it
+            x, y = list(B.u64_values(want)), values
             d = "u64_values (its length)" if len(x) != len(y) else next((f"u64_values: {p[0]}" for p, q in zip(x, y) if int.__int__(p[1]) != int.__int__(q[1])), None)
     except Exception as err:   # the look itself must never make a finding
         w.note("", want, got, f"the look at the values ended with {type(err).__name__}")
@@ -378,12 +381,14 @@ def _test_one(data: bytes) -> None:
         if TRON_TVM and (c0 < 0 or _tx_count() <= c0):
             _executor_error(f"step {i}: impl_step sent no transaction to the {VM_NAME} (every step must run on the reference)")
         PHASE[0] = f"u64_values / same (step {i})"
+        values = []
         for name, v in B.u64_values(got):
+            values.append((name, v))
             if not isinstance(v, int) or not 0 <= int.__int__(v) < U64:
                 _fail("DOMAIN", data, i, s, op, want, got, f" ({name} = {v!r} is outside [0, 2^64))")
         if not B.same(want, got):
             _fail("MISMATCH", data, i, s, op, want, got)
-        _check_equal(data, i, s, op, want, got)
+        _check_equal(data, i, s, op, want, got, values)
         s = want
 
 
