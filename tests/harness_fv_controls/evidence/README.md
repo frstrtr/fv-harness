@@ -65,17 +65,17 @@ in a clean deployment, on cores 12-13: c185, c166, c182, c153, c147, the state m
 deployment, 22:22:06 to 00:58:55, and c132 with the run of c1 that it reads on another, 01:01:36 to 01:03:53: each
 control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c132 had no such run to read and ended
 after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. The release head differs from
-d195601 in this directory and in the text of `CHANGELOG.md`. The evidence directory is read by `pretag_check.sh` (c153)
-and `scripts/freeze_table.py`: c153, c161 and c166 were run on the evidence commit, and the freeze table asks for no
-script to run again.
+d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The evidence directory
+is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first
+commit with this evidence, and on the commit with these texts, and the freeze table asks for no script to run again.
 
 **What was not run.** No program of this release was built with clang 18, which Ubuntu 24.04 has; everything here was
 built with the gate host's clang 21. The new cases of the suite plant a loose comparison in C++, Python, Rust, Java and
 JavaScript. Apart from the suite the same was done in Kotlin and Go (`red-v048.txt`). C shares the driver of C++, EVM
 that of Rust, TRON-TVM and TON-TVM that of Python; there only right and wrong implementations under a strict `same` ran.
-An older vendored driver was tried in C++ and Rust in the suite, and apart from it in Go and EVM. A process that dies in
-the look was tried in C++ and Rust with local workers, not with remote ones. That the limits count from the start of
-each input has no case in Python, Rust and the JVM.
+An older vendored driver was tried in C++ and Rust in the suite, and apart from it in Go and EVM, not in C. A process
+that dies in the look was tried in C++ and Rust with local workers, not with remote ones. That the limits count from the
+start of each input has no case in Python, Rust and the JVM.
 
 **How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
 deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
@@ -107,7 +107,9 @@ Changed: c181 (g), (p), (aq) and (as) to (av), a run that was not OK stays in th
 `closure.md`; c185, the number of places that the generator passes over, (c) and (t), since the driver now looks behind
 a `same` that leaves a field out, and (n), the words that `run_fuzz.sh` has now; c180 (u), whose binding did that; c129,
 which compares its two copies of the harness by size and time and opens only what differs; c177, whose line names the
-Rust cases only where they ran. `red-v048.txt` gives the reds, and names the cases that have none.
+Rust cases only where they ran; c107b, whose probes now ask for the binding and for the driver's look too, with (t) an
+implementation in a file of that name and (u) one with the file's whole path; c172, which knows a `grep` that only reads the
+fuzz binary, with a red (e13). `red-v048.txt` gives the reds, and names the cases that have none.
 
 ## The first suite of this release
 
@@ -172,8 +174,8 @@ how often they are hit.
 | (j) Python, objects | 16, 16 | 7/101, 7/101 | the list asked for in the search: 16, 7/94 |
 
 The names of the inputs that a merge keeps were the same with and without the look in all of them. (c) and (i)
-JavaScript, (d) the shipped Python state, (e) and (k) Java compare the search itself: the same corpus, cov and ft; their
-reds give another.
+JavaScript, (d) the shipped Python state, (e) and (k) Java compare the search itself: the same corpus, cov and ft; the
+reds of (c), (i) and (k) give another; (d) and (e) have none.
 
 **Rust.** No function can be hidden from the fuzzer there. The look of the search is one line without a branch, and a
 test before and after the step loop. The places (counters) of the function with the step loop, hit by the same inputs,
@@ -262,8 +264,8 @@ Earlier attempts, which do not count:
   changed.
 
 JavaScript: with c107's fault and 30 seeds, the logs of v0.4.7 and of this release agree in all 6,521 messages about an
-input, and so do the corpus and the input that found the fault. It runs 13 % fewer inputs a second. v0.4.7 ran on
-2026-12-30 from 00:31 to 01:13, this release's form from 03:07 to 03:47, before the commit.
+input, and so do the corpus and the input that found the fault. It runs 13 % fewer inputs a second, which is 15 % more
+time. v0.4.7 ran on 2026-12-30 from 00:31 to 01:13, this release's form from 03:07 to 03:47, before the commit.
 
 **What the look costs.** v0.4.7 | this release, the same seed and number of inputs, side by side, the cores swapped from
 seed to seed. Seconds:
@@ -272,13 +274,34 @@ seed to seed. Seconds:
 |---|---|---|---|---|
 | Python, numbers | 500,000 | 59.7 and 70.6, 40.8 and 48.8, 52.2 and 62.5, 71.2 and 85.0 | 18 to 20 % | 4 of 4 |
 | Python, objects | 100,000 | 18.4 and 66.1, 16.6 and 59.1 | 3.6 times | 0 of 2, see point 3 |
+| the same, 2026-12-31 | 300,000 | 57.9 and 177.1, 49.0 and 152.9 | 3.1 times | 0 of 2 |
+| JavaScript, numbers, 2026-12-31 | 500,000 | 31.7 and 38.7, 33.4 and 38.7 | 16 to 22 % | 2 of 2 |
 | JavaScript, objects | 100,000 | 7.8 and 30.4, 8.0 and 30.1 | 3.8 to 3.9 times | 2 of 2 |
 | Java, objects | 1,000,000 | 18.2 and 19.2, 22.3 and 21.3 | none seen | 2 of 2 |
 | TRON-TVM | 4,000 | 28.8 and 30.6, 30.3 and 30.7, 30.0 and 30.9, 21.0 and 21.7 | 1 to 6 % | 4 of 4 |
 | TON-TVM | 1,500 | 36.4 and 36.3, 34.8 and 35.5, 56.2 and 57.0, 63.6 and 65.2 | 0 to 3 % | 4 of 4 |
 
-The state of objects is an example whose step costs almost nothing. These runs are of the drivers as they stand in this
-release, on a tree before the last changes of texts and controls.
+The two rows of 2026-12-31 (01:43 to 01:52) ran one after the other on the same two cores, v0.4.7 first with one seed and
+this release first with the other. The state of objects is an example whose step costs almost nothing. These runs are of
+the drivers as they stand in this release, on a tree before the last changes of texts and controls.
+
+Whole campaigns, one pair each, side by side on 2026-12-30, 09:55 to 10:21, each side with a seed of its own. So the two
+sides ran other inputs, and the seconds hold less than those above. Seconds of the search:
+
+| | inputs | v0.4.7 | this release | |
+|---|---|---|---|---|
+| Python, numbers | 500,000 | 56.3 | 68.0 | 21 % longer |
+| Python, objects | 300,000 | 43.6 | 215.4 | 4.9 times |
+| JavaScript, numbers | 500,000 | 35.5 | 43.4 | 23 % longer |
+| JavaScript, objects | 300,000 | 24.0 | 91.4 | 3.8 times |
+| Java, objects | 1,000,000 | 21.5 | 18.9 | 12 % shorter |
+| EVM | 60,000 | 122.6 | 120.2 | 2 % shorter |
+| TRON-TVM | 5,000 | 57.9 | 82.0 | 42 % longer |
+| TON-TVM | 2,000 | 68.3 | 117.3 | 72 % longer |
+
+For TRON-TVM and TON-TVM the seed explains it: a step there costs more or less by what the input does, and with one seed
+on both sides the difference is at most 6 %, in all eight pairs above and in the four longer ones below. For Python's 4.9
+times no cause is known; with one seed four pairs gave 3.1 to 3.6 times.
 
 **The campaigns of the two suites,** v0.4.7's and this one's, cov, ft and inputs a second: 
 
@@ -318,6 +341,25 @@ Each figure is one run with a seed of its own, and what ran on the other cores w
 
   TRON-TVM with 1001 and TON-TVM with 1002 kept the very same inputs in both versions. The other two did not; libFuzzer
   does not promise that the same seed gives the same search.
+- **Kotlin: 30 % lower in this suite, and not when it runs alone.** The suites' campaigns took 10 and 15 seconds,
+  too short to tell: longer ones reach five times the speed. On 2026-12-31, 01:12 to 01:43, v0.4.7 and d195601 ran one
+  after the other as above, with nothing of the harness beside them. The rule was fixed before the runs: a median within
+  5 % leaves the changelog's sentence that the search takes the time it took.
+
+  | | seed | cov/ft, v0.4.7 | cov/ft, d195601 | inputs a second, v0.4.7 | d195601 | |
+  |---|---|---|---|---|---|---|
+  | Kotlin, two workers, 12,000,000 inputs | 1001 | 28/172 | 28/172 | 101,495 | 97,344 | -4.1 % |
+  | | 1002 | 28/172 | 28/172 | 101,147 | 121,975 | +20.6 % |
+  | Java, 6,000,000 inputs | 1001 | 22/130 | 22/130 | 92,503 | 88,922 | -3.9 % |
+  | | 1002 | 22/130 | 22/130 | 105,334 | 101,259 | -3.9 % |
+  | C++, 1,000,000 inputs | 1001 | 39/241 | 39/234 | 8,817 | 8,642 | -2.0 % |
+  | | 1002 | 39/234 | 39/234 | 8,885 | 8,766 | -1.3 % |
+
+  Kotlin's two pairs are far apart, the second in favour of this release; why is not known, and two pairs do not give a
+  figure for it. They show no slowdown of the suite's size. Java was 4 % slower in both pairs and kept the same inputs
+  in both versions; C++ was slower by 1 and 2 %. In the pairs with a planted fault above, the speed was 0.96 (equal
+  bytes) and 1.06 (bytes that differ) times v0.4.7's in C++, 0.99 and 1.10 in Rust, and 0.91 with a `Vec`, in the median
+  of the pairs of which both sides ran 5 seconds or longer (33, 34, 45, 27 and 31 pairs).
 
 **Before this suite,** on 2026-12-30, most of the controls that read a changed file and the short ones ran once, on two
 trees before the commit. The long ones named in the table were left for the suite. That was a mistake for c185, which

@@ -805,8 +805,9 @@ looks itself where `same` says "equal" (controls c188 to c191):
 | Python (also TRON-TVM and TON-TVM) | The values themselves: numbers, texts, lists, sets, dicts, `Decimal` and dates, a subclass of these by its value and its attributes, objects field by field | The two lists of `u64_values` |
 | JavaScript | The values themselves: primitives, objects, arrays, `Map`, `Set`, typed arrays, dates | The two lists of `u64Values` |
 
-In Python and JavaScript a state made of objects costs time at every step: up to 3.9 times as long a campaign in our example, whose
-step costs almost nothing. The way out is a state of plain numbers (18 to 20 % longer in Python, 13 % in JavaScript).
+In Python and JavaScript a state made of objects costs time at every step: a campaign took 3 to 5 times as long in our example, whose
+step costs almost nothing; a larger state costs more. The way out is a state of plain numbers (18 to 20 % longer in Python, 15 to
+22 % in JavaScript).
 
 **The search looks only with what the fuzzer cannot see; the replay looks with everything.** libFuzzer keeps inputs for what they do
 in your binding and in the implementation, so a call of `print_state` in the search would guide it, and it would find less (control
@@ -849,7 +850,10 @@ What the driver cannot decide rests on `same` alone. The run says so behind the 
   and what lies too deep to follow;
 - a large state: after 4 MiB of text, 2 s of the look's own time or 200,000 values in one input the later steps are not looked at.
 
-That a state was compared by its text is no weakness of the binding: every state with memory on the heap is compared so. One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
+That a state was compared by its text is no weakness of the binding: every state with memory on the heap is compared so.
+
+One object, or one pointer, on both sides counts as equal: if both steps write into it, each sees the last writer.
+
 The driver asks for these texts in campaigns that pass, too, first for the oracle's state, then for the one that the implementation
 returned. If `print_state`, `show_state` or `showState` throws there, that is an ERROR, not a finding, and it says which of the two
 states was printed. So it is in C++, C, Go, Rust and EVM if a sanitizer, `abort()` or the time limit ends the process there (control

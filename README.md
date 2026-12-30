@@ -167,14 +167,16 @@ your project".
 
 - **Fixed: a wrong PASS that every earlier release can give.** If your binding's `same` compares with an `==`, `__eq__`,
   `PartialEq` or `equals` that the implementation defines, and that comparison is loose (an amount with a tolerance, for
-  example), a campaign could PASS although the results differed. C++ since v0.1.0, Python and Rust since v0.2.0,
+  example), a campaign could PASS although the results differed. So could one whose `same` itself allows a difference, in
+  every language. C++ since v0.1.0, Python and Rust since v0.2.0,
   Java/Kotlin and JavaScript since v0.4.2. Now the driver looks itself where `same` says "equal",
   for some states only at the inputs that the campaign kept (controls c188 to c191).
 - **Run such a campaign again, whichever release it ran on.** First replace a vendored `diff_oracle_template.cpp` (C++, C,
   Go), or an `fv_diff.rs` that your `build.rs` takes by its path (Rust, EVM): an older copy does not look, and the run says
   so.
 - New: the gate names the places of a model that its mutants never change (`*`, `/`, most numbers; control c187).
-- What can end as ERROR now, and what to do about it: `CHANGELOG.md`, "Upgrading from v0.4.7".
+- What can end as ERROR now, which campaigns take longer (Python and JavaScript most), and what to do: `CHANGELOG.md`,
+  "Upgrading from v0.4.7".
 - No example spec or signature has changed. Three vendorable files have: `diff_oracle_template.cpp`, `fv_diff.rs`,
   `fv_diff.py`. Tasks whose AUDIT or COUPLE ran on an earlier version cannot be closed: run them again.
 

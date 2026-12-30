@@ -96,8 +96,9 @@
   EVM, the right contract, with fv_diff.rs of v0.4.7 taken by its path:  d195601: PASS with the same words
 
 # What has no red step here:
-#   c187: (a), (e), and (d) for a model that is not declared; c188: the pairs of (a) and (b) beyond the steps above, (d), (e), and in (f)
-#   the refusal under another name and the shipped examples; c189: (a2), and (b) and (c) beyond the step above; c190: (b) to (e) and
+#   c187: (a), (e), and (d) for a model that is not declared; c188: the pairs of (a) and (b) beyond the steps above, the remote workers in (c), (d), (e), and in (f)
+#   the refusal under another name and the shipped examples; c189: (a2), (d), and (b) and (c) beyond the step above; c191: (d) and (e);
+#   c107b: the probes of the binding and of the look, (t) and (u); c190: (b) to (e) and
 #   (g) to (k), so that nothing here shows for Rust what (a)'s step shows for C++; c181: (au), and what (g), (p) and (aq) now
 #   want; c174's look at the new lines of closure.md; c177's line; c185's count of the places passed over and its new (c); c180 (u); c129, which now
 #   compares its copies by size and time.

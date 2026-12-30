@@ -44,21 +44,29 @@ releases. v0.1.0 and v0.2.0 have no release notes.
   in `fuzz.json` and in `closure.md`, and so is everything under an older vendored driver (`docs/LANGUAGES.md`, "What `same` may
   not decide alone", which also says what is passed over without a word; controls c188 to c191).
 
-  The search looks only with what the fuzzer cannot see; the replay looks with everything. (In Rust and EVM the fuzzer sees two
-  tests of the driver for each input.) The texts, and in Python and JavaScript the lists of `u64_values` / `u64Values`, are compared
+  A campaign has two parts: the search, in which the fuzzer makes new inputs, and replays of the inputs that it kept. The search looks
+  only with what the fuzzer cannot see; the replay looks with everything. (In Rust and EVM the fuzzer sees two tests of the driver for
+  each input.) The texts, and in Python and JavaScript the lists of `u64_values` / `u64Values`, are compared
   in a replay of the inputs before and after the campaign, not in the search, which would follow what happens in `print_state`
   (control c191). For a state with padding, memory on the heap or a class of its own (JVM) that means: for the inputs that the
   campaign kept, not for all it ran. `fuzz.json` and `closure.md` say so, with the number of inputs, and so does a line behind the
-  PASS. That the lists of Python and JavaScript are compared in the replay only, a PASS does not say.
+  PASS. That the lists of Python and JavaScript are compared in the replay only, a PASS does not say. After 4 MiB of text or 2 s in
+  one input (Python and JavaScript: 200,000 values) the driver stops looking and says so.
 
   A difference that neither `same` nor the printed text shows is still not found: `fuzz.json` and `closure.md` say that the text was
   compared. Print every field of the state.
 
 ### Upgrading from v0.4.7
 
-**Run an earlier campaign again, whichever release it ran on,** if its binding compares states, or one field of them, with an `==`,
-`__eq__`, `PartialEq` or `equals` that the implementation defines. Such a PASS may hide a difference. If you are not sure, run it
-again.
+**Run an earlier campaign again, whichever release it ran on,** if one of these is true. Such a PASS may hide a difference. If you are
+not sure, run it again.
+
+- The binding compares states, or one field of them, with an `==`, `__eq__`, `PartialEq` or `equals` that the implementation defines.
+  What counts is the type of the values that the implementation returns: the C++, Python and Rust bindings of the examples compare
+  with `==` too.
+- The binding's own `same` allows a difference, or leaves a field out. This can be so in every language.
+
+What to do:
 
 - **Replace a vendored driver first:** `diff_oracle_template.cpp` in C++, C and Go, and in Rust and EVM an `fv_diff.rs` that a
   `build.rs` or target takes by its path. Write `Vendored from fv-harness v0.4.8` in its header. An older copy stays valid but does
@@ -82,9 +90,8 @@ bit-exact":
 - Python and JavaScript: `None` (`null`) against 0, or a dict or `Map` with a zero entry on one side only, where `same` calls them
   equal.
 
-`scripts/oracle_mutants.py`: a change of the model that only `same` missed is now STOPPED, with that reason, and no longer NOT SEEN.
-
-The remedy is a state of the binding's own with plain values. In campaigns that pass, the replays now call `print_state` and
+The remedy is a state of the binding's own with plain values. If `spec/coupling.pins` covers the fuzz directory, print its section and
+sign again after this change too. In campaigns that pass, the replays now call `print_state` and
 `show_state` at every step whose states are not equal byte for byte (C++, C, Go, Rust, EVM), `showState` where the state is no array
 and no plain value of the JDK (JVM), and `u64_values` / `u64Values` for the oracle's state too (Python, JavaScript). A
 `print_state`, `show_state` or `showState` that throws ends the run as ERROR; in C++, C, Go, Rust and EVM so does one in which a
@@ -95,25 +102,27 @@ memory or time that is used up there all the same is an ERROR. A mismatch stays 
 
 **What it costs,** measured against v0.4.7 on the examples, with the same seed and number of inputs:
 
-- **Python and JavaScript, a state made of objects: up to 3.9 times as long.** In that example a step costs almost nothing, so it is
-  the worst case. A state of plain numbers takes 18 to 20 % longer in Python and 13 % in JavaScript, TRON-TVM up to 6 %, TON-TVM up
-  to 3 %.
-- **A campaign with `--time` therefore makes fewer inputs there, down to a quarter.** Use `--runs`, or give it more time.
+- **Python and JavaScript, a state made of objects: 3.1 to 3.6 times as long in Python, 3.8 to 3.9 times in JavaScript.** One pair of
+  Python campaigns whose seeds differed gave 4.9 times. In that example a step costs almost nothing, so most projects should see
+  less; a larger state costs more. A state of plain numbers takes about a fifth longer in both (18 to 20 % in Python, 15 to 22 % in
+  JavaScript), TRON-TVM up to 6 %, TON-TVM up to 3 %.
+- **A campaign with `--time` therefore makes fewer inputs there, down to a fifth.** Use `--runs`, or give it more time.
 - C++, C, Go, Rust, EVM and the JVM: the search takes the time it took.
 - The replays of all languages take seconds on the examples. Each runs its inputs once more and asks for the texts, so with a large corpus
   they take at least as long as the regression replay; with TRON-TVM, whose steps are slow, that can be long.
 
-The search itself finds what it found, as far as we measured. Python, JavaScript, Java, TRON-TVM and TON-TVM kept the same inputs as
-v0.4.7, or the fuzzer saw the same of them; in JavaScript, with a planted fault and 30 seeds, every message of the fuzzer about an
-input was the same. In C++ a planted fault took 1.2 times the inputs in the median of 40 seeds, which chance alone gives in about 3
-of 10 cases; a small slowdown is not excluded. In Rust, whose driver EVM shares, it took 1.2 times the inputs in the median of 80
-seeds with a state of equal bytes. Chance alone gives that in 3 of 100 cases, so expect up to a fifth more inputs. Most of it is not
-the look: the same driver without it needs 1.17 times as many as v0.4.7. With a state whose bytes differ it took 1.04 times, and
-with a `Vec` 0.77 times, in 40 seeds each. After 4 MiB of text or 2 s in one input (Python and JavaScript: 200,000 values) the
-driver stops looking and says so.
+The search itself finds what it found, as far as we measured. Python, JavaScript and Java kept the same inputs as v0.4.7, or the fuzzer
+saw the same of them. So did TRON-TVM and TON-TVM in short runs. In two of four longer ones they kept other inputs at the same
+coverage, which libFuzzer does not rule out for one version either. In JavaScript, with a planted fault and 30 seeds, every message of
+the fuzzer about an input was the same. In C++ a planted fault took 1.2 times the inputs in the median of 40 seeds, which chance alone
+gives in about 3 of 10 cases; a small slowdown is not excluded. In Rust, whose driver EVM shares, it took 1.2 times the inputs in the
+median of 80 seeds with a state of equal bytes. Chance alone gives that in 3 of 100 cases, so expect up to a fifth more inputs. Most of
+it is not the look: the same driver without it needs 1.17 times as many as v0.4.7. With a state whose bytes differ it took 1.04 times,
+and with a `Vec` 0.77 times, in 40 seeds each.
 
 ### Changed
 
+- `scripts/oracle_mutants.py`: a change of the model that only `same` missed is now STOPPED, with that reason, and no longer NOT SEEN.
 - The gate says which places of a model its mutants never change. `*`, `/`, `%`, `^`, the bit operators, most numbers, match arms and an
   `if` on a flag have no pattern, nor have `!`, a unary `-`, `^^`, `bif`, `∣` and calls such as `x.div y`, and until now nothing in the
   result said so: a line `SPEC-MUT-PASSED-OVER` in `stages/spec_mutation.log`, `passed_over` in `spec_mutation.json` and the verdict,
