@@ -139,7 +139,7 @@ om m 33 --only feeOf_mut1; has m '^unchanged +no mismatch' '^ERROR +feeOf_mut1 '
 project n; edit "$W/n/cpp/fuzz/binding.hpp" '  return x.a == y.a &&' '  if (x.fee != y.fee) std::raise(SIGKILL);
   return x.a == y.a &&'; sed -i '0,/^#include/s//#include <csignal>\n#include/' "$W/n/cpp/fuzz/binding.hpp"
 bare n 33 --only transfer_mut5; has n '^ERROR +transfer_mut5 ' '^ +fuzzer exited 137$'
-T="an input exceeded the per-input timeout (\${T_OUT} s): the executor's time, not a finding"
+T="an input exceeded the per-input timeout (\${T_NOW:-\$T_OUT} s): the executor's time, not a finding"
 [ "$(grep -cF "$T" "$ROOT/fuzz/run_fuzz.sh")" = 2 ] || why+="(n) run_fuzz.sh has other words for a TVM executor over its time; "
 x=$(python3 -I -B - "$ROOT/scripts" "$T" 2>&1 <<'P'
 import sys
