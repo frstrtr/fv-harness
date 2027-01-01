@@ -3,7 +3,7 @@
 # A2 (the acceptance control suite) and the end-to-end example. No secrets; GitHub-hosted runners only.
 # The suite no longer fits one hosted job (360 minutes at most), so each part of it has a job with its own A1, and the
 # job `controls` reads the three summaries: a control that did not report, or is WRONG or ERROR, fails it. The parts
-# and their controls: run_controls.sh --parts. Evidence for a release is a whole run on a gate host, never this.
+# and their controls: run_controls.sh --parts. None of this is evidence for a release.
 # Keep the commands below in step with docs/USAGE.md A1-A2.
 name: controls
 
@@ -21,8 +21,9 @@ jobs:
     # The hosted jobs run for a public repository only.
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 300   # on a slow runner about 120 (gate), 165 (campaigns) and 140 (spec), A1's 11 included: from the
-                           # run of 2027-01-01 that the 350 minutes of the one job cut with 19 controls to go
+    timeout-minutes: 300   # on a slow runner about 165 (campaigns) and 140 (spec), A1's 11 included, from the run of 2027-01-01
+                           # that the 350 minutes of the one job cut; gate about 120, estimated: its last 20 controls
+                           # did not finish in that run
     strategy:
       fail-fast: false   # a WRONG in one part does not stop the others
       matrix:

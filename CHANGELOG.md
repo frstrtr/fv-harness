@@ -144,8 +144,8 @@ and with a `Vec` 0.77 times, in 40 seeds each.
   hours on a slow runner, and a hosted job may run 6. `run_controls.sh --part NAME` runs one part, `--parts` lists every control
   with its part, and `--join` reads the three summaries: it fails if a control did not report or is WRONG or ERROR, or if a part
   stopped early. A control that stands in no part or in two ends the run before anything starts, in the whole suite too. Without
-  `--part` the suite is what it was, and only such a run counts as evidence for a release; a part's summary says that it is a part
-  (control c192, `docs/USAGE.md` A2).
+  `--part` the suite is what it was. A `--part` run does not count as the suite, and its summary says so; the hosted CI is not
+  evidence for a release (control c192, `docs/USAGE.md` A2).
 
 ## Changes in v0.4.7
 

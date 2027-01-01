@@ -31,7 +31,8 @@ so no language control could SKIP. The state-machine rehearsal passed every step
 language reached CLOSED, with the closure naming its language and implementation, and every language but the TON-TVM
 wallets (which have no drift task) took its drift implementation to CPP_BUGFIX (18 OK).
 
-**The parts.** The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
+**The parts.** The three parts of this evidence are not the parts `gate`, `campaigns` and `spec` of `run_controls.sh --part`, which
+came later. The suite's script ran in (1) with four changes, made by the runner outside the deployment: the blocks
 that call the fuzz, the language and the TON-TVM controls left out (each with its comment and its `collect` line), and
 `ROOT` set to the deployment. No other control reads those blocks' output. (2) and (3) are those calls on their own;
 their lines are in `summary.txt` in the form that `run_controls.sh`'s `collect` gives them (the id, the verdict and the
@@ -64,14 +65,17 @@ message, which had not changed. On d195601 the scripts that `scripts/freeze_tabl
 in a clean deployment, on cores 12-13: c185, c166, c182, c153, c147, the state machine rehearsal and c129 on one
 deployment, 22:22:06 to 00:58:55, and c132 with the run of c1 that it reads on another, 01:01:36 to 01:03:53: each
 control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c132 had no such run to read and ended
-after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. The release head differs from
-d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The evidence directory
-is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first
-commit with this evidence, and on the two commits with later texts, and the freeze table asks for no script to run again.
+after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. Up to 1a0ba3b the later
+commits differ from d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The
+evidence directory is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on
+97f8f2b, the first commit with this evidence, and on the two commits with later texts, and the freeze table asked for no
+script to run again on them. After 1a0ba3b came the suite's `--part` (below), with control c192 in c161's file: the suite
+has 207 controls since, `summary.txt` has the 206 of a380556. The scripts that the freeze table asks for after that change have
+no runs here yet; they follow.
 
 **The hosted CI of 1a0ba3b, first attempt.** The public run 53153109543 (2027-01-01, 14:39 to 20:29 UTC) did not finish: the job's
-own limit of 350 minutes cut it in the control suite, in c169. 187 of the 206 controls had reported, 100 OK and 87 SKIP (no
-toolchain for that language there), none WRONG or ERROR; 19 were not reached. v0.4.8's new controls make the suite longer, and
+own limit of 350 minutes cut it in the control suite. 186 of the 206 controls had reported, 99 OK and 87 SKIP (no toolchain
+for that language there), none WRONG or ERROR; c169 was cut while it ran, and 19 were not reached. v0.4.8's new controls make the suite longer, and
 this runner was one of the slower ones. The hosted CI therefore runs the suite in three parts (`docs/USAGE.md` A2,
 control c192). It is not evidence for the release.
 

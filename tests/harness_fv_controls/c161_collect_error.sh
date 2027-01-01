@@ -15,8 +15,9 @@
 # Control c192: no control falls between the parts of the suite (run_controls.sh --part,
 # --parts, --join; the hosted CI runs the parts in separate jobs). The suite's own file is used, in a copy of the
 # scripts where the controls of the part `spec` are stand-ins that print their lines at once; no gate and no campaign runs.
-#   (a) the tree: --parts lists every control once; an unknown part or option is refused;
-#   (b) a planted control that stands in the suite and in no part, as a runner's id and as a report line, (c) one listed
+#   (a) the tree: --parts lists every control once; an unknown part, two parts in one word and an unknown option are refused;
+#   (b) a planted control that stands in the suite and in no part, as a runner's id (also the second on its line), as a
+#       report line and with quotes, (c) one listed
 #       in two parts, (d) one listed that the suite never reports, (e) a block of the suite under another part's name:
 #       each is exit 2 with the control's name, in the whole run, in a part, in --parts and in --join, and no OUTDIR is made;
 #   (f) a real run of the part `spec`: exit 0, its first line says NOT COUNTABLE as a whole suite, it has the part's ids
@@ -24,7 +25,7 @@
 #   (g) the same part killed before its second runner prints, and (h) killed after every line: the join fails, with the
 #       controls that did not report in (g) and "stopped before its end" in both;
 #   (i) the join also fails on: a part without a summary, a part with two, a control WRONG, a control in ERROR, one
-#       missing line, a control of another part, a summary of a whole run;
+#       missing line, a line twice, a control of another part, a summary of a whole run;
 #   (j) a file left in the harness root by a control of a part that does not hold c114: WRONG in that part.
 # Red, in the control: with check_parts not called, (b) to (e) are let through; with the join's look at the expected
 # controls taken out, a missing line is let through; with its look at the last line taken out, (h) is.
@@ -83,19 +84,22 @@ suite() { (cd "$H" && timeout 60 bash "$S" "$@") 2>&1; }
 suite --parts > "$OUT/parts.txt"; x=$?; n=$(wc -l < "$OUT/parts.txt"); u=$(cut -d' ' -f2 "$OUT/parts.txt" | sort -u | wc -l)
 { [ $x = 0 ] && [ "$n" = "$u" ] && [ "$n" -gt 200 ] && [ "$(cut -d' ' -f1 "$OUT/parts.txt" | uniq | tr '\n' ' ')" = "gate campaigns spec " ]; } || r+="(a) exit $x, $n lines, $u controls; "
 for a in "--part nosuch" "--part" "--nosuch"; do suite $a > "$OUT/a.out"; x=$?; [ $x = 2 ] || r+="(a) [$a] exit $x; "; done
+suite --part "gate campaigns" "$OUT/o-a" > "$OUT/a.out"; x=$?; { [ $x = 2 ] && [ ! -e "$OUT/o-a" ]; } || r+="(a) two parts in one word: exit $x; "
 
 plant() { # plant CASE: the change of CASE in the suite's copy
   cp "$OUT/suite.sh" "$S"
   case "$1" in
     b1) sed -i 's/^\(collect c88 .*\)$/\1\ncollect c999 "$OUT\/c999.out" 0 c999_planted/' "$S" ;;
     b2) sed -i 's/^\(collect c88 .*\)$/\1\n[ -e \/nowhere ] || report c999_planted OK "planted"/' "$S" ;;
+    b3) sed -i 's/^\(collect c88 .*\)$/\1; collect c_999 "$OUT\/c999.out" 0 "c999_planted"/' "$S" ;;
+    b4) sed -i 's/^\(collect c88 .*\)$/\1\n[ -e \/nowhere ] || report "c999_planted" OK "planted"/' "$S" ;;
     c) sed -i 's/^SPEC_IDS="/&c143_task_tmp /' "$S" ;;
     d) sed -i 's/^SPEC_IDS="/&c999_planted /' "$S" ;;
     e) sed -i 's/^if in_part spec; then$/if in_part campaigns; then/' "$S" ;;
   esac
   ! cmp -s "$OUT/suite.sh" "$S" || { echo "c192_suite_parts ERROR ($1) setup: the plant did not apply"; exit 2; }
 }
-for c in "b1 c999_planted is in no part" "b2 c999_planted is in no part" "c c143_task_tmp is in the list twice" "d c999_planted is listed" "e c129_spec_sat is listed in the part spec and stands in the block of campaigns"; do
+for c in "b1 c999_planted is in no part" "b2 c999_planted is in no part" "b3 c999_planted is in no part" "b4 c999_planted is in no part" "c c143_task_tmp is in the list twice" "d c999_planted is listed" "e c129_spec_sat is listed in the part spec and stands in the block of campaigns"; do
   k=${c%% *}; w=${c#* }; plant "$k"
   for a in "$OUT/o-$k" "--part gate $OUT/o-$k" "--parts" "--join"; do
     o=$(suite $a); x=$?
@@ -130,6 +134,7 @@ j i1 "part campaigns: 0 summaries" "$G" "$F"; j i2 "part spec: 2 summaries" "$G"
 sed 's/^c130_spec_mutation *OK/c130_spec_mutation WRONG/' "$F" > "$OUT/s-w"; j i3 "c130_spec_mutation WRONG" "$G" "$C" "$OUT/s-w"
 sed 's/^c130_spec_mutation *OK/c130_spec_mutation ERROR/' "$F" > "$OUT/s-e"; j i4 "c130_spec_mutation ERROR" "$G" "$C" "$OUT/s-e"
 sed '/^c130_spec_mutation /d' "$F" > "$OUT/s-m"; j i5 "c130_spec_mutation did not report" "$G" "$C" "$OUT/s-m"
+sed '/^c130_spec_mutation /p' "$F" > "$OUT/s-d"; j i8 "c130_spec_mutation reported twice" "$G" "$C" "$OUT/s-d"
 sed '2i c143_task_tmp OK planted' "$F" > "$OUT/s-o"; j i6 "c143_task_tmp is not a control of this part" "$G" "$C" "$OUT/s-o"
 grep -v '^SUITE' "$F" > "$OUT/s-n"; j i7 "is not the summary of a part" "$G" "$C" "$OUT/s-n"
 
@@ -149,7 +154,7 @@ red "a missing line" 'did not report"; bad=1' "$OUT/s-m"; red "the last line" 's
 cp "$OUT/suite.sh" "$S"
 
 if [ -z "$r" ]; then
-  echo "c192_suite_parts OK (a) $n controls, each in one of gate, campaigns, spec; (b) a planted control in no part, (c) in two, (d) listed but never reported, (e) a block under another part's name: exit 2 before anything runs; (f) a part says NOT COUNTABLE as a whole suite, and the three join: $n of $n; (g) a part killed midway, (h) one without its last line, (i) a missing or second summary, WRONG, ERROR, a missing line, another part's control, a whole run's summary: the join fails; (j) a stray file is WRONG in its part; red: each check taken out lets its case through"
+  echo "c192_suite_parts OK (a) $n controls, each in one of gate, campaigns, spec; (b) a planted control in no part, (c) in two, (d) listed but never reported, (e) a block under another part's name: exit 2 before anything runs; (f) a part says NOT COUNTABLE as a whole suite, and the three join: $n of $n; (g) a part killed midway, (h) one without its last line, (i) a missing or second summary, WRONG, ERROR, a missing line, a line twice, another part's control, a whole run's summary: the join fails; (j) a stray file is WRONG in its part; red: without the check of the list (b) to (e), without the look for controls that did not report a missing line, and without the look at the last line (h) is let through"
   exit 0
 fi
 echo "c192_suite_parts WRONG $r"; exit 1

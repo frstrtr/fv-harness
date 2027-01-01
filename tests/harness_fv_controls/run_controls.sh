@@ -10,9 +10,9 @@
 # it. Exit 0 iff every control behaves as specified. Summary: OUTDIR/summary.txt.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-# The suite's controls, each in exactly one part. A run with no option runs all of them, and only such a run is evidence for a
-# release. --part NAME runs one part (the hosted CI: one job cannot hold the suite), --parts lists PART ID and runs
-# nothing, --join reads the summary.txt of every part. Before anything runs, in each of these, check_parts compares this
+# The suite's controls, each in exactly one part. A run with no option runs all of them. --part NAME runs one part (the hosted
+# CI: one job cannot hold the suite) and does not count as the suite; --parts lists PART ID and runs nothing, --join
+# reads the summary.txt of every part. Before anything runs, in each of these, check_parts compares this
 # list with the controls that stand in this file (control c192).
 PARTS="gate campaigns spec"
 # The gate, the task cycle and the rest.
@@ -60,7 +60,11 @@ part_ids() { # part_ids PART: its controls
   esac
 }
 check_parts() { # every control of this file in one part, and in the block of that part; else the reasons, and exit 2
-  local p id at line w bad=0; local -A part=() seen=()
+  # It reads, on every line that is no comment, each "collect RUNNER FILE EXIT ID..." (an id or $NAME_IDS) and each "report ID"
+  # or "gate_control ID", the id with or without quotes. An id that stands in another variable ("report $id") is not read:
+  # the join finds it, as a line of no part, and so does collect if it is a runner's; in a run without --part nothing finds
+  # one that a report line of this file prints.
+  local p id at line rest w bad=0; local -A part=() seen=()
   for p in $PARTS; do
     for id in $(part_ids "$p"); do
       [ -z "${part[$id]:-}" ] || { echo "suite parts: $id is in the list twice (${part[$id]}, $p)"; bad=1; }
@@ -71,10 +75,12 @@ check_parts() { # every control of this file in one part, and in the block of th
   while IFS= read -r line; do
     case "$line" in "if in_part "*"; then") at=${line#if in_part }; at=${at%; then} ;; "fi  # part $at") at="" ;; esac
     w=""; [[ "$line" =~ ^\ *# ]] && continue
-    if [[ "$line" =~ (^|[\ \;\&\|])collect\ +[a-z0-9]+\ +[^\ ]+\ +[^\ ]+\ +([^\;#]*) ]]; then
-      for p in ${BASH_REMATCH[2]}; do case "$p" in \$*) p=${p#\$}; w+=" ${!p:-}" ;; *) w+=" $p" ;; esac; done
-    fi
-    while [[ "$line" =~ (gate_control|report)\ +(c[0-9]+[a-z]?_[a-z0-9_]+)(\ .*)$ ]]; do w+=" ${BASH_REMATCH[2]}"; line=${BASH_REMATCH[3]}; done
+    rest=$line
+    while [[ "$rest" =~ (^|[\ \;\&\|])collect\ +[a-z0-9_]+\ +[^\ ]+\ +[^\ ]+\ +([^\;\&\|#]*)(.*)$ ]]; do
+      rest=${BASH_REMATCH[3]}
+      for p in ${BASH_REMATCH[2]//[\"\']/}; do case "$p" in \$*) p=${p#\$}; w+=" ${!p:-}" ;; *) w+=" $p" ;; esac; done
+    done
+    while [[ "$line" =~ (gate_control|report)\ +[\"\']?(c[0-9]+[a-z]?_[a-z0-9_]+)[\"\']?(\ .*)$ ]]; do w+=" ${BASH_REMATCH[2]}"; line=${BASH_REMATCH[3]}; done
     for id in $w; do
       seen[$id]=1
       if [ -z "${part[$id]:-}" ]; then echo "suite parts: $id is in no part"; part[$id]=-; bad=1
@@ -110,7 +116,7 @@ join_parts() { # join_parts SUMMARY...: one summary.txt of every part; exit 0 wh
     got=$((got + n)); echo "part $p: $n of $(wc -w <<< "$want") controls reported"
   done
   echo "$got of $all controls reported in the parts $PARTS: $ok OK, $skip SKIP$([ $bad = 0 ] || echo "; NOT GOOD, see the WRONG lines above")"
-  echo "NOT COUNTABLE as a whole suite: evidence for a release is one run of run_controls.sh without --part"
+  echo "NOT COUNTABLE as a whole suite"
   return $bad
 }
 in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }   # a run with no option is in every part
@@ -119,7 +125,7 @@ check_parts
 case "${1:-}" in
   --parts) for PART in $PARTS; do for id in $(part_ids "$PART"); do echo "$PART $id"; done; done; exit 0 ;;
   --join) shift; join_parts "$@"; exit ;;
-  --part) PART=${2:-}; [[ -n "$PART" && " $PARTS " == *" $PART "* ]] || { echo "no part [$PART]; the parts: $PARTS"; exit 2; }; shift 2 ;;
+  --part) PART=${2:-}; [[ "$PART" =~ ^[a-z]+$ && " $PARTS " == *" $PART "* ]] || { echo "no part [$PART]; the parts: $PARTS"; exit 2; }; shift 2 ;;
   -*) echo "usage: run_controls.sh [--part NAME] [OUTDIR] | --parts | --join SUMMARY..."; exit 2 ;;
 esac
 . "$ROOT/scripts/lib.sh"

@@ -153,8 +153,8 @@ GitHub-hosted `ubuntu-24.04` job for v0.3.5. For v0.4.8 one job would need about
 `--parts` prints every control with its part and runs nothing; `--join SUMMARY...` reads the `summary.txt` of the three parts,
 says how many controls reported, and fails when one is missing, WRONG or ERROR, or when a part stopped before its end. A
 control that stands in no part, or in two, ends every one of these commands, and the whole suite too, before anything runs
-(control c192). A part's summary begins with `SUITE PART NAME NOT COUNTABLE as a whole suite`: evidence for a release is one run
-without `--part`.
+(control c192). A part's summary begins with `SUITE PART NAME NOT COUNTABLE as a whole suite`. A `--part` run does not count as
+the suite, and the hosted CI is not evidence for a release; how a release's evidence was made is in `tests/harness_fv_controls/evidence/README.md`.
 
 The first controls:
 - **c1** (clean proof: every stage PASS, 10^6 fuzz runs);
