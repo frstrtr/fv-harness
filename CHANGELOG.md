@@ -107,7 +107,7 @@ memory or time that is used up there all the same is an ERROR. A mismatch stays 
   less; a larger state costs more. A state of plain numbers takes about a fifth longer in both (18 to 20 % in Python, 15 to 22 % in
   JavaScript), TRON-TVM up to 6 %, TON-TVM up to 3 %.
 - **A campaign with `--time` therefore makes fewer inputs there, down to a fifth.** Use `--runs`, or give it more time.
-- C++, C, Go, Rust, EVM and the JVM: the search takes the time it took.
+- C++, C, Go, Rust, EVM and the JVM: the search takes the time it took (measured: Java 4 % longer, C++ 1 to 2 %).
 - The replays of all languages take seconds on the examples. Each runs its inputs once more and asks for the texts, so with a large corpus
   they take at least as long as the regression replay; with TRON-TVM, whose steps are slow, that can be long.
 

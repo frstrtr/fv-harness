@@ -67,15 +67,26 @@ control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c13
 after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. The release head differs from
 d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The evidence directory
 is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first
-commit with this evidence, and on the commit with these texts, and the freeze table asks for no script to run again.
+commit with this evidence, and on the two commits with later texts, and the freeze table asks for no script to run again.
 
-**What was not run.** No program of this release was built with clang 18, which Ubuntu 24.04 has; everything here was
-built with the gate host's clang 21. The new cases of the suite plant a loose comparison in C++, Python, Rust, Java and
-JavaScript. Apart from the suite the same was done in Kotlin and Go (`red-v048.txt`). C shares the driver of C++, EVM
-that of Rust, TRON-TVM and TON-TVM that of Python; there only right and wrong implementations under a strict `same` ran.
-An older vendored driver was tried in C++ and Rust in the suite, and apart from it in Go and EVM, not in C. A process
-that dies in the look was tried in C++ and Rust with local workers, not with remote ones. That the limits count from the
-start of each input has no case in Python, Rust and the JVM.
+**clang 18,** which Ubuntu 24.04 has, was tried apart from the suite; everything else here was built with the gate
+host's clang 21. On 2027-01-01, 13:33 to 14:34 UTC, a hosted ubuntu-24.04 runner (internal CI run 53145683292, Ubuntu
+clang version 18.1.3) ran f0c2872 and the job's own workflow file, with these results: the C++ example's campaign,
+2,000,002 inputs: PASS, nothing rests on `same` alone; c191 for C++: OK; c190 without its Rust cases (j), (k) and (l):
+OK; c188 for C++, with the cases of Python's own functions: OK.
+
+What the fuzzer sees there of the same inputs, with the driver's look and without it, was equal each time, first for the
+inputs that the search with the look kept, then for those of the search without it: (a) 56, 38/280 and 56, 35/276; (g)
+56, 35/276 and 56, 36/277; (l) 78, 35/348 and 78, 38/349. The reds were seen. c191 for Go, Rust, JavaScript, Python and
+Java, and c188's campaigns in Python and its Rust and EVM cases, did not run there: their toolchains were not installed.
+No other control of this release ran with clang 18 before this commit.
+
+**What was not run.** The new cases of the suite plant a loose comparison in C++, Python, Rust, Java and JavaScript.
+Apart from the suite the same was done in Kotlin and Go (`red-v048.txt`). C shares the driver of C++, EVM that of Rust,
+TRON-TVM and TON-TVM that of Python; there only right and wrong implementations under a strict `same` ran. An older
+vendored driver was tried in C++ and Rust in the suite, and apart from it in Go and EVM, not in C. A process that dies
+in the look was tried in C++ and Rust with local workers, not with remote ones. That the limits count from the start of
+each input has no case in Python, Rust and the JVM.
 
 **How the runs were made.** Each part was started on the gate host by a runner script outside this repository that
 deploys the commit and starts the part from `env -i` with an allow-list. All parts started with only SIGQUIT ignored in
