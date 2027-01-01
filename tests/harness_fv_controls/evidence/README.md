@@ -71,7 +71,7 @@ after 2 s without a line. Up to 1a0ba3b the later commits differ from d195601 in
 commits with later texts, and the freeze table asked for no script to run again on them.
 
 After 1a0ba3b came `run_controls.sh --part` (below), with control c192 in c161's file, the workflow of the hosted CI
-(`.github/workflows/controls.yml`) and `docs/USAGE.md`. No file of the product differs, but the suite's own script does, and 14
+(`.github/workflows/controls.yml`), and the texts `docs/USAGE.md`, `README.md` and `CHANGELOG.md`. No file of the product differs, but the suite's own script does, and 14
 control scripts had read it or one of the others. They ran again whole on 1ca95b0, on 2027-01-02, in two lanes at the same time,
 each on a clean deployment: c129 and the state machine rehearsal on cores 12-13, 00:55:39 to 03:17:14, and the other twelve, with
 the 25 controls that `run_controls.sh` runs itself among them, as `run_controls.sh --part gate` on cores 0-1, 00:55:39 to
