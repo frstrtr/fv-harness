@@ -19,7 +19,7 @@ spec with a key of its own.
 | `classes-check.txt` | `tests/harness_fv_controls/classes_check.sh` over every `fuzz.json` of the same three parts, (1) first | a380556's script | 2026-12-30, read only |
 | `rehearsal.log` | `tests/state_machine_rehearsal.sh` | a380556 | 2026-12-30 15:29:48 to 15:32:23, cores 6-7 |
 | `lang_rehearsal.log` | `tests/lang_rehearsal.sh` for cpp, go, rust, python, evm, tron-tvm, jvm, js and the v3 r2 and v4 r2 TON-TVM wallets | a380556 | 15:32:23 to 17:01:02, cores 6-7 |
-| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that its last two whole runs opened | a380556 | the same runs; eight scripts again on d195601 |
+| `last-runs.txt` | the record of `scripts/freeze_table.py`: for each control script, the commit of its last whole run and the files of the harness that its last two whole runs opened | named in the file | 25 scripts: the same runs; 34 again on 1ca95b0, 2027-01-02, 00:55:38 to 03:21:11, cores 0-1 and 12-13 |
 | `red-v048.txt` | the red steps of the controls that are new or changed in v0.4.8 | named in the file | 2026-12-29 and 30 |
 
 **Result: 206 controls, 205 OK and 1 WRONG on a380556; the one that was WRONG, c185_oracle_mutants, is OK on d195601**
@@ -65,18 +65,30 @@ message, which had not changed. On d195601 the scripts that `scripts/freeze_tabl
 in a clean deployment, on cores 12-13: c185, c166, c182, c153, c147, the state machine rehearsal and c129 on one
 deployment, 22:22:06 to 00:58:55, and c132 with the run of c1 that it reads on another, 01:01:36 to 01:03:53: each
 control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c132 had no such run to read and ended
-after 2 s without a line. `last-runs.txt` has these runs; its other 51 are the suite's. Up to 1a0ba3b the later
-commits differ from d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The
-evidence directory is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on
-97f8f2b, the first commit with this evidence, and on the two commits with later texts, and the freeze table asked for no
-script to run again on them. After 1a0ba3b came the suite's `--part` (below), with control c192 in c161's file: the suite
-has 207 controls since, `summary.txt` has the 206 of a380556. The scripts that the freeze table asks for after that change have
-no runs here yet; they follow.
+after 2 s without a line. Up to 1a0ba3b the later commits differ from d195601 in this directory and in the texts
+`CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The evidence directory is read by `pretag_check.sh` (c153) and
+`scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first commit with this evidence, and on the two
+commits with later texts, and the freeze table asked for no script to run again on them.
+
+After 1a0ba3b came `run_controls.sh --part` (below), with control c192 in c161's file, the workflow of the hosted CI
+(`.github/workflows/controls.yml`) and `docs/USAGE.md`. No file of the product differs, but the suite's own script does, and 14
+control scripts had read it or one of the others. They ran again whole on 1ca95b0, on 2027-01-02, in two lanes at the same time,
+each on a clean deployment: c129 and the state machine rehearsal on cores 12-13, 00:55:39 to 03:17:14, and the other twelve, with
+the 25 controls that `run_controls.sh` runs itself among them, as `run_controls.sh --part gate` on cores 0-1, 00:55:39 to
+02:57:31. That part holds 58 controls, more than were asked for. c145, c147, c149 and c155 (5 controls) ended there with ERROR and
+tested nothing: the lanes had been started with INT and QUIT ignored, which these scripts look at and refuse. Started with the
+default signals they ran again on a third deployment, 03:17:49 to 03:21:11. In the end every one of the 58 is OK, and so are
+c129's five and the 20 steps of the rehearsal. The suite has 207 controls since; `summary.txt` has the 206 of a380556, and c192's
+line is not in it:
+
+    c192_suite_parts OK (a) 207 controls, each in one of gate, campaigns, spec; (b) a planted control in no part, [...] the join fails; [...]
+
+`last-runs.txt` has these runs for 34 scripts; its other 25 are the suite's. The release head differs from 1ca95b0 in this directory only.
 
 **The hosted CI of 1a0ba3b, first attempt.** The public run 53153109543 (2027-01-01, 14:39 to 20:29 UTC) did not finish: the job's
 own limit of 350 minutes cut it in the control suite. 186 of the 206 controls had reported, 99 OK and 87 SKIP (no toolchain
-for that language there), none WRONG or ERROR; c169 was cut while it ran, and 19 were not reached. v0.4.8's new controls make the suite longer, and
-this runner was one of the slower ones. The hosted CI therefore runs the suite in three parts (`docs/USAGE.md` A2,
+for that language there), none WRONG or ERROR; c169 was cut while it ran, and 19 were not reached. v0.4.8's new
+controls make the suite longer, and this runner was one of the slower ones. The hosted CI therefore runs the suite in three parts (`docs/USAGE.md` A2,
 control c192). It is not evidence for the release.
 
 **clang 18,** which Ubuntu 24.04 has, was tried apart from the suite; everything else here was built with the gate
