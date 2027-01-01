@@ -8,9 +8,10 @@ Two parts:
 Tested in two places:
 - **Ubuntu 26.04:** the reference gate host.
 - **Ubuntu 24.04:** a clean GitHub-hosted runner, by this repository's CI workflow
-  (`.github/workflows/controls.yml`). It runs A1 and A2 with exactly these commands, including the
-  bwrap AppArmor step, which that runner needs. A cold install, the suite (language controls
-  SKIP there) and the example took 87 minutes in the public CI run of v0.3.5; the workflow allows 240.
+  (`.github/workflows/controls.yml`). It runs A1 and A2 with these commands, including the
+  bwrap AppArmor step, which that runner needs. The suite (language controls SKIP there) is too long for
+  one hosted job, so three jobs, each with its own A1, run one part of it each (A2 below). On a slow runner they
+  take about 2 to 3 hours each.
 
 ## Adopt it in your project
 
@@ -144,9 +145,18 @@ misbehaved`, exit 0. The suite starts only with `FV_DISK_START_GB` free (30 GiB 
 FV_ROOT, else it prints `disk_guard REFUSED` and exits 3; gate runs need `FV_DISK_FLOOR_GB` (10 GiB). Both are config: on a
 smaller host set them in `config/hosts.env` (the hosted CI workflow writes 6 and 2 there; a runner had 8 GiB free). The v0.4.0 suite had 138 top-level controls (v0.3.5 had 106); with every language toolchain, TON-TVM included, one
 run on the reference gate host took about 10 h on four cores, most of it the TON-TVM block (about 7 h).
-The v0.4.1 suite has 139 top-level controls (c147 added); its evidence run took 11 h 19 min on two cores. The hosted CI job (install,
-the suite with the language controls skipped, and the example) took 87 minutes on a GitHub-hosted `ubuntu-24.04`
-runner in the public run of v0.3.5. The first controls:
+The v0.4.1 suite has 139 top-level controls (c147 added); its evidence run took 11 h 19 min on two cores. The hosted CI (install, the suite with the language controls skipped, and the example) took 87 minutes in one
+GitHub-hosted `ubuntu-24.04` job for v0.3.5. For v0.4.8 one job would need about 6.5 hours on a slow runner, more than the
+6 hours a hosted job may run, so it runs the suite in parts.
+
+**The suite in parts.** `run_controls.sh --part NAME [OUTDIR]` runs one of the parts `gate`, `campaigns` and `spec`;
+`--parts` prints every control with its part and runs nothing; `--join SUMMARY...` reads the `summary.txt` of the three parts,
+says how many controls reported, and fails when one is missing, WRONG or ERROR, or when a part stopped before its end. A
+control that stands in no part, or in two, ends every one of these commands, and the whole suite too, before anything runs
+(control c192). A part's summary begins with `SUITE PART NAME NOT COUNTABLE as a whole suite`: evidence for a release is one run
+without `--part`.
+
+The first controls:
 - **c1** (clean proof: every stage PASS, 10^6 fuzz runs);
 - **c2–c4** (`sorry`, a custom axiom, `trustCompiler`, `native_decide`, a weakened statement, a
   shadowed definition: FAIL, each at the stages listed in its line);
@@ -262,8 +272,9 @@ your C++ and check that the fuzzer finds it, as `cpp/impl-buggy` does in the exa
 
 ### A6. CI
 
-This repository's own workflow, `.github/workflows/controls.yml`, runs A1 and A2 with these exact
-commands on a clean GitHub-hosted Ubuntu 24.04 runner. Use it as a template for the install part.
+This repository's own workflow, `.github/workflows/controls.yml`, runs A1 and A2 with these
+commands on clean GitHub-hosted Ubuntu 24.04 runners: three jobs, one for each part of the suite (A2), and a last one that
+needs them and checks that every control reported. Use it as a template for the install part.
 
 For your project, run the same two checks on every change to the locked files or to the
 production code. Put the owner's fingerprint in the workflow as a **literal**:

@@ -396,7 +396,7 @@ before this repository's single root commit.
 | `scripts/pretag_check.sh` | Run before a tag: no TO-CONFIRM-BEFORE-TAG marker left, every evidence directory passes the guard |
 | `docs/release-signers` | The release key that signs the tags |
 | `scripts/deploy_manifest.sh` | Records a deployment's commit and file manifest: CLOSE refuses a deployment without it, or whose files differ from it |
-| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls; the language controls (Rust, Python, EVM, TRON-TVM, TON-TVM, Go, Java/Kotlin and JavaScript) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
+| `tests/harness_fv_controls/` | Acceptance controls (spec §4) and a neutral summary of a clean run (`evidence/`). Hosted CI runs the gate and C++ controls, in three jobs (`docs/USAGE.md` A2); the language controls (Rust, Python, EVM, TRON-TVM, TON-TVM, Go, Java/Kotlin and JavaScript) SKIP there and are verified on a gate host, not in CI (`docs/LANGUAGES.md`) |
 | `scripts/lean_lsp_mcp.sh`, `scripts/preflight_lake_build.sh` | Module 1: sandboxed lean-lsp MCP server; pre-flight build |
 | `prover/` | Module 3: Tier-2 endpoint (`tier2_server.sh`) and `dispatch_local_prover` (`dispatch.sh`) |
 | `config/tier2.env` | Tier-2 endpoint and server settings (the endpoint is config only) |
@@ -697,7 +697,7 @@ Notes from bring-up on Lean 4.36:
 scripts/spec_check.sh --project PROJECT --out DIR         # spec author, on a draft: do the kills and companions hold?
 scripts/spec_lock.sh lock PROJECT locks/NAME.sha256     # spec author, at SPEC_LOCK
 scripts/verify_proof.sh --project PROJECT --lock locks/NAME.sha256 [--out RUNDIR]
-tests/harness_fv_controls/run_controls.sh [OUTDIR]       # acceptance controls
+tests/harness_fv_controls/run_controls.sh [OUTDIR]       # acceptance controls (--part NAME: one part, not countable as the suite)
 scripts/synth_sandbox.sh --project PROJECT [--net] -- lake build Solution
 fuzz/run_fuzz.sh --lean-project fixtures/conservation --lock locks/conservation.sha256 \
   --cmake-dir fixtures/conservation_cpp/fuzz --target diff_transfer [--time 60 | --runs 1000000]

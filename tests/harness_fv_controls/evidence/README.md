@@ -69,6 +69,12 @@ d195601 in this directory and in the texts `CHANGELOG.md`, `README.md` and `docs
 is read by `pretag_check.sh` (c153) and `scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first
 commit with this evidence, and on the two commits with later texts, and the freeze table asks for no script to run again.
 
+**The hosted CI of 1a0ba3b, first attempt.** The public run 53153109543 (2027-01-01, 14:39 to 20:29 UTC) did not finish: the job's
+own limit of 350 minutes cut it in the control suite, in c169. 187 of the 206 controls had reported, 100 OK and 87 SKIP (no
+toolchain for that language there), none WRONG or ERROR; 19 were not reached. v0.4.8's new controls make the suite longer, and
+this runner was one of the slower ones. The hosted CI therefore runs the suite in three parts (`docs/USAGE.md` A2,
+control c192). It is not evidence for the release.
+
 **clang 18,** which Ubuntu 24.04 has, was tried apart from the suite; everything else here was built with the gate
 host's clang 21. On 2027-01-01, 13:33 to 14:34 UTC, a hosted ubuntu-24.04 runner (internal CI run 53145683292, Ubuntu
 clang version 18.1.3) ran f0c2872 and the job's own workflow file, with these results: the C++ example's campaign,

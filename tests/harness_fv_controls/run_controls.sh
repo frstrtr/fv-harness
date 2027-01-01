@@ -1,13 +1,127 @@
 #!/usr/bin/env bash
 # run_controls.sh — acceptance controls for the verification gate (HARNESS-UPGRADE-FV-01 §4).
 #
-#   tests/harness_fv_controls/run_controls.sh [OUTDIR]
+#   tests/harness_fv_controls/run_controls.sh [OUTDIR]                  the suite
+#   tests/harness_fv_controls/run_controls.sh --part NAME [OUTDIR]      one part of it: NOT COUNTABLE as a whole suite
+#   tests/harness_fv_controls/run_controls.sh --parts | --join SUMMARY...
 #
 # Each control copies the fixture, swaps in a solution variant (or tampers with the challenge),
 # runs scripts/verify_proof.sh and checks the overall exit code plus the stages that must catch
 # it. Exit 0 iff every control behaves as specified. Summary: OUTDIR/summary.txt.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# The suite's controls, each in exactly one part. A run with no option runs all of them, and only such a run is evidence for a
+# release. --part NAME runs one part (the hosted CI: one job cannot hold the suite), --parts lists PART ID and runs
+# nothing, --join reads the summary.txt of every part. Before anything runs, in each of these, check_parts compares this
+# list with the controls that stand in this file (control c192).
+PARTS="gate campaigns spec"
+# The gate, the task cycle and the rest.
+GATE_IDS="c1_clean c2_sorry c3a_axiom c3b_trustcompiler c3c_native_decide c4a_weakened c4b_shadow_def
+  c5a_sandbox_write c5b_tamper c115_gate_held_out c117_lint_staged_copy c118_inner_rechecks c119_close_audited
+  c121_close_sources c122_close_whole_tree c125_git_rewrites c126_disk_guard c127_toolchain_tree
+  c135_gate_child_env c136_gate_tmpdir c5c_unsigned_relock c5d_key_swap c132_rehearsal c143_task_tmp
+  c145_task_concurrency c146_close_ton_pins c147_step_group c149_signal_ignore c153_pretag_check
+  c154_cpuset_scope c155_tty_foreground c155b_tty_background c161_collect_error c192_suite_parts c165_close_lang_records
+  c166_runner_modes c167_aux_sites c168_mutate_reparse c169_stmt_model_defs c170_lint_lexer c171_sbx_run_var
+  c172_fuzz_jail c173_harness_record c174_signed_binding c176_deployed_code c178_spec_check c179_csimp_oracle
+  c181_freeze_table c182_pipe_readers c185_oracle_mutants c186_oracle_library c187_passed_over
+  c144_fetch_pinned c20_required_lang c20b_go_required_lang c31_hosts_env c88_sysroot_lock
+  c114_no_stray_files"
+# The campaigns, in C++ and in the other languages. The Go ids are the runner's own ALL list (as c20b reads it), so a new
+# Go control cannot be missed.
+FUZZ_IDS="c1_fuzz c6_cpp_drift c7_lsan_leak c8_vendored_tamper c9_edge_not_exercised c10_leak_class c11_hang c12_growth
+  c13_classify_env c14_zero_limits c30_draft_not_countable c32_len_limits c38_jobs c138_topup c139_fuzz_tmpdir c142_seed_replay c140_rehearsal_overrides c39_remote_bundle c40_guards c42_cmake_args
+  c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c141_ssh_control_path c58_remote_same_name c47_run_name c60_runs_time c61_out_unpack
+  c48_record_failure c50_bytes_abi c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock
+  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c120_source_record c123_clean_env c124_env_guard c89_retain_artifact c112_retain_paths c116_retain_uncaptured c175_fuzz_only_code c177_expansion c180_same_name c183_python_compiled c184_ready_made c188_exact_values c189_exact_values_vm c190_stopped_look c191_unseen_look c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
+LANG_IDS="c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off
+  c52_py_merge c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c55_py_oracle_error
+  c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins
+  c33_tron_tvm_trc10 c34_tron_tvm_clean c35_tron_tvm_drift c36_tron_tvm_refusals c37_tron_tvm_vendored_tamper
+  c56_tron_tvm_roundtrip c57_tron_tvm_build_pins c64_tron_tvm_record c49_tron_tvm_itx_drop c51_tron_tvm_guidance c41_tron_tvm_coverage c109_tron_tvm_replay_drivers"
+JS_IDS="c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift
+  c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env"
+CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c75_py_classify_isolation
+  c73_retention_keeps c73_py_retention_keeps c74_retention_replay_fails"
+GO_IDS=$(sed -n 's/^ALL="\(.*\)"$/\1/p' "$ROOT/tests/harness_fv_controls/run_go_controls.sh")
+TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers
+  c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3
+  c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c148_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1
+  c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
+JVM_IDS="c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap c100_jvm_pins c101_jvm_coverage c151_jvm_env"
+# The methods that read the specification.
+SPEC_IDS="c128_falsify c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global
+  c134_spec_mutation_coverage"
+part_ids() { # part_ids PART: its controls
+  case "$1" in
+    gate) echo $GATE_IDS ;;
+    campaigns) echo $FUZZ_IDS $LANG_IDS $JS_IDS $CLS_IDS $GO_IDS $TON_IDS $JVM_IDS ;;
+    spec) echo $SPEC_IDS ;;
+  esac
+}
+check_parts() { # every control of this file in one part, and in the block of that part; else the reasons, and exit 2
+  local p id at line w bad=0; local -A part=() seen=()
+  for p in $PARTS; do
+    for id in $(part_ids "$p"); do
+      [ -z "${part[$id]:-}" ] || { echo "suite parts: $id is in the list twice (${part[$id]}, $p)"; bad=1; }
+      part[$id]=$p
+    done
+  done
+  at=""   # the block a line stands in
+  while IFS= read -r line; do
+    case "$line" in "if in_part "*"; then") at=${line#if in_part }; at=${at%; then} ;; "fi  # part $at") at="" ;; esac
+    w=""; [[ "$line" =~ ^\ *# ]] && continue
+    if [[ "$line" =~ (^|[\ \;\&\|])collect\ +[a-z0-9]+\ +[^\ ]+\ +[^\ ]+\ +([^\;#]*) ]]; then
+      for p in ${BASH_REMATCH[2]}; do case "$p" in \$*) p=${p#\$}; w+=" ${!p:-}" ;; *) w+=" $p" ;; esac; done
+    fi
+    while [[ "$line" =~ (gate_control|report)\ +(c[0-9]+[a-z]?_[a-z0-9_]+)(\ .*)$ ]]; do w+=" ${BASH_REMATCH[2]}"; line=${BASH_REMATCH[3]}; done
+    for id in $w; do
+      seen[$id]=1
+      if [ -z "${part[$id]:-}" ]; then echo "suite parts: $id is in no part"; part[$id]=-; bad=1
+      elif [ "${part[$id]}" != - ] && [ "${part[$id]}" != "$at" ]; then
+        echo "suite parts: $id is listed in the part ${part[$id]} and stands in the block of ${at:-no part}"; bad=1
+      fi
+    done
+  done < "${BASH_SOURCE[0]}"
+  for id in "${!part[@]}"; do [ -n "${seen[$id]:-}" ] || { echo "suite parts: $id is listed in the part ${part[$id]}, but no control of the suite reports it"; bad=1; }; done
+  [ $bad = 0 ] || { echo "suite parts: nothing was run"; exit 2; }
+}
+join_parts() { # join_parts SUMMARY...: one summary.txt of every part; exit 0 when every control reported OK or SKIP
+  local p f id res rest n want all=0 got=0 ok=0 skip=0 bad=0; local -a mine; local -A seen
+  for f in "$@"; do
+    p=$(sed -n '1s/^SUITE PART \([a-z]*\) .*/\1/p' "$f" 2>/dev/null)
+    [[ -n "$p" && " $PARTS " == *" $p "* ]] || { echo "WRONG $f is not the summary of a part"; bad=1; }
+  done
+  for p in $PARTS; do
+    mine=(); for f in "$@"; do [ "$(sed -n '1s/^SUITE PART \([a-z]*\) .*/\1/p' "$f" 2>/dev/null)" = "$p" ] && mine+=("$f"); done
+    want=" $(part_ids "$p") "; n=0; seen=()
+    [ ${#mine[@]} -eq 1 ] || { echo "WRONG part $p: ${#mine[@]} summaries, 1 expected"; bad=1; }
+    if [ ${#mine[@]} -eq 1 ]; then
+      while read -r id res rest; do
+        [ "$id" != SUITE ] || continue
+        case "$res" in OK) ok=$((ok + 1)) ;; SKIP) skip=$((skip + 1)) ;; *) echo "WRONG part $p: $id $res $rest"; bad=1 ;; esac
+        [[ "$want" == *" $id "* ]] || { echo "WRONG part $p: $id is not a control of this part"; bad=1; continue; }
+        [ -z "${seen[$id]:-}" ] || { echo "WRONG part $p: $id reported twice"; bad=1; continue; }
+        seen[$id]=1; n=$((n + 1))
+      done < "${mine[0]}"
+      [[ "$(tail -n 1 "${mine[0]}")" == "SUITE PART $p ended" ]] || { echo "WRONG part $p stopped before its end"; bad=1; }
+    fi
+    for id in $want; do all=$((all + 1)); [ -n "${seen[$id]:-}" ] || { echo "WRONG part $p: $id did not report"; bad=1; }; done
+    got=$((got + n)); echo "part $p: $n of $(wc -w <<< "$want") controls reported"
+  done
+  echo "$got of $all controls reported in the parts $PARTS: $ok OK, $skip SKIP$([ $bad = 0 ] || echo "; NOT GOOD, see the WRONG lines above")"
+  echo "NOT COUNTABLE as a whole suite: evidence for a release is one run of run_controls.sh without --part"
+  return $bad
+}
+in_part() { [ -z "$PART" ] || [ "$PART" = "$1" ]; }   # a run with no option is in every part
+PART=""
+check_parts
+case "${1:-}" in
+  --parts) for PART in $PARTS; do for id in $(part_ids "$PART"); do echo "$PART $id"; done; done; exit 0 ;;
+  --join) shift; join_parts "$@"; exit ;;
+  --part) PART=${2:-}; [[ -n "$PART" && " $PARTS " == *" $PART "* ]] || { echo "no part [$PART]; the parts: $PARTS"; exit 2; }; shift 2 ;;
+  -*) echo "usage: run_controls.sh [--part NAME] [OUTDIR] | --parts | --join SUMMARY..."; exit 2 ;;
+esac
 . "$ROOT/scripts/lib.sh"
 FIX="$ROOT/fixtures/conservation"
 LOCK="$ROOT/locks/conservation.sha256"
@@ -22,9 +136,10 @@ if [ -n "${FV_TEST_HOOK_REHEARSAL_KEY:-}" ]; then
   CLOSED_STATE=REHEARSED; RECORDED_FIXTURE_FP="${FV_REHEARSAL_SIGNER_FP:?the rehearsal runner records its key}"
 fi
 VAR="$ROOT/tests/harness_fv_controls/variants"
-OUT="${1:-$FV_ROOT/runs/controls-$(date +%Y%m%dT%H%M%S)}"
+OUT="${1:-$FV_ROOT/runs/controls-${PART:+$PART-}$(date +%Y%m%dT%H%M%S)}"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 SUM="$OUT/summary.txt"; : > "$SUM"
+[ -z "$PART" ] || echo "SUITE PART $PART NOT COUNTABLE as a whole suite (the parts: $PARTS)" | tee "$SUM"
 # Disk guard: a full run starts only with FV_DISK_START_GB free (default 30 GiB), and is stopped, marked not countable in
 # OUT/NOT-COUNTABLE, if free space falls below FV_DISK_FLOOR_GB (default 10 GiB) while it runs. A marker left in a
 # reused OUT by an earlier run is cleared first; at the end the watcher is stopped, the floor checked once more, and a
@@ -70,6 +185,7 @@ ALL_PASS="lock=PASS lint=PASS netns=PASS config=PASS comparator_native=PASS expo
 CAUGHT="comparator_native=FAIL comparator_export=FAIL"
 
 note "controls -> $OUT"
+if in_part gate; then
 # Control 1 (positive): the gate leg here; its differential-fuzzer leg (c1_fuzz) runs below.
 gate_control c1_clean "" 0 "$ALL_PASS"
 # Controls 2 and 3 build a solution the lint refuses (FV_TEST_HOOK_LINT_BUILD=1; the gate stops before any build
@@ -743,7 +859,8 @@ else
   report c5d_key_swap WRONG "pinned exit=$rc1; swapped exit=$rc2 fp=$fp2 first-line=[$first2] pin-diff=$pin_diff attacker-key-left=$key_left"
 fi
 
-# Control 1 (fuzz leg) and Control 6 (C++ drift): the differential fuzzer (Module 5).
+fi  # part gate
+
 # Every expected control must report a line (OK, WRONG, ERROR, or SKIPPED with its reason), a line of a control that is
 # not expected is WRONG (the list lacks it, so the suite would not miss it), and a runner that exits non-zero without a
 # WRONG or ERROR line of its own (it crashed, or a control script stopped early) is a failure too.
@@ -762,17 +879,8 @@ collect() { # collect RUNNER_NAME OUT_FILE EXIT EXPECTED_IDS...
     report "${name}_runner" WRONG "exited $rc without a WRONG or ERROR line: $(grep -vE '^c[0-9]' "$f" | tail -1 | cut -c1-160)"
   fi
 }
-FUZZ_IDS="c1_fuzz c6_cpp_drift c7_lsan_leak c8_vendored_tamper c9_edge_not_exercised c10_leak_class c11_hang c12_growth
-  c13_classify_env c14_zero_limits c30_draft_not_countable c32_len_limits c38_jobs c138_topup c139_fuzz_tmpdir c142_seed_replay c140_rehearsal_overrides c39_remote_bundle c40_guards c42_cmake_args
-  c43_merge c44_bundle_strict c45_pause_no_hang c46_ssh_localhost c141_ssh_control_path c58_remote_same_name c47_run_name c60_runs_time c61_out_unpack
-  c48_record_failure c50_bytes_abi c53_merge_failure c54_merge_inner_exit c59_merge_inner_start c62_slow_units_jobs c63_out_lock
-  c65_bundle_target c66_chain_unreachable c67_restart_window c137_worker_stop c120_source_record c123_clean_env c124_env_guard c89_retain_artifact c112_retain_paths c116_retain_uncaptured c175_fuzz_only_code c177_expansion c180_same_name c183_python_compiled c184_ready_made c188_exact_values c189_exact_values_vm c190_stopped_look c191_unseen_look c90_retention_recorded c113_hook_hosts_env c108_no_classify_close"
-LANG_IDS="c15_rust_clean c16_rust_drift c17_rust_overflow c18_rust_vendored_tamper c19_rust_profile_off
-  c52_py_merge c21_py_clean c22_py_drift c23_py_wide c24_py_vendored_tamper c55_py_oracle_error
-  c25_evm_clean c26_evm_drift c27_evm_overflow c28_evm_vendored_tamper c29_evm_pins
-  c33_tron_tvm_trc10 c34_tron_tvm_clean c35_tron_tvm_drift c36_tron_tvm_refusals c37_tron_tvm_vendored_tamper
-  c56_tron_tvm_roundtrip c57_tron_tvm_build_pins c64_tron_tvm_record c49_tron_tvm_itx_drop c51_tron_tvm_guidance c41_tron_tvm_coverage c109_tron_tvm_replay_drivers"
 
+if in_part campaigns; then
 # Control 1 (fuzz leg) and Control 6 (C++ drift): the differential fuzzer (Module 5), and the multi-worker
 # controls.
 "$ROOT/tests/harness_fv_controls/run_fuzz_controls.sh" "$OUT/fuzz" > "$OUT/fuzz.out" 2>&1; rcf=$?
@@ -785,22 +893,17 @@ FV_LANG_CONTROLS="rust python evm tron-tvm" "$ROOT/tests/harness_fv_controls/run
 collect lang "$OUT/lang.out" $rcl $LANG_IDS
 
 # JavaScript (--lang js, docs/LANGUAGES.md): SKIP without Node.js and the npm cache, WRONG when js is in FV_REQUIRE_LANGS.
-JS_IDS="c102_js_clean c102b_js_tree_edit c102c_js_run_edit c102d_js_close c102e_js_term c102f_js_restore_link c102g_js_lean_edit c102h_js_unreadable c103_js_drift
-  c104_js_number c105_js_domain c106_js_pins c106h_js_hang c106i_js_run_readonly c107_js_coverage c107b_js_uninstrumented c152_js_node_env"
 "$ROOT/tests/harness_fv_controls/run_js_controls.sh" "$OUT/js" > "$OUT/js.out" 2>&1; rcjs=$?
 # shellcheck disable=SC2086
 collect js "$OUT/js.out" $rcjs $JS_IDS
 
 # The edge-case classifier beyond C++ and the class-guided retention pass (labels; retention replays are verdicts).
-CLS_IDS="c68_gap_rust c69_gap_py c70_gap_evm c71_gap_tron_tvm c72_class_source_mismatch c75_py_classify_isolation
-  c73_retention_keeps c73_py_retention_keeps c74_retention_replay_fails"
 "$ROOT/tests/harness_fv_controls/run_classify_controls.sh" "$OUT/classify" > "$OUT/classify.out" 2>&1; rcc=$?
 # shellcheck disable=SC2086
 collect classify "$OUT/classify.out" $rcc $CLS_IDS
 
 # Go (docs/LANGUAGES.md; tests/harness_fv_controls/run_go_controls.sh): SKIP without the Go toolchain, WRONG when go is
-# in FV_REQUIRE_LANGS. The ids are the runner's own ALL list (as c20b reads it), so a new Go control cannot be missed.
-GO_IDS=$(sed -n 's/^ALL="\(.*\)"$/\1/p' "$ROOT/tests/harness_fv_controls/run_go_controls.sh")
+# in FV_REQUIRE_LANGS.
 [ -n "$GO_IDS" ] || report go_runner WRONG "no ALL= list in tests/harness_fv_controls/run_go_controls.sh"
 "$ROOT/tests/harness_fv_controls/run_go_controls.sh" "$OUT/go" > "$OUT/go.out" 2>&1; rcg=$?
 # shellcheck disable=SC2086
@@ -808,21 +911,19 @@ collect go "$OUT/go.out" $rcg $GO_IDS
 
 # TON-TVM wallets on the TON reference executor (docs/TON-TVM-REFERENCE.md): SKIP when it is not installed,
 # WRONG when ton-tvm is in FV_REQUIRE_LANGS. About 7 hours on 4 cores.
-TON_IDS="c76_ton_tvm_clean c77_ton_tvm_drift c78_ton_tvm_pins c79_ton_tvm_refusals c80_ton_tvm_known_answers
-  c81_ton_tvm_vendored_tamper c82_ton_tvm_second_reading c83_ton_tvm_wallet_v2r2 c84_ton_tvm_wallet_v1r3
-  c85_ton_tvm_highload_v3 c86_ton_tvm_wallet_v4r2 c148_ton_tvm_func_pin c87_ton_tvm_wallet_v5r1
-  c110_ton_tvm_action_phase c111_ton_tvm_classes_seen"
 "$ROOT/tests/harness_fv_controls/run_ton_controls.sh" "$OUT/ton" > "$OUT/ton.out" 2>&1; rct=$?
 # shellcheck disable=SC2086
 collect ton "$OUT/ton.out" $rct $TON_IDS
 
 # The JVM pack (Java and Kotlin, --lang jvm; docs/LANGUAGES.md): SKIP when the JDK 21 / Jazzer toolchain is absent,
 # WRONG when jvm is in FV_REQUIRE_LANGS.
-JVM_IDS="c96_jvm_clean c97_jvm_kotlin c98_jvm_drift c99_jvm_wrap c100_jvm_pins c101_jvm_coverage c151_jvm_env"
 "$ROOT/tests/harness_fv_controls/run_jvm_controls.sh" "$OUT/jvm" > "$OUT/jvm.out" 2>&1; rcj=$?
 # shellcheck disable=SC2086
 collect jvm "$OUT/jvm.out" $rcj $JVM_IDS
 
+fi  # part campaigns
+
+if in_part spec; then
 # Control 128: falsify before prove (method (c); prover/falsify.sh, formal_task.py discharge).
 "$ROOT/tests/harness_fv_controls/c128_falsify.sh" "$OUT/c128" > "$OUT/c128.out" 2>&1; rc128=$?
 collect c128 "$OUT/c128.out" $rc128 c128_falsify
@@ -830,6 +931,9 @@ collect c128 "$OUT/c128.out" $rc128 c128_falsify
 # Controls 129-131: methods (a) spec_sat and (b) spec_mutation in the gate, red first; every shipped spec declares both.
 "$ROOT/tests/harness_fv_controls/c129_spec_methods.sh" "$OUT/c129" > "$OUT/c129.out" 2>&1; rc129=$?
 collect c129 "$OUT/c129.out" $rc129 c129_spec_sat c130_spec_mutation c131_spec_methods_declared c133_spec_mutation_global c134_spec_mutation_coverage
+fi  # part spec
+
+if in_part gate; then
 # Control 132: the pre-sign rehearsal is never a closure (tests/harness_fv_controls/c132_rehearsal.sh, from c1's run).
 "$ROOT/tests/harness_fv_controls/c132_rehearsal.sh" "$OUT/c132" "$OUT/c1_clean" > "$OUT/c132.out" 2>&1; rc132=$?
 collect c132 "$OUT/c132.out" $rc132 c132_rehearsal
@@ -864,9 +968,10 @@ collect c154 "$OUT/c154.out" $rc154 c154_cpuset_scope
 # Controls 155, 155b: a step on a terminal stays in the caller's job (foreground and background, stty tostop).
 "$ROOT/tests/harness_fv_controls/c155_tty_job.sh" "$OUT/c155" > "$OUT/c155.out" 2>&1; rc155=$?
 collect c155 "$OUT/c155.out" $rc155 c155_tty_foreground c155b_tty_background
-# Control 161: this file's collect keeps a control's ERROR line as ERROR (tests/harness_fv_controls/c161_collect_error.sh).
+# Control 161: this file's collect keeps a control's ERROR line as ERROR. Control 192: each control stands in
+# one part, and a part that did not finish is seen (both in tests/harness_fv_controls/c161_collect_error.sh).
 "$ROOT/tests/harness_fv_controls/c161_collect_error.sh" "$OUT/c161" > "$OUT/c161.out" 2>&1; rc161=$?
-collect c161 "$OUT/c161.out" $rc161 c161_collect_error
+collect c161 "$OUT/c161.out" $rc161 c161_collect_error c192_suite_parts
 # Control 165: CLOSE stops at the Go, JVM and JS record checks: an incomplete record's own refusal is the task's last
 # history entry, with no closure (tests/harness_fv_controls/c165_close_lang_records.sh).
 "$ROOT/tests/harness_fv_controls/c165_close_lang_records.sh" "$OUT/c165" > "$OUT/c165.out" 2>&1; rc165=$?
@@ -974,20 +1079,27 @@ fi
 # Control 88: the sysroot lock tool reads only the text gpgv verified (fuzz/sysroot/make_lock.py).
 "$ROOT/tests/harness_fv_controls/c88_sysroot_lock.sh" "$OUT/c88" > "$OUT/c88.out" 2>&1; rc88=$?
 collect c88 "$OUT/c88.out" $rc88 c88_sysroot_lock
+fi  # part gate
 
 # Control 114: no control and no run left files in the harness root or in the caller's directory (a fuzzer without
 # an artifact prefix writes crash-*/slow-unit-* to its working directory; a TRON-TVM driver started outside its node
-# store writes vm_trace/ there).
+# store writes vm_trace/ there). A part that is not the gate's looks too, and has a line only if it finds something.
 new_root=$(comm -13 <(printf '%s\n' "$PRE_ROOT") <(ls -A "$ROOT" | LC_ALL=C sort) | tr '\n' ' ')
 new_cwd=$(comm -13 <(printf '%s\n' "$PRE_CWD") <(ls -A . | LC_ALL=C sort) | tr '\n' ' ')
+if in_part gate; then
 if [ -z "${new_root// /}" ] && [ -z "${new_cwd// /}" ]; then
   report c114_no_stray_files OK "nothing new in the harness root or the caller's directory after the suite"
 else
   report c114_no_stray_files WRONG "new in the harness root: [${new_root% }]; in the caller's directory: [${new_cwd% }]"
+fi
+fi  # part gate
+if ! in_part gate && [ -n "${new_root// /}${new_cwd// /}" ]; then
+  report stray_files WRONG "new in the harness root: [${new_root% }]; in the caller's directory: [${new_cwd% }]"
 fi
 
 kill "$DISK_WATCH" 2>/dev/null; wait "$DISK_WATCH" 2>/dev/null; trap - EXIT
 why=$("$ROOT/scripts/disk_guard.sh" check) || echo "not countable: $why (at the end of the suite)" >> "$OUT/NOT-COUNTABLE"
 note "$fails control(s) misbehaved, $skipped skipped (toolchain absent); summary $SUM"
 if [ -e "$OUT/NOT-COUNTABLE" ]; then note "NOT COUNTABLE: $(head -1 "$OUT/NOT-COUNTABLE")"; exit 3; fi
+[ -z "$PART" ] || echo "SUITE PART $PART ended" | tee -a "$SUM"
 exit $((fails > 0))
