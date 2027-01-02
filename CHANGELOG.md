@@ -4,7 +4,8 @@ Newest first. Release tags (signed) and their dates:
 
 | Release | Tag date | Notes |
 |---|---|---|
-| v0.4.8 | this release (the signed tag carries its date) | |
+| v0.4.9 | in work | |
+| v0.4.8 | 2027-01-02 | |
 | v0.4.7 | 2026-12-28 | |
 | v0.4.6 | 2026-12-27 | |
 | v0.4.5 | not tagged | on `main` (2227de2), but not tagged; v0.4.6 replaces it |
@@ -25,6 +26,18 @@ Newest first. Release tags (signed) and their dates:
 
 The sections below are the release notes as they appeared in the README up to v0.3.3, and the notes of later
 releases. v0.1.0 and v0.2.0 have no release notes.
+
+## v0.4.9 (in work)
+
+### Controls
+
+- The suite can run in three parts, and the hosted CI runs each in a job of its own. Together with the install it takes about 6.5
+  hours on a slow runner, and a hosted job may run 6. (Reckoned from the first hosted run of v0.4.8, which was cut after 350 minutes;
+  the second, on a faster runner, took 4 h 49.) `run_controls.sh --part NAME` runs one part, `--parts` lists every control
+  with its part, and `--join` reads the three summaries: it fails if a control did not report or is WRONG or ERROR, or if a part
+  stopped early. A control that stands in no part or in two ends the run before anything starts, in the whole suite too. Without
+  `--part` the suite is what it was. A `--part` run does not count as the suite, and its summary says so; the hosted CI is not
+  evidence for a release (control c192, `docs/USAGE.md` A2).
 
 ## Changes in v0.4.8
 
@@ -140,12 +153,6 @@ and with a `Vec` 0.77 times, in 40 seeds each.
   such a line is refused by the older versions; theirs are read as before (control c181).
 - c129 compares its two copies of the harness by size and time, and opens only what differs. It opened every file, so any change
   asked for its whole run again.
-- The suite can run in three parts, and the hosted CI runs each in a job of its own. Together with the install it takes about 6.5
-  hours on a slow runner, and a hosted job may run 6. `run_controls.sh --part NAME` runs one part, `--parts` lists every control
-  with its part, and `--join` reads the three summaries: it fails if a control did not report or is WRONG or ERROR, or if a part
-  stopped early. A control that stands in no part or in two ends the run before anything starts, in the whole suite too. Without
-  `--part` the suite is what it was. A `--part` run does not count as the suite, and its summary says so; the hosted CI is not
-  evidence for a release (control c192, `docs/USAGE.md` A2).
 
 ## Changes in v0.4.7
 

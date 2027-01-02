@@ -1,8 +1,11 @@
 # Evidence: the control runs on the release code
 
+This directory is the evidence of v0.4.8, whose tag is on 1a0ba3b; "this release" below is v0.4.8. What ran on later commits,
+for v0.4.9, which is in work, stands under "The commits" and in `last-runs.txt`, and says so.
+
 The v0.4.8 evidence is one full control suite run on a380556, made in three parts at the same time, and the rehearsals
-of the same commit, which ran beside them. One suite came before it, on fb36114, with 3 WRONG ("The first suite of this
-release", below); none of its lines counts here. Each file is kept as it was printed, except for the substitutions named
+of the same commit, which ran beside them. One suite came before it, on fb36114, with 3 WRONG ("The first suite of
+v0.4.8", below); none of its lines counts here. Each file is kept as it was printed, except for the substitutions named
 below. Every run was on one gate host (Ubuntu), each part on a clean deployment of its own (`git archive` and its
 `DEPLOYED_MANIFEST.sha256`, no `.git`) with the host's `config/hosts.env` copied in after the manifest, so each part's
 harness record reads `"dirty": false` with `"extra": ["config/hosts.env"]` before and after. Each part had 2 cores of
@@ -65,12 +68,12 @@ message, which had not changed. On d195601 the scripts that `scripts/freeze_tabl
 in a clean deployment, on cores 12-13: c185, c166, c182, c153, c147, the state machine rehearsal and c129 on one
 deployment, 22:22:06 to 00:58:55, and c132 with the run of c1 that it reads on another, 01:01:36 to 01:03:53: each
 control OK, 11 in all, and the 20 steps of the rehearsal. The first start of c132 had no such run to read and ended
-after 2 s without a line. Up to 1a0ba3b the later commits differ from d195601 in this directory and in the texts
+after 2 s without a line. Up to 1a0ba3b, the commit of the tag v0.4.8, the later commits differ from d195601 in this directory and in the texts
 `CHANGELOG.md`, `README.md` and `docs/LANGUAGES.md`. The evidence directory is read by `pretag_check.sh` (c153) and
 `scripts/freeze_table.py`: c153, c161 and c166 were run on 97f8f2b, the first commit with this evidence, and on the two
 commits with later texts, and the freeze table asked for no script to run again on them.
 
-After 1a0ba3b came `run_controls.sh --part` (below), with control c192 in c161's file, the workflow of the hosted CI
+**After the release, for v0.4.9,** came `run_controls.sh --part` (below), with control c192 in c161's file, the workflow of the hosted CI
 (`.github/workflows/controls.yml`), and the texts `docs/USAGE.md`, `README.md` and `CHANGELOG.md`. No file of the product differs, but the suite's own script does, and 14
 control scripts had read it or one of the others. They ran again whole on 1ca95b0, on 2027-01-02, in two lanes at the same time,
 each on a clean deployment: c129 and the state machine rehearsal on cores 12-13, 00:55:39 to 03:17:14, and the other twelve, with
@@ -83,13 +86,16 @@ line is not in it:
 
     c192_suite_parts OK (a) 207 controls, each in one of gate, campaigns, spec; (b) a planted control in no part, [...] the join fails; [...]
 
-`last-runs.txt` has these runs for 34 scripts; its other 25 are the suite's. The release head differs from 1ca95b0 in this directory only.
+`last-runs.txt` has these runs for 34 scripts; its other 25 are the suite's. Up to the commit
+that opens v0.4.9 in `CHANGELOG.md`, the later commits differ from 1ca95b0 in this directory, `CHANGELOG.md` and `docs/USAGE.md` only.
 
-**The hosted CI of 1a0ba3b, first attempt.** The public run 53153109543 (2027-01-01, 14:39 to 20:29 UTC) did not finish: the job's
+**The hosted CI of 1a0ba3b, two attempts.** The first attempt of the public run 53153109543 (2027-01-01, 14:39 to 20:29 UTC) did not finish: the job's
 own limit of 350 minutes cut it in the control suite. 186 of the 206 controls had reported, 99 OK and 87 SKIP (no toolchain
 for that language there), none WRONG or ERROR; c169 was cut while it ran, and 19 were not reached. v0.4.8's new
 controls make the suite longer, and this runner was one of the slower ones. The hosted CI therefore runs the suite in three parts (`docs/USAGE.md` A2,
-control c192). It is not evidence for the release.
+control c192). The second attempt, on a faster runner, 2027-01-01
+20:32:19 to 2027-01-02 01:20:46 UTC, ended green: 206 controls, 119 OK, 87 SKIP, none WRONG or ERROR. Neither is evidence
+for the release.
 
 **clang 18,** which Ubuntu 24.04 has, was tried apart from the suite; everything else here was built with the gate
 host's clang 21. On 2027-01-01, 13:33 to 14:34 UTC, a hosted ubuntu-24.04 runner (internal CI run 53145683292, Ubuntu
@@ -101,7 +107,7 @@ What the fuzzer sees there of the same inputs, with the driver's look and withou
 inputs that the search with the look kept, then for those of the search without it: (a) 56, 38/280 and 56, 35/276; (g)
 56, 35/276 and 56, 36/277; (l) 78, 35/348 and 78, 38/349. The reds were seen. c191 for Go, Rust, JavaScript, Python and
 Java, and c188's campaigns in Python and its Rust and EVM cases, did not run there: their toolchains were not installed.
-No other control of this release ran with clang 18 before this commit.
+No other control of this release ran with clang 18 before 1a0ba3b.
 
 **What was not run.** The new cases of the suite plant a loose comparison in C++, Python, Rust, Java and JavaScript.
 Apart from the suite the same was done in Kotlin and Go (`red-v048.txt`). C shares the driver of C++, EVM that of Rust,
@@ -144,7 +150,7 @@ Rust cases only where they ran; c107b, whose probes now ask for the binding and 
 implementation in a file of that name and (u) one with the file's whole path; c172, which knows a `grep` that only reads the
 fuzz binary, with a red (e13). `red-v048.txt` gives the reds, and names the cases that have none.
 
-## The first suite of this release
+## The first suite of v0.4.8
 
 A first full suite ran on fb36114 of this history, 2026-12-29 22:59:16 to 2026-12-30 05:55:54: **202 OK, 3 WRONG**, no
 SKIP, 205 ids. It does not count. Its files are not kept here. The three:

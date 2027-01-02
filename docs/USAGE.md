@@ -11,7 +11,7 @@ Tested in two places:
   (`.github/workflows/controls.yml`). It runs A1 and A2 with these commands, including the
   bwrap AppArmor step, which that runner needs. The suite (language controls SKIP there) is too long for
   one hosted job, so three jobs, each with its own A1, run one part of it each (A2 below). On a slow runner they
-  take about 2 to 3 hours each.
+  should take about 2 to 3 hours each (reckoned from a run in one job).
 
 ## Adopt it in your project
 
@@ -147,7 +147,8 @@ smaller host set them in `config/hosts.env` (the hosted CI workflow writes 6 and
 run on the reference gate host took about 10 h on four cores, most of it the TON-TVM block (about 7 h).
 The v0.4.1 suite has 139 top-level controls (c147 added); its evidence run took 11 h 19 min on two cores. The hosted CI (install, the suite with the language controls skipped, and the example) took 87 minutes in one
 GitHub-hosted `ubuntu-24.04` job for v0.3.5. For v0.4.8 one job would need about 6.5 hours on a slow runner, more than the
-6 hours a hosted job may run, so it runs the suite in parts.
+6 hours a hosted job may run (reckoned from a run that was cut after 350 minutes; on a faster runner it took 4 h 49), so since
+v0.4.9 it runs the suite in parts.
 
 **The suite in parts.** `run_controls.sh --part NAME [OUTDIR]` runs one of the parts `gate`, `campaigns` and `spec`;
 `--parts` prints every control with its part and runs nothing; `--join SUMMARY...` reads the `summary.txt` of the three parts,
